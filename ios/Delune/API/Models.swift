@@ -570,6 +570,22 @@ struct HuntPick: Encodable, Sendable { var candidateId: String }
 struct HuntBatch: Codable, Sendable, Equatable {
     var started: Int
     var already: Int
+    /// Skipped: the library already has every track. Older servers leave it out.
+    var inLibrary: Int? = nil
+
+    /// "Getting 4 albums, 8 already in your library".
+    var summary: String {
+        let had = inLibrary ?? 0
+        if started + already == 0 {
+            if had == 0 { return "Already getting these" }
+            return had == 1 ? "Already in your library" : "All \(had) already in your library"
+        }
+        var parts: [String] = []
+        if started > 0 { parts.append("Getting \(Format.plural(started, "album"))") }
+        if already > 0 { parts.append("\(already) already going") }
+        if had > 0 { parts.append("\(had) already in your library") }
+        return parts.joined(separator: ", ")
+    }
 }
 
 /// An album some of a playlist's songs are on.
@@ -583,6 +599,8 @@ struct PlaylistAlbum: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// The playlist's songs on it.
     var songs: [String]
     var inLibrary: Bool
+    /// How many of its tracks the library has, when it has some.
+    var ownedTracks: Int? = nil
 
     var id: String { deezerId.map(String.init) ?? "\(artist)\n\(album)".lowercased() }
 

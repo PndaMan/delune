@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { Gem, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { ApiError } from "@/lib/api"
 import { type HuntRequest, huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -54,7 +55,21 @@ export function BestCopyButton({
       >
         {start.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />} Get best copy
       </Button>
-      {start.isError && <p className="mt-1.5 text-sm text-destructive">{start.error.message}</p>}
+      {start.isError &&
+        (start.error instanceof ApiError && start.error.code === "in-library" ? (
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Already in your library.{" "}
+            <button
+              type="button"
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+              onClick={() => start.mutate(huntRequest({ ...album, again: true }))}
+            >
+              Get it again
+            </button>
+          </p>
+        ) : (
+          <p className="mt-1.5 text-sm text-destructive">{start.error.message}</p>
+        ))}
     </div>
   )
 }

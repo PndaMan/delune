@@ -41,6 +41,7 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
     tracks: [],
     min_quality: "any",
     playlist: null,
+    again: false,
     ...album,
   }
 }

@@ -201,8 +201,12 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
     for (album, songs) in grouped {
         let owned = crate::library::lookup(&app, Some(&album.artist), &album.album, None).await;
         albums.push(PlaylistAlbum {
-            in_library: owned.state == LibraryState::InLibrary
-                && album.track_count.is_none_or(|n| owned.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX)),
+            in_library: crate::library::has_whole(&owned, &[], album.track_count),
+            owned_tracks: if owned.state == LibraryState::InLibrary {
+                u32::try_from(owned.tracks.len()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
             artist: album.artist,
             album: album.album,
             year: album.year,

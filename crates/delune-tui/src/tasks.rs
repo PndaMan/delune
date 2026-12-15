@@ -176,7 +176,7 @@ pub fn perform(action: Action, cx: &Context) {
             }
             Action::Hunts(requests) => {
                 // The server takes up to 200 at a time.
-                let mut total = HuntBatch { started: 0, already: 0 };
+                let mut total = HuntBatch { started: 0, already: 0, in_library: 0 };
                 let mut result = Ok(());
                 for chunk in requests.chunks(200) {
                     let body = serde_json::to_value(chunk).unwrap_or_default();
@@ -186,6 +186,7 @@ pub fn perform(action: Action, cx: &Context) {
                         Ok(batch) => {
                             total.started += batch.started;
                             total.already += batch.already;
+                            total.in_library += batch.in_library;
                         }
                         Err(e) => {
                             result = Err(e);
@@ -193,11 +194,7 @@ pub fn perform(action: Action, cx: &Context) {
                         }
                     }
                 }
-                result.map(|()| {
-                    let already =
-                        if total.already > 0 { format!(", {} already going", total.already) } else { String::new() };
-                    format!("Getting {} album(s){already}. Press 2 to watch.", total.started)
-                })
+                result.map(|()| batch_notice(&total))
             }
             Action::PickCopy { hunt, candidate } => {
                 let body = serde_json::json!({ "candidate_id": candidate });
@@ -408,4 +405,30 @@ pub async fn stream_search(cx: Context, query: String) {
             }
         }
     }
+}
+
+/// What a playlist's "get all" did, in a line: what started, what was already going and
+/// what the library already had.
+#[must_use]
+pub fn batch_notice(batch: &HuntBatch) -> String {
+    let going = batch.started + batch.already;
+    if going == 0 {
+        return match batch.in_library {
+            0 => "Nothing to get.".to_owned(),
+            1 => "Nothing to get: it's already in your library.".to_owned(),
+            n => format!("Nothing to get: all {n} are already in your library."),
+        };
+    }
+    let mut parts = Vec::new();
+    if batch.started > 0 {
+        let albums = if batch.started == 1 { "1 album".to_owned() } else { format!("{} albums", batch.started) };
+        parts.push(format!("Getting {albums}"));
+    }
+    if batch.already > 0 {
+        parts.push(format!("{} already going", batch.already));
+    }
+    if batch.in_library > 0 {
+        parts.push(format!("{} already in your library", batch.in_library));
+    }
+    format!("{}. Press 2 to watch.", parts.join(", "))
 }

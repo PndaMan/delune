@@ -525,7 +525,7 @@ export type HuntAttempt = {
   started_at: number
 }
 
-export type HuntBatch = { started: number; already: number }
+export type HuntBatch = { started: number; already: number; in_library: number }
 
 export type HuntOption = {
   candidate: Candidate
@@ -559,6 +559,10 @@ export type HuntRequest = {
   tracks: Array<HuntTrack>
   min_quality: MinQuality
   playlist: string | null
+  /**
+   * Get it even though the library already has every track.
+   */
+  again: boolean
 }
 
 export type HuntStatus =
@@ -859,9 +863,13 @@ export type PlaylistAlbum = {
    */
   songs: Array<string>
   /**
-   * The library has it already.
+   * The library has every track already.
    */
   in_library: boolean
+  /**
+   * How many of its tracks the library has, when it has some.
+   */
+  owned_tracks: number
 }
 
 export type PlaylistAlbums = {

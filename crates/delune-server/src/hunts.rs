@@ -907,6 +907,27 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
     Ok((true, hunt))
 }
 
+/// Whether the library already has every track of the album asked for, unless the
+/// request says to get it again. If the library can't be checked, it doesn't; if
+/// no tracklist can be found, having the album at all counts.
+async fn in_library(app: &AppState, request: &HuntRequest) -> bool {
+    if request.again || request.artist.trim().is_empty() || request.album.trim().is_empty() {
+        return false;
+    }
+    let (artist, album) = (request.artist.trim(), request.album.trim());
+    let found = crate::library::lookup(app, Some(artist), album, None).await;
+    if found.state != delune_core::api::LibraryState::InLibrary {
+        return false;
+    }
+    if request.tracks.is_empty()
+        && let Some((id, _, _)) = deezer_album(app, artist, album).await
+        && let Some(tracks) = deezer_tracks(app, id).await
+    {
+        return crate::library::has_whole(&found, &tracks, None);
+    }
+    crate::library::has_whole(&found, &request.tracks, None)
+}
+
 /// Fill in the tracklist from Deezer when the client named the album there.
 async fn with_deezer(app: &AppState, mut request: HuntRequest) -> HuntRequest {
     if request.tracks.is_empty()
@@ -944,7 +965,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hu
         (status = 200, description = "Already going", body = delune_core::api::Hunt),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
-        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going, or already in the library", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -953,6 +974,9 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request
         return denied;
     }
     let request = with_deezer(&app, request).await;
+    if in_library(&app, &request).await {
+        return error(StatusCode::CONFLICT, "in-library", "That album's already in your library.");
+    }
     match create_hunt(&app, &user.username, request) {
         Ok((true, hunt)) => {
             launch(&app, &hunt.id);
@@ -994,17 +1018,21 @@ pub async fn create_many(
             &format!("That's more than {MAX_BATCH} albums. Start them in smaller groups."),
         );
     }
-    let mut result = HuntBatch { started: 0, already: 0 };
+    let mut result = HuntBatch { started: 0, already: 0, in_library: 0 };
     let mut fresh = Vec::new();
     for request in requests {
         let request = with_deezer(&app, request).await;
+        if in_library(&app, &request).await {
+            result.in_library += 1;
+            continue;
+        }
         match create_hunt(&app, &user.username, request) {
             Ok((true, hunt)) => {
                 result.started += 1;
                 fresh.push(hunt.id);
             }
             Ok((false, _)) => result.already += 1,
-            Err(response) if fresh.is_empty() && result.already == 0 => return *response,
+            Err(response) if fresh.is_empty() && result.already == 0 && result.in_library == 0 => return *response,
             Err(_) => break,
         }
     }
@@ -1503,5 +1531,74 @@ mod tests {
             r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#,
         );
         assert_eq!(empty.await.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn albums_the_library_has_whole_are_skipped_and_counted() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use delune_core::api::{LibraryMatch, LibraryState, LibraryTrack};
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let credentials = delune_navidrome::Credentials { username: "x".into(), password: "x".into() };
+        let navidrome = delune_navidrome::Client::new("http://navidrome.invalid", credentials).ok();
+        let app = AppState { navidrome, accounts, ..AppState::default() };
+        let has = |titles: &[&str]| LibraryMatch {
+            state: if titles.is_empty() { LibraryState::NotInLibrary } else { LibraryState::InLibrary },
+            album: None,
+            artist: None,
+            year: None,
+            tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+            quality_label: None,
+        };
+        crate::library::remember(&app, "Burial", "Untrue", has(&["Archangel", "Near Dark"]));
+        crate::library::remember(&app, "Burial", "Kindred", has(&["Kindred"]));
+        crate::library::remember(&app, "Burial", "Rival Dealer", has(&[]));
+        let request = |album: &str, tracks: &[&str], again: bool| {
+            let tracks: Vec<HuntTrack> = (1..)
+                .zip(tracks)
+                .map(|(position, t)| HuntTrack { disc: 1, position, title: (*t).into(), duration_secs: None })
+                .collect();
+            serde_json::json!({ "artist": "Burial", "album": album, "tracks": tracks, "again": again })
+        };
+        let router = crate::router(app.clone());
+        let call = |uri: &str, body: serde_json::Value| {
+            let request = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {sams}"))
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap())
+            }
+        };
+
+        let batch = serde_json::json!([
+            request("Untrue", &["Archangel", "Near Dark"], false),
+            request("Kindred", &["Kindred", "Loner", "Ashtray Wasp"], false),
+            request("Rival Dealer", &["Rival Dealer"], false),
+        ]);
+        let (status, body) = call("/api/v1/hunts/batch", batch).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!({ "started": 2, "already": 0, "in_library": 1 }),
+            "part-had albums are got whole"
+        );
+        let albums: Vec<String> = app.hunts.snapshot().into_iter().map(|h| h.album).collect();
+        assert!(!albums.contains(&"Untrue".to_owned()), "{albums:?}");
+
+        let (status, body) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], false)).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")));
+        let (status, _) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], true)).await;
+        assert_eq!(status, StatusCode::CREATED, "unless asked to get it again");
     }
 }

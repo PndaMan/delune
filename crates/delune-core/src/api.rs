@@ -1732,6 +1732,9 @@ pub struct HuntRequest {
     pub min_quality: MinQuality,
     #[serde(default)]
     pub playlist: Option<String>,
+    /// Get it even though the library already has every track.
+    #[serde(default)]
+    pub again: bool,
 }
 
 const fn any_quality() -> MinQuality {
@@ -1747,13 +1750,16 @@ pub struct HuntPick {
     pub candidate_id: String,
 }
 
-/// `POST /api/v1/hunts/batch`: how many hunts started, and how many were already going.
+/// `POST /api/v1/hunts/batch`: how many hunts started, how many were already going, and
+/// how many albums were skipped because the library already has every track.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct HuntBatch {
     pub started: u32,
     pub already: u32,
+    #[serde(default)]
+    pub in_library: u32,
 }
 
 /// `GET /api/v1/playlists/albums?url=…`: a playlist as the albums its songs are on.
@@ -1784,8 +1790,11 @@ pub struct PlaylistAlbum {
     pub track_count: Option<u32>,
     /// The playlist's songs on it.
     pub songs: Vec<String>,
-    /// The library has it already.
+    /// The library has every track already.
     pub in_library: bool,
+    /// How many of its tracks the library has, when it has some.
+    #[serde(default)]
+    pub owned_tracks: u32,
 }
 
 /// An artist someone follows. `GET /api/v1/follows`.

@@ -118,6 +118,13 @@ Navidrome.
 a hunt: `POST /api/v1/hunts`, or `/api/v1/hunts/batch` for a playlist's albums. A
 hunt lives in `delune_server::hunts` and works on whole albums only.
 
+Before a hunt starts, the server asks Navidrome (`library::lookup`) whether the
+album is there. If it has every track (`library::has_whole`), nothing starts:
+`POST /hunts` answers 409 `in-library` unless the request says `again`, and the
+batch counts the album in `in_library`. An album the library only partly has is
+got whole, and review skips or upgrades the tracks already there. If Navidrome
+can't be reached, the hunt goes ahead.
+
 1. **Tracklist**: the client's (a pasted album link's), Deezer's when the album is
    found there, or failing both the tracklist most copies on Soulseek share
    (`delune_library::album_check::consensus`).
