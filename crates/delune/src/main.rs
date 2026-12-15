@@ -48,6 +48,13 @@ enum Command {
     },
     /// Open the terminal client (the default). `delune-tui` is the same program.
     Tui(delune_tui::cli::Args),
+    /// Exit 0 when the server on this machine answers, 1 when it doesn't. For
+    /// container health checks and service monitors.
+    Healthcheck {
+        /// The address the server listens on.
+        #[arg(long, env = "DELUNE_BIND", default_value = "0.0.0.0:7474")]
+        bind: SocketAddr,
+    },
 }
 
 // Field names become the `--slsk-*` flags, so the shared prefix is the point.
@@ -116,6 +123,7 @@ async fn main() -> Result<()> {
     match command {
         Command::Serve { bind, data_dir, mut soulseek, mut library, mut navidrome } => {
             init_logging();
+            preflight(&data_dir)?;
             // Flags and environment variables win; the config file fills in the rest.
             let locked = delune_server::setup::Locked {
                 library: library.library_dir.is_some(),
@@ -159,12 +167,85 @@ async fn main() -> Result<()> {
                 navidrome,
                 locked,
             };
-            delune_server::serve(bind, config).await?;
+            if let Some(dir) = &config.library.library_dir {
+                check_library_dir(dir)?;
+            }
+            delune_server::serve(bind, config)
+                .await
+                .map_err(|e| anyhow::anyhow!("couldn't start the server on {bind}: {e}. Is another delune (or something else) using that port? Change it with DELUNE_BIND."))?;
         }
         Command::Setup { data_dir } => setup::run(data_dir)?,
         Command::Tui(args) => delune_tui::cli::run(args).await?,
+        Command::Healthcheck { bind } => std::process::exit(i32::from(!healthy(bind))),
     }
     Ok(())
+}
+
+/// The data folder must exist and be writable before anything else starts, so a
+/// wrong volume or ownership shows up as one clear line instead of a database error.
+fn preflight(data_dir: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(data_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "can't create the data folder {}: {e}. Point DELUNE_DATA_DIR somewhere delune's user can write.",
+            data_dir.display()
+        )
+    })?;
+    writable(data_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "can't write to the data folder {}: {e}. In Docker, the volume must belong to uid 65532 \
+             (chown -R 65532:65532 on the host folder); elsewhere, to the user delune runs as.",
+            data_dir.display()
+        )
+    })
+}
+
+/// The music folder is where imports land: missing or read-only means every import
+/// would fail later, so say so now.
+fn check_library_dir(dir: &std::path::Path) -> Result<()> {
+    if !dir.is_dir() {
+        anyhow::bail!(
+            "the music folder {} doesn't exist. Set DELUNE_LIBRARY_DIR (or library_dir in the config) to the \
+             folder Navidrome scans; in Docker, check the volume mounted at /music.",
+            dir.display()
+        );
+    }
+    writable(dir).map_err(|e| {
+        anyhow::anyhow!(
+            "can't write to the music folder {}: {e}. Imports move files there, so delune's user needs write \
+             access (in Docker: uid 65532, or run the container with --user matching the folder's owner).",
+            dir.display()
+        )
+    })
+}
+
+fn writable(dir: &std::path::Path) -> std::io::Result<()> {
+    let probe = dir.join(format!(".delune-write-check-{}", std::process::id()));
+    std::fs::write(&probe, b"")?;
+    std::fs::remove_file(&probe)
+}
+
+/// Ask the local server for `/api/v1/health` over plain TCP: no TLS or HTTP client
+/// needed, which keeps this usable from a distroless image.
+fn healthy(bind: SocketAddr) -> bool {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    let target = match bind.ip() {
+        ip if ip.is_unspecified() && ip.is_ipv4() => SocketAddr::from(([127, 0, 0, 1], bind.port())),
+        ip if ip.is_unspecified() => SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, bind.port())),
+        _ => bind,
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(3)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let request = format!("GET /api/v1/health HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut response = Vec::new();
+    let _ = stream.take(64 * 1024).read_to_end(&mut response);
+    let response = String::from_utf8_lossy(&response);
+    response.starts_with("HTTP/1.1 200") && response.contains("\"status\":\"ok\"")
 }
 
 fn init_logging() {
@@ -181,6 +262,36 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn healthcheck_fails_when_nothing_listens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        assert!(!healthy(addr));
+    }
+
+    #[test]
+    fn healthcheck_passes_against_a_healthy_answer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buffer = [0; 1024];
+            let _ = socket.read(&mut buffer).unwrap();
+            let body = r#"{"name":"delune","version":"0","status":"ok"}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len()).unwrap();
+        });
+        assert!(healthy(addr));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_missing_music_folder_is_explained() {
+        let error = check_library_dir(std::path::Path::new("/definitely/not/here")).unwrap_err().to_string();
+        assert!(error.contains("DELUNE_LIBRARY_DIR"), "{error}");
     }
 
     #[test]

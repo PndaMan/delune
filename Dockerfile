@@ -30,5 +30,7 @@ EXPOSE 7474
 EXPOSE 2234
 VOLUME ["/data"]
 ENV DELUNE_DATA_DIR=/data
+# `delune healthcheck` asks the server itself, so this works without a shell or curl.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD ["delune", "healthcheck"]
 ENTRYPOINT ["delune"]
 CMD ["serve"]

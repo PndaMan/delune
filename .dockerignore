@@ -5,3 +5,7 @@ web/dist
 docs/research
 .local
 .env
+data
+navidrome-data
+backups
+ios
