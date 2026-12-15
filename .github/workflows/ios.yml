@@ -247,6 +247,9 @@ jobs:
           xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           xcrun simctl install "$SIM" "$APP"
+          # The first launch after install is slow (font registration, caches), so throw one away.
+          xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
+          sleep 10
           for screen in $SCREENS; do
             xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
             # Demo data arrives in about a second; the search stream finishes in about three.

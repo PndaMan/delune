@@ -122,6 +122,10 @@ enum Typography {
                 .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large),
             ]
         }
+        // Tab badges in the brand colour, not system red.
+        // Only the item appearance: replacing the bar appearance would drop the Liquid Glass bar.
+        UITabBarItem.appearance().badgeColor = UIColor(Color.brand)
+        UITabBarItem.appearance().setBadgeTextAttributes([.foregroundColor: UIColor(Color.onBrand)], for: .normal)
     }
 }
 
