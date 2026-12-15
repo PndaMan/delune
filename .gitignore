@@ -14,3 +14,7 @@ node_modules/
 /navidrome-data/
 /backups/
 /deploy/update.log
+backup.env
+backup.env.new
+delune-report-*.txt
+restore/

@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
   packages: write
+  # Keyless signing: GitHub vouches that these files and images came from this
+  # workflow, at this tag. Nobody holds a signing key that could leak.
+  id-token: write
+  attestations: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -66,6 +70,10 @@ jobs:
           cp "$out/delune" "$out/delune-tui" README.md LICENSE "$name/"
           tar czf "$name.tar.gz" "$name"
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+      # Check with: gh attestation verify delune-….tar.gz --repo PndaMan/delune
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: delune-*.tar.gz
       - uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -94,6 +102,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -102,3 +111,20 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # A list of everything inside, and how it was built, travel with the image.
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@v4
+      # deploy/update.sh checks this signature before running a new image, when cosign
+      # is installed: cosign verify ghcr.io/pndaman/delune:latest \
+      #   --certificate-identity-regexp '^https://github.com/PndaMan/delune/.github/workflows/release.yml@refs/tags/v' \
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign the image
+        env:
+          IMAGES: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          # Every tag points at the same digest, so one signature per repository.
+          for repo in $(printf '%s\n' $IMAGES | sed 's/:[^:/]*$//' | sort -u); do
+            cosign sign --yes "$repo@$DIGEST"
+          done

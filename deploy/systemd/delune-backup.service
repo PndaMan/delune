@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up delune (Docker Compose)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/deploy/backup.sh --quiet

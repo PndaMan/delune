@@ -2,7 +2,8 @@ name: Docker setup
 
 # Runs deploy/setup.sh from a clean checkout the way a new user would, then checks
 # that delune survives a Docker restart with its data, that updating is a no-op when
-# nothing changed, and that a broken update rolls itself back.
+# nothing changed, that a broken update rolls itself back, that backups (local and
+# offsite) work, and that doctor passes on a healthy install and keeps secrets out.
 on:
   pull_request:
     paths:
@@ -10,7 +11,8 @@ on:
       - compose.yaml
       - Dockerfile
       - .dockerignore
-      - crates/delune/src/main.rs
+      - crates/delune/src/**
+      - crates/delune-server/src/store.rs
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -37,8 +39,11 @@ jobs:
         run: |
           export MUSIC_DIR="$RUNNER_TEMP/music"
           mkdir -p "$MUSIC_DIR"
-          ./deploy/setup.sh
+          OFFSITE=1 RESTIC_REPOSITORY="$RUNNER_TEMP/offsite" RESTIC_PASSWORD=ci-only-password ./deploy/setup.sh
           test "$(stat -c %a .env)" = 600
+          test "$(stat -c %a backup.env)" = 600
+          # delune's container never sees the backup password.
+          ! docker compose exec -T delune env | grep -q RESTIC
 
       - name: Sign in with the Navidrome admin it created
         run: |
@@ -71,6 +76,23 @@ jobs:
           before=$(sha256sum .env)
           MUSIC_DIR="$RUNNER_TEMP/music" ./deploy/setup.sh
           test "$before" = "$(sha256sum .env)"
+
+      - name: Doctor passes and keeps secrets out of its report
+        run: |
+          ./deploy/doctor.sh | tee doctor.out
+          grep -q 'All good' doctor.out
+          report=$(ls delune-report-*.txt)
+          test "$(stat -c %a "$report")" = 600
+          password=$(sed -n "s/^NAVIDROME_ADMIN_PASSWORD='\(.*\)'$/\1/p" .env)
+          ! grep -qF "$password" "$report"
+
+      - name: Nightly backup, here and offsite
+        run: |
+          ./deploy/backup.sh
+          ls backups/delune-nightly-*.tar.gz
+          tar -tzf backups/delune-nightly-*.tar.gz | grep -q delune.db
+          count=$(docker compose --profile offsite run --rm --no-deps --entrypoint restic offsite --no-cache snapshots --json | jq length)
+          test "$count" -ge 2
 
       - name: Updating with nothing new is a no-op
         run: DELUNE_UPDATE_SKIP_FETCH=1 ./deploy/update.sh | tee update.out && grep -q 'up to date' update.out

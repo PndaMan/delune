@@ -13,7 +13,13 @@
 #   NAVIDROME                 "bundled" (run one here), "none", or Navidrome's address
 #   DELUNE_NAVIDROME_USERNAME / DELUNE_NAVIDROME_PASSWORD   for your own Navidrome
 #   DELUNE_SLSK_USERNAME / DELUNE_SLSK_PASSWORD             optional
-#   AUTO_UPDATE               1 to install the weekly update timer
+#   AUTO_UPDATE               1 to install the weekly update and nightly backup timers
+#   TAILSCALE                 1 to serve delune on this machine's Tailscale address
+#   OFFSITE                   1 for offsite backups, with RESTIC_REPOSITORY, RESTIC_PASSWORD
+#                             (and AWS_* or B2_* for those repositories)
+#   DELUNE_APNS_KEY_FILE      iPhone notifications: path to an AuthKey_<ID>.p8 file, with
+#                             DELUNE_APNS_KEY_ID and DELUNE_APNS_TEAM_ID; or DELUNE_PUSH_RELAY
+#                             (and DELUNE_PUSH_RELAY_INVITE) for a push relay
 #   DELUNE_BUILD              "source" to build the image here instead of pulling it
 
 set -eu
@@ -294,6 +300,176 @@ else
   note "No Soulseek account yet: add one in the web UI (Settings) or by running this again."
 fi
 
+# ------------------------------------------------------------ iPhone push ---
+
+# The app's notifications need Apple's push service: either the APNs key of the
+# Apple developer account the app was built with, or a relay someone runs with one.
+APNS_KEY_ID="${DELUNE_APNS_KEY_ID:-$(env_get DELUNE_APNS_KEY_ID)}"
+APNS_TEAM_ID="${DELUNE_APNS_TEAM_ID:-$(env_get DELUNE_APNS_TEAM_ID)}"
+APNS_KEY_FILE="$(env_get DELUNE_APNS_KEY_FILE)"
+APNS_KEY_SOURCE=""
+PUSH_RELAY="${DELUNE_PUSH_RELAY:-$(env_get DELUNE_PUSH_RELAY)}"
+PUSH_RELAY_INVITE="${DELUNE_PUSH_RELAY_INVITE:-$(env_get DELUNE_PUSH_RELAY_INVITE)}"
+# Non-interactive: a key file path given on the way in is copied like an answer.
+if [ -n "${DELUNE_APNS_KEY_FILE:-}" ] && [ -f "$DELUNE_APNS_KEY_FILE" ]; then
+  APNS_KEY_SOURCE="$DELUNE_APNS_KEY_FILE"
+fi
+PUSH=none
+if [ -n "$APNS_KEY_FILE" ] || [ -n "$APNS_KEY_SOURCE" ]; then PUSH=key; elif [ -n "$PUSH_RELAY" ]; then PUSH=relay; fi
+
+if interactive; then
+  if [ "$PUSH" = none ]; then default=n; else default=y; fi
+  if confirm "Send iPhone notifications? (needs the app's APNs key, or a push relay)" "$default"; then
+    if [ "$PUSH" = none ]; then PUSH=key; fi
+    ask PUSH "An APNs key file, or a push relay? (key/relay)" "$PUSH"
+    case "$PUSH" in
+      relay)
+        ask PUSH_RELAY "Push relay address (https://…)?" "$PUSH_RELAY"
+        case "$PUSH_RELAY" in https://?*) ;; *) die "The relay address must start with https://" ;; esac
+        if [ -n "$PUSH_RELAY_INVITE" ]; then
+          ask_secret PUSH_RELAY_INVITE "Relay invite code? (Enter keeps the saved one)"
+        else
+          ask_secret PUSH_RELAY_INVITE "Relay invite code? (Enter if it doesn't need one)"
+        fi
+        APNS_KEY_FILE="" APNS_KEY_ID="" APNS_TEAM_ID=""
+        ;;
+      *)
+        PUSH=key
+        prompt="Path to the AuthKey_XXXXXXXXXX.p8 file?"
+        [ -z "$APNS_KEY_FILE" ] || prompt="Path to the AuthKey_XXXXXXXXXX.p8 file? (Enter keeps the saved one)"
+        ask APNS_KEY_SOURCE "$prompt" ""
+        case "$APNS_KEY_SOURCE" in "~"*) APNS_KEY_SOURCE="$HOME${APNS_KEY_SOURCE#\~}" ;; esac
+        if [ -n "$APNS_KEY_SOURCE" ]; then
+          [ -f "$APNS_KEY_SOURCE" ] || die "There's no file at $APNS_KEY_SOURCE."
+          grep -q 'BEGIN PRIVATE KEY' "$APNS_KEY_SOURCE" || die "$APNS_KEY_SOURCE isn't an APNs key (.p8) file."
+          # Apple names the file after the key: AuthKey_<KEY ID>.p8.
+          guess=$(basename "$APNS_KEY_SOURCE" | sed -n 's/^AuthKey_\([A-Za-z0-9]*\)\.p8$/\1/p')
+          [ -z "$guess" ] || APNS_KEY_ID="$guess"
+        elif [ -z "$APNS_KEY_FILE" ]; then
+          die "An APNs key file is needed for iPhone notifications."
+        fi
+        ask APNS_KEY_ID "Key ID?" "$APNS_KEY_ID"
+        ask APNS_TEAM_ID "Team ID?" "$APNS_TEAM_ID"
+        PUSH_RELAY="" PUSH_RELAY_INVITE=""
+        ;;
+    esac
+  else
+    PUSH=none
+  fi
+fi
+case "$PUSH" in
+  key)
+    for value in "$APNS_KEY_ID" "$APNS_TEAM_ID"; do
+      printf '%s' "$value" | grep -Eq '^[A-Za-z0-9]{10}$' ||
+        die "APNs key and team IDs are 10 letters and digits (got \"$value\")."
+    done
+    APNS_KEY_FILE=/data/secrets/apns.p8
+    step "iPhone notifications: sent with key $APNS_KEY_ID"
+    ;;
+  relay) step "iPhone notifications: through $PUSH_RELAY" ;;
+  *) APNS_KEY_FILE="" APNS_KEY_ID="" APNS_TEAM_ID="" PUSH_RELAY="" PUSH_RELAY_INVITE="" ;;
+esac
+
+# --------------------------------------------------------------- tailscale ---
+
+# With Tailscale, delune gets an HTTPS address that works from anywhere you're
+# signed in to your tailnet (not the open internet), and phones pair with it.
+PUBLIC_URL="${DELUNE_PUBLIC_URL:-$(env_get DELUNE_PUBLIC_URL)}"
+TAILSCALE="${TAILSCALE:-}"
+TS_NAME=""
+if has tailscale && tailscale status >/dev/null 2>&1; then
+  TS_NAME=$(tailscale status --json 2>/dev/null | sed -n '/"Self"/,$s/.*"DNSName": *"\([^"]*\)".*/\1/p' | head -n 1)
+  TS_NAME="${TS_NAME%.}"
+fi
+if [ -n "$TS_NAME" ] && [ -z "$TAILSCALE" ] && interactive; then
+  if [ -z "$PUBLIC_URL" ] || [ "$PUBLIC_URL" = "https://$TS_NAME" ]; then default=y; else default=n; fi
+  confirm "Reach delune from anywhere with Tailscale, at https://$TS_NAME?" "$default" && TAILSCALE=1
+fi
+if [ "$TAILSCALE" = 1 ]; then
+  [ -n "$TS_NAME" ] || die "Tailscale isn't running here (tailscale status), so delune can't be served on it."
+  port="${DELUNE_PORT:-7474}"
+  # Serving needs operator rights; ask sudo only if this user doesn't have them.
+  # A tailnet without HTTPS certificates gets a link to turn them on.
+  if tailscale serve --bg "$port" >/dev/null 2>&1 ||
+    { has sudo && sudo tailscale serve --bg "$port"; }; then
+    PUBLIC_URL="https://$TS_NAME"
+    step "Tailscale: $PUBLIC_URL"
+  else
+    warn "Tailscale didn't serve delune (turn on HTTPS for your tailnet in its admin console, then run this again)."
+  fi
+fi
+
+# ----------------------------------------------------------------- offsite ---
+
+# Restic keeps encrypted, deduplicated copies anywhere it can write: S3, Backblaze B2,
+# a rest-server, a USB disk. Its settings go in backup.env, which delune never sees.
+BACKUP_ENV="$ROOT/backup.env"
+benv_get() {
+  [ -f "$BACKUP_ENV" ] || return 0
+  sed -n "s/^$1=//p" "$BACKUP_ENV" | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"
+}
+RESTIC_REPO="${RESTIC_REPOSITORY:-$(benv_get RESTIC_REPOSITORY)}"
+RESTIC_PASS="${RESTIC_PASSWORD:-$(benv_get RESTIC_PASSWORD)}"
+AWS_ID="${AWS_ACCESS_KEY_ID:-$(benv_get AWS_ACCESS_KEY_ID)}"
+AWS_SECRET="${AWS_SECRET_ACCESS_KEY:-$(benv_get AWS_SECRET_ACCESS_KEY)}"
+B2_ID="${B2_ACCOUNT_ID:-$(benv_get B2_ACCOUNT_ID)}"
+B2_KEY="${B2_ACCOUNT_KEY:-$(benv_get B2_ACCOUNT_KEY)}"
+BACKUP_REPO_DIR="$(env_get BACKUP_REPO_DIR)"
+[ "$RESTIC_REPO" != /repo ] || RESTIC_REPO="$BACKUP_REPO_DIR"
+OFFSITE="${OFFSITE:-}"
+NEW_RESTIC_PASS=""
+if [ -z "$OFFSITE" ] && interactive; then
+  if [ -n "$RESTIC_REPO" ]; then default=y; else default=n; fi
+  confirm "Back up offsite too? (S3, Backblaze B2, a USB disk: anything restic can write to)" "$default" && OFFSITE=1
+elif [ -z "$OFFSITE" ] && [ -n "$RESTIC_REPO" ]; then
+  OFFSITE=1
+fi
+if [ "$OFFSITE" = 1 ]; then
+  ask RESTIC_REPO "Where to? (s3:host/bucket, b2:bucket:path, rest:https://…, or a folder)" "$RESTIC_REPO"
+  case "$RESTIC_REPO" in
+    s3:*)
+      ask AWS_ID "Access key ID?" "$AWS_ID"
+      [ -z "$AWS_SECRET" ] || ! interactive || ask_secret AWS_SECRET "Secret access key? (Enter keeps the saved one)"
+      [ -n "$AWS_SECRET" ] || ask_secret AWS_SECRET "Secret access key?"
+      ;;
+    b2:*)
+      ask B2_ID "Backblaze key ID?" "$B2_ID"
+      [ -z "$B2_KEY" ] || ! interactive || ask_secret B2_KEY "Application key? (Enter keeps the saved one)"
+      [ -n "$B2_KEY" ] || ask_secret B2_KEY "Application key?"
+      ;;
+    rest:*) ;;
+    "~"* | /*)
+      case "$RESTIC_REPO" in "~"*) RESTIC_REPO="$HOME${RESTIC_REPO#\~}" ;; esac
+      mkdir -p "$RESTIC_REPO" || die "Couldn't create $RESTIC_REPO."
+      BACKUP_REPO_DIR="$RESTIC_REPO"
+      ;;
+    "") die "Offsite backups need a repository." ;;
+    *) die "delune's backups can use s3:, b2:, rest: or a folder (not $RESTIC_REPO)." ;;
+  esac
+  if [ -z "$RESTIC_PASS" ]; then
+    RESTIC_PASS=$(random_secret)$(random_secret)
+    NEW_RESTIC_PASS=1
+  fi
+  old_umask=$(umask)
+  umask 077
+  {
+    echo "# Offsite backups (deploy/backup.sh). Only the backup container reads this."
+    case "$RESTIC_REPO" in /*) echo "RESTIC_REPOSITORY=/repo" ;; *) echo "RESTIC_REPOSITORY=$RESTIC_REPO" ;; esac
+    echo "RESTIC_PASSWORD=$RESTIC_PASS"
+    case "$RESTIC_REPO" in
+      s3:*) echo "AWS_ACCESS_KEY_ID=$AWS_ID" && echo "AWS_SECRET_ACCESS_KEY=$AWS_SECRET" ;;
+      b2:*) echo "B2_ACCOUNT_ID=$B2_ID" && echo "B2_ACCOUNT_KEY=$B2_KEY" ;;
+    esac
+  } >"$BACKUP_ENV.new"
+  mv -f "$BACKUP_ENV.new" "$BACKUP_ENV"
+  umask "$old_umask"
+  step "Offsite backups: $RESTIC_REPO"
+elif [ -f "$BACKUP_ENV" ] && interactive; then
+  rm -f "$BACKUP_ENV"
+  BACKUP_REPO_DIR=""
+  note "Offsite backups are off (the copies already there are untouched)."
+fi
+
 # ------------------------------------------------------------------- .env ----
 
 BUILD="${DELUNE_BUILD:-$(env_get DELUNE_BUILD)}"
@@ -320,6 +496,17 @@ umask 077
     echo "DELUNE_SLSK_USERNAME=$(quote "$SLSK_USER")"
     echo "DELUNE_SLSK_PASSWORD=$(quote "$SLSK_PASS")"
   fi
+  [ -z "$PUBLIC_URL" ] || echo "DELUNE_PUBLIC_URL=$(quote "$PUBLIC_URL")"
+  if [ "$PUSH" = key ]; then
+    echo "DELUNE_APNS_KEY_FILE=$APNS_KEY_FILE"
+    echo "DELUNE_APNS_KEY_ID=$APNS_KEY_ID"
+    echo "DELUNE_APNS_TEAM_ID=$APNS_TEAM_ID"
+  fi
+  if [ "$PUSH" = relay ]; then
+    echo "DELUNE_PUSH_RELAY=$(quote "$PUSH_RELAY")"
+    [ -z "$PUSH_RELAY_INVITE" ] || echo "DELUNE_PUSH_RELAY_INVITE=$(quote "$PUSH_RELAY_INVITE")"
+  fi
+  [ -z "$BACKUP_REPO_DIR" ] || echo "BACKUP_REPO_DIR=$(quote "$BACKUP_REPO_DIR")"
   [ -z "$DELUNE_PORT" ] || echo "DELUNE_PORT=$DELUNE_PORT"
   [ -z "$IMAGE_TAG" ] || echo "DELUNE_IMAGE_TAG=$IMAGE_TAG"
   [ -z "$BUILD" ] || echo "DELUNE_BUILD=$BUILD"
@@ -341,6 +528,18 @@ for dir in "$ROOT/data" "$ROOT/navidrome-data"; do
     fi
   fi
 done
+
+# The APNs key lives in the data folder, readable only by delune's user.
+if [ -n "$APNS_KEY_SOURCE" ]; then
+  as_owner=""
+  [ "$(id -u)" = "$PUID" ] || as_owner=sudo
+  if ! { $as_owner mkdir -p "$ROOT/data/secrets" &&
+    $as_owner install -m 600 -o "$PUID" -g "$PGID" "$APNS_KEY_SOURCE" "$ROOT/data/secrets/apns.p8" &&
+    $as_owner chmod 700 "$ROOT/data/secrets" &&
+    $as_owner chown "$PUID:$PGID" "$ROOT/data/secrets"; }; then
+    die "Couldn't copy the APNs key into data/secrets."
+  fi
+fi
 
 docker compose config --quiet || die "The Compose file didn't accept these settings (see above)."
 
@@ -382,49 +581,69 @@ if [ "$health" != healthy ]; then
   die "delune didn't become healthy ($health). The lines above say why; fix it and run this again."
 fi
 step "delune is running and healthy"
+case "$PUSH" in
+  key | relay)
+    if docker compose logs delune 2>&1 | grep -q 'iPhone push notifications are off'; then
+      warn "iPhone notifications didn't start:"
+      docker compose logs delune 2>&1 | grep 'iPhone push notifications are off' | tail -n 1 | sed 's/^/    /' >&2
+    fi
+    ;;
+esac
 # What update.sh goes back to if an update doesn't come up healthy.
 docker tag "ghcr.io/pndaman/delune:${IMAGE_TAG:-latest}" delune-local:known-good
 
+if [ "$OFFSITE" = 1 ]; then
+  mkdir -p "$ROOT/data/.snapshot"
+  restic_run() { docker compose --profile offsite run --rm --no-deps --entrypoint restic offsite --no-cache "$@"; }
+  if ! restic_run cat config >/dev/null 2>&1; then
+    restic_run init >/dev/null || die "Couldn't create the offsite repository at $RESTIC_REPO (see above)."
+  fi
+  "$ROOT/deploy/backup.sh" --quiet || die "The first offsite backup failed (see above)."
+  step "First offsite backup done"
+fi
+
 # --------------------------------------------------------------- updates ----
 
+# install_timer NAME CRON-LINE: a systemd timer when we can write system units, a
+# cron entry otherwise.
 install_timer() {
-  # A weekly systemd timer when we can write system units, a cron entry otherwise.
-  script="$ROOT/deploy/update.sh"
+  name=$1
+  cron_line=$2
   if has systemctl && [ -d /run/systemd/system ]; then
-    unit_dir=/etc/systemd/system
     sudo_cmd=""
     [ "$(id -u)" = 0 ] || sudo_cmd=sudo
-    if [ -n "$sudo_cmd" ] && ! has sudo; then
-      :
-    else
+    if [ -z "$sudo_cmd" ] || has sudo; then
       tmp=$(mktemp -d)
-      sed -e "s#@ROOT@#$ROOT#g" -e "s#@USER@#$(id -un)#g" "$ROOT/deploy/systemd/delune-update.service" >"$tmp/delune-update.service"
-      cp "$ROOT/deploy/systemd/delune-update.timer" "$tmp/delune-update.timer"
-      if $sudo_cmd cp "$tmp/delune-update.service" "$tmp/delune-update.timer" "$unit_dir/" &&
+      sed -e "s#@ROOT@#$ROOT#g" -e "s#@USER@#$(id -un)#g" "$ROOT/deploy/systemd/$name.service" >"$tmp/$name.service"
+      cp "$ROOT/deploy/systemd/$name.timer" "$tmp/$name.timer"
+      if $sudo_cmd cp "$tmp/$name.service" "$tmp/$name.timer" /etc/systemd/system/ &&
         $sudo_cmd systemctl daemon-reload &&
-        $sudo_cmd systemctl enable --now delune-update.timer >/dev/null 2>&1; then
+        $sudo_cmd systemctl enable --now "$name.timer" >/dev/null 2>&1; then
         rm -rf "$tmp"
-        step "Updates: every Monday night, with a backup first and an automatic rollback"
-        note "Check on it: systemctl list-timers delune-update.timer"
         return 0
       fi
       rm -rf "$tmp"
     fi
   fi
   if has crontab; then
-    line="17 4 * * 1 $script --quiet >>$ROOT/deploy/update.log 2>&1"
-    { crontab -l 2>/dev/null | grep -v 'deploy/update.sh' || true; echo "$line"; } | crontab - &&
-      step "Updates: every Monday at 04:17 (cron), with a backup first and an automatic rollback" &&
-      return 0
+    { crontab -l 2>/dev/null | grep -v "deploy/${name#delune-}.sh" || true; echo "$cron_line"; } | crontab - && return 0
   fi
-  warn "Couldn't install an update timer here. Run ./deploy/update.sh now and then."
+  return 1
 }
 
 AUTO_UPDATE="${AUTO_UPDATE:-}"
 if [ -z "$AUTO_UPDATE" ] && interactive; then
-  confirm "Keep delune up to date by itself? (weekly, backed up, rolls back if anything breaks)" y && AUTO_UPDATE=1
+  confirm "Keep delune updated and backed up by itself? (backups nightly, updates weekly, rolls back if anything breaks)" y && AUTO_UPDATE=1
 fi
-[ "$AUTO_UPDATE" != 1 ] || install_timer
+if [ "$AUTO_UPDATE" = 1 ]; then
+  mkdir -p "$ROOT/backups"
+  if install_timer delune-update "17 4 * * 1 $ROOT/deploy/update.sh --quiet >>$ROOT/deploy/update.log 2>&1" &&
+    install_timer delune-backup "43 2 * * * $ROOT/deploy/backup.sh --quiet >>$ROOT/backups/backup.log 2>&1"; then
+    step "Backups every night, updates every Monday night (backed up first, rolled back if unhealthy)"
+  else
+    warn "Couldn't install the timers here. Run ./deploy/update.sh and ./deploy/backup.sh now and then."
+  fi
+fi
 
 # ------------------------------------------------------------------ done ----
 
@@ -436,7 +655,11 @@ fi
 [ -n "$address" ] || address=localhost
 
 say ""
-say "  ${BOLD}Done.${RESET} Open ${ACCENT}http://$address:$port${RESET}"
+if [ -n "$PUBLIC_URL" ]; then
+  say "  ${BOLD}Done.${RESET} Open ${ACCENT}$PUBLIC_URL${RESET} (or ${ACCENT}http://$address:$port${RESET} at home)"
+else
+  say "  ${BOLD}Done.${RESET} Open ${ACCENT}http://$address:$port${RESET}"
+fi
 if [ "$NAVIDROME" = bundled ]; then
   say ""
   say "  Navidrome is at ${ACCENT}http://$address:${NAVIDROME_PORT:-4533}${RESET}"
@@ -448,5 +671,10 @@ fi
 say ""
 note "On your iPhone: install the delune app, then in the web UI open your"
 note "profile picture → Pair a phone, and scan the code."
-note "Away from home: $DOCS/connect/remote.html"
+[ -n "$PUBLIC_URL" ] || note "Away from home: $DOCS/connect/remote.html"
+if [ -n "$NEW_RESTIC_PASS" ] && interactive; then
+  say ""
+  say "  Offsite backups are locked with ${BOLD}$RESTIC_PASS${RESET}"
+  note "Save it in your password manager: if this machine dies, it's the only way to read them."
+fi
 say ""

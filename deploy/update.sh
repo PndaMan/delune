@@ -6,6 +6,9 @@
 #   3. start the new version and wait for its health check
 #   4. if it isn't healthy within 5 minutes, put the old version and the old data back
 #
+# With cosign installed, a downloaded image only runs if its signature shows it was
+# built by delune's release workflow (https://docs.sigstore.dev/cosign/system_config/installation/).
+#
 # ./deploy/setup.sh can run this weekly by itself. Safe to run by hand any time;
 # two runs never overlap.
 #
@@ -25,7 +28,7 @@ for arg in "$@"; do
   case "$arg" in
     --quiet) QUIET=1 ;;
     --force) FORCE=1 ;;
-    -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -125,6 +128,23 @@ else
 fi
 after=$(image_id "$IMAGE")
 
+# A new download must be delune's own release before it runs. Checked by digest, so
+# it's the image that was pulled, not whatever the tag points at by now.
+SIGNER='^https://github.com/PndaMan/delune/.github/workflows/release.yml@refs/tags/v'
+if [ -z "$BUILD" ] && [ -z "${DELUNE_UPDATE_SKIP_FETCH:-}" ] && [ "$before" != "$after" ]; then
+  if command -v cosign >/dev/null 2>&1; then
+    digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep -i '^ghcr.io/pndaman/delune@' | head -n 1)
+    if [ -z "$digest" ] || ! cosign verify --certificate-identity-regexp "$SIGNER" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com "$digest" >/dev/null 2>&1; then
+      [ -z "$before" ] || docker tag "$before" "$IMAGE"
+      die "The downloaded image isn't signed by delune's release workflow, so it wasn't used. Nothing changed."
+    fi
+    info "Signature checked: built by delune's release workflow."
+  else
+    info "cosign isn't installed, so the image's signature wasn't checked."
+  fi
+fi
+
 if [ "$before" = "$after" ] && [ -z "$FORCE" ]; then
   # Navidrome may still have a new image: recreating only touches what changed.
   docker compose up -d --remove-orphans >/dev/null 2>&1 || true
@@ -140,8 +160,9 @@ backup="$BACKUPS/delune-data-$stamp.tar.gz"
 log "Updating delune; backing up its data first."
 STOPPED=1
 docker compose stop delune >/dev/null 2>&1 || true
-# staging/ only holds downloads waiting for review, and can be large.
-if ! tar -czf "$backup" -C "$DATA_DIR" --exclude=./staging .; then
+# staging/ only holds downloads waiting for review, and can be large; .snapshot is
+# the nightly backup's working copy.
+if ! tar -czf "$backup" -C "$DATA_DIR" --exclude=./staging --exclude=./.snapshot .; then
   rm -f "$backup"
   die "Couldn't back up $DATA_DIR, so delune wasn't updated."
 fi
@@ -159,6 +180,8 @@ if wait_healthy; then
   version=$(docker compose exec -T delune delune --version 2>/dev/null | awk '{print $2}' || true)
   log "Updated delune${version:+ to $version}. Backup: $backup"
   docker image prune -f >/dev/null 2>&1 || true
+  # The same moment, offsite too (when set up). A failure there doesn't undo the update.
+  "$ROOT/deploy/backup.sh" --offsite-only --quiet || log "The offsite copy failed; the nightly backup tries again."
   exit 0
 fi
 
@@ -172,7 +195,7 @@ STOPPED=1
 docker compose stop delune >/dev/null 2>&1 || true
 # Put the data back as it was (the new version may have changed the database),
 # leaving downloads waiting for review where they are.
-find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name staging -exec rm -rf {} +
+find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name staging ! -name .snapshot -exec rm -rf {} +
 tar -xzf "$backup" -C "$DATA_DIR" || die "Couldn't restore $backup into $DATA_DIR. Restore it by hand."
 docker tag "$KNOWN_GOOD" "$IMAGE"
 [ -z "$revision" ] || git reset --quiet --hard "$revision"

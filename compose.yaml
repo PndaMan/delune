@@ -78,6 +78,34 @@ services:
       - ${MUSIC_DIR:?Set MUSIC_DIR in .env}:/music
     logging: *logging
 
+  # Offsite backups with restic, for people who chose them in ./deploy/setup.sh:
+  # deploy/backup.sh runs this every night and after each update. Its repository and
+  # password live in backup.env, which only this service reads (delune never sees them).
+  offsite:
+    profiles: [offsite]
+    image: restic/restic:0.20.0
+    user: "${PUID:-65532}:${PGID:-65532}"
+    hostname: delune
+    env_file:
+      - path: backup.env
+        required: false
+    environment:
+      HOME: /tmp
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        restic backup --no-cache --quiet --host delune --tag delune /backup &&
+        restic forget --no-cache --quiet --host delune --tag delune
+        --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+    volumes:
+      # The consistent copy deploy/backup.sh just made, plus your answers in .env,
+      # so a new machine can be set up from the backup alone.
+      - ${DATA_DIR:-./data}/.snapshot:/backup/data:ro
+      - ./.env:/backup/settings.env:ro
+      # Only used when the repository is a folder (a USB disk, a NAS mount).
+      - ${BACKUP_REPO_DIR:-./backups}:/repo
+    logging: *logging
+
   # Through a VPN instead: uncomment gluetun, give delune `network_mode: service:gluetun`,
   # and move delune's `ports` onto gluetun. Soulseek traffic then only leaves through
   # the VPN, and stops if the VPN drops. Forward the Soulseek port with your provider.

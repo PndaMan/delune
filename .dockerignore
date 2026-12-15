@@ -9,3 +9,6 @@ data
 navidrome-data
 backups
 ios
+backup.env
+delune-report-*.txt
+restore
