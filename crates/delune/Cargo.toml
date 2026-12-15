@@ -15,12 +15,12 @@ workspace = true
 [dependencies]
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive", "env"] }
-delune-core = { version = "0.1.0-dev", path = "../delune-core" }
-delune-library = { version = "0.1.0-dev", path = "../delune-library" }
-delune-navidrome = { version = "0.1.0-dev", path = "../delune-navidrome" }
-delune-server = { version = "0.1.0-dev", path = "../delune-server" }
-delune-soulseek = { version = "0.1.0-dev", path = "../delune-soulseek" }
-delune-tui = { version = "0.1.0-dev", path = "../delune-tui" }
+delune-core = { version = "0.1.0", path = "../delune-core" }
+delune-library = { version = "0.1.0", path = "../delune-library" }
+delune-navidrome = { version = "0.1.0", path = "../delune-navidrome" }
+delune-server = { version = "0.1.0", path = "../delune-server" }
+delune-soulseek = { version = "0.1.0", path = "../delune-soulseek" }
+delune-tui = { version = "0.1.0", path = "../delune-tui" }
 tokio = { version = "1.53.1", features = ["full"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

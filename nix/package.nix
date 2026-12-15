@@ -7,7 +7,7 @@
 }:
 
 let
-  version = "0.1.0-dev";
+  version = "0.1.0";
 
   # Web dependencies, fetched once with bun and pinned by hash. When `web/bun.lock`
   # changes, update `outputHash` with the value Nix prints.
@@ -34,7 +34,7 @@ let
     dontFixup = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
-    outputHash = "sha256-ntG7FS8qe3Uq+5EW1eWN56lMqmSh7oTO53OTY08k7GI=";
+    outputHash = "sha256-KfKeMNGMrm721Jn6tGjxk/X7qGyGCwBLON61JD+zmFU=";
   };
 
   web = stdenvNoCC.mkDerivation {
