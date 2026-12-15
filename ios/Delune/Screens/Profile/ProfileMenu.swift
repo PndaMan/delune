@@ -24,6 +24,8 @@ struct ProfileMenu: View {
                 .presentationCompactAdaptation(.popover)
         }
         .sensoryFeedback(.selection, trigger: open) { _, now in now }
+        // Every tab's bar has this button, so the Review badge is brand purple from launch.
+        .background(TabBadgeTint(count: app.downloads.readyForReview.count))
         .task {
             if DemoMode.screen == .profileMenu, page == "Downloads" {
                 try? await Task.sleep(for: .milliseconds(600))
