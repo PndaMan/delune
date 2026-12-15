@@ -114,7 +114,7 @@ jobs:
           # A list of everything inside, and how it was built, travel with the image.
           sbom: true
           provenance: mode=max
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # deploy/update.sh checks this signature before running a new image, when cosign
       # is installed: cosign verify ghcr.io/pndaman/delune:latest \
       #   --certificate-identity-regexp '^https://github.com/PndaMan/delune/.github/workflows/release.yml@refs/tags/v' \
