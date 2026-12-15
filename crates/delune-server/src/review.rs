@@ -521,7 +521,8 @@ pub async fn play(
             response.headers_mut().insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static(mime));
             response
         }
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, "read-failed", &e.to_string()),
+        // Serving a file never fails here: its errors become responses.
+        Err(never) => match never {},
     }
 }
 
