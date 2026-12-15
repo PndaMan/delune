@@ -1466,6 +1466,15 @@ pub enum MinQuality {
 }
 
 impl MinQuality {
+    /// Album hunts get lossless or better, whatever was asked for.
+    #[must_use]
+    pub const fn at_least_lossless(self) -> Self {
+        match self {
+            Self::Any => Self::Lossless,
+            other => other,
+        }
+    }
+
     #[must_use]
     pub fn accepts(self, tier: QualityTier) -> bool {
         match self {
@@ -1709,6 +1718,18 @@ pub struct Hunt {
     pub message: Option<String>,
     /// Unix seconds.
     pub last_searched: Option<u64>,
+    /// Copies turned up, but none lossless. `options` then holds the best lossy
+    /// ones, which are only ever got when someone picks one.
+    #[serde(default)]
+    pub no_flac: bool,
+    /// The album on Deezer, once found, so its tracklist can be asked for again when
+    /// it couldn't be read.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
+    /// `tracks` is only a guess from the copies on offer; Deezer's tracklist replaces
+    /// it once found.
+    #[serde(default)]
+    pub tracks_guessed: bool,
 }
 
 /// `POST /api/v1/hunts`: get the best complete copy of an album.
@@ -1728,17 +1749,14 @@ pub struct HuntRequest {
     /// The tracklist, when the client already has it. Otherwise it's looked up.
     #[serde(default)]
     pub tracks: Vec<HuntTrack>,
-    #[serde(default = "any_quality")]
+    /// Never below lossless for a hunt.
+    #[serde(default)]
     pub min_quality: MinQuality,
     #[serde(default)]
     pub playlist: Option<String>,
     /// Get it even though the library already has every track.
     #[serde(default)]
     pub again: bool,
-}
-
-const fn any_quality() -> MinQuality {
-    MinQuality::Any
 }
 
 /// `POST /api/v1/hunts/{id}/pick`: take one of the options.

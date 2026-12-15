@@ -8,7 +8,6 @@
 //! album's.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use axum::{
     Json,
@@ -25,8 +24,6 @@ use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::artwork::{names_match, normalize};
 
-/// Time between requests to Deezer, which allows about ten a second.
-const PACE: Duration = Duration::from_millis(120);
 /// Songs looked up one by one, at most, so a huge playlist answers in reasonable time.
 const MAX_LOOKUPS: usize = 500;
 
@@ -96,6 +93,16 @@ fn pick_track_album(results: &Value, title: &str, artist: Option<&str>) -> Optio
         track_count: None,
         single: single(best),
     })
+}
+
+/// The album a single's song is on, given Deezer's track search for it. The single
+/// stands only when Deezer answered and has the song on no album. When Deezer
+/// couldn't be asked, the song is left unmatched rather than getting a single, so
+/// nobody ends up with one song where they wanted the album.
+fn album_with(single: Found, search: Result<Option<Value>, crate::music::Unreachable>, title: &str) -> Option<Found> {
+    let results = search.ok()?;
+    let on_album = results.and_then(|r| pick_track_album(&r, title, Some(&single.artist)));
+    Some(on_album.filter(|a| !a.single).unwrap_or(single))
 }
 
 /// What the album search found for an album the playlist's service named.
@@ -181,7 +188,6 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
     let mut by_album: HashMap<(String, String), Option<Found>> = HashMap::new();
     let mut found = Vec::new();
     let mut lookups = 0usize;
-    let mut pace = tokio::time::interval(PACE);
     for track in link.tracks {
         let artist = lead_artist(track.artist.as_deref()).map(str::to_owned);
         let named = match (&track.album, &artist) {
@@ -190,7 +196,6 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
                 if let Some(known) = by_album.get(&key) {
                     known.clone()
                 } else {
-                    pace.tick().await;
                     let hit = crate::music::find_album(&app, Some(artist), album)
                         .await
                         .and_then(|(best, full, _)| from_album(&best, full.as_ref()));
@@ -200,7 +205,6 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
             }
             _ if lookups < MAX_LOOKUPS => {
                 lookups += 1;
-                pace.tick().await;
                 let query = match &artist {
                     Some(a) => format!("artist:\"{a}\" track:\"{}\"", track.title),
                     None => track.title.clone(),
@@ -215,12 +219,11 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
         let album = match named {
             Some(single) if (single.single || named_for(&single.album, &track.title)) && lookups < MAX_LOOKUPS => {
                 lookups += 1;
-                pace.tick().await;
                 let query = format!("artist:\"{}\" track:\"{}\"", single.artist, track.title);
                 let results =
-                    crate::music::deezer(&app, "/search/track", &[("q", query.as_str()), ("limit", "25")]).await;
-                let on_album = results.and_then(|r| pick_track_album(&r, &track.title, Some(&single.artist)));
-                Some(on_album.filter(|a| !a.single).unwrap_or(single))
+                    crate::music::deezer_checked(&app, "/search/track", &[("q", query.as_str()), ("limit", "25")])
+                        .await;
+                album_with(single, results, &track.title)
             }
             other => other,
         };
@@ -319,6 +322,19 @@ mod tests {
         assert!(!named_for("Untrue", "Archangel"));
         let single = json!({"id": 1, "title": "Archangel", "artist": {"name": "Burial"}, "record_type": "single"});
         assert!(from_album(&single, None).unwrap().single);
+    }
+
+    #[test]
+    fn a_single_stands_only_when_deezer_said_there_is_no_album() {
+        let single = || Found { single: true, ..album(Some(1), "Time - Single") };
+        let on_album = json!({"data": [
+            {"title": "Time", "artist": {"name": "Pink Floyd"}, "album": {"id": 7, "title": "The Dark Side of the Moon"}}
+        ]});
+        let found = album_with(single(), Ok(Some(on_album)), "Time").unwrap();
+        assert_eq!(found.id, Some(7));
+        assert_eq!(album_with(single(), Ok(Some(json!({"data": []}))), "Time"), Some(single()));
+        assert_eq!(album_with(single(), Ok(None), "Time"), Some(single()));
+        assert_eq!(album_with(single(), Err(crate::music::Unreachable), "Time"), None, "unmatched, not a single");
     }
 
     #[test]

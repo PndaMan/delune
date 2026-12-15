@@ -39,7 +39,7 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
     cover: null,
     deezer_id: null,
     tracks: [],
-    min_quality: "any",
+    min_quality: "lossless",
     playlist: null,
     again: false,
     ...album,
@@ -61,7 +61,7 @@ export function huntLabel(hunt: Hunt): string {
     case "needs-pick":
       return "No perfect copy. Pick one"
     case "watching":
-      return "Waiting for a better copy"
+      return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":
       return "In your library"
     case "cancelled":

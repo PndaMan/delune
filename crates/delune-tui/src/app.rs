@@ -361,7 +361,7 @@ pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntReq
         cover: None,
         deezer_id: None,
         tracks: Vec::new(),
-        min_quality: MinQuality::Any,
+        min_quality: MinQuality::Lossless,
         playlist: None,
         again: false,
     }
@@ -518,6 +518,14 @@ impl App {
             .map(DownloadRow::Hunt)
             .chain(self.download_list().into_iter().map(DownloadRow::Job))
             .collect()
+    }
+
+    /// Whether a hunt has copies to pick from: the closest ones when there's no
+    /// perfect copy, or lossy ones when there's no FLAC.
+    #[must_use]
+    pub fn pickable(hunt: &Hunt) -> bool {
+        !hunt.options.is_empty()
+            && (hunt.status == HuntStatus::NeedsPick || (hunt.status == HuntStatus::Watching && hunt.no_flac))
     }
 
     /// The hunt the pick-a-copy list is for.
@@ -1225,7 +1233,7 @@ impl App {
     /// Keys for a hunt's row; `None` leaves the key to the list.
     fn on_hunt_key(&mut self, code: KeyCode, hunt: &Hunt) -> Option<Action> {
         match code {
-            KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::NeedsPick && !hunt.options.is_empty() => {
+            KeyCode::Enter | KeyCode::Char('o') if Self::pickable(hunt) => {
                 self.picking = Some(Picking { hunt: hunt.id.clone(), selected: 0 });
             }
             KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::Review => {
@@ -1513,7 +1521,7 @@ impl App {
         let selected_id = self.download_rows().get(self.job_selected).map(|r| row_id(*r).to_owned());
         self.hunts = hunts;
         self.keep_download_selected(selected_id);
-        if self.picking_hunt().is_none_or(|h| h.status != HuntStatus::NeedsPick) {
+        if self.picking_hunt().is_none_or(|h| !Self::pickable(h)) {
             self.picking = None;
         }
     }

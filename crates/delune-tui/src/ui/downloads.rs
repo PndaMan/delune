@@ -80,6 +80,7 @@ fn describe_hunt(hunt: &Hunt) -> (String, Color) {
         HuntStatus::Checking => ("Checking every track".into(), OK),
         HuntStatus::Review => ("Ready for review, enter".into(), WARN),
         HuntStatus::NeedsPick => (format!("No perfect copy. Enter picks from {}", hunt.options.len()), WARN),
+        HuntStatus::Watching if hunt.no_flac => ("No FLAC".into(), WARN),
         HuntStatus::Watching => ("Waiting for a better copy to turn up".into(), MUTED),
         HuntStatus::Done => ("In your library".into(), OK),
         HuntStatus::Cancelled => ("Stopped".into(), MUTED),
@@ -241,6 +242,7 @@ fn hunt_keys(hunt: &Hunt, show_imported: bool) -> Keys {
     let mut keys: Keys = Vec::new();
     match hunt.status {
         HuntStatus::NeedsPick => keys.extend([("enter", "pick a copy"), ("r", "search again")]),
+        HuntStatus::Watching if App::pickable(hunt) => keys.extend([("enter", "get anyway"), ("r", "search again")]),
         HuntStatus::Watching => keys.push(("r", "search again")),
         HuntStatus::Review => keys.push(("enter", "review")),
         _ => {}

@@ -92,6 +92,8 @@ impl Automation {
     }
 
     async fn deezer(&self, path: &str) -> Option<Value> {
+        // Shares delune's allowance with every other request to Deezer.
+        crate::music::deezer_turn().await;
         let response = self.http.get(format!("{DEEZER}{path}")).timeout(Duration::from_secs(15)).send().await.ok()?;
         let value: Value = response.json().await.ok()?;
         value.get("error").is_none().then_some(value)

@@ -191,7 +191,7 @@ fn draw_pick(frame: &mut Frame<'_>, hunt: &delune_core::api::Hunt, selected: usi
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(fg(ACCENT))
-        .title(Span::styled(" Pick a copy ", bold(ACCENT)))
+        .title(Span::styled(if hunt.no_flac { " Get anyway " } else { " Pick a copy " }, bold(ACCENT)))
         .padding(Padding::horizontal(1));
     frame.render_widget(Paragraph::new(lines).block(block).wrap(Wrap { trim: false }), area);
 }

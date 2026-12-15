@@ -604,6 +604,9 @@ mod tests {
             playlist: None,
             message: None,
             last_searched: None,
+            no_flac: false,
+            deezer_id: None,
+            tracks_guessed: false,
         }
     }
 
@@ -694,6 +697,34 @@ mod tests {
         }
         assert!(text.contains("Best copies"), "{text}");
         assert!(text.contains("Pick a copy") && text.contains("11 of 12 tracks"), "{text}");
+    }
+
+    #[test]
+    fn no_flac_hunts_get_a_lossy_copy_only_when_asked() {
+        use delune_core::api::HuntStatus;
+        let mut app = App::new("x");
+        let mut lossy = hunt("lossy", HuntStatus::Watching);
+        lossy.no_flac = true;
+        lossy.options[0].candidate = candidate("mp3", Quality::lossy(Codec::Mp3, 320));
+        let mut waiting = hunt("waiting", HuntStatus::Watching);
+        waiting.options.clear();
+        app.on_message(Message::Hunts(vec![lossy, waiting]));
+        app.screen = Screen::Downloads;
+        app.job_selected = app
+            .download_rows()
+            .iter()
+            .position(|r| matches!(r, super::app::DownloadRow::Hunt(h) if h.id == "lossy"))
+            .unwrap();
+        assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+        assert!(app.picking.is_some(), "enter opens the lossy copies");
+        assert_eq!(press(&mut app, KeyCode::Enter), Action::PickCopy { hunt: "lossy".into(), candidate: "mp3".into() });
+        app.job_selected = app
+            .download_rows()
+            .iter()
+            .position(|r| matches!(r, super::app::DownloadRow::Hunt(h) if h.id == "waiting"))
+            .unwrap();
+        press(&mut app, KeyCode::Enter);
+        assert!(app.picking.is_none(), "nothing to get anyway");
     }
 
     #[test]

@@ -503,6 +503,21 @@ export type Hunt = {
    * Unix seconds.
    */
   last_searched: number | null
+  /**
+   * Copies turned up, but none lossless. `options` then holds the best lossy
+   * ones, which are only ever got when someone picks one.
+   */
+  no_flac: boolean
+  /**
+   * The album on Deezer, once found, so its tracklist can be asked for again when
+   * it couldn't be read.
+   */
+  deezer_id: number | null
+  /**
+   * `tracks` is only a guess from the copies on offer; Deezer's tracklist replaces
+   * it once found.
+   */
+  tracks_guessed: boolean
 }
 
 export type HuntAttempt = {
@@ -557,6 +572,9 @@ export type HuntRequest = {
    * The tracklist, when the client already has it. Otherwise it's looked up.
    */
   tracks: Array<HuntTrack>
+  /**
+   * Never below lossless for a hunt.
+   */
   min_quality: MinQuality
   playlist: string | null
   /**
