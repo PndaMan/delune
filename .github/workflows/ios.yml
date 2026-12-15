@@ -1,0 +1,248 @@
+# iOS app: an unsigned Release build on every change to ios/, for sideloading (AltStore, SideStore).
+#
+#   - A Linux preflight syntax-checks every Swift file and validates project.yml before a Mac starts.
+#   - The Mac builds Release for real devices with signing off, and packages Payload/Delune.app as
+#     Delune-unsigned.ipa (an artifact on every run).
+#   - Tags `ios-vX.Y.Z` also publish a GitHub release with the IPA and an AltStore source. The release is
+#     never marked "latest": install.sh reads /releases/latest for the server, so iOS releases must not
+#     take that spot. The AltStore source is also kept on a rolling `ios-altstore` release, whose URL never
+#     changes: https://github.com/<repo>/releases/download/ios-altstore/altstore-source.json
+#   - Unit tests run on a simulator only when asked: Actions > iOS > Run workflow > mode: test.
+#
+# No third-party Swift packages, so nothing to resolve or cache but XcodeGen and DerivedData.
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+    # Path filters don't apply to tag pushes.
+    tags: ["ios-v*"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "build, or build + unit tests on a simulator"
+        default: build
+        type: choice
+        options: [build, test]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  XCODEGEN_VERSION: "2.46.0"
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Syntax-check every Swift file
+        run: find ios -name '*.swift' -print0 | xargs -0 -n 50 swiftc -parse
+      - name: Validate project.yml
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3-yaml >/dev/null
+          python3 - <<'PY'
+          import yaml
+          spec = yaml.safe_load(open("ios/project.yml"))
+          assert "Delune" in spec["targets"], "missing app target"
+          assert "DeluneTests" in spec["targets"], "missing test target"
+          s = open("ios/project.yml").read().lower()
+          for bad in ("-----begin", "p8", "password"):
+              assert bad not in s, f"possible secret in project.yml: {bad}"
+          PY
+
+  build:
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      DD: ${{ github.workspace }}/ios/.dd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then
+            v="${GITHUB_REF#refs/tags/ios-v}"
+          else
+            v=$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9.]+)"?.*/\1/p' ios/project.yml | head -n1)
+          fi
+          [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "::error::Bad version '$v'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Restore XcodeGen
+        id: xg
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Restore DerivedData
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd
+          key: ios-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: ios-dd-${{ env.XCODE_VER }}-
+      - name: App icon
+        run: |
+          # librsvg renders the logo faithfully; without it make-icon.sh falls back to Quick Look.
+          command -v rsvg-convert >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet librsvg || true
+          bash ios/scripts/make-icon.sh
+      - name: XcodeGen
+        run: |
+          if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/xg.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
+          fi
+          cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      - name: Build (Release, unsigned)
+        working-directory: ios
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          xcodebuild build -quiet -project Delune.xcodeproj -scheme Delune -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+      - name: Package IPA
+        run: |
+          APP="$DD/Build/Products/Release-iphoneos/Delune.app"
+          [[ -d "$APP" ]] || { echo "::error::No Delune.app at $APP"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload" out
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Delune-unsigned.ipa" Payload)
+          cp ios/Delune/Assets.xcassets/AppIcon.appiconset/AppIcon.png out/delune-icon.png
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Delune-unsigned
+          path: out/
+          if-no-files-found: error
+      - name: Unit tests (simulator)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'test'
+        working-directory: ios
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl boot "$SIM" || true
+          xcodebuild test -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Save XcodeGen
+        if: always() && steps.xg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Save DerivedData
+        if: always() && env.XCODE_VER != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd
+          key: ios-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+
+  release:
+    name: Publish to the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/ios-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Delune-unsigned
+          path: out
+      - name: AltStore source
+        working-directory: out
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          size="$(stat -c %s Delune-unsigned.ipa)"
+          date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          icon="https://github.com/$REPO/releases/download/$TAG/delune-icon.png"
+          url="https://github.com/$REPO/releases/download/$TAG/Delune-unsigned.ipa"
+          jq -n \
+            --arg version "$VERSION" --arg date "$date" --arg url "$url" \
+            --arg icon "$icon" --argjson size "$size" --arg repo "$REPO" \
+            '{
+              name: "delune",
+              identifier: "com.pndaman.delune.source",
+              iconURL: $icon,
+              website: ("https://github.com/" + $repo),
+              tintColor: "AEB8FF",
+              apps: [{
+                name: "delune",
+                bundleIdentifier: "com.pndaman.delune",
+                developerName: "PndaMan",
+                subtitle: "Your delune server, in your pocket.",
+                localizedDescription: "Search Soulseek and the catalogue, download albums, review them and import them into Navidrome. Needs your own delune server. Push notifications need a signed build; this one checks in the background instead.",
+                iconURL: $icon,
+                tintColor: "AEB8FF",
+                version: $version,
+                versionDate: $date,
+                downloadURL: $url,
+                size: $size,
+                versions: [{
+                  version: $version,
+                  date: $date,
+                  downloadURL: $url,
+                  size: $size,
+                  minOSVersion: "17.0"
+                }],
+                appPermissions: {
+                  entitlements: [],
+                  privacy: {
+                    NSCameraUsageDescription: "Scan the QR code your delune server shows to connect.",
+                    NSLocalNetworkUsageDescription: "delune connects to your music server on this network."
+                  }
+                }
+              }],
+              news: []
+            }' > altstore-source.json
+          cat altstore-source.json
+      - name: Release for this tag
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          name: iOS ${{ needs.build.outputs.version }}
+          make_latest: "false"
+          files: |
+            out/Delune-unsigned.ipa
+            out/delune-icon.png
+            out/altstore-source.json
+      - name: Rolling AltStore source
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ios-altstore
+          name: iOS AltStore source
+          body: "Add this source in AltStore or SideStore: https://github.com/${{ github.repository }}/releases/download/ios-altstore/altstore-source.json"
+          make_latest: "false"
+          files: out/altstore-source.json
