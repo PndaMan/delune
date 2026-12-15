@@ -459,7 +459,7 @@ extension DeluneAPI {
     func appearance() async throws -> AppearanceChoice {
         let (_, data) = try await exchange("GET", "/session", query: [], body: nil, slow: false)
         let session = try? APIClient.decoder.decode(SessionAppearance?.self, from: data)
-        return session??.appearance ?? .standard
+        return session?.appearance ?? .standard
     }
 
     func setAppearance(_ appearance: AppearanceChoice) async throws {
