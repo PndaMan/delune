@@ -664,7 +664,7 @@ checksum = "5729f5117e208430e437df2f4843f5e5952997175992d1414f94c57d61e270b4"
 
 [[package]]
 name = "delune"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "delune-bandcamp"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "delune-core"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "delune-library"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "crc32fast",
  "delune-core",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "delune-navidrome"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "delune-core",
  "md-5",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "delune-resolve"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "delune-core",
  "reqwest",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "delune-server"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "delune-soulseek"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "delune-core",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "delune-soundcloud"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "delune-tui"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",

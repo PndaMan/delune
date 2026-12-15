@@ -18,7 +18,7 @@ serde_json = "1.0.151"
 url = "2.5.8"
 anyhow = "1.0.104"
 crossterm = "0.29.0"
-delune-core = { version = "0.1.0-dev", path = "../delune-core" }
+delune-core = { version = "0.1.0", path = "../delune-core" }
 ratatui = "0.30.2"
 ratatui-image = { version = "11.0.8", default-features = false, features = ["crossterm"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

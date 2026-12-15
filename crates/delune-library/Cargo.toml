@@ -13,7 +13,7 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-delune-core = { version = "0.1.0-dev", path = "../delune-core" }
+delune-core = { version = "0.1.0", path = "../delune-core" }
 crc32fast = "1.5.2"
 flate2 = "1.1.10"
 lofty = "0.25.2"
