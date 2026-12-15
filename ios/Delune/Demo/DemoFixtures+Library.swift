@@ -179,7 +179,7 @@ extension DemoFixtures {
                             jobId: "job-z", outcome: .stalled, reason: "Stuck in sundaypaper's queue for an hour",
                             picked: false, startedAt: ago(minutes: 60 * 27)),
             ],
-            options: [], message: "Only MP3 copies so far. Checking again daily.", lastSearched: ago(minutes: 60 * 2))
+            options: [], message: "Only MP3 so far", lastSearched: ago(minutes: 60 * 2))
         return hunts + [watching]
     }()
 

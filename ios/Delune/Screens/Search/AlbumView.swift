@@ -155,7 +155,7 @@ struct AlbumView: View {
                     }
                 }
             } else {
-                Text("No tracklist for this one. Searching Soulseek will still find it.")
+                Text("No tracklist")
                     .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .padding(.vertical, Spacing.m)

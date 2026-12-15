@@ -154,7 +154,7 @@ struct SeedRatio: Equatable {
     var verdict: String {
         switch standing {
         case .none: "Nothing has moved yet."
-        case .generous: "You've given back more than you've taken."
+        case .generous: "Giving more than taking"
         case .fair: "You're giving back a fair share."
         case .taking: "You've taken more than you've given."
         }

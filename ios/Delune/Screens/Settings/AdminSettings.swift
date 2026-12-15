@@ -120,7 +120,7 @@ struct PeopleSettings: View {
     var body: some View {
         SettingsPage("People") {
             if app.me?.mode == .open {
-                Text("Connect delune to Navidrome to let other people sign in.")
+                Text("Navidrome not connected")
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .titleRow()
@@ -213,7 +213,7 @@ struct PersonSettings: View {
                 .titleRow()
 
                 if person.admin {
-                    Text("Admins can do everything. Roles come from Navidrome.")
+                    Text("Roles come from Navidrome")
                         .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
                         .titleRow()
@@ -681,20 +681,20 @@ struct ConnectionSettings: View {
     private func reachability(_ status: SoulseekStatus) -> some View {
         if let port = status.listenPort {
             if status.reachable {
-                Text("Port \(port) is open: other users have connected directly.")
+                Text("Port \(port) open")
                     .font(.plex(.detail)).foregroundStyle(.statusGood)
             } else if mapping?.state == "mapped" {
-                Text("Your router forwards port \(port)\(mapping?.externalIp.map { " at \($0)" } ?? ""). Nobody has connected in yet.")
+                Text("Port \(port) forwarded, no one in yet")
                     .font(.plex(.detail)).foregroundStyle(.inkSecondary)
             } else {
-                Text("Nobody has connected to port \(port) yet. Forward it on your router for more results.")
+                Text("Port \(port) closed")
                     .font(.plex(.detail)).foregroundStyle(.inkSecondary)
             }
             if mapping?.state == "failed", let message = mapping?.message {
                 Text("Port forwarding: \(message)").font(.plex(.footnote)).foregroundStyle(.danger)
             }
         } else {
-            Text("delune isn't listening for other users.").font(.plex(.detail)).foregroundStyle(.inkSecondary)
+            Text("Not listening").font(.plex(.detail)).foregroundStyle(.inkSecondary)
         }
     }
 

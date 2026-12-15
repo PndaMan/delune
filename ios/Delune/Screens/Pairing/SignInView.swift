@@ -84,7 +84,7 @@ struct SignInView: View {
                         .sensoryFeedback(.success, trigger: app.me != nil) { _, signedIn in signedIn }
                     }
 
-                    Text("Your password goes to your Navidrome server to be checked. delune doesn't store it.")
+                    Text("Checked by Navidrome, never stored")
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
                         .multilineTextAlignment(.center)

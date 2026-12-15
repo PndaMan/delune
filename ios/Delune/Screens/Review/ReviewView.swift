@@ -540,7 +540,7 @@ private struct ReviewTrackRow: View {
                     .foregroundStyle(.inkTertiary)
                     .lineLimit(1)
                 if track.skipped {
-                    Text("Already in your library at least this good, left out")
+                    Text("Already in library")
                         .font(.plex(.footnote)).foregroundStyle(.inkSecondary)
                 } else if let replaces = track.replaces {
                     Text("Replaces your \(replaces) copy")

@@ -54,7 +54,7 @@ struct UploadsRows: View {
         let queued = model.queued
         Section {
             if sending.isEmpty {
-                Text("Nobody's downloading from you right now.")
+                Text("No uploads")
                     .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .padding(.vertical, Spacing.xs)
