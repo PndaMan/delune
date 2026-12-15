@@ -1,107 +1,154 @@
 import SwiftUI
 
-/// The Soulseek tab, for admins (placeholder for spec C8-C15): the connection, conversations,
-/// favourite people and uploads.
+/// The Soulseek tab, for admins (spec C8-C15): people and their shares, private messages, rooms,
+/// and what goes out to others. One big title, a glass switcher, flat rows on the night sky;
+/// conversations, rooms and people push full screen.
 struct SoulseekScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var chat: ChatOverview?
-    @State private var favourites: [FavouriteUser] = []
-    @State private var uploads: [SoulseekUpload] = []
-    @State private var failed: (any Error)?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var model = SoulseekModel()
+    @Namespace private var zoom
 
     var body: some View {
-        NavigationStack {
+        @Bindable var model = model
+        NavigationStack(path: $model.path) {
             List {
-                PageTitle("Soulseek")
-                    .flatListRow()
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    PageTitle("Soulseek")
+                    SectionSwitcher(selection: $model.section, badges: [.messages: model.unreadMessages, .rooms: model.unreadRooms])
+                }
+                .listRowSeparator(.hidden)
+                .flatListRow()
+                .padding(.bottom, Spacing.xs)
+
+                switch model.section {
+                case .people: PeopleRows()
+                case .messages: MessagesRows()
+                case .rooms: RoomsRows()
+                case .uploads: UploadsRows()
+                }
+
+                Color.clear.frame(height: Spacing.section)
                     .listRowSeparator(.hidden)
-                if let status = app.soulseek {
-                    FlatRow(status.username ?? "Soulseek", detail: status.summary) {
-                        MoonView(illumination: status.state == .online ? 1 : 0.35, size: 40)
-                    }
                     .flatListRow()
-                }
-                if let failed, chat == nil {
-                    ErrorState(failed) { Task { await load() } }
-                        .flatListRow()
-                        .listRowSeparator(.hidden)
-                } else if chat == nil {
-                    LoadingState().flatListRow().listRowSeparator(.hidden)
-                }
-                if let chat, !chat.conversations.isEmpty {
-                    Section {
-                        ForEach(chat.conversations) { conversation in
-                            FlatRow(
-                                conversation.username,
-                                detail: conversation.last?.text,
-                                emphasised: conversation.unread > 0
-                            ) {
-                                AvatarView(username: conversation.username, size: 44)
-                            } trailing: {
-                                VStack(alignment: .trailing, spacing: 6) {
-                                    if let last = conversation.last {
-                                        Text(Format.relative(last.at)).font(.plex(.footnote)).foregroundStyle(.inkTertiary)
-                                    }
-                                    if conversation.unread > 0 { UnreadDot() }
-                                }
-                            }
-                            .flatListRow()
-                        }
-                    } header: {
-                        SectionHeader("Messages")
-                    }
-                }
-                if !favourites.isEmpty {
-                    Section {
-                        ForEach(favourites) { person in
-                            FlatRow(person.username, detail: "\(person.folders.formatted()) folders") {
-                                AvatarView(username: person.username, size: 44)
-                            }
-                            .flatListRow()
-                        }
-                    } header: {
-                        SectionHeader("Favourites")
-                    }
-                }
-                if !uploads.isEmpty {
-                    Section {
-                        ForEach(uploads) { upload in
-                            FlatRow(
-                                Format.trackTitle((upload.filename.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent),
-                                detail: upload.username
-                            ) {
-                                CoverArt(nil, size: CoverSize.small, progress: upload.size > 0 ? Double(upload.bytes) / Double(upload.size) : nil)
-                            } trailing: {
-                                if upload.speed > 0 {
-                                    Text(Format.speed(upload.speed)).font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
-                                }
-                            }
-                            .flatListRow()
-                        }
-                    } header: {
-                        SectionHeader("Uploads")
-                    }
-                }
             }
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
+            .scrollDismissesKeyboard(.immediately)
             .nightSky()
-            .refreshable { await load() }
+            .refreshable { await refresh() }
             .deluneTopBar("Soulseek")
+            .navigationDestination(for: SoulseekRoute.self) { route in
+                switch route {
+                case .user(let username):
+                    SoulseekUserView(username: username, zoom: zoom)
+                case .conversation(let username):
+                    ConversationView(username: username)
+                case .room(let name):
+                    RoomChatView(name: name)
+                case .release(let candidate, let context):
+                    ReleaseView(candidate: candidate, context: context)
+                        .zoomDestination(id: candidate.id, in: zoom)
+                }
+            }
         }
-        .task { await load() }
+        .confirmationDialog(
+            "Block \(model.uploads.blocking ?? "")?",
+            isPresented: Binding(get: { model.uploads.blocking != nil }, set: { if !$0 { model.uploads.blocking = nil } }),
+            titleVisibility: .visible, presenting: model.uploads.blocking
+        ) { username in
+            Button("Block", role: .destructive) { Task { await model.uploads.block(username) } }
+        } message: { _ in
+            Text("They won't be able to download from you.")
+        }
+        .environment(model)
+        .task { await model.loadAll() }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await model.live()
+        }
+        // Uploads poll only while they show.
+        .task(id: model.section == .uploads && scenePhase == .active) {
+            guard model.section == .uploads, scenePhase == .active else { return }
+            await model.uploads.loadAll()
+            await model.uploads.poll()
+        }
+        .onChange(of: model.uploads.period) { Task { await model.uploads.loadHistory() } }
     }
 
-    private func load() async {
-        await app.refreshSoulseek()
-        do {
-            chat = try await app.api { try await $0.chat() }
-            favourites = (try? await app.api { try await $0.favourites() }) ?? []
-            uploads = (try? await app.api { try await $0.uploads() }) ?? []
-            failed = nil
-        } catch {
-            failed = error
+    private func refresh() async {
+        switch model.section {
+        case .people:
+            await model.loadAll()
+        case .messages:
+            await model.loadOverview()
+        case .rooms:
+            try? await app.api { try await $0.refreshRooms() }
+            try? await Task.sleep(for: .seconds(1.5))
+            await model.loadOverview()
+        case .uploads:
+            await model.uploads.loadAll()
         }
+    }
+}
+
+/// People, Messages, Rooms, Uploads: a glass capsule with the chosen part lit, sliding between
+/// them, and unread counts beside Messages and Rooms.
+struct SectionSwitcher: View {
+    @Binding var selection: SoulseekSection
+    var badges: [SoulseekSection: Int]
+
+    @Namespace private var lit
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 2) {
+                ForEach(SoulseekSection.allCases) { section in
+                    segment(section)
+                }
+            }
+            .padding(4)
+            .glassEffect(.regular, in: .capsule)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    private func segment(_ section: SoulseekSection) -> some View {
+        let selected = section == selection
+        let count = badges[section] ?? 0
+        return Button {
+            withAnimation(.smooth(duration: 0.32)) { selection = section }
+        } label: {
+            HStack(spacing: 6) {
+                Text(section.title)
+                if count > 0 {
+                    Text(count > 99 ? "99+" : "\(count)")
+                        .font(.plex(size: 11.5, weight: .semibold, relativeTo: .caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.onBrand)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Capsule().fill(.brand))
+                }
+            }
+            .font(.plex(size: 14.5, weight: selected ? .semibold : .regular, relativeTo: .subheadline))
+            .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
+            .padding(.horizontal, 13)
+            .frame(height: 36)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(Color.wash)
+                        .matchedGeometryEffect(id: "lit", in: lit)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(count > 0 ? "\(section.title), \(count) unread" : section.title)
     }
 }
 

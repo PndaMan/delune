@@ -1,0 +1,162 @@
+import Foundation
+import Observation
+
+/// What goes out to other people: live uploads (every second while something moves, else every
+/// five), the period's history (every 30 s), and whether sharing is on.
+@MainActor
+@Observable
+final class UploadsModel {
+    var period: HistoryPeriod = .month
+    private(set) var live: [SoulseekUpload] = []
+    private(set) var history: TransferHistory?
+    private(set) var sharing: SharingSummary?
+    private(set) var loaded = false
+    private(set) var error: String?
+    /// Someone about to be blocked, waiting on a confirmation.
+    var blocking: String?
+
+    private var app: AppModel { AppModel.shared }
+
+    var sending: [SoulseekUpload] {
+        live.filter { $0.status == .transferring || $0.status == .connecting }
+            .sorted { $0.queuedAt < $1.queuedAt }
+    }
+
+    var moving: Bool { live.contains { $0.status == .transferring || $0.status == .connecting } }
+
+    var queued: [SoulseekUpload] { live.filter { $0.status == .queued }.sorted { $0.queuedAt < $1.queuedAt } }
+
+    /// Sharing off, nothing ever sent and nothing going: say so instead of empty charts.
+    var notSharing: Bool {
+        guard let sharing, let history else { return false }
+        return !sharing.settings.enabled && history.allTimeUploadedBytes == 0 && live.isEmpty
+    }
+
+    func loadAll() async {
+        async let a: Void = loadLive()
+        async let b: Void = loadHistory()
+        async let c: Void = loadSharing()
+        _ = await (a, b, c)
+        loaded = true
+    }
+
+    func loadLive() async {
+        if let list = try? await app.api({ try await $0.uploads() }) { live = list }
+    }
+
+    func loadHistory() async {
+        let period = period
+        do {
+            let fresh = try await app.api { try await $0.transferHistory(period) }
+            // A slow answer for a period no longer picked is dropped.
+            if period == self.period { history = fresh }
+            error = nil
+        } catch {
+            if history == nil { self.error = APIError.from(error).localizedDescription }
+        }
+    }
+
+    func loadSharing() async {
+        if let summary = try? await app.api({ try await $0.sharingSummary() }) { sharing = summary }
+    }
+
+    /// While the Uploads part shows.
+    func poll() async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                while !Task.isCancelled {
+                    let moving = await self.moving
+                    try? await Task.sleep(for: .seconds(moving ? 1 : 5))
+                    if Task.isCancelled { return }
+                    await self.loadLive()
+                }
+            }
+            group.addTask {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    if Task.isCancelled { return }
+                    await self.loadHistory()
+                    await self.loadSharing()
+                }
+            }
+        }
+    }
+
+    func cancel(_ upload: SoulseekUpload) async {
+        let before = live
+        live.removeAll { $0.id == upload.id }
+        do {
+            try await app.api { try await $0.cancelUpload(upload.id) }
+            Haptics.light()
+        } catch {
+            live = before
+            Haptics.error()
+        }
+        await loadLive()
+    }
+
+    func block(_ username: String) async {
+        do {
+            try await app.api { try await $0.block(username) }
+            Haptics.success()
+        } catch {
+            Haptics.error()
+        }
+        await loadSharing()
+        await loadLive()
+    }
+}
+
+/// One day of traffic, for the chart.
+struct TransferDay: Identifiable, Equatable {
+    var date: Date
+    var up: Int64
+    var down: Int64
+    var id: Date { date }
+}
+
+enum TransferDays {
+    /// The hourly history summed into the last `days` days, oldest first, empty days included.
+    static func days(_ hours: [TransferHour], count days: Int, now: Date = Date(), calendar: Calendar = .current) -> [TransferDay] {
+        let today = calendar.startOfDay(for: now)
+        let starts = (0..<days).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        var totals: [Date: (Int64, Int64)] = [:]
+        for hour in hours {
+            let day = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(hour.hour)))
+            let sum = totals[day] ?? (0, 0)
+            totals[day] = (sum.0 + hour.uploadedBytes, sum.1 + hour.downloadedBytes)
+        }
+        return starts.map { TransferDay(date: $0, up: totals[$0]?.0 ?? 0, down: totals[$0]?.1 ?? 0) }
+    }
+}
+
+/// Uploaded over downloaded, and what it says about us.
+struct SeedRatio: Equatable {
+    var up: Int64
+    var down: Int64
+
+    enum Standing: Equatable { case none, generous, fair, taking }
+
+    var standing: Standing {
+        if up == 0 && down == 0 { return .none }
+        if down == 0 { return .generous }
+        let ratio = Double(up) / Double(down)
+        return ratio >= 1 ? .generous : (ratio >= 0.5 ? .fair : .taking)
+    }
+
+    /// "1.37", "∞" (uploads only) or "–" (nothing moved).
+    var text: String {
+        if up == 0 && down == 0 { return "–" }
+        if down == 0 { return "∞" }
+        return (Double(up) / Double(down)).formatted(.number.precision(.fractionLength(2)))
+    }
+
+    var verdict: String {
+        switch standing {
+        case .none: "Nothing has moved yet."
+        case .generous: "You've given back more than you've taken."
+        case .fair: "You're giving back a fair share."
+        case .taking: "You've taken more than you've given."
+        }
+    }
+}
