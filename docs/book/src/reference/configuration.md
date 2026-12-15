@@ -10,6 +10,7 @@ as fixed in Settings → Connections.
 | Flag | Environment variable | Default | |
 |---|---|---|---|
 | `--bind` | `DELUNE_BIND` | `0.0.0.0:7474` | Address for the web app and API |
+| `--public-url` | `DELUNE_PUBLIC_URL` | — | Where people reach delune from anywhere, like `https://nas.tail1234.ts.net`; phones pair with it |
 | `--data-dir` | `DELUNE_DATA_DIR` | `delune-data` | Where delune keeps its data ([what's in it](data-folder.md)) |
 | `--library-dir` | `DELUNE_LIBRARY_DIR` | — | The music folder Navidrome scans; imports go here |
 | `--naming-template` | `DELUNE_NAMING_TEMPLATE` | `{album_artist}/[{year} - ]{album}/{track} - {title}` | Until naming is saved in the web app |

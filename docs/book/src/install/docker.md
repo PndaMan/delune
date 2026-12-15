@@ -18,6 +18,14 @@ The setup script needs Docker with Compose 2.24 or newer. It asks for:
    alongside delune and creates its `admin` account with a random password, which
    it shows you at the end.
 3. **A Soulseek account** (optional: you can add it later in the web UI).
+4. **iPhone notifications** (optional): the APNs key the app was built with
+   (`AuthKey_<KEY ID>.p8`, copied to `data/secrets/`, readable only by delune), or a
+   push relay's address and invite code.
+5. **Tailscale** (only asked when Tailscale runs on this machine): `tailscale serve`
+   gives delune an HTTPS address like `https://nas.tail1234.ts.net` that works anywhere
+   you're signed in to your tailnet (not the open internet). Phones pair with it.
+6. **Offsite backups** (optional): an S3 bucket, Backblaze B2, a restic rest-server,
+   or a folder such as a USB disk. See [Backups](#backups).
 
 It writes your answers to `.env` (readable only by you), downloads the image or,
 until there's a published release, builds it from the checkout (10–20 minutes the
@@ -31,7 +39,9 @@ DELUNE_SETUP_YES=1 MUSIC_DIR=/srv/music NAVIDROME=bundled AUTO_UPDATE=1 ./deploy
 ```
 
 `NAVIDROME` is `bundled`, `none`, or your Navidrome's address (with
-`DELUNE_NAVIDROME_USERNAME` and `DELUNE_NAVIDROME_PASSWORD`).
+`DELUNE_NAVIDROME_USERNAME` and `DELUNE_NAVIDROME_PASSWORD`). The top of
+`deploy/setup.sh` lists the rest (`TAILSCALE=1`, `OFFSITE=1` with `RESTIC_*`, the
+iPhone settings).
 
 ## What keeps it running
 
@@ -44,6 +54,8 @@ DELUNE_SETUP_YES=1 MUSIC_DIR=/srv/music NAVIDROME=bundled AUTO_UPDATE=1 ./deploy
 | Navidrome | Reached over plain HTTP per request, so a Navidrome restart needs nothing from delune. |
 | Data | `./data`: settings, the database, sessions, staged downloads. |
 | Startup checks | A missing or read-only data or music folder stops delune with a message saying what to fix. |
+| Hangs | A watchdog thread exits delune if it stops responding for two minutes, and Docker starts it again. |
+| Soulseek stuck offline | After 30 minutes offline, delune restarts its Soulseek session; if that doesn't help within 10 minutes, admins get one notification. |
 
 ## Updates
 
@@ -60,6 +72,55 @@ data go back, delune is started again, and the script says so. Two runs never ov
 The setup script offers to run it weekly (a systemd timer if it can install one, cron
 otherwise). Its log is `deploy/update.log`. To turn it off:
 `sudo systemctl disable --now delune-update.timer`, or remove the line from `crontab -e`.
+
+With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) installed,
+the update only runs an image whose signature shows it was built by delune's release
+workflow on GitHub; anything else is refused and nothing changes. Without cosign it
+says the check was skipped.
+
+## Backups
+
+Every night (when you let setup keep things running), `deploy/backup.sh` copies
+delune's data while it runs (a consistent database copy, settings and profile
+pictures) to `backups/delune-nightly-<date>.tar.gz`, keeping seven. Updates keep their
+own five, taken just before updating.
+
+With offsite backups on, the same copy and your `.env` go to your restic repository
+too, after every nightly backup and every update. It keeps 7 daily, 4 weekly and 6
+monthly copies. The repository's password and keys are in `backup.env`, which only the
+backup container reads. **Keep the repository password somewhere else too** (setup
+shows it once): without it, the copies can't be read.
+
+Restore a local copy:
+
+```sh
+docker compose stop delune
+find data -mindepth 1 -maxdepth 1 ! -name staging -exec rm -rf {} +
+tar -xzf backups/delune-nightly-<date>.tar.gz -C data
+docker compose start delune
+```
+
+From offsite, on a new machine with the checkout and `backup.env`:
+
+```sh
+mkdir -p data/.snapshot restore && touch .env
+MUSIC_DIR=. docker compose --profile offsite run --rm --no-deps -v "$PWD/restore:/restore" \
+  --entrypoint restic offsite --no-cache restore latest --target /restore
+cp restore/backup/settings.env .env && chmod 600 .env
+cp -r restore/backup/data/. data/ && rm -rf restore
+./deploy/setup.sh
+```
+
+## When something's wrong
+
+```sh
+./deploy/doctor.sh
+```
+
+checks your settings, folders and free space, the database, the port, Navidrome (and
+your account) and whether Soulseek's server can be reached, whether delune is running
+or not. It saves a report with the last 300 log lines and your settings, passwords and
+tokens left out, to attach when you ask for help.
 
 ## By hand
 

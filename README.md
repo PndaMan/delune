@@ -219,16 +219,20 @@ git clone https://github.com/PndaMan/delune && cd delune && ./deploy/setup.sh
 
 It asks for your music folder, whether you already run Navidrome (if not, it runs
 one alongside delune and creates its admin account), and a Soulseek account. It
-checks each answer, starts everything, and waits until delune is healthy. Then it
-offers to keep delune up to date by itself: once a week it backs up delune's data,
-updates, and puts the old version back if the new one doesn't come up healthy.
+checks each answer, starts everything, and waits until delune is healthy. It can
+also put delune on your Tailscale address over HTTPS, send iPhone notifications, and
+back up offsite with restic. Then it offers to look after delune by itself: a backup
+every night, and once a week an update (signed releases only, when cosign is
+installed) that puts the old version back if the new one doesn't come up healthy.
 
 After that there's nothing to look after: both containers restart with the machine,
-logs rotate, Soulseek reconnects by itself after drops (and takes the account back
-if another client signs in with it), and delune's settings, database and sessions
-live in `./data` next to the checkout. `./deploy/setup.sh` again changes answers;
-`./deploy/update.sh` updates now. To pair the iPhone app, open your profile picture
-in the web UI, choose **Pair a phone**, and scan the code.
+logs rotate, a stuck delune restarts itself, Soulseek reconnects after drops (and
+restarts its session if it stays offline, telling admins if that doesn't help), and
+delune's settings, database and sessions live in `./data` next to the checkout.
+`./deploy/setup.sh` again changes answers, `./deploy/update.sh` updates now, and
+`./deploy/doctor.sh` checks everything and saves a report for bug reports. To pair the
+iPhone app, open your profile picture in the web UI, choose **Pair a phone**, and scan
+the code.
 
 ### Install script
 

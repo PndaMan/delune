@@ -5,6 +5,10 @@ reachable, the search network, sharing, Navidrome, the library folder, free disk
 recent failed downloads and the music catalogue, and says what to do about anything
 that's wrong. (`GET /api/v1/diagnostics` returns the same for scripts.)
 
+**If the web UI won't open,** run `delune doctor` (with Docker: `./deploy/doctor.sh`).
+It checks folders, disk space, the database, the port, Navidrome and Soulseek without
+the server, and `--bundle` saves a report to attach when asking for help.
+
 ## Signing in
 
 **"Wrong username or password", but Navidrome accepts it.** delune signs you in against

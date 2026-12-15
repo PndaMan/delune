@@ -30,14 +30,19 @@ then the device trades it for its own session:
 ```sh
 # signed in (web UI: profile picture → Pair a phone)
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d '{"server": "https://delune.example.com"}' https://delune.example.com/api/v1/session/pair-codes
-# → { "code": "K7QF-2MXP", "expires_at": …, "link": "delune://pair?server=…&code=K7QF-2MXP", "qr_svg": "<svg…" }
+  -d '{}' https://delune.example.com/api/v1/session/pair-codes
+# → { "code": "K7QF-2MXP", "expires_at": …, "server": "https://delune.example.com",
+#     "link": "delune://pair?server=…&code=K7QF-2MXP", "qr_svg": "<svg…" }
 
 # on the device, no sign-in
 curl -s -X POST -H 'content-type: application/json' \
   -d '{"code": "K7QF-2MXP", "device": "iPhone"}' https://delune.example.com/api/v1/session/pair
 # → the same answer as signing in with "token": true
 ```
+
+`server` is the address the device will use. Leave it out and delune uses
+`DELUNE_PUBLIC_URL`, or else the address the request came to; a `localhost` address
+answers 400 `server-address-needed`, since a phone can't reach it.
 
 A code lasts ten minutes and works once. A wrong or used code answers 401
 `pair-code-invalid`; after ten wrong codes in a minute, pairing pauses for a minute
