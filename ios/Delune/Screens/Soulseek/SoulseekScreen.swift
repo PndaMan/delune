@@ -59,7 +59,7 @@ struct SoulseekScreen: View {
         .animation(.smooth, value: model.path.last?.isChat == true)
         .onChange(of: router.pendingSoulseek, initial: true) { _, link in
             guard let link else { return }
-            model.open(link)
+            model.follow(link)
             router.pendingSoulseek = nil
         }
         .confirmationDialog(

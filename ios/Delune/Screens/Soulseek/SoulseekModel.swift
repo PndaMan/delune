@@ -209,7 +209,7 @@ final class SoulseekModel {
     }
 
     /// A deep link: that part, and the thread, room or person on top of it.
-    func open(_ link: SoulseekLink) {
+    func follow(_ link: SoulseekLink) {
         section = link.section
         path = link.route.map { [$0] } ?? []
     }
