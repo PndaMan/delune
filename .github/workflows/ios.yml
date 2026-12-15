@@ -7,7 +7,7 @@
 #     never marked "latest": install.sh reads /releases/latest for the server, so iOS releases must not
 #     take that spot. The AltStore source is also kept on a rolling `ios-altstore` release, whose URL never
 #     changes: https://github.com/<repo>/releases/download/ios-altstore/altstore-source.json
-#   - Unit tests run on a simulator only when asked: Actions > iOS > Run workflow > mode: test.
+#   - Unit tests run on a simulator for pull requests, and when asked: Actions > iOS > Run workflow > mode: test.
 #
 # No third-party Swift packages, so nothing to resolve or cache but XcodeGen and DerivedData.
 name: iOS
@@ -144,7 +144,7 @@ jobs:
           path: out/
           if-no-files-found: error
       - name: Unit tests (simulator)
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'test'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'test')
         working-directory: ios
         run: |
           set -o pipefail
