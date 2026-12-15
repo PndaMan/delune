@@ -63,7 +63,6 @@ extension DemoFixtures {
             libraryRoute("POST", "/notifications/test") { _ in
                 .json(#"[{"channel":"ntfy","ok":true,"message":"Sent"}]"#)
             },
-            libraryRoute("GET", "/notifications/digest") { _ in .json(#"{"weekly":true}"#) },
 
             // Admin settings
             libraryRoute("GET", "/diagnostics") { _ in .json(diagnosticsJSON) },
