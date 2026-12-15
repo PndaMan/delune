@@ -9,6 +9,7 @@ enum AppTab: String, Hashable, Sendable {
 enum Destination: Equatable, Sendable {
     case tab(AppTab)
     case wishlist
+    case settings
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Review, `downloads` and `requests` → Downloads, `wishlist` → the wishlist,
@@ -32,6 +33,7 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/review") { return .tab(.review) }
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
         if matches(path, "/wishlist") { return .wishlist }
+        if matches(path, "/settings") { return .settings }
         // The web UI opens the wishlist as `/?wishlist=true`.
         if path.contains("wishlist=") { return .wishlist }
         return .tab(.search)
@@ -69,6 +71,9 @@ final class Router {
         case .wishlist:
             tab = .downloads
             showingWishlist = true
+        case .settings:
+            showingWishlist = false
+            showingSettings = true
         }
     }
 

@@ -598,6 +598,9 @@ pub enum NotificationKind {
     PickACopy,
     /// Something about delune itself needs an admin, such as Soulseek staying offline.
     ServerProblem,
+    /// Every album hunt from a playlist has finished: how many are ready, need a pick or
+    /// couldn't be found.
+    PlaylistDone,
 }
 
 /// Something that happened that someone should know about.

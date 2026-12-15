@@ -51,7 +51,11 @@ pub fn worth_pushing(kind: Option<NotificationKind>) -> bool {
         None => true,
         Some(kind) => matches!(
             kind,
-            NotificationKind::ReviewReady | NotificationKind::DownloadFailed | NotificationKind::RequestNew
+            NotificationKind::ReviewReady
+                | NotificationKind::DownloadFailed
+                | NotificationKind::RequestNew
+                | NotificationKind::PickACopy
+                | NotificationKind::PlaylistDone
         ),
     }
 }

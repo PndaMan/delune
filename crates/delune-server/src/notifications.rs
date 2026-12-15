@@ -59,8 +59,26 @@ impl Notifier {
         }
     }
 
-    /// Tell `username` about something.
+    /// Tell `username` about something, here and on their other channels.
     pub fn notify(&self, username: &str, kind: NotificationKind, title: String, detail: Option<String>, link: &str) {
+        self.add(username, kind, title, detail, link, true);
+    }
+
+    /// Put something in `username`'s inbox only: for parts of something bigger that
+    /// gets its own notification (one album of a playlist).
+    pub fn record(&self, username: &str, kind: NotificationKind, title: String, detail: Option<String>, link: &str) {
+        self.add(username, kind, title, detail, link, false);
+    }
+
+    fn add(
+        &self,
+        username: &str,
+        kind: NotificationKind,
+        title: String,
+        detail: Option<String>,
+        link: &str,
+        forward: bool,
+    ) {
         let id = {
             let mut counter = self.counter.lock().unwrap_or_else(PoisonError::into_inner);
             *counter += 1;
@@ -68,7 +86,7 @@ impl Notifier {
         };
         let notification =
             Notification { id, kind, at: now(), title, detail, link: Some(link.to_owned()), read: false };
-        if let Some(alerts) = self.forward.get() {
+        if forward && let Some(alerts) = self.forward.get() {
             alerts.send(username, &notification);
         }
         let mut inboxes = self.lock();

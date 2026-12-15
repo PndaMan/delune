@@ -93,6 +93,9 @@ private struct InboxRow: View {
         case "imported": "music.note.house"
         case "new-release": "opticaldisc"
         case "request-new", "request-approved", "request-declined": "hand.raised"
+        case "pick-a-copy": "list.bullet.circle"
+        case "playlist-done": "music.note.list"
+        case "server-problem": "bolt.horizontal.circle"
         default: "bell"
         }
     }
