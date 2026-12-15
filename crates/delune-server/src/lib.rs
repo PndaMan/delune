@@ -9,6 +9,7 @@
 
 pub mod accounts;
 pub mod alerts;
+pub mod apns;
 pub mod artwork;
 pub mod automation;
 pub mod bandcamp;
@@ -418,6 +419,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/notifications/devices", post(alerts::add_device))
         .route("/api/v1/notifications/devices/{id}", delete(alerts::remove_device))
         .route("/api/v1/notifications/test", post(alerts::test))
+        .route("/api/v1/notifications/apns", get(apns::status).post(apns::register))
+        .route("/api/v1/notifications/apns/{token}", delete(apns::unregister))
         .route("/api/v1/external", get(external::settings).put(external::update))
         .route("/api/v1/external/fetch", post(external::fetch))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))
