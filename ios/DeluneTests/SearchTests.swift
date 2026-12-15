@@ -29,7 +29,8 @@ import Testing
                           DemoFixtures.candidate(DemoCatalogue.okComputer, sharer: 4)]
         let hits = SearchModel.trackHits(candidates, query: "radiohead karma police")
         #expect(hits.count == 2)
-        #expect(hits.allSatisfy { $0.title == "Karma Police" })
+        let allKarma = hits.allSatisfy { $0.title == "Karma Police" }
+        #expect(allKarma)
         // Lossless before lossy when both are ready.
         #expect(hits.first?.candidate.tier == .hiRes)
         // An album title alone isn't a song.
@@ -103,8 +104,10 @@ import Testing
 
     @Test func radarGroupsByWhenItCameOut() {
         let groups = RadarView.grouped(DemoFixtures.searchRadar)
-        #expect(groups.map(\.title) == ["Coming soon", "This week", "This month", "Earlier"])
-        #expect(groups[0].releases.allSatisfy(\.upcoming))
+        let titles = groups.map { $0.title }
+        let soonAreUpcoming = groups[0].releases.allSatisfy { $0.upcoming }
+        #expect(titles == ["Coming soon", "This week", "This month", "Earlier"])
+        #expect(soonAreUpcoming)
         #expect(groups[0].releases.first?.title == "Three Drums")
     }
 }
