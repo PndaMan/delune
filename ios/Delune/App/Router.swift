@@ -133,6 +133,7 @@ final class Router {
         case .inbox: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
+        case .searchHome, .searchTypeahead, .searchRunning, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
         }
     }
 }

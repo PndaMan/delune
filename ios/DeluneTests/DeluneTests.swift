@@ -419,7 +419,7 @@ import Testing
         }
         #expect(found > 5)
         #expect(finished)
-        #expect(try await api.playlistAlbums(url: "https://open.spotify.com/playlist/x").albums.count == 4)
+        #expect(try await api.playlistAlbums(url: "https://open.spotify.com/playlist/x").albums.count == DemoFixtures.searchPlaylist.albums.count)
     }
 
     @Test func inboxAndSoulseek() async throws {

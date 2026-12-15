@@ -57,7 +57,7 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = [
+    static let routes: [Route] = searchRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },
@@ -212,6 +212,7 @@ enum DemoFixtures {
 
     /// The `/search` stream: started, results in three batches, then finished.
     static func searchEvents(for q: String) -> [(delay: Duration, data: String)] {
+        if let custom = searchStream(for: q) { return custom }
         let albums = DemoCatalogue.related(to: q)
         var found: [Candidate] = []
         for (a, album) in albums.prefix(3).enumerated() {
