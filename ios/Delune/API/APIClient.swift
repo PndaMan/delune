@@ -163,9 +163,10 @@ extension APIClient: DeluneAPI {
     }
 
     func eventStream(_ path: String, query: [URLQueryItem], timeout: TimeInterval) -> AsyncThrowingStream<String, any Error> {
-        var request = self.request("GET", path, query: query)
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = timeout
+        var built = self.request("GET", path, query: query)
+        built.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        built.timeoutInterval = timeout
+        let request = built
         let session = self.session
         return AsyncThrowingStream { continuation in
             let task = Task {
