@@ -1,5 +1,16 @@
 import { useNavigate } from "@tanstack/react-router"
-import { Bell, CheckCheck, CircleAlert, CircleCheck, Inbox, ListChecks, MessageSquarePlus, ServerCrash, Sparkles, X } from "lucide-react"
+import {
+  Bell,
+  CheckCheck,
+  CircleAlert,
+  CircleCheck,
+  Inbox,
+  ListChecks,
+  MessageSquarePlus,
+  ServerCrash,
+  Sparkles,
+  X,
+} from "lucide-react"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { type NotificationKind, useClearNotifications, useMarkRead, useNotifications } from "@/lib/notifications"
