@@ -798,6 +798,8 @@ pub async fn sign_in(State(app): State<AppState>, headers: HeaderMap, Json(reque
 pub struct PairCode {
     /// Like `K7QF-2MXP`. Works once.
     pub code: String,
+    /// The address the phone will use.
+    pub server: String,
     /// Unix seconds.
     pub expires_at: u64,
     /// `delune://pair?server=…&code=…`, which opens the delune app.
@@ -809,8 +811,30 @@ pub struct PairCode {
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 pub struct PairCodeRequest {
     /// This server's address as the phone should reach it, like
-    /// `https://music.example.com`: usually where the web UI is open.
-    pub server: String,
+    /// `https://music.example.com`. Left out: delune's public address
+    /// (`DELUNE_PUBLIC_URL`) when set, otherwise where the web UI is open.
+    #[serde(default)]
+    pub server: Option<String>,
+}
+
+/// Where a phone should reach delune when the person didn't say: the public address,
+/// or the one this request came to unless only this machine can use it.
+fn default_pair_server(app: &AppState, headers: &HeaderMap) -> Option<String> {
+    if let Some(url) = &app.public_url {
+        return Some(url.clone());
+    }
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(str::to_owned).or_else(|| {
+        let host = headers.get(header::HOST).and_then(|v| v.to_str().ok())?;
+        let scheme = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).unwrap_or("http");
+        Some(format!("{scheme}://{host}"))
+    })?;
+    let parsed = url::Url::parse(&origin).ok()?;
+    let local = match parsed.host()? {
+        url::Host::Domain(name) => name == "localhost",
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    (!local).then_some(origin)
 }
 
 /// The app link for pairing with `server` using `code`. `None` unless `server` is
@@ -858,10 +882,23 @@ fn qr_svg(text: &str) -> String {
 pub async fn create_pair_code(
     State(app): State<AppState>,
     user: CurrentUser,
+    headers: HeaderMap,
     Json(request): Json<PairCodeRequest>,
 ) -> Response {
+    let Some(server) = request
+        .server
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| default_pair_server(&app, &headers))
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "server-address-needed",
+            "Enter the address your phone reaches delune at.",
+        );
+    };
     // Checked before a code exists, so a bad address never leaves one behind.
-    if pair_link(&request.server, "CHECK").is_none() {
+    if pair_link(&server, "CHECK").is_none() {
         return error(
             StatusCode::BAD_REQUEST,
             "bad-server-address",
@@ -869,9 +906,9 @@ pub async fn create_pair_code(
         );
     }
     let (code, expires_at) = app.accounts.new_pair_code(&user.username);
-    let link = pair_link(&request.server, &code).unwrap_or_default();
+    let link = pair_link(&server, &code).unwrap_or_default();
     tracing::info!(username = %user.username, "made a code for pairing a device");
-    Json(PairCode { qr_svg: qr_svg(&link), code, expires_at, link }).into_response()
+    Json(PairCode { qr_svg: qr_svg(&link), code, server, expires_at, link }).into_response()
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

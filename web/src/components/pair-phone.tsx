@@ -1,18 +1,11 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { useMutation } from "@tanstack/react-query"
 import { Check, Copy, RotateCw, X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
-
-/** Where this page was opened, unless that's an address only this machine can use. */
-function defaultServer(): string {
-  const { origin, hostname } = window.location
-  const local = hostname === "localhost" || hostname === "::1" || hostname.startsWith("127.")
-  return local ? "" : origin
-}
 
 function useSecondsLeft(expiresAt: number | undefined) {
   const [now, setNow] = useState(() => Date.now())
@@ -26,16 +19,24 @@ function useSecondsLeft(expiresAt: number | undefined) {
 
 /** A QR code the delune iPhone app scans (or the Camera app opens) to sign in as you. */
 export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [server, setServer] = useState(defaultServer)
+  const [server, setServer] = useState("")
   const [copied, setCopied] = useState(false)
-  const pair = useMutation({ meta: { quiet: true }, mutationFn: api.pairCode })
+  // Without an address, the server picks: its public address, or where this page is open.
+  const pair = useMutation({
+    meta: { quiet: true },
+    mutationFn: api.pairCode,
+    onSuccess: (made) => setServer(made.server),
+  })
+  const latest = useRef({ pair, server })
+  latest.current = { pair, server }
   const left = useSecondsLeft(pair.data?.expires_at)
   const expired = !!pair.data && left === 0
 
   // A fresh code each time the sheet opens; codes work once and expire.
   useEffect(() => {
-    if (open && server) pair.mutate(server)
-    if (!open) pair.reset()
+    const { pair, server } = latest.current
+    if (open) pair.mutate(server || null)
+    else pair.reset()
   }, [open])
 
   const copy = async () => {
@@ -76,7 +77,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
             {expired && (
               <button
                 type="button"
-                onClick={() => pair.mutate(server)}
+                onClick={() => pair.mutate(server || null)}
                 className="absolute inset-0 flex items-center justify-center gap-2 text-[15px] font-semibold text-[#0b0c10]"
               >
                 <RotateCw className="size-4" /> New code
@@ -109,12 +110,12 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
               inputMode="url"
               className="h-10 min-w-0 flex-1 rounded-xl border bg-background px-3 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
-            {server !== pair.variables && (
+            {server !== pair.data?.server && (
               <Button type="submit" variant="outline" disabled={!server || pair.isPending}>
                 Use
               </Button>
             )}
-            {pair.data && server === pair.variables && (
+            {pair.data && server === pair.data.server && (
               <Button type="button" variant="ghost" size="icon" aria-label="Copy link" onClick={() => void copy()}>
                 {copied ? <Check /> : <Copy />}
               </Button>

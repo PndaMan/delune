@@ -2,7 +2,7 @@
 // client generated from the OpenAPI document once utoipa is wired in.
 
 /** `POST /api/v1/session/pair-codes`: a one-time code that signs a phone in. */
-export type PairCode = { code: string; expires_at: number; link: string; qr_svg: string }
+export type PairCode = { code: string; server: string; expires_at: number; link: string; qr_svg: string }
 
 export type Health = { name: string; version: string; status: "ok" | "degraded" }
 
@@ -373,7 +373,7 @@ export const api = {
   devices: (signal?: AbortSignal) => get<SessionInfo[]>("/session/devices", signal),
   signOutDevice: (id: string) => send<SessionInfo[]>("DELETE", `/session/devices/${encodeURIComponent(id)}`),
   signOutOtherDevices: () => send<SessionInfo[]>("POST", "/session/devices/sign-out-others"),
-  pairCode: (server: string) => send<PairCode>("POST", "/session/pair-codes", { server }),
+  pairCode: (server: string | null) => send<PairCode>("POST", "/session/pair-codes", { server }),
   health: (signal?: AbortSignal) => get<Health>("/health", signal),
   sources: (signal?: AbortSignal) => get<SourceInfo[]>("/sources", signal),
   soulseek: (signal?: AbortSignal) => get<SoulseekStatus>("/soulseek", signal),

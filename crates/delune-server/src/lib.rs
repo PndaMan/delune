@@ -75,6 +75,9 @@ pub struct ServerConfig {
     pub navidrome: Option<(String, delune_navidrome::Credentials)>,
     /// Connections set by flags or environment variables rather than the config file.
     pub locked: setup::Locked,
+    /// Where people reach delune from anywhere, like `https://delune.tail1234.ts.net`:
+    /// the address phones pair with.
+    pub public_url: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -85,6 +88,7 @@ impl Default for ServerConfig {
             library: review::LibrarySettings::default(),
             navidrome: None,
             locked: setup::Locked::default(),
+            public_url: None,
         }
     }
 }
@@ -143,6 +147,8 @@ pub struct AppState {
     pub upload_sessions: Arc<uploads::Sessions>,
     /// The last library check, which fixes act on.
     pub library_health: Arc<library_health::LastScan>,
+    /// Where people reach delune from anywhere, when that's been set.
+    pub public_url: Option<String>,
 }
 
 impl Default for AppState {
@@ -185,6 +191,7 @@ impl Default for AppState {
             nat_wake: Arc::new(tokio::sync::watch::channel(0).0),
             upload_sessions: Arc::default(),
             library_health: Arc::default(),
+            public_url: None,
         }
     }
 }
@@ -246,6 +253,7 @@ impl AppState {
             naming,
             navidrome_account,
             locked: config.locked,
+            public_url: config.public_url,
             notifications,
             alerts,
             requests,
@@ -762,6 +770,43 @@ mod tests {
         let (status, again) = post("/api/v1/session/pair", None, pair).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "a code works once");
         assert_eq!(again["code"], "pair-code-invalid");
+    }
+
+    #[tokio::test]
+    async fn pair_codes_default_to_the_public_address_never_localhost() {
+        let accounts = Arc::new(accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("sam", false);
+        let make = |public_url: Option<&str>, origin: Option<&'static str>| {
+            let app = router(AppState {
+                accounts: accounts.clone(),
+                public_url: public_url.map(str::to_owned),
+                ..AppState::default()
+            });
+            let token = token.clone();
+            async move {
+                let mut request = Request::post("/api/v1/session/pair-codes")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {token}"));
+                if let Some(origin) = origin {
+                    request = request.header("origin", origin);
+                }
+                let response = app.oneshot(request.body(Body::from("{}")).unwrap()).await.unwrap();
+                let status = response.status();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+            }
+        };
+
+        let (status, made) = make(Some("https://delune.tail1234.ts.net"), Some("http://192.168.1.5:7474")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(made["server"], "https://delune.tail1234.ts.net", "the public address wins");
+
+        let (_, made) = make(None, Some("http://192.168.1.5:7474")).await;
+        assert_eq!(made["server"], "http://192.168.1.5:7474");
+
+        let (status, refused) = make(None, Some("http://localhost:7474")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "a phone can't use localhost");
+        assert_eq!(refused["code"], "server-address-needed");
     }
 
     #[tokio::test]
