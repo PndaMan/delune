@@ -89,8 +89,8 @@ jobs:
       - name: Nightly backup, here and offsite
         run: |
           ./deploy/backup.sh
-          ls backups/delune-nightly-*.tar.gz
-          tar -tzf backups/delune-nightly-*.tar.gz | grep -q delune.db
+          newest=$(ls -1t backups/delune-nightly-*.tar.gz | head -n 1)
+          tar -tzf "$newest" | grep -q delune.db
           count=$(docker compose --profile offsite run --rm --no-deps --entrypoint restic offsite --no-cache snapshots --json | jq length)
           test "$count" -ge 2
 
