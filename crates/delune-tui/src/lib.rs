@@ -754,9 +754,9 @@ mod tests {
         use crate::tasks::batch_notice;
         use delune_core::api::HuntBatch;
         let said = |started, already, in_library| batch_notice(&HuntBatch { started, already, in_library });
-        assert_eq!(said(4, 0, 8), "Getting 4 albums, 8 already in your library. Press 2 to watch.");
-        assert_eq!(said(1, 2, 0), "Getting 1 album, 2 already going. Press 2 to watch.");
-        assert_eq!(said(0, 0, 3), "Nothing to get: all 3 are already in your library.");
+        assert_eq!(said(4, 0, 8), "Getting 4, 8 in library. Press 2 to watch.");
+        assert_eq!(said(1, 2, 0), "Getting 3. Press 2 to watch.");
+        assert_eq!(said(0, 0, 3), "All in library.");
     }
 
     #[test]

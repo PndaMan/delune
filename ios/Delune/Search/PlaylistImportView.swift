@@ -137,7 +137,7 @@ struct PlaylistImportView: View {
                             .font(.footnote)
                             .foregroundStyle(.green)
                     } else if let owned = album.ownedTracks, owned > 0, let total = album.trackCount {
-                        Text("You have \(owned) of \(total)")
+                        Text("\(owned)/\(total)").monospacedDigit()
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if album.songs.count > 1 {

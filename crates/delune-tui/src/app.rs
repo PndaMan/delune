@@ -544,10 +544,7 @@ impl App {
             .is_some_and(|l| l.state == LibraryState::InLibrary);
         if owned {
             let again = HuntRequest { again: true, ..hunt_request(artist, album.clone(), year) };
-            self.ask(
-                format!("“{album}” is already in your library. Get the best copy anyway?"),
-                Action::Hunt(Box::new(again)),
-            );
+            self.ask(format!("“{album}” is in your library. Get again?"), Action::Hunt(Box::new(again)));
             return Action::None;
         }
         Action::Hunt(Box::new(hunt_request(artist, album, year)))

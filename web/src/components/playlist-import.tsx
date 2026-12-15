@@ -182,8 +182,8 @@ function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; 
       {album.in_library ? (
         <span className="shrink-0 text-[13px] text-q-lossless">In your library</span>
       ) : album.owned_tracks > 0 && album.track_count ? (
-        <span className="shrink-0 text-[13px] text-muted-foreground">
-          You have {album.owned_tracks} of {album.track_count}
+        <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+          {album.owned_tracks}/{album.track_count}
         </span>
       ) : null}
       {!album.in_library && (
@@ -234,15 +234,9 @@ function Unmatched({ songs }: { songs: string[] }) {
   )
 }
 
-/** What "Get all" did: what started, what was already going, what the library had. */
+/** What "Get all" did, as short as it goes. */
 function batchSummary({ started, already, in_library }: HuntBatch): string {
-  if (started + already === 0) {
-    return in_library === 1 ? "Already in your library" : `All ${in_library} already in your library`
-  }
-  const parts = [
-    started > 0 && `Getting ${plural(started, "album")}`,
-    already > 0 && `${already} already going`,
-    in_library > 0 && `${in_library} already in your library`,
-  ].filter(Boolean)
-  return parts.join(", ")
+  const going = started + already
+  if (going === 0) return "All in library"
+  return in_library > 0 ? `Getting ${going}, ${in_library} in library` : `Getting ${going}`
 }

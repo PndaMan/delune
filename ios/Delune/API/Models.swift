@@ -573,18 +573,11 @@ struct HuntBatch: Codable, Sendable, Equatable {
     /// Skipped: the library already has every track. Older servers leave it out.
     var inLibrary: Int? = nil
 
-    /// "Getting 4 albums, 8 already in your library".
+    /// "Getting 4, 8 in library".
     var summary: String {
-        let had = inLibrary ?? 0
-        if started + already == 0 {
-            if had == 0 { return "Already getting these" }
-            return had == 1 ? "Already in your library" : "All \(had) already in your library"
-        }
-        var parts: [String] = []
-        if started > 0 { parts.append("Getting \(Format.plural(started, "album"))") }
-        if already > 0 { parts.append("\(already) already going") }
-        if had > 0 { parts.append("\(had) already in your library") }
-        return parts.joined(separator: ", ")
+        let going = started + already, had = inLibrary ?? 0
+        if going == 0 { return "All in library" }
+        return had > 0 ? "Getting \(going), \(had) in library" : "Getting \(going)"
     }
 }
 

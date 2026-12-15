@@ -342,8 +342,8 @@ import Testing
         let batch = try decode(HuntBatch.self, #"{"started":4,"already":1}"#)
         #expect(batch == HuntBatch(started: 4, already: 1))
         let skipped = try decode(HuntBatch.self, #"{"started":4,"already":0,"in_library":8}"#)
-        #expect(skipped.summary == "Getting 4 albums, 8 already in your library")
-        #expect(HuntBatch(started: 0, already: 0, inLibrary: 3).summary == "All 3 already in your library")
+        #expect(skipped.summary == "Getting 4, 8 in library")
+        #expect(HuntBatch(started: 0, already: 0, inLibrary: 3).summary == "All in library")
     }
 }
 

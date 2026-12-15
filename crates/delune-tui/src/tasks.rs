@@ -407,28 +407,13 @@ pub async fn stream_search(cx: Context, query: String) {
     }
 }
 
-/// What a playlist's "get all" did, in a line: what started, what was already going and
-/// what the library already had.
+/// What a playlist's "get all" did, as short as it goes.
 #[must_use]
 pub fn batch_notice(batch: &HuntBatch) -> String {
     let going = batch.started + batch.already;
-    if going == 0 {
-        return match batch.in_library {
-            0 => "Nothing to get.".to_owned(),
-            1 => "Nothing to get: it's already in your library.".to_owned(),
-            n => format!("Nothing to get: all {n} are already in your library."),
-        };
+    match (going, batch.in_library) {
+        (0, _) => "All in library.".to_owned(),
+        (n, 0) => format!("Getting {n}. Press 2 to watch."),
+        (n, had) => format!("Getting {n}, {had} in library. Press 2 to watch."),
     }
-    let mut parts = Vec::new();
-    if batch.started > 0 {
-        let albums = if batch.started == 1 { "1 album".to_owned() } else { format!("{} albums", batch.started) };
-        parts.push(format!("Getting {albums}"));
-    }
-    if batch.already > 0 {
-        parts.push(format!("{} already going", batch.already));
-    }
-    if batch.in_library > 0 {
-        parts.push(format!("{} already in your library", batch.in_library));
-    }
-    format!("{}. Press 2 to watch.", parts.join(", "))
 }
