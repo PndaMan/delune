@@ -57,7 +57,7 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = searchRoutes + [
+    static let routes: [Route] = searchRoutes + libraryRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },

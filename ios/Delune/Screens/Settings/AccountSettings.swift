@@ -1,0 +1,644 @@
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+import UIKit
+
+// Everyone's settings: account and devices, notifications, appearance, the server, pairing.
+
+// MARK: - Account
+
+struct AccountSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var devices: [SessionDevice]?
+    @State private var error: String?
+    @State private var confirmingOthers = false
+
+    private var others: [SessionDevice] { devices?.filter { !$0.current } ?? [] }
+
+    var body: some View {
+        SettingsPage("Your account") {
+            if let me = app.me {
+                HStack(spacing: Spacing.m) {
+                    AvatarView(username: me.username, version: me.avatar, size: 72)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(me.mode == .open ? "delune" : me.username.firstName)
+                            .plexStyle(.title)
+                            .foregroundStyle(.ink)
+                        Text(role(me))
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                    }
+                }
+                .padding(.vertical, Spacing.s)
+                .titleRow()
+
+                Section {
+                    ForEach(abilities(me), id: \.self) { ability in
+                        HStack(spacing: 14) {
+                            Image(systemName: "checkmark").foregroundStyle(.statusGood).frame(width: 26)
+                            Text(ability).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                        }
+                        .padding(.vertical, 10)
+                        .flatListRow()
+                    }
+                } header: {
+                    SettingsHeader("You can")
+                }
+            }
+
+            if app.me?.mode == .navidrome {
+                Section {
+                    if let devices {
+                        ForEach(devices) { device in
+                            deviceRow(device)
+                                .flatListRow()
+                                .swipeActions(edge: .trailing) {
+                                    if !device.current {
+                                        Button(role: .destructive) { signOut(device) } label: {
+                                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                                        }
+                                    }
+                                }
+                        }
+                        if !others.isEmpty {
+                            Button { confirmingOthers = true } label: {
+                                Text("Sign out everywhere else")
+                                    .font(.plex(.rowTitle))
+                                    .foregroundStyle(.danger)
+                                    .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.plain)
+                            .flatListRow()
+                        }
+                    } else if let error {
+                        Text(error).font(.plex(.detail)).foregroundStyle(.danger).flatListRow()
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity).padding().flatListRow()
+                    }
+                } header: {
+                    SettingsHeader(devices.map { "Signed in on \(Format.plural($0.count, "device"))" } ?? "Devices")
+                }
+            }
+        }
+        .confirmationDialog("Sign out of \(Format.plural(others.count, "other device"))?", isPresented: $confirmingOthers,
+                            titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) {
+                Task {
+                    do {
+                        devices = try await app.api { try await $0.signOutOtherDevices() }
+                        Haptics.success()
+                    } catch {
+                        Haptics.error()
+                        self.error = APIError.from(error).localizedDescription
+                    }
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard app.me?.mode == .navidrome else { return }
+        do {
+            devices = try await app.api { try await $0.devices() }
+        } catch {
+            self.error = APIError.from(error).localizedDescription
+        }
+    }
+
+    private func signOut(_ device: SessionDevice) {
+        let id = device.id
+        Task {
+            do {
+                devices = try await app.api { try await $0.signOutDevice(id) }
+                Haptics.light()
+            } catch {
+                Haptics.error()
+                self.error = APIError.from(error).localizedDescription
+            }
+        }
+    }
+
+    private func deviceRow(_ device: SessionDevice) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol(device.device))
+                .font(.system(size: 17))
+                .foregroundStyle(device.current ? Color.brand : .inkSecondary)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.device).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                Text(device.current ? "This iPhone" : "Last used \(When.short(device.lastSeen))")
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func symbol(_ device: String) -> String {
+        let name = device.lowercased()
+        if name.contains("iphone") { return "iphone" }
+        if name.contains("ipad") { return "ipad" }
+        if name.contains("mac") || name.contains("linux") || name.contains("windows") { return "laptopcomputer" }
+        return "desktopcomputer"
+    }
+
+    private func role(_ me: Me) -> String {
+        if me.mode == .open { return "Open mode, no sign-in" }
+        return me.admin ? "Admin" : "Member"
+    }
+
+    private func abilities(_ me: Me) -> [String] {
+        var list: [String] = []
+        if me.permissions.search { list.append("Search") }
+        if me.permissions.download { list.append("Download") }
+        if me.permissions.request { list.append("Ask for albums") }
+        list.append(me.canImport ? "Import your downloads" : "Import once an admin approves")
+        if me.permissions.manage { list.append("Manage people") }
+        return list
+    }
+}
+
+// MARK: - Notifications
+
+struct NotificationSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var push = PushManager.shared
+    @State private var weekly: Bool?
+    @State private var settings: AlertSettings?
+    @State private var ntfy = ""
+    @State private var discord = ""
+    @State private var saving = false
+    @State private var testing = false
+    @State private var results: [AlertTestResult]?
+    @State private var problem: String?
+
+    private var dirty: Bool {
+        guard let settings else { return false }
+        return ntfy != (settings.ntfy ?? "") || discord != (settings.discord ?? "")
+    }
+
+    var body: some View {
+        SettingsPage("Notifications") {
+            Section {
+                SettingsToggle(
+                    title: "Notifications on this iPhone",
+                    isOn: Binding(get: { push.enabled }, set: { on in Task { await push.setEnabled(on) } })
+                )
+                .flatListRow()
+                if push.enabled, push.authorization == .denied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    } label: {
+                        SettingsLabel(title: "Allow in iOS Settings", systemImage: "gear", tint: .qualityHiRes)
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                }
+                if let weekly {
+                    SettingsToggle(
+                        title: "Weekly digest",
+                        isOn: Binding(get: { weekly }, set: { on in
+                            self.weekly = on
+                            Task { try? await app.api { try await $0.setWeeklyDigest(on) } }
+                        })
+                    )
+                    .flatListRow()
+                }
+            }
+
+            if let settings {
+                Section {
+                    ForEach(NotificationKind.allCases.filter { kind in
+                        kind.settingLabel != nil && (kind != .requestNew || app.canManage)
+                    }) { kind in
+                        SettingsToggle(
+                            title: kind.settingLabel ?? kind.rawValue,
+                            isOn: Binding(
+                                get: { !settings.muted.contains(kind.rawValue) },
+                                set: { on in setMuted(kind, !on) })
+                        )
+                        .flatListRow()
+                    }
+                } header: {
+                    SettingsHeader("What to send")
+                }
+
+                Section {
+                    field("ntfy topic", text: $ntfy, placeholder: "https://ntfy.sh/your-topic")
+                    field("Discord webhook", text: $discord, placeholder: "https://discord.com/api/webhooks/…")
+                    HStack(spacing: Spacing.xs) {
+                        Button(action: save) {
+                            Group { if saving { ProgressView().tint(.onBrand) } else { Text("Save") } }
+                                .font(.plex(.bodyMedium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
+                        .disabled(!dirty || saving)
+                        Button(action: test) {
+                            Group { if testing { ProgressView() } else { Text("Send a test") } }
+                                .font(.plex(.bodyMedium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(dirty || testing)
+                    }
+                    .controlSize(.large)
+                    .padding(.vertical, Spacing.xs)
+                    .titleRow()
+                    if let results {
+                        if results.isEmpty {
+                            Text("Nothing to send to yet").font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
+                        }
+                        ForEach(results) { result in
+                            Label("\(result.channel), \(result.message)", systemImage: result.ok ? "checkmark" : "xmark")
+                                .font(.plex(.footnote))
+                                .foregroundStyle(result.ok ? Color.statusGood : .danger)
+                                .titleRow()
+                        }
+                    }
+                } header: {
+                    SettingsHeader("Elsewhere")
+                }
+            }
+            if let problem {
+                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+            }
+        }
+        .task {
+            await push.refreshAuthorization()
+            weekly = try? await app.api { try await $0.weeklyDigest() }
+            if let loaded = try? await app.api({ try await $0.alertSettings() }) {
+                settings = loaded
+                ntfy = loaded.ntfy ?? ""
+                discord = loaded.discord ?? ""
+            }
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+            TextField(placeholder, text: text)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .deluneField(height: 44)
+        }
+        .padding(.vertical, 4)
+        .titleRow()
+    }
+
+    private func setMuted(_ kind: NotificationKind, _ muted: Bool) {
+        guard var next = settings else { return }
+        next.muted.removeAll { $0 == kind.rawValue }
+        if muted { next.muted.append(kind.rawValue) }
+        settings = next
+        let update = AlertSettingsUpdate(ntfy: next.ntfy, discord: next.discord, muted: next.muted)
+        Task {
+            do {
+                settings = try await app.api { try await $0.saveAlertSettings(update) }
+            } catch {
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+
+    private func save() {
+        guard let settings else { return }
+        saving = true
+        problem = nil
+        let update = AlertSettingsUpdate(
+            ntfy: ntfy.trimmingCharacters(in: .whitespaces), discord: discord.trimmingCharacters(in: .whitespaces),
+            muted: settings.muted)
+        Task {
+            defer { saving = false }
+            do {
+                let saved = try await app.api { try await $0.saveAlertSettings(update) }
+                self.settings = saved
+                ntfy = saved.ntfy ?? ""
+                discord = saved.discord ?? ""
+                Haptics.success()
+            } catch {
+                Haptics.error()
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+
+    private func test() {
+        testing = true
+        problem = nil
+        Task {
+            defer { testing = false }
+            do {
+                results = try await app.api { try await $0.testAlerts() }
+                Haptics.success()
+            } catch {
+                Haptics.error()
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - Appearance
+
+struct AppearanceSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var choice: AppearanceChoice?
+    @State private var problem: String?
+
+    var body: some View {
+        SettingsPage("Appearance") {
+            if let choice {
+                Section {
+                    ForEach(ThemeChoice.allCases) { theme in
+                        Button { set(AppearanceChoice(theme: theme, accent: choice.accent)) } label: {
+                            HStack(spacing: 14) {
+                                swatch(theme)
+                                Text(theme.label).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                                Spacer()
+                                if choice.theme == theme {
+                                    Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.brand)
+                                }
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .flatListRow()
+                    }
+                } header: {
+                    SettingsHeader("Theme")
+                }
+
+                Section {
+                    HStack(spacing: 0) {
+                        ForEach(AccentChoice.allCases) { accent in
+                            Button { set(AppearanceChoice(theme: choice.theme, accent: accent)) } label: {
+                                VStack(spacing: 6) {
+                                    Circle()
+                                        .fill(Color(hex: accent.hex))
+                                        .frame(width: 34, height: 34)
+                                        .overlay(
+                                            Circle().strokeBorder(.ink, lineWidth: choice.accent == accent ? 2.5 : 0)
+                                                .padding(-5)
+                                        )
+                                    Text(accent.label)
+                                        .font(.plex(.caption))
+                                        .foregroundStyle(choice.accent == accent ? Color.ink : .inkSecondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Spacing.s)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(accent.label)
+                            .accessibilityAddTraits(choice.accent == accent ? .isSelected : [])
+                        }
+                    }
+                    .titleRow()
+                } header: {
+                    SettingsHeader("Accent")
+                }
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                }
+            } else {
+                LoadingState().titleRow()
+            }
+        }
+        .task { choice = (try? await app.api { try await $0.appearance() }) ?? .standard }
+    }
+
+    private func swatch(_ theme: ThemeChoice) -> some View {
+        HStack(spacing: 0) {
+            Color(hex: theme.swatch.0)
+            Color(hex: theme.swatch.1).frame(width: 14)
+        }
+        .frame(width: 40, height: 28)
+        .overlay(alignment: .bottomTrailing) {
+            Circle().fill(Color(hex: choice?.accent.hex ?? 0xAB9DFF)).frame(width: 7, height: 7).padding(4)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(.hairline))
+    }
+
+    private func set(_ next: AppearanceChoice) {
+        guard next != choice else { return }
+        let previous = choice
+        withAnimation(.smooth) { choice = next }
+        Haptics.light()
+        Task {
+            do {
+                try await app.api { try await $0.setAppearance(next) }
+            } catch {
+                choice = previous
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - Server
+
+struct ServerSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var health: Health?
+    @State private var confirmingDisconnect = false
+
+    private var address: String { DemoMode.isOn ? "https://music.example.com" : (Store.server?.absoluteString ?? "") }
+
+    var body: some View {
+        SettingsPage("Server") {
+            SettingsValue(title: "Address", value: address).flatListRow()
+            SettingsValue(
+                title: "Connection", value: app.connection.showsBanner ? "Can't reach it" : "Connected",
+                valueColor: app.connection.showsBanner ? .danger : .statusGood
+            )
+            .flatListRow()
+            if let health { SettingsValue(title: "delune", value: health.version).flatListRow() }
+            if app.canManage, let soulseek = app.soulseek {
+                SettingsValue(title: "Soulseek", value: soulseek.summary, valueColor: soulseekColor(soulseek.state)).flatListRow()
+            }
+            if let url = SettingsWeb.url("") {
+                Link(destination: url) {
+                    SettingsLabel(title: "Open in Safari", systemImage: "safari", tint: .brand)
+                }
+                .flatListRow()
+            }
+            Section {
+                Button { Task { await app.startPairing() } } label: {
+                    SettingsLabel(title: "Switch server", systemImage: "arrow.left.arrow.right")
+                }
+                .buttonStyle(.plain)
+                .flatListRow()
+                Button { confirmingDisconnect = true } label: {
+                    SettingsLabel(title: "Disconnect", systemImage: "xmark.circle", tint: .danger)
+                        .foregroundStyle(.danger)
+                }
+                .buttonStyle(.plain)
+                .flatListRow()
+            } header: {
+                SettingsHeader("This iPhone")
+            }
+        }
+        .confirmationDialog("Disconnect from this server?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) { Task { await app.disconnect() } }
+        }
+        .task { health = try? await app.api { try await $0.health() } }
+    }
+
+    private func soulseekColor(_ state: SoulseekState) -> Color {
+        switch state {
+        case .online: .statusGood
+        case .connecting, .reconnecting, .unknown: .statusWait
+        case .stopped, .notConfigured: .statusBad
+        }
+    }
+}
+
+// MARK: - Pair a phone
+
+/// A one-time code for another phone: a QR it scans, or the code typed in.
+struct PairPhoneSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var code: PairCode?
+    @State private var address = ""
+    @State private var problem: String?
+    @State private var working = false
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Spacing.l) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let left = code.map { Int($0.expiresAt) - Int(context.date.timeIntervalSince1970) } ?? 0
+                        VStack(spacing: Spacing.l) {
+                            qr(expired: code != nil && left <= 0)
+                            if let code, left > 0 {
+                                HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                                    Text(code.code)
+                                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                                        .tracking(3)
+                                        .foregroundStyle(.ink)
+                                        .textSelection(.enabled)
+                                    Text(String(format: "%d:%02d", left / 60, left % 60))
+                                        .font(.plex(.detail))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.inkSecondary)
+                                }
+                            }
+                        }
+                    }
+                    if let problem {
+                        Text(problem).font(.plex(.detail)).foregroundStyle(.danger).multilineTextAlignment(.center)
+                    }
+                    HStack(spacing: Spacing.xs) {
+                        TextField("https://music.example.com", text: $address)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .deluneField(height: 46)
+                        if let code, address == code.server {
+                            Button {
+                                UIPasteboard.general.string = code.link
+                                Haptics.success()
+                                copied = true
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.5))
+                                    copied = false
+                                }
+                            } label: {
+                                Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.circle)
+                            .controlSize(.large)
+                            .accessibilityLabel("Copy link")
+                        } else {
+                            Button("Use") { make(server: address) }
+                                .font(.plex(.bodyMedium))
+                                .buttonStyle(.glass)
+                                .controlSize(.large)
+                                .disabled(address.isEmpty || working)
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.page)
+                .padding(.top, Spacing.s)
+            }
+            .nightSky()
+            .navigationTitle("Pair a phone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        .task { make(server: nil) }
+    }
+
+    private func qr(expired: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Radius.xxl, style: .continuous)
+                .fill(code == nil ? Color.washMuted : .white)
+            if let code, let image = Self.qrImage(code.link) {
+                Image(uiImage: image)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(Spacing.l)
+                    .opacity(expired ? 0.1 : 1)
+                    .blur(radius: expired ? 6 : 0)
+            } else {
+                ProgressView()
+            }
+            if expired {
+                Button { make(server: code?.server) } label: {
+                    Label("New code", systemImage: "arrow.clockwise")
+                        .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
+                        .foregroundStyle(Color(hex: 0x0B0C10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 280)
+        .aspectRatio(1, contentMode: .fit)
+        .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+        .animation(.smooth, value: expired)
+    }
+
+    private func make(server: String?) {
+        working = true
+        problem = nil
+        let server = server?.trimmingCharacters(in: .whitespaces)
+        Task {
+            defer { working = false }
+            do {
+                let made = try await app.api { try await $0.pairCode(server: server?.isEmpty == false ? server : nil) }
+                code = made
+                address = made.server
+                Haptics.light()
+            } catch {
+                Haptics.error()
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+
+    /// The pairing link as a crisp QR code, drawn on the phone.
+    static func qrImage(_ text: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)),
+              let cg = CIContext().createCGImage(output, from: output.extent)
+        else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}

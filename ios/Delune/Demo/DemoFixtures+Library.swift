@@ -1,0 +1,265 @@
+import Foundation
+
+/// Demo answers for the library area: downloads, review, requests, hunts, the inbox, history and
+/// Settings. These routes come before the shared ones, so they win where both answer a path.
+/// Empty-state screenshots (`downloads-empty`, `review-empty`) get empty lists here.
+extension DemoFixtures {
+    private static func libraryRoute(
+        _ method: String, _ path: String, _ answer: @escaping @Sendable (DemoRequest) -> Response
+    ) -> Route {
+        Route(method: method, pattern: path.split(separator: "/").map(String.init), answer: answer)
+    }
+
+    private static var screen: DemoScreen? { DemoMode.screen }
+
+    static var libraryRoutes: [Route] {
+        [
+            // Downloads, review and history
+            libraryRoute("GET", "/downloads") { _ in
+                switch screen {
+                case .downloadsEmpty: .ok(downloads.filter { $0.status == .imported })
+                case .reviewEmpty: .ok(downloads.filter { $0.status != .ready })
+                default: .ok(downloads + extraHistory)
+                }
+            },
+            libraryRoute("GET", "/downloads/:id/review") { request in
+                reviewWithFaults(job(request.segments[1]))
+            },
+            libraryRoute("POST", "/downloads/:id/accept-faults") { request in
+                .ok(review(for: job(request.segments[1])))
+            },
+            libraryRoute("GET", "/requests") { _ in
+                screen == .downloadsEmpty ? .ok([MusicRequest]()) : .ok(libraryRequests)
+            },
+            libraryRoute("POST", "/requests/:id/decision") { request in
+                var decided = libraryRequests.first { $0.id == request.segments[1] } ?? libraryRequests[0]
+                let approve = (try? JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any])?["approve"] as? Bool ?? true
+                decided.status = approve ? .searching : .declined
+                decided.decidedBy = me.username
+                decided.decidedAt = now
+                return .ok(decided)
+            },
+            libraryRoute("GET", "/hunts") { _ in
+                screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts)
+            },
+            libraryRoute("GET", "/notifications") { _ in .ok(libraryInbox) },
+
+            // Account
+            libraryRoute("GET", "/session/devices") { _ in .ok(devices) },
+            libraryRoute("POST", "/session/devices/sign-out-others") { _ in .ok(devices.filter(\.current)) },
+            libraryRoute("DELETE", "/session/devices/:id") { request in .ok(devices.filter { $0.id != request.segments[2] }) },
+            libraryRoute("POST", "/session/pair-codes") { _ in
+                .ok(PairCode(code: "MOON-4821", server: "https://music.example.com", expiresAt: now + 287,
+                             link: "delune://pair?server=https%3A%2F%2Fmusic.example.com&code=MOON-4821"))
+            },
+
+            // Notification settings
+            libraryRoute("GET", "/notifications/settings") { _ in
+                .json(#"{"ntfy":"https://ntfy.sh/delune-aidan","discord":null,"muted":["new-release"],"devices":[],"push_key":null}"#)
+            },
+            libraryRoute("PUT", "/notifications/settings") { request in
+                .json(String(data: request.body ?? Data(), encoding: .utf8) ?? "{}")
+            },
+            libraryRoute("POST", "/notifications/test") { _ in
+                .json(#"[{"channel":"ntfy","ok":true,"message":"Sent"}]"#)
+            },
+
+            // Admin settings
+            libraryRoute("GET", "/diagnostics") { _ in .json(diagnosticsJSON) },
+            libraryRoute("GET", "/users") { _ in .ok(people) },
+            libraryRoute("PUT", "/users/approval") { _ in .ok(people) },
+            libraryRoute("PUT", "/users/:name/permissions") { _ in .ok(people) },
+            libraryRoute("DELETE", "/users/:name/sessions") { _ in .ok(people) },
+            libraryRoute("GET", "/automation") { _ in
+                .ok(AutomationSettings(qualityUpgrades: true, upgradeTo: .lossless, autoDownload: true, preferredQuality: .highest))
+            },
+            libraryRoute("GET", "/import-options") { _ in .ok(ImportOptions(lyrics: .sidecar, embedCover: true)) },
+            libraryRoute("GET", "/sharing") { _ in .json(sharingJSON) },
+            libraryRoute("PUT", "/sharing") { _ in .json(sharingJSON) },
+            libraryRoute("GET", "/sources") { _ in
+                .json(#"""
+                [{"provider":"soulseek","name":"Soulseek","role":"peer-to-peer","enabled":true,"order":1},
+                 {"provider":"bandcamp","name":"Bandcamp","role":"streaming","enabled":false,"order":2},
+                 {"provider":"qobuz","name":"Qobuz","role":"streaming","enabled":false,"order":3},
+                 {"provider":"deezer","name":"Deezer","role":"metadata-only","enabled":false,"order":null}]
+                """#)
+            },
+            libraryRoute("GET", "/setup") { _ in
+                .json(#"""
+                {"needed":false,"library_dir":"/srv/music","soulseek_username":"moonlit","soulseek_port":2234,
+                 "navidrome_url":"http://navidrome:4533","navidrome_username":"aidan",
+                 "locked":{"library":false,"soulseek":false,"navidrome":false},
+                 "config_path":"/etc/delune/config.toml","can_restart":true}
+                """#)
+            },
+            libraryRoute("GET", "/soulseek") { _ in
+                .json(#"""
+                {"state":"online","username":"moonlit","message":null,"public_ip":"203.0.113.24","listen_port":2234,
+                 "reachable":true,"port_mapping":{"state":"mapped","external_ip":"203.0.113.24","message":null}}
+                """#)
+            },
+        ]
+    }
+
+    // MARK: Downloads
+
+    /// Older finished jobs, so History has a past.
+    static let extraHistory: [DownloadJob] = [
+        historyJob("job-in-rainbows", DemoCatalogue.inRainbows, user: "nightowl_88", daysAgo: 4, status: .imported,
+                   importedTo: "/music/Radiohead/In Rainbows (2007)"),
+        historyJob("job-sable", DemoCatalogue.sable, user: "k.jensen", daysAgo: 6, status: .cancelled),
+        historyJob("job-boc", DemoCatalogue.musicHasTheRight, user: "crate.digger", daysAgo: 9, status: .imported,
+                   importedTo: "/music/Boards of Canada/Music Has the Right to Children (1998)", requestedBy: "maya"),
+    ]
+
+    private static func historyJob(
+        _ id: String, _ album: DemoAlbum, user: String, daysAgo: Int64, status: JobStatus, importedTo: String? = nil,
+        requestedBy: String? = nil
+    ) -> DownloadJob {
+        let at = ago(minutes: daysAgo * 24 * 60)
+        let folder = "@@music\\\(album.artist)\\\(album.folderTitle) [FLAC]"
+        let files = album.tracks.enumerated().map { i, track in
+            let name = "\(String(format: "%02d", i + 1)) - \(track).flac"
+            return JobFile(path: "\(folder)\\\(name)", name: name, size: 30_000_000,
+                           status: status == .imported ? .done : .cancelled, bytes: status == .imported ? 30_000_000 : 9_000_000)
+        }
+        return DownloadJob(
+            id: id, username: user, folder: folder, title: "\(album.folderTitle) [FLAC]", parent: album.artist,
+            createdAt: at, status: status, files: files, bytes: files.reduce(0) { $0 + $1.bytes },
+            totalBytes: files.reduce(0) { $0 + $1.size }, review: status == .imported ? .ready : .waiting,
+            requestedBy: requestedBy, importedTo: importedTo, importedAt: importedTo == nil ? nil : at + 3600,
+            priority: nil, waitingForSlot: nil, error: nil)
+    }
+
+    /// Be the Cowboy has a track that won't play, so its review shows faults to accept.
+    private static func reviewWithFaults(_ job: DownloadJob) -> Response {
+        var report = review(for: job)
+        guard job.id == "job-cowboy" else { return .ok(report) }
+        report.blockedReason = "Track 9 is cut short"
+        report.warnings = ["Two Slow Dancers has no cover art"]
+        report.tracks = report.tracks.enumerated().map { i, track in
+            var track = track
+            if i == 8 { track.problem = "Stops after 1:12 of 3:13" }
+            if i == 6 { track.problem = nil; track.suspectTranscode = false; track.cutoffHz = 22_050 }
+            if i == 2 { track.replaces = "MP3 320" }
+            return track
+        }
+        guard let data = try? APIClient.encoder.encode(report),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return .ok(report) }
+        object["faults"] = ["Track 9 is cut short"]
+        guard let out = try? JSONSerialization.data(withJSONObject: object) else { return .ok(report) }
+        return Response(status: 200, data: out)
+    }
+
+    // MARK: Requests
+
+    static let libraryRequests: [MusicRequest] = requests + [
+        MusicRequest(
+            id: "req-jubilee", requestedBy: "sam", requestedAt: ago(minutes: 80), title: "Jubilee", artist: "Japanese Breakfast",
+            query: "Japanese Breakfast Jubilee", status: .pending),
+        MusicRequest(
+            id: "req-untrue", requestedBy: "maya", requestedAt: ago(minutes: 60 * 50), title: "Untrue", artist: "Burial",
+            query: "Burial Untrue", qualityLabel: "FLAC", status: .available, decidedBy: "aidan",
+            decidedAt: ago(minutes: 60 * 49)),
+    ]
+
+    // MARK: Hunts
+
+    static let libraryHunts: [Hunt] = {
+        let boc = DemoCatalogue.musicHasTheRight
+        let watching = Hunt(
+            id: "hunt-boc", artist: boc.artist, album: boc.title, year: boc.year, cover: boc.cover,
+            tracks: [], requestedBy: "maya", createdAt: ago(minutes: 60 * 30), status: .watching, minQuality: .lossless,
+            attempts: [
+                HuntAttempt(username: "k.jensen", folder: "@@music\\BoC\\MHTRTC", qualityLabel: "MP3 256", jobId: "job-y",
+                            outcome: .failed, reason: "Only MP3, and you asked for lossless", picked: false,
+                            startedAt: ago(minutes: 60 * 29)),
+                HuntAttempt(username: "sundaypaper", folder: "@@music\\Boards of Canada\\1998 - MHTRTC", qualityLabel: "FLAC",
+                            jobId: "job-z", outcome: .stalled, reason: "Stuck in sundaypaper's queue for an hour",
+                            picked: false, startedAt: ago(minutes: 60 * 27)),
+            ],
+            options: [], message: "Only MP3 copies so far. Checking again daily.", lastSearched: ago(minutes: 60 * 2))
+        return hunts + [watching]
+    }()
+
+    // MARK: Inbox
+
+    static let libraryInbox = Inbox(unread: 3, items: inbox.items + [
+        InboxItem(id: "n6", kind: "request-approved", at: ago(minutes: 60 * 28), title: "Aidan approved Rounds",
+                  detail: nil, link: "/downloads", read: true),
+        InboxItem(id: "n7", kind: "new-release", at: ago(minutes: 60 * 24 * 3), title: "Big Thief released Double Infinity",
+                  detail: nil, link: "/radar", read: true),
+        InboxItem(id: "n8", kind: "playlist-done", at: ago(minutes: 60 * 24 * 4), title: "Late night drive is all here",
+                  detail: "4 albums", link: "/review", read: true),
+    ])
+
+    // MARK: Account
+
+    static let devices: [SessionDevice] = [
+        SessionDevice(id: "dev-1", device: "delune on iPhone", createdAt: ago(minutes: 60 * 24 * 30), lastSeen: now, current: true),
+        SessionDevice(id: "dev-2", device: "Firefox on Linux", createdAt: ago(minutes: 60 * 24 * 90),
+                      lastSeen: ago(minutes: 60 * 3), current: false),
+        SessionDevice(id: "dev-3", device: "Safari on Mac", createdAt: ago(minutes: 60 * 24 * 12),
+                      lastSeen: ago(minutes: 60 * 24 * 5), current: false),
+    ]
+
+    static let people = People(requireApproval: true, people: [
+        Person(username: "aidan", admin: true,
+               permissions: Permissions(search: true, download: true, skipApproval: true, manage: true, request: true),
+               lastLogin: ago(minutes: 3), avatar: nil, sessions: 3),
+        Person(username: "maya", admin: false,
+               permissions: Permissions(search: true, download: true, skipApproval: false, manage: false, request: true),
+               lastLogin: ago(minutes: 60 * 6), avatar: nil, sessions: 2),
+        Person(username: "sam", admin: false,
+               permissions: Permissions(search: false, download: false, skipApproval: false, manage: false, request: true),
+               lastLogin: ago(minutes: 60 * 24 * 2), avatar: nil, sessions: 1),
+    ])
+
+    // MARK: Admin
+
+    static let diagnosticsJSON = #"""
+    {"checked_at":\#(now - 120),"version":"0.1.1","checks":[
+     {"id":"slsk-port","area":"soulseek","title":"Listening port","state":"warning","summary":"Nobody has connected to port 2234 yet.","fix":"Forward port 2234 on your router, or turn on automatic port forwarding.","link":"/settings/sharing"},
+     {"id":"slsk-login","area":"soulseek","title":"Soulseek account","state":"ok","summary":"Signed in as moonlit.","fix":null,"link":null},
+     {"id":"share-index","area":"sharing","title":"Shared library","state":"ok","summary":"15,902 files in 1,284 folders.","fix":null,"link":null},
+     {"id":"library-dir","area":"library","title":"Music folder","state":"ok","summary":"/srv/music has 712 GB free.","fix":null,"link":null},
+     {"id":"navidrome","area":"services","title":"Navidrome","state":"ok","summary":"Reachable, version 0.53.","fix":null,"link":null},
+     {"id":"deezer","area":"services","title":"Deezer","state":"info","summary":"Used for covers and tracklists.","fix":null,"link":null}]}
+    """#
+
+    static let sharingJSON = #"""
+    {"settings":{"enabled":true,"share_name":"moonlit","slots":4,"queue_per_user":200,"speed_limit_kib":1024,
+      "download_limit_kib":null,"refuse_leechers":false,"downloads_at_once":3,"upnp":true,"distributed_children":2,
+      "banned":[],"schedule":null,"description":"Sharing with delune"},
+     "scheduled":false,"library_dir":"/srv/music","scanning":false,"files":15902,"folders":1284,
+     "last_scan":\#(now - 60 * 60 * 5),"error":null}
+    """#
+}
+
+// MARK: - Library demo screens
+
+extension DemoScreen {
+    /// Where the app starts for this screen: sign-in and pairing are shown before the tabs.
+    var startPhase: AppModel.Phase? {
+        switch self {
+        case .signIn: .signIn(URL(string: "https://music.example.com")!)
+        case .pairing: .pairing
+        default: nil
+        }
+    }
+}
+
+extension Router {
+    /// The library area's `-demo-screen` cases (see `openDemoScreen(_:)`).
+    func openLibraryDemoScreen(_ screen: DemoScreen) {
+        switch screen {
+        case .downloadsEmpty, .profileMenu: go(.tab(.downloads))
+        case .reviewEmpty: go(.tab(.review))
+        case .requests:
+            go(.tab(.downloads))
+            DownloadsNavigation.shared.path = [.requests]
+        default: break
+        }
+    }
+}

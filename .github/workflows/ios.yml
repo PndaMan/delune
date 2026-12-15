@@ -170,7 +170,7 @@ jobs:
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
       # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift).
-      SCREENS: search search-results downloads review soulseek settings inbox wishlist history components search-home search-typeahead search-running release-sheet album artist radar stats playlist-import
+      SCREENS: search search-results downloads review soulseek settings inbox wishlist history components search-home search-typeahead search-running release-sheet album artist radar stats playlist-import downloads-empty review-empty requests profile-menu sign-in pairing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

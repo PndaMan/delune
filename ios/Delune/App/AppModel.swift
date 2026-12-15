@@ -38,7 +38,7 @@ final class AppModel {
             // Fixtures, no network, and nothing saved: a real pairing on this phone stays untouched.
             client = DemoAPI()
             me = DemoFixtures.me
-            phase = .ready
+            phase = DemoMode.screen?.startPhase ?? .ready
         } else if let server = Store.server {
             client = APIClient(base: server, token: Store.token)
             phase = .ready

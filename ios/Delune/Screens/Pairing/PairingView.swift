@@ -20,22 +20,45 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(spacing: 0) {
+                    MoonView.tonight(size: 72, glow: true, minimum: 0.3)
+                        .padding(.top, Spacing.m)
                     Text("Connect to delune")
-                        .font(.largeTitle.bold())
-                        .padding(.top, 8)
+                        .font(.plex(.title))
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.m)
+                    Text("Scan the code from Settings on the web.")
+                        .font(.plex(.body))
+                        .foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xs)
+                        .padding(.bottom, Spacing.l)
 
                     scanner
                         .frame(maxWidth: .infinity)
                         .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                                .strokeBorder(Color.hairline, lineWidth: 1)
+                        )
 
                     if let notice = app.pairingNotice ?? problem {
-                        Text(notice)
-                            .font(.subheadline)
-                            .foregroundStyle(problem == nil ? Color.secondary : Color.red)
+                        Label(notice, systemImage: problem == nil ? "info.circle" : "exclamationmark.circle")
+                            .font(.plex(.detail))
+                            .foregroundStyle(problem == nil ? Color.inkSecondary : .danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, Spacing.m)
                             .transition(.opacity)
                     }
+
+                    Text("Or type its address")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, Spacing.l)
+                        .padding(.bottom, Spacing.s)
 
                     HStack(spacing: 10) {
                         TextField("http://server:7474", text: $address)
@@ -46,9 +69,7 @@ struct PairingView: View {
                             .submitLabel(.go)
                             .focused($typing)
                             .onSubmit { connect(address) }
-                            .padding(.horizontal, 14)
-                            .frame(height: 50)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .deluneField(focused: typing)
                         PasteButton(payloadType: String.self) { strings in
                             if let first = strings.first {
                                 address = first
@@ -56,31 +77,33 @@ struct PairingView: View {
                             }
                         }
                         .labelStyle(.iconOnly)
-                        .buttonBorderShape(.roundedRectangle(radius: 14))
+                        .buttonBorderShape(.circle)
+                        .tint(.surface)
                     }
 
                     Button {
                         connect(address)
                     } label: {
                         Group {
-                            if working {
-                                ProgressView()
-                            } else {
-                                Text("Connect")
-                            }
+                            if working { ProgressView().tint(.onBrand) } else { Text("Connect") }
                         }
-                        .font(.headline)
+                        .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    .buttonStyle(.glassProminent)
+                    .tint(.brand)
+                    .foregroundStyle(.onBrand)
                     .disabled(working || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .padding(.top, Spacing.m)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 32)
+                .padding(.horizontal, Spacing.page)
+                .padding(.bottom, Spacing.xxl)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .nightSky()
             .toolbar {
                 if app.canCancelPairing {
                     ToolbarItem(placement: .cancellationAction) {
@@ -101,19 +124,34 @@ struct PairingView: View {
         case .ready:
             ZStack {
                 QRScanner(isActive: !working && !typing) { payload in scanned(payload) }
+                ScannerFrame()
                 if working {
-                    Rectangle().fill(.black.opacity(0.4))
+                    Rectangle().fill(.black.opacity(0.45))
                     ProgressView().tint(.white).controlSize(.large)
                 }
             }
         case .unknown:
-            Rectangle().fill(.quaternary)
+            Rectangle().fill(Color.surface.opacity(0.6))
         case .unavailable:
             ZStack {
-                Rectangle().fill(.quaternary)
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 64, weight: .light))
-                    .foregroundStyle(.tertiary)
+                Rectangle().fill(Color.surface.opacity(0.6))
+                ScannerFrame().opacity(0.5)
+                VStack(spacing: Spacing.s) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 56, weight: .light))
+                        .foregroundStyle(.inkTertiary)
+                    Text(DemoMode.isOn ? "The camera shows here" : "No camera here")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                    if !DemoMode.isOn, AVCaptureDevice.authorizationStatus(for: .video) == .denied,
+                        let settings = URL(string: UIApplication.openSettingsURLString)
+                    {
+                        Link("Allow the camera", destination: settings)
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glass)
+                            .padding(.top, Spacing.xs)
+                    }
+                }
             }
         }
     }
@@ -187,5 +225,26 @@ struct PairingView: View {
                 lastScan = nil
             }
         }
+    }
+}
+
+/// Four soft corners marking where the code goes.
+private struct ScannerFrame: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height) * 0.62
+            let arm = side * 0.18
+            Path { path in
+                let x0 = (proxy.size.width - side) / 2, y0 = (proxy.size.height - side) / 2
+                let x1 = x0 + side, y1 = y0 + side
+                path.move(to: CGPoint(x: x0, y: y0 + arm)); path.addLine(to: CGPoint(x: x0, y: y0)); path.addLine(to: CGPoint(x: x0 + arm, y: y0))
+                path.move(to: CGPoint(x: x1 - arm, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0 + arm))
+                path.move(to: CGPoint(x: x1, y: y1 - arm)); path.addLine(to: CGPoint(x: x1, y: y1)); path.addLine(to: CGPoint(x: x1 - arm, y: y1))
+                path.move(to: CGPoint(x: x0 + arm, y: y1)); path.addLine(to: CGPoint(x: x0, y: y1)); path.addLine(to: CGPoint(x: x0, y: y1 - arm))
+            }
+            .stroke(Color.ink.opacity(0.85), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
