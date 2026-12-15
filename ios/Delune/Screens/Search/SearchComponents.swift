@@ -419,3 +419,23 @@ enum SearchFormat {
         return Date(timeIntervalSince1970: Double(unix)).formatted(.dateTime.day().month(.abbreviated))
     }
 }
+
+extension View {
+    /// Fades the page out under a pinned bottom action, so rows scrolling behind the glass don't
+    /// fight with its label.
+    func bottomScrim() -> some View {
+        background(alignment: .bottom) {
+            LinearGradient(
+                stops: [
+                    .init(color: Color.ground.opacity(0), location: 0),
+                    .init(color: Color.ground.opacity(0.92), location: 0.45),
+                    .init(color: Color.ground, location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.top, -28)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
+    }
+}

@@ -58,7 +58,7 @@ struct AlbumView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions.bottomScrim() }
         .task {
             let (artist, title) = (album.artist, album.title)
             let found = try? await app.api { try await $0.album(artist: artist.isEmpty ? nil : artist, title: title) }

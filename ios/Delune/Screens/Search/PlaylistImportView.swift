@@ -59,7 +59,7 @@ struct PlaylistImportView: View {
             .padding(.bottom, Spacing.xl)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar }
+            if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar.bottomScrim() }
         }
         .task(id: url) { await load() }
     }

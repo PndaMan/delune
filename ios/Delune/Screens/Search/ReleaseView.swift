@@ -42,7 +42,7 @@ struct ReleaseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar.bottomScrim() }
         .confirmationDialog("", isPresented: $confirmingDuplicate, titleVisibility: .hidden) {
             Button("Download anyway") { download() }
             Button("Keep mine", role: .cancel) {}

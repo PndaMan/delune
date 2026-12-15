@@ -14,6 +14,7 @@ struct SearchResults: View {
                 header
                 if waitingForFirstAnswer {
                     RisingMoon()
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 } else {
                     bodyContent
                 }
