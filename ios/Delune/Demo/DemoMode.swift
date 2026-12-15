@@ -32,4 +32,5 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case wishlist
     case history
     case components
+    case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", releaseSheet = "release-sheet", album, artist, radar, stats, playlistImport = "playlist-import"
 }

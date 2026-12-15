@@ -1,10 +1,7 @@
 import SwiftUI
 
-enum SearchRoute: Hashable {
-    case release(Candidate)
-    case album(AlbumHit)
-}
-
+/// The Search tab: tonight's moon and the home feed, the type-ahead while typing, results while
+/// (and after) Soulseek answers, and a pasted playlist as albums to get.
 struct SearchView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -19,286 +16,169 @@ struct SearchView: View {
                 .nightSky()
                 .deluneTopBar("Search")
                 // In the search tab, iOS 26 puts this field in the tab bar.
-                .searchable(text: $model.text, prompt: "Artist, album or link")
-                .onSubmit(of: .search) { model.submit(model.text) }
+                .searchable(text: $model.text, prompt: "Artist, album or a link")
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit(of: .search) { submit(model.text) }
                 .toolbar { toolbar }
                 .navigationDestination(for: SearchRoute.self) { route in
-                    switch route {
-                    case .release(let candidate):
-                        ReleaseView(candidate: candidate, context: model.searchedFor ?? model.query)
-                            .zoomDestination(id: candidate.id, in: zoom)
-                    case .album(let album):
-                        AlbumView(album: album)
-                            .zoomDestination(id: album.id, in: zoom)
-                    }
+                    destination(route)
                 }
         }
+        .environment(\.searchZoom, zoom)
+        .environment(model)
         .onChange(of: router.pendingSearch, initial: true) { _, query in
             guard let query else { return }
             router.pendingSearch = nil
             path = []
-            model.submit(query)
+            submit(query)
         }
         .onChange(of: router.searchReset) {
             path = []
             model.clear()
         }
+        .task { await openDemoScreen() }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        if !model.candidates.isEmpty {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    @Bindable var model = model
-                    Picker("Sort", selection: $model.sort) {
-                        ForEach(SearchModel.Sort.allCases) { Text($0.label).tag($0) }
-                    }
-                    Toggle("Lossless only", isOn: $model.losslessOnly)
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-            }
+    private func submit(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        model.submit(text)
+        Haptics.light()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: SearchRoute) -> some View {
+        switch route {
+        case .release(let candidate):
+            ReleaseView(candidate: candidate, context: model.searchedFor ?? model.query)
+                .navigationTransition(.zoom(sourceID: candidate.zoomID, in: zoom))
+        case .album(let album):
+            AlbumView(album: album)
+                .navigationTransition(.zoom(sourceID: album.zoomID, in: zoom))
+        case .artist(let name):
+            ArtistView(name: name)
+        case .radar:
+            RadarView()
+        case .stats:
+            StatsView()
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if model.status == .idle {
-            SearchHome()
+        if model.isTyping {
+            SearchSuggestions { submit($0) }
+        } else if model.status == .idle {
+            SearchHome { submit($0) }
         } else if let link = model.resolved, link.isPlaylist {
             PlaylistImportView(link: link, url: model.query ?? model.text)
         } else {
-            results
+            SearchResults { submit($0) }
         }
     }
 
-    private var results: some View {
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if model.status != .idle, !model.isTyping, !model.candidates.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                ResultFilterMenu()
+            }
+        }
+    }
+
+    // MARK: Screenshots
+
+    /// `-demo-screen` cases that open something inside this tab.
+    private func openDemoScreen() async {
+        guard let screen = DemoMode.screen else { return }
+        switch screen {
+        case .searchTypeahead:
+            try? await Task.sleep(for: .milliseconds(300))
+            model.text = "radiohead"
+        case .searchRunning:
+            submit(DemoFixtures.demoSlowQuery)
+        case .playlistImport:
+            submit(DemoFixtures.demoPlaylistLink)
+        case .releaseSheet:
+            submit("radiohead ok computer")
+            for _ in 0..<40 where model.visible.isEmpty {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if let first = model.visible.first { path = [.release(first)] }
+        case .album:
+            try? await Task.sleep(for: .milliseconds(300))
+            let album = DemoCatalogue.okComputer
+            path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
+                                    trackCount: album.tracks.count))]
+        case .artist:
+            try? await Task.sleep(for: .milliseconds(300))
+            path = [.artist("Radiohead")]
+        case .radar:
+            try? await Task.sleep(for: .milliseconds(300))
+            path = [.radar]
+        case .stats:
+            try? await Task.sleep(for: .milliseconds(300))
+            path = [.stats]
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - Type-ahead
+
+/// While typing: the words themselves to search for, then the catalogue's artists and albums.
+struct SearchSuggestions: View {
+    let submit: (String) -> Void
+    @Environment(SearchModel.self) private var model
+
+    var body: some View {
+        let typed = model.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isLink = SearchModel.looksLikeLink(typed)
         List {
-            if let link = model.resolved {
-                ResolvedHeader(link: link, query: model.query)
-                    .listRowSeparator(.hidden)
-                // A pasted album link: the same best-copy hunt as a catalogue album.
-                if link.kind == "album", let artist = link.artist {
-                    BestCopyButton(artist: artist, album: link.album ?? link.title, year: link.year)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 20))
+            Button { submit(typed) } label: {
+                HStack(spacing: Spacing.s) {
+                    Image(systemName: isLink ? "link" : "magnifyingglass")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(isLink ? Color.brand : Color.inkSecondary)
+                        .frame(width: 44)
+                    Text(typed)
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: Spacing.xs)
+                    Image(systemName: "arrow.up.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.inkTertiary)
                 }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .flatListRow()
+
+            ForEach(model.suggestedArtists, id: \.name) { artist in
+                NavigationLink(value: SearchRoute.artist(artist.name)) {
+                    FlatRow(artist.name, detail: artist.listeners.map { "\(SearchFormat.count($0)) fans" } ?? "Artist") {
+                        CoverArt(artist.picture, size: 44, cornerRadius: 22)
+                    }
+                }
+                .flatListRow()
             }
 
-            if !model.albums.isEmpty {
-                Section {
-                    AlbumStrip(albums: model.albums, zoom: zoom) { path.append(.album($0)) }
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                } header: {
-                    SectionTitle("Albums")
-                }
-            }
-
-            Section {
-                if model.status == .failed {
-                    failure
-                } else if model.status == .done && model.candidates.isEmpty {
-                    nothingFound
-                } else if model.visible.isEmpty && model.status == .running {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                        Text(model.resolved == nil && SearchModel.looksLikeLink(model.query ?? "")
-                            ? "Reading that link" : "Asking the network")
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 24)
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
-                } else {
-                    ForEach(model.visible) { candidate in
-                        Button { path.append(.release(candidate)) } label: {
-                            CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query, zoom: zoom)
-                        }
-                        .buttonStyle(.plain)
+            ForEach(model.suggestedAlbums) { album in
+                NavigationLink(value: SearchRoute.album(album)) {
+                    FlatRow(album.title, detail: [album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")) {
+                        CoverArt(album.cover, size: 44)
+                            .searchZoomSource(album.zoomID)
                     }
                 }
-            } header: {
-                if !model.visible.isEmpty {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionTitle("On Soulseek")
-                        Spacer()
-                        if model.status == .running { ProgressView().controlSize(.small) }
-                        Text("\(model.visible.count)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                .flatListRow()
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .animation(.default, value: model.visible.count)
-    }
-
-    private var failure: some View {
-        ContentUnavailableView {
-            Label(model.errorCode == "search-excluded" ? "Soulseek won't search for this" : "The search didn't go through",
-                  systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(model.error ?? "")
-        } actions: {
-            if model.errorCode != "search-excluded" {
-                Button("Try again") { model.submit(model.query ?? model.text) }
-            }
-        }
-        .listRowSeparator(.hidden)
-    }
-
-    private var nothingFound: some View {
-        ContentUnavailableView {
-            Label("Nobody's sharing this right now", systemImage: "moon.zzz")
-        } actions: {
-            KeepLookingButton(query: model.searchedFor ?? model.query ?? "")
-        }
-        .listRowSeparator(.hidden)
-    }
-}
-
-/// "Keep looking for it": the wishlist searches until someone shares a good copy.
-struct KeepLookingButton: View {
-    let query: String
-    @Environment(AppModel.self) private var app
-    @State private var state: Phase = .idle
-
-    enum Phase { case idle, working, added, failed(String) }
-
-    var body: some View {
-        if app.me?.permissions.download ?? true, !query.isEmpty {
-            switch state {
-            case .added:
-                Button("See the wishlist") { Router.shared.go(.wishlist) }
-            case .failed(let message):
-                Text(message).foregroundStyle(.red)
-            default:
-                Button {
-                    state = .working
-                    Task {
-                        do {
-                            try await app.wishlist.add(query: query)
-                            state = .added
-                        } catch {
-                            state = .failed(APIError.from(error).localizedDescription)
-                        }
-                    }
-                } label: {
-                    if case .working = state { ProgressView() } else { Text("Keep looking for it") }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        }
-    }
-}
-
-private struct ResolvedHeader: View {
-    let link: ResolvedLink
-    let query: String?
-
-    var body: some View {
-        HStack(spacing: 16) {
-            FolderArtwork(artist: link.artist, album: link.album ?? link.title, context: query, large: true, cornerRadius: 14)
-                .frame(width: 96, height: 96)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(link.title)
-                    .font(.title2.bold())
-                    .lineLimit(3)
-                if let artist = link.artist {
-                    Text(artist).font(.headline).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.vertical, 8)
-    }
-}
-
-/// Deezer's albums: big covers, sideways.
-private struct AlbumStrip: View {
-    let albums: [AlbumHit]
-    let zoom: Namespace.ID
-    let open: (AlbumHit) -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(albums) { album in
-                    Button { open(album) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            RemoteImage(address: album.cover, maxPixels: 500, cornerRadius: 12)
-                                .frame(width: 150, height: 150)
-                                .zoomSource(id: album.id, in: zoom)
-                                .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-                            Text(album.title)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            Text(album.artist)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(width: 150)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-        }
-    }
-}
-
-/// One person's folder: art, what it is, and how good a copy it is.
-struct CandidateRow: View {
-    let candidate: Candidate
-    let context: String?
-    let zoom: Namespace.ID
-
-    var body: some View {
-        HStack(spacing: 14) {
-            FolderArtwork(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: 10)
-                .frame(width: 64, height: 64)
-                .zoomSource(id: candidate.id, in: zoom)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(candidate.title)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                if let parent = candidate.parent {
-                    Text(parent)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 8) {
-                    Text(candidate.qualityText)
-                        .foregroundStyle(candidate.tier.color)
-                        .fontWeight(.medium)
-                    Text(Format.plural(candidate.audioFiles, "track"))
-                        .foregroundStyle(.secondary)
-                    if candidate.mixedQuality {
-                        Text("Mixed").foregroundStyle(.orange)
-                    }
-                }
-                .font(.footnote)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3) {
-                Image(systemName: candidate.freeSlot ? "bolt.fill" : "hourglass")
-                    .font(.footnote)
-                    .foregroundStyle(candidate.freeSlot ? Color.accentColor : .secondary)
-                    .accessibilityLabel(candidate.freeSlot ? "Ready to send" : "Has a queue")
-                Text(candidate.username)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 90, alignment: .trailing)
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
+        .scrollDismissesKeyboard(.immediately)
+        .animation(.smooth, value: model.suggestions)
     }
 }

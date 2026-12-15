@@ -2,7 +2,7 @@ import SwiftUI
 
 /// "Get best copy": delune finds the best complete copy of an album, downloads it, checks every
 /// track and tries someone else's copy when one fails. Once it's going, this says where it's got
-/// to (web: best-copy.tsx).
+/// to (web: best-copy.tsx). The button and its status morph into each other on glass.
 struct BestCopyButton: View {
     let artist: String
     let album: String
@@ -14,20 +14,27 @@ struct BestCopyButton: View {
     @State private var quality: MinQuality = .any
     @State private var starting = false
     @State private var problem: String?
+    @Namespace private var glass
 
     var body: some View {
         if app.canHunt, !artist.isEmpty, !album.isEmpty {
-            if let hunt = app.hunts.hunt(artist: artist, album: album) {
-                HuntStatusButton(hunt: hunt)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        startButton
-                        qualityMenu
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                GlassEffectContainer(spacing: Spacing.xs) {
+                    if let hunt = app.hunts.hunt(artist: artist, album: album) {
+                        HuntStatusButton(hunt: hunt)
+                            .glassEffectID("hunt", in: glass)
+                    } else {
+                        HStack(spacing: Spacing.xs) {
+                            startButton
+                                .glassEffectID("hunt", in: glass)
+                            qualityMenu
+                                .glassEffectID("quality", in: glass)
+                        }
                     }
-                    if let problem {
-                        Text(problem).font(.footnote).foregroundStyle(.red)
-                    }
+                }
+                .animation(.smooth, value: app.hunts.hunt(artist: artist, album: album)?.status)
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
                 }
             }
         }
@@ -35,44 +42,50 @@ struct BestCopyButton: View {
 
     @ViewBuilder
     private var startButton: some View {
-        let button = Button(action: start) {
-            Group {
-                if starting { ProgressView() } else { Label("Get best copy", systemImage: "arrow.down") }
+        let label = HStack(spacing: Spacing.xs) {
+            if starting {
+                ProgressView().tint(prominent ? .onBrand : .ink)
+            } else {
+                Image(systemName: "diamond")
             }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
+            Text("Get best copy")
         }
-        .buttonBorderShape(.roundedRectangle(radius: 14))
-        .disabled(starting)
+        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
         if prominent {
-            button.buttonStyle(.borderedProminent)
+            Button(action: start) { label }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .disabled(starting)
         } else {
-            button.buttonStyle(.bordered)
+            Button(action: start) { label.foregroundStyle(.ink) }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .disabled(starting)
         }
     }
 
     private var qualityMenu: some View {
         Menu {
             Picker("Lowest quality", selection: $quality) {
-                ForEach(MinQuality.allCases) { Text($0.shortLabel).tag($0) }
+                ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
             }
         } label: {
             HStack(spacing: 5) {
-                Text(quality == .any ? "Any quality" : quality.shortLabel)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                Text(quality == .any ? "Any" : quality.shortLabel)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
             }
-            .font(.subheadline.weight(.medium))
-            .frame(height: 50)
-            .padding(.horizontal, 4)
+            .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+            .foregroundStyle(.ink)
+            .padding(.vertical, 4)
         }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: 14))
+        .buttonStyle(.glass)
+        .controlSize(.large)
         .fixedSize()
         .disabled(starting)
         .accessibilityLabel("Lowest quality")
-        .accessibilityValue(quality.shortLabel)
+        .accessibilityValue(quality.label)
     }
 
     private func start() {
@@ -82,9 +95,11 @@ struct BestCopyButton: View {
         Task {
             defer { starting = false }
             do {
-                try await app.hunts.start(request)
+                _ = try await app.hunts.start(request)
+                Haptics.success()
             } catch {
                 problem = APIError.from(error).localizedDescription
+                Haptics.error()
             }
         }
     }
@@ -101,39 +116,46 @@ struct HuntStatusButton: View {
         Button {
             Router.shared.go(.tab(hunt.status == .review ? .review : .downloads))
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    HuntStatusIcon(hunt: hunt)
-                    Text(hunt.label)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(hunt.labelColor)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                if hunt.status == .downloading, let job, job.isRunning {
-                    ProgressView(value: job.progress)
-                        .tint(Color.accentColor)
-                }
+            HStack(spacing: Spacing.s) {
+                HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
+                Text(hunt.label)
+                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .foregroundStyle(hunt.labelColor)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
             }
-            .padding(14)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .controlSize(.large)
     }
 }
 
-/// A small spinner while a hunt is busy, otherwise a mark for where it stopped.
+/// A small ring while a hunt is busy (filling with the download), otherwise a mark for where it stopped.
 struct HuntStatusIcon: View {
     let hunt: Hunt
+    var progress: Double? = nil
 
     var body: some View {
-        if hunt.isBusy {
-            ProgressView().controlSize(.small)
+        if let progress {
+            ZStack {
+                Circle().stroke(Color.ink.opacity(0.15), lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: max(0.03, progress))
+                    .stroke(Color.brand, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.smooth, value: progress)
+            }
+            .frame(width: 18, height: 18)
+        } else if hunt.isBusy {
+            ProgressView().controlSize(.small).tint(.brand)
         } else {
             Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(hunt.labelColor)
         }
     }
@@ -141,7 +163,7 @@ struct HuntStatusIcon: View {
     private var symbol: String {
         switch hunt.status {
         case .review, .done: "checkmark.circle.fill"
-        case .needsPick: "hand.point.up.left.fill"
+        case .needsPick: "diamond"
         case .watching: "clock"
         case .cancelled: "stop.circle"
         default: "circle.dotted"
@@ -152,9 +174,9 @@ struct HuntStatusIcon: View {
 extension Hunt {
     var labelColor: Color {
         switch status {
-        case .review, .done: .green
-        case .needsPick: QualityTier.hiRes.color
-        default: .secondary
+        case .review, .done: .qualityLossless
+        case .needsPick: .qualityHiRes
+        default: .ink
         }
     }
 }

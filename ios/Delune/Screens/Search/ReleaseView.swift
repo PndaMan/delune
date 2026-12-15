@@ -1,234 +1,495 @@
 import SwiftUI
 
-/// One person's copy of a release: big art, the files, and Download.
+/// One person's copy of a release: the big cover, the facts, every track to tick, and Download
+/// pinned on glass at the bottom (spec A10).
 struct ReleaseView: View {
     let candidate: Candidate
     let context: String?
 
     @Environment(AppModel.self) private var app
+    @Environment(SearchModel.self) private var model
+    @State private var artwork: Artwork?
+    @State private var holding: LibraryHolding?
+    /// Audio paths ticked to download.
+    @State private var selected: Set<String> = []
     @State private var starting = false
     @State private var problem: String?
-    @State private var requested = false
-    /// Which release this folder is, for "Get best copy" (the folder's own names are often messy).
-    @State private var artwork: Artwork?
+    @State private var confirmingDuplicate = false
+    @State private var wished = false
 
     private var job: DownloadJob? { app.downloads.job(for: candidate) }
-    private var tracks: [CandidateFile] { candidate.audio }
-    private var images: [CandidateFile] {
-        candidate.files.filter { !$0.audio && ["jpg", "jpeg", "png", "webp"].contains(($0.name as NSString).pathExtension.lowercased()) }
-    }
+    private var audio: [CandidateFile] { candidate.audio }
+    private var others: [CandidateFile] { candidate.files.filter { !$0.audio } }
+    private var albumTitle: String { artwork?.album ?? Format.albumName(candidate.title) }
+    private var artistName: String? { artwork?.artist ?? candidate.parent }
+    private var allTicked: Bool { selected.count == audio.count }
 
     var body: some View {
-        List {
-            header
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                facts
+                notes
+                followRow
+                tracklist
+                otherFiles
+            }
+            .padding(.bottom, Spacing.xl)
+        }
+        .scrollIndicators(.hidden)
+        .background { ReleaseGlow(artist: candidate.parent, album: candidate.title, context: context) }
+        .nightSky()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar { toolbar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar.bottomScrim() }
+        .confirmationDialog("", isPresented: $confirmingDuplicate, titleVisibility: .hidden) {
+            Button("Download anyway") { download() }
+            Button("Keep mine", role: .cancel) {}
+        } message: {
+            Text(duplicateMessage)
+        }
+        .task(id: candidate.id) { await load() }
+    }
 
-            action
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 16, trailing: 20))
+    private func load() async {
+        selected = Set(audio.map(\.path))
+        let (artist, album, context, app) = (candidate.parent, candidate.title, context, app)
+        // Same lookup (and cache entry) as the cover's.
+        artwork = await ArtworkCache.shared.lookup(artist: artist, album: album, context: context) {
+            do {
+                let found = try await app.api { try await $0.artwork(artist: artist, album: album, context: context) }
+                return .some(found)
+            } catch {
+                return nil
+            }
+        }
+        let found = try? await app.api { try await $0.libraryAlbum(artist: artist, album: album, context: context) }
+        withAnimation(.smooth) {
+            holding = found
+            // Owning part of it: start with just the missing tracks ticked.
+            if let found, found.owned, !missing.isEmpty, missing.count < audio.count {
+                selected = Set(missing.map(\.path))
+            }
+        }
+    }
 
-            Section {
-                ForEach(Array(tracks.enumerated()), id: \.element.path) { index, file in
-                    TrackRow(number: index + 1, title: Format.trackTitle(file.name), duration: file.durationSecs,
-                             detail: candidate.mixedQuality ? file.qualityLabel : nil)
-                        .contextMenu {
-                            if app.me?.permissions.download ?? true, job == nil {
-                                Button {
-                                    download(files: [file] + images)
-                                } label: {
-                                    Label("Download just this", systemImage: "arrow.down")
-                                }
+    // MARK: Hero
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: Radius.xxl)
+                .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
+                .padding(.horizontal, Spacing.xl)
+                .padding(.top, Spacing.s)
+            HStack(spacing: Spacing.xs) {
+                Circle().fill(candidate.tier.color).frame(width: 8, height: 8)
+                Text(candidate.qualityLabel ?? "Unknown quality")
+                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(candidate.tier.color)
+                Text(SearchFormat.quality(candidate.quality))
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+            }
+            .padding(.top, Spacing.xl)
+            Text(albumTitle)
+                .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
+                .tracking(-0.8)
+                .foregroundStyle(.ink)
+                .lineLimit(3)
+                .minimumScaleFactor(0.75)
+                .padding(.top, Spacing.xs)
+            if let artistName {
+                NavigationLink(value: SearchRoute.artist(artistName)) {
+                    Text(artistName)
+                        .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, Spacing.page)
+    }
+
+    // MARK: Facts
+
+    private var facts: some View {
+        FactGrid(facts: [
+            .init(label: "Tracks", value: "\(candidate.audioFiles)"),
+            .init(label: "Length", value: SearchFormat.length(candidate.durationSecs)),
+            .init(label: "Size", value: Format.bytes(candidate.totalBytes)),
+            .init(label: "Availability", value: candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead",
+                  color: candidate.freeSlot ? .qualityLossless : .ink),
+            .init(label: "Speed", value: SearchFormat.speed(candidate.avgSpeed) ?? "Unknown"),
+            .init(label: "From", value: candidate.username),
+        ])
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.xl)
+    }
+
+    @ViewBuilder
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if let peer = candidate.peer, peer.filesDone + peer.filesFailed > 0 {
+                let total = peer.filesDone + peer.filesFailed
+                if peer.filesFailed > peer.filesDone {
+                    Text("Most downloads from \(candidate.username) failed before (\(peer.filesFailed) of \(total) files).")
+                        .foregroundStyle(.danger)
+                } else {
+                    Text(trackRecord(peer))
+                        .foregroundStyle(.inkSecondary)
+                }
+            }
+            if let holding, holding.owned {
+                let quality = holding.qualityLabel.map { " as \($0)" } ?? ""
+                if missing.isEmpty {
+                    Label("Already in your library\(quality).", systemImage: "checkmark.circle")
+                        .foregroundStyle(.qualityLossless)
+                } else {
+                    Label("Your library has \(audio.count - missing.count) of these \(audio.count) tracks\(quality). This copy fills in the \(missing.count) missing.",
+                          systemImage: "checkmark.circle")
+                        .foregroundStyle(.qualityHiRes)
+                }
+            }
+            if candidate.mixedQuality {
+                Label("Not every file is the same quality; the label shows the lowest.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.qualityHiRes)
+            }
+        }
+        .font(.plex(.detail))
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.m)
+    }
+
+    private func trackRecord(_ peer: PeerHistory) -> String {
+        var text = "You've downloaded \(Format.plural(peer.filesDone, "file")) from \(candidate.username) before"
+        if peer.filesFailed > 0 { text += ", \(peer.filesFailed) failed" }
+        if let speed = SearchFormat.speed(peer.averageSpeed) { text += ", at about \(speed)" }
+        return text + "."
+    }
+
+    @ViewBuilder
+    private var followRow: some View {
+        if let artistName, app.canHunt {
+            GlassEffectContainer(spacing: Spacing.xs) {
+                HStack(spacing: Spacing.xs) {
+                    FollowButton(target: .artist(artistName))
+                    FollowButton(target: .album(artist: artistName, title: albumTitle))
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.l)
+        }
+    }
+
+    // MARK: Tracks
+
+    /// Audio the library doesn't have yet (all of it when the album isn't there).
+    private var missing: [CandidateFile] {
+        guard let holding, holding.owned else { return audio }
+        let owned = Set(holding.tracks.map { SearchModel.key($0.title) })
+        return audio.filter { !owned.contains(SearchModel.key(Format.trackTitle($0.name))) }
+    }
+
+    private var tracklist: some View {
+        let missingPaths = Set(missing.map(\.path))
+        let owned = holding?.owned == true
+        return VStack(spacing: 0) {
+            ForEach(Array(audio.enumerated()), id: \.element.path) { index, file in
+                let on = selected.contains(file.path)
+                Button {
+                    toggle(file)
+                } label: {
+                    HStack(spacing: Spacing.s) {
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 20))
+                            .foregroundStyle(on ? Color.brand : Color.inkTertiary)
+                            .contentTransition(.symbolEffect(.replace))
+                        TrackLine(number: index + 1, title: Format.trackTitle(file.name), duration: file.durationSecs,
+                                  dimmed: owned && !missingPaths.contains(file.path)) {
+                            if owned && !missingPaths.contains(file.path) {
+                                Image(systemName: "checkmark.circle")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.qualityLossless)
+                            } else if owned {
+                                Text("Missing")
+                                    .font(.plex(size: 11.5, weight: .medium, relativeTo: .caption))
+                                    .foregroundStyle(.qualityHiRes)
                             }
                         }
-                }
-            }
-        }
-        .listStyle(.plain)
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: candidate.id) {
-            let (artist, album, context, app) = (candidate.parent, candidate.title, context, app)
-            // Same lookup (and cache entry) as the header's artwork.
-            artwork = await ArtworkCache.shared.lookup(artist: artist, album: album, context: context) {
-                do {
-                    let found = try await app.api { try await $0.artwork(artist: artist, album: album, context: context) }
-                    return .some(found)
-                } catch {
-                    return nil
-                }
-            }
-        }
-    }
-
-    /// The same album, but whichever complete copy is best, from anyone sharing it (web: BestCopyOf).
-    @ViewBuilder
-    private var bestCopy: some View {
-        if let artist = artwork?.artist ?? candidate.parent {
-            BestCopyButton(artist: artist, album: artwork?.album ?? candidate.title, cover: artwork?.cover,
-                           prominent: false)
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            FolderArtwork(artist: candidate.parent, album: candidate.title, context: context, large: true, cornerRadius: 20)
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
-                .padding(.bottom, 6)
-            Text(candidate.title)
-                .font(.title.bold())
-                .lineLimit(3)
-            if let parent = candidate.parent {
-                Text(parent)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 10) {
-                Text(candidate.qualityText)
-                    .foregroundStyle(candidate.tier.color)
-                    .fontWeight(.semibold)
-                Text("\(Format.plural(candidate.audioFiles, "track")), \(Format.bytes(candidate.totalBytes))")
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            Label(candidate.username, systemImage: candidate.freeSlot ? "bolt.fill" : "hourglass")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var action: some View {
-        if let job {
-            JobProgressCard(job: job)
-        } else if app.me?.permissions.download ?? true {
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    download(files: nil)
-                } label: {
-                    Group {
-                        if starting { ProgressView() } else { Label("Download", systemImage: "arrow.down") }
                     }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .opacity(on ? 1 : 0.5)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
-                .disabled(starting)
-                if let problem {
-                    Text(problem).font(.footnote).foregroundStyle(.red)
+                .buttonStyle(.plain)
+                .disabled(job != nil)
+                .sensoryFeedback(.selection, trigger: on)
+                .contextMenu {
+                    if app.canDownload, job == nil {
+                        Button {
+                            selected = [file.path]
+                            download()
+                        } label: {
+                            Label("Download just this", systemImage: "arrow.down.to.line")
+                        }
+                    }
                 }
-                bestCopy
             }
-        } else if app.me?.permissions.request ?? false {
-            Button {
-                ask()
+        }
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.xl)
+    }
+
+    private func toggle(_ file: CandidateFile) {
+        if selected.contains(file.path) { selected.remove(file.path) } else { selected.insert(file.path) }
+    }
+
+    @ViewBuilder
+    private var otherFiles: some View {
+        if !others.isEmpty {
+            Text(others.map { "\($0.name), \(Format.bytes($0.size))" }.joined(separator: "\n"))
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(.inkTertiary)
+                .padding(.horizontal, Spacing.page)
+                .padding(.top, Spacing.m)
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if app.canHunt, let artistName {
+                    Button {
+                        wish(artist: artistName)
+                    } label: {
+                        Label(wished ? "On your wishlist" : "Add to wishlist", systemImage: wished ? "checkmark" : "bookmark")
+                    }
+                    .disabled(wished)
+                }
+                if model.hidden.contains(candidate.username) {
+                    Button {
+                        model.setHidden(candidate.username, false)
+                    } label: {
+                        Label("Show \(candidate.username)'s results again", systemImage: "eye")
+                    }
+                } else {
+                    Button {
+                        model.setHidden(candidate.username, true)
+                        Haptics.light()
+                    } label: {
+                        Label("Hide results from \(candidate.username)", systemImage: "eye.slash")
+                    }
+                }
             } label: {
-                Group {
-                    if requested { Label("Asked", systemImage: "checkmark") } else { Text("Ask for this album") }
-                }
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
+                Image(systemName: "ellipsis")
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.roundedRectangle(radius: 14))
-            .disabled(requested || starting)
-        } else {
-            Text("Downloading isn't on for your account.")
-                .foregroundStyle(.secondary)
+            .accessibilityLabel("More")
         }
     }
 
-    private func download(files: [CandidateFile]?) {
-        starting = true
-        problem = nil
+    private func wish(artist: String) {
+        let query = "\(artist) \(albumTitle)"
         Task {
-            defer { starting = false }
             do {
-                try await app.downloads.start(candidate, files: files)
-            } catch {
-                problem = APIError.from(error).localizedDescription
-            }
-        }
-    }
-
-    private func ask() {
-        starting = true
-        let candidate = candidate
-        let request = NewRequest(
-            title: candidate.title, artist: candidate.parent,
-            query: [candidate.parent, candidate.title].compactMap { $0 }.joined(separator: " "),
-            link: nil, download: DownloadJobRequest(candidate: candidate),
-            qualityLabel: candidate.qualityLabel, note: nil)
-        Task {
-            defer { starting = false }
-            do {
-                try await app.api { try await $0.createRequest(request) }
-                requested = true
+                try await app.wishlist.add(query: query)
+                wished = true
                 Haptics.success()
             } catch {
                 Haptics.error()
             }
         }
     }
-}
 
-/// A download in flight, where the Download button was.
-struct JobProgressCard: View {
-    let job: DownloadJob
-    @Environment(AppModel.self) private var app
+    // MARK: The action
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(JobDescription.describe(job))
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                Spacer()
-                if job.status == .ready {
-                    Button("Review") { Router.shared.go(.tab(.review)) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                } else if job.status == .imported {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+    @ViewBuilder
+    private var actionBar: some View {
+        VStack(spacing: Spacing.xs) {
+            if let job {
+                JobProgressCard(job: job)
+            } else if app.canDownload {
+                StickyActionButton(
+                    title: downloadTitle, systemImage: "arrow.down.to.line", isEnabled: !selected.isEmpty,
+                    isWorking: starting
+                ) {
+                    if fullyOwned && allTicked { confirmingDuplicate = true } else { download() }
                 }
-            }
-            if job.isRunning {
-                ProgressView(value: job.progress)
-                    .tint(Color.accentColor)
+                if let problem {
+                    Text(problem)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.danger)
+                        .multilineTextAlignment(.center)
+                }
+                if !allTicked && !selected.isEmpty {
+                    Button("Pick every track again") {
+                        withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
+                    }
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 4)
+                } else if let artistName, allTicked {
+                    BestCopyButton(artist: artistName, album: albumTitle, cover: artwork?.cover, prominent: false)
+                }
+            } else {
+                RequestAction(candidate: candidate)
             }
         }
-        .padding(14)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.s)
+        .padding(.bottom, Spacing.xs)
+    }
+
+    private var fullyOwned: Bool { holding?.owned == true && missing.isEmpty }
+
+    private var downloadTitle: String {
+        if selected.isEmpty { return "Pick at least one track" }
+        if allTicked { return "Download for review" }
+        if selected.count == 1, let file = audio.first(where: { selected.contains($0.path) }) {
+            return "Download \u{201C}\(Format.trackTitle(file.name))\u{201D}"
+        }
+        return "Download \(selected.count) of \(audio.count) tracks"
+    }
+
+    private var duplicateMessage: String {
+        if audio.count == 1 { return "You already have this track. Download another copy anyway?" }
+        return "You already have every track on this album. Download another copy anyway?"
+    }
+
+    private func download() {
+        starting = true
+        problem = nil
+        // Picked tracks go with every picture, cue and log in the folder.
+        let files: [CandidateFile]? = allTicked ? nil : audio.filter { selected.contains($0.path) } + others
+        Task {
+            defer { starting = false }
+            do {
+                _ = try await app.downloads.start(candidate, files: files)
+                Haptics.success()
+            } catch {
+                problem = APIError.from(error).localizedDescription
+                Haptics.error()
+            }
+        }
     }
 }
 
-struct TrackRow: View {
-    let number: Int
-    let title: String
-    let duration: Double?
-    var detail: String?
+/// A soft wash of the cover's colour behind the top of the page.
+private struct ReleaseGlow: View {
+    let artist: String?
+    let album: String
+    let context: String?
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text("\(number)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .frame(minWidth: 22, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).lineLimit(2)
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+        GeometryReader { proxy in
+            CoverArt.folder(artist: artist, album: album, context: context, cornerRadius: 0)
+                .frame(width: proxy.size.width * 1.4)
+                .blur(radius: 80)
+                .opacity(0.35)
+                .offset(x: -proxy.size.width * 0.2, y: -proxy.size.width * 0.35)
+                .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.55)))
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Without download permission: ask someone who manages delune for it, with an optional note.
+private struct RequestAction: View {
+    let candidate: Candidate
+    @Environment(AppModel.self) private var app
+    @State private var note = ""
+    @State private var sending = false
+    @State private var sent = false
+    @State private var problem: String?
+
+    var body: some View {
+        if !(app.me?.permissions.request ?? false) {
+            Text("Downloading isn't turned on for your account.")
+                .font(.plex(.detail))
+                .foregroundStyle(.inkSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.s)
+        } else if sent {
+            Label("Requested", systemImage: "checkmark")
+                .font(.plex(.bodyMedium))
+                .foregroundStyle(.qualityLossless)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.s)
+        } else {
+            VStack(spacing: Spacing.xs) {
+                TextField("Add a note", text: $note)
+                    .font(.plex(.body))
+                    .padding(.horizontal, Spacing.m)
+                    .padding(.vertical, 12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: Radius.xl))
+                StickyActionButton(title: "Request this album", systemImage: "text.bubble", isWorking: sending, action: ask)
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
                 }
             }
-            Spacer()
-            Text(Format.trackTime(duration))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+    }
+
+    private func ask() {
+        sending = true
+        problem = nil
+        let request = NewRequest(
+            title: Format.albumName(candidate.title), artist: candidate.parent,
+            query: [candidate.parent, Format.albumName(candidate.title)].compactMap { $0 }.joined(separator: " "),
+            link: nil, download: DownloadJobRequest(candidate: candidate),
+            qualityLabel: candidate.qualityLabel, note: note.isEmpty ? nil : String(note.prefix(500)))
+        Task {
+            defer { sending = false }
+            do {
+                try await app.api { try await $0.createRequest(request) }
+                withAnimation(.smooth) { sent = true }
+                Haptics.success()
+            } catch {
+                problem = APIError.from(error).localizedDescription
+                Haptics.error()
+            }
+        }
+    }
+}
+
+/// A download in flight, where the Download button was: on glass, with a ring for progress.
+struct JobProgressCard: View {
+    let job: DownloadJob
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            ZStack {
+                Circle().stroke(Color.ink.opacity(0.15), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: job.status == .imported || job.status == .ready ? 1 : max(0.02, job.progress))
+                    .stroke(job.status == .failed ? Color.danger : Color.brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.smooth, value: job.progress)
+                if job.status == .imported || job.status == .ready {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.brand)
+                }
+            }
+            .frame(width: 26, height: 26)
+            Text(JobDescription.describe(job))
+                .font(.plex(.detail))
+                .foregroundStyle(.ink)
+                .lineLimit(2)
+            Spacer(minLength: Spacing.xs)
+            Button(job.status == .ready ? "Review" : (job.status == .imported ? "Done" : "Progress")) {
+                Router.shared.go(.tab(job.status == .ready || job.status == .imported ? .review : .downloads))
+            }
+            .font(.plex(.bodyMedium))
+            .buttonStyle(.glass)
+        }
+        .padding(.horizontal, Spacing.m)
+        .padding(.vertical, Spacing.s)
+        .glassEffect(.regular, in: .rect(cornerRadius: Radius.xxl))
     }
 }

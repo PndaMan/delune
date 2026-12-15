@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A pasted Spotify/Deezer/Apple Music playlist, as the albums its songs are on. delune gets the
-/// best complete copy of each, the same way as "Get best copy" on one album (web: playlist-import.tsx).
+/// best complete copy of each, the same way as "Get best copy" on one album (spec A8).
 struct PlaylistImportView: View {
     let link: ResolvedLink
     /// What was pasted: the server reads the playlist again from it.
@@ -14,6 +14,7 @@ struct PlaylistImportView: View {
     @State private var working = false
     @State private var started: HuntBatch?
     @State private var problem: String?
+    @State private var showUnmatched = false
 
     enum Phase: Equatable {
         case loading
@@ -31,80 +32,87 @@ struct PlaylistImportView: View {
     }
 
     var body: some View {
-        List {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(playlist?.title ?? link.title)
-                    .font(.title.bold())
-                if let summary {
-                    Text(summary)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                switch phase {
+                case .loading:
+                    VStack(spacing: Spacing.l) {
+                        LoadingState()
+                        Text("Finding the album for each of \(Format.plural(link.tracks.count, "song"))")
+                            .font(.plex(.body))
+                            .foregroundStyle(.inkSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                case .failed(let message):
+                    ErrorState(message) { Task { await load() } }
+                case .loaded(let playlist):
+                    if playlist.albums.isEmpty {
+                        EmptyState("None of these songs could be matched to an album", illumination: 0.1)
+                    } else {
+                        albums(playlist)
+                    }
+                    unmatched(playlist)
                 }
             }
-            .listRowSeparator(.hidden)
-            .padding(.vertical, 6)
-
-            switch phase {
-            case .loading:
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text("Finding the album for each of \(Format.plural(link.tracks.count, "song"))")
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity)
-                .listRowSeparator(.hidden)
-            case .failed(let message):
-                ContentUnavailableView {
-                    Label("Couldn't read this playlist", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("Try again") { Task { await load() } }
-                }
-                .listRowSeparator(.hidden)
-            case .loaded(let playlist):
-                if playlist.albums.isEmpty {
-                    ContentUnavailableView("No albums found for these songs", systemImage: "music.note.list")
-                        .listRowSeparator(.hidden)
-                } else {
-                    ForEach(playlist.albums) { album in
-                        albumRow(album)
-                    }
-                }
-                if !playlist.unmatched.isEmpty {
-                    DisclosureGroup("Couldn't find \(Format.plural(playlist.unmatched.count, "song"))") {
-                        ForEach(Array(playlist.unmatched.enumerated()), id: \.offset) { _, track in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(track.title).lineLimit(1)
-                                if let artist = track.artist {
-                                    Text(artist)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                    .foregroundStyle(.secondary)
-                    .listRowSeparator(.hidden)
-                }
-            }
+            .padding(.bottom, Spacing.xl)
         }
-        .listStyle(.plain)
-        .safeAreaInset(edge: .bottom) {
-            if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar.bottomScrim() }
         }
         .task(id: url) { await load() }
     }
 
-    /// "12 albums, 3 in your library": facts the list itself doesn't sum up.
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(playlist?.title ?? link.title)
+                .font(.plex(size: 32, weight: .bold, relativeTo: .largeTitle))
+                .tracking(-0.9)
+                .foregroundStyle(.ink)
+                .lineLimit(2)
+            Text(facts)
+                .font(.plex(size: 17, weight: .regular, relativeTo: .body))
+                .monospacedDigit()
+                .foregroundStyle(Color.ink.opacity(0.85))
+            if let summary {
+                Text(summary)
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+            }
+        }
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.m)
+        .padding(.bottom, Spacing.l)
+    }
+
+    /// "Spotify playlist, 15 songs".
+    private var facts: String {
+        let songs = playlist?.songs ?? link.tracks.count
+        return "\(ProviderName.of(playlist?.provider ?? link.provider)) playlist, \(Format.plural(songs, "song"))"
+    }
+
+    /// "8 albums, 2 already in your library": facts the list itself doesn't sum up.
     private var summary: String? {
-        guard let playlist else { return nil }
+        guard let playlist, !playlist.albums.isEmpty else { return nil }
         let owned = playlist.albums.filter(\.inLibrary).count
         var text = Format.plural(playlist.albums.count, "album")
-        if owned > 0 { text += ", \(owned) in your library" }
+        if owned > 0 { text += ", \(owned) already in your library" }
         return text
+    }
+
+    // MARK: Albums
+
+    private func albums(_ playlist: PlaylistAlbums) -> some View {
+        VStack(spacing: 0) {
+            ForEach(playlist.albums) { album in
+                albumRow(album)
+            }
+        }
+        .padding(.horizontal, Spacing.page)
     }
 
     private func albumRow(_ album: PlaylistAlbum) -> some View {
@@ -112,114 +120,143 @@ struct PlaylistImportView: View {
         let selectable = !album.inLibrary && app.canHunt && started == nil
         return Button {
             guard selectable else { return }
-            if skipped.contains(album.id) { skipped.remove(album.id) } else { skipped.insert(album.id) }
+            withAnimation(.snappy) {
+                if skipped.contains(album.id) { skipped.remove(album.id) } else { skipped.insert(album.id) }
+            }
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: Spacing.m) {
                 Group {
                     if album.cover != nil {
-                        RemoteImage(address: album.cover, maxPixels: 300, cornerRadius: 10)
+                        CoverArt(album.cover, size: 64)
                     } else {
-                        FolderArtwork(artist: album.artist, album: album.album, cornerRadius: 10)
+                        CoverArt.folder(artist: album.artist, album: album.album, size: 64)
                     }
                 }
-                .frame(width: 64, height: 64)
                 .saturation(album.inLibrary ? 0 : 1)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(album.album)
-                        .font(.body.weight(.semibold))
+                        .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
+                        .foregroundStyle(.ink)
                         .lineLimit(1)
-                    Text(album.artist)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if album.inLibrary {
-                        Text("In your library")
-                            .font(.footnote)
-                            .foregroundStyle(.green)
-                    } else if let owned = album.ownedTracks, owned > 0, let total = album.trackCount {
-                        Text("\(owned)/\(total)").monospacedDigit()
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else if album.songs.count > 1 {
-                        Text("\(Format.plural(album.songs.count, "song")) from the playlist")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(album.artist).lineLimit(1)
+                        if let year = album.year { Text(String(year)).foregroundStyle(.inkTertiary) }
                     }
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    Text(songsLine(album))
+                        .font(.plex(.footnote))
+                        .foregroundStyle(album.inLibrary ? Color.qualityLossless : Color.inkSecondary.opacity(0.85))
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Spacing.xs)
                 if selectable || (started != nil && on) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .font(.title2)
-                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                        .font(.system(size: 24))
+                        .foregroundStyle(on ? Color.brand : Color.inkTertiary)
+                        .contentTransition(.symbolEffect(.replace))
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
-            .opacity(album.inLibrary ? 0.55 : (on ? 1 : 0.6))
+            .opacity(album.inLibrary ? 0.55 : (on ? 1 : 0.5))
         }
         .buttonStyle(.plain)
         .disabled(!selectable)
+        .sensoryFeedback(.selection, trigger: on)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private var getBar: some View {
-        VStack(spacing: 6) {
-            if let problem {
-                Text(problem).font(.footnote).foregroundStyle(.red)
-            }
-            if let started {
-                Button {
-                    Router.shared.go(.tab(.downloads))
-                } label: {
-                    Label(started.summary, systemImage: "checkmark")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                }
-                .buttonStyle(.bordered)
-            } else {
-                HStack(spacing: 10) {
-                    Button(action: getAll) {
-                        Group {
-                            if working {
-                                ProgressView()
-                            } else {
-                                Text(wanted.isEmpty ? "Nothing to get" : "Get \(Format.plural(wanted.count, "album"))")
-                            }
-                        }
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(working || wanted.isEmpty)
-
-                    Menu {
-                        Picker("Lowest quality", selection: $quality) {
-                            ForEach(MinQuality.allCases) { Text($0.shortLabel).tag($0) }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(quality == .any ? "Any quality" : quality.shortLabel)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .frame(height: 50)
-                        .padding(.horizontal, 4)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-                    .disabled(working)
-                    .accessibilityLabel("Lowest quality")
-                    .accessibilityValue(quality.shortLabel)
-                }
-            }
+    private func songsLine(_ album: PlaylistAlbum) -> String {
+        if album.inLibrary { return "In your library" }
+        if let owned = album.ownedTracks, owned > 0, let total = album.trackCount {
+            return "You have \(owned) of \(total). \(album.songs.joined(separator: ", "))"
         }
-        .buttonBorderShape(.roundedRectangle(radius: 14))
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(.bar)
+        return album.songs.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func unmatched(_ playlist: PlaylistAlbums) -> some View {
+        if !playlist.unmatched.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Button {
+                    withAnimation(.smooth) { showUnmatched.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("\(Format.plural(playlist.unmatched.count, "song")) without an album")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .rotationEffect(.degrees(showUnmatched ? 180 : 0))
+                    }
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                if showUnmatched {
+                    Text(playlist.unmatched.map { [$0.title, $0.artist].compactMap { $0 }.joined(separator: ", ") }.joined(separator: "\n"))
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkTertiary)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.l)
+        }
+    }
+
+    // MARK: Getting them
+
+    private var getBar: some View {
+        VStack(spacing: Spacing.xs) {
+            if let problem {
+                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+            }
+            GlassEffectContainer(spacing: Spacing.xs) {
+                if let started {
+                    HStack(spacing: Spacing.s) {
+                        Label(started.summary, systemImage: "checkmark")
+                            .font(.plex(.bodyMedium))
+                            .foregroundStyle(.qualityLossless)
+                        Spacer()
+                        Button("See progress") { Router.shared.go(.tab(.downloads)) }
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glass)
+                    }
+                    .padding(.leading, Spacing.m)
+                    .padding(.trailing, Spacing.xs)
+                    .padding(.vertical, Spacing.xs)
+                    .glassEffect(.regular, in: .capsule)
+                } else {
+                    HStack(spacing: Spacing.xs) {
+                        StickyActionButton(
+                            title: wanted.isEmpty ? "Nothing to get" : "Get \(Format.plural(wanted.count, "album"))",
+                            systemImage: "diamond", isEnabled: !wanted.isEmpty, isWorking: working, action: getAll)
+                        Menu {
+                            Picker("Lowest quality", selection: $quality) {
+                                ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(quality == .any ? "Any" : quality.shortLabel)
+                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                            }
+                            .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                            .foregroundStyle(.ink)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                        .fixedSize()
+                        .disabled(working)
+                        .accessibilityLabel("Lowest quality")
+                        .accessibilityValue(quality.label)
+                    }
+                }
+            }
+            .animation(.smooth, value: started)
+        }
+        .padding(.horizontal, Spacing.page)
+        .padding(.bottom, Spacing.xs)
     }
 
     private func load() async {
@@ -230,7 +267,7 @@ struct PlaylistImportView: View {
         let url = url
         do {
             let playlist = try await app.api { try await $0.playlistAlbums(url: url) }
-            phase = .loaded(playlist)
+            withAnimation(.smooth) { phase = .loaded(playlist) }
         } catch {
             if Task.isCancelled { return }
             phase = .failed(APIError.from(error).localizedDescription)
@@ -248,10 +285,11 @@ struct PlaylistImportView: View {
             do {
                 var batch = try await app.hunts.startMany(requests)
                 batch.inLibrary = (batch.inLibrary ?? 0) + owned
-                started = batch
-                Router.shared.go(.tab(.downloads))
+                withAnimation(.smooth) { started = batch }
+                Haptics.success()
             } catch {
                 problem = APIError.from(error).localizedDescription
+                Haptics.error()
             }
         }
     }

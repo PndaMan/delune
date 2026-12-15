@@ -89,6 +89,12 @@ struct LibraryStats: Codable, Sendable, Equatable {
     var topArtists: [StatShare]
     var decades: [StatShare]
     var genres: [StatShare]
+    /// Albums delune imported, by month ("2026-09"), oldest first.
+    var imports: [StatShare]? = nil
+    /// Who imported the most, through delune.
+    var importers: [StatShare]? = nil
+    /// The Soulseek users delune downloaded most from; `count` is files.
+    var topPeers: [StatShare]? = nil
 }
 
 // MARK: - Soulseek
