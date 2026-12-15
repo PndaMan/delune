@@ -523,7 +523,21 @@ pub fn snapshot(data_dir: &Path, dest: &Path) -> Result<(), String> {
     if !db.is_file() {
         return Err(format!("there's no delune database in {}", data_dir.display()));
     }
+    // Only ever replace an earlier snapshot: a mistyped destination (the data folder
+    // itself, a home folder) must never be wiped.
     if dest.exists() {
+        let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        if canonical(data_dir).starts_with(canonical(dest)) {
+            return Err(format!("{} holds the data folder; pick another destination", dest.display()));
+        }
+        let earlier = std::fs::read_dir(dest)
+            .is_ok_and(|mut entries| entries.next().is_none() || dest.join("delune.db").is_file());
+        if !earlier {
+            return Err(format!(
+                "{} isn't empty and isn't an earlier snapshot; pick another destination",
+                dest.display()
+            ));
+        }
         std::fs::remove_dir_all(dest).map_err(|e| format!("couldn't clear {}: {e}", dest.display()))?;
     }
     std::fs::create_dir_all(dest).map_err(|e| format!("couldn't create {}: {e}", dest.display()))?;
@@ -555,9 +569,45 @@ pub fn snapshot(data_dir: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `PRAGMA quick_check` on a read-only connection: whether the database file is intact.
+///
+/// # Errors
+///
+/// When the database is missing, can't be opened, or reports damage.
+pub fn quick_check(data_dir: &Path) -> Result<(), String> {
+    let db = data_dir.join("delune.db");
+    if !db.is_file() {
+        return Err(format!("there's no delune database in {}", data_dir.display()));
+    }
+    let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("couldn't open {}: {e}", db.display()))?;
+    conn.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    let verdict: String =
+        conn.query_row("PRAGMA quick_check", [], |row| row.get(0)).map_err(|e| format!("couldn't check it: {e}"))?;
+    if verdict == "ok" { Ok(()) } else { Err(format!("the database is damaged: {verdict}")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_never_replace_anything_but_an_earlier_snapshot() {
+        let dir = std::env::temp_dir().join(format!("delune-snapshot-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Database::open(&dir.join("data")).unwrap();
+        db.save("wishlist", &vec!["x"]);
+        assert!(quick_check(&dir.join("data")).is_ok());
+        std::fs::create_dir_all(dir.join("photos")).unwrap();
+        std::fs::write(dir.join("photos/me.jpg"), b"precious").unwrap();
+
+        assert!(snapshot(&dir.join("data"), &dir.join("photos")).is_err());
+        assert!(dir.join("photos/me.jpg").is_file());
+        assert!(snapshot(&dir.join("data"), &dir).is_err(), "a parent of the data folder");
+        assert!(snapshot(&dir.join("data"), &dir.join("data")).is_err());
+        assert!(dir.join("data/delune.db").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn snapshots_are_consistent_copies_taken_while_open() {

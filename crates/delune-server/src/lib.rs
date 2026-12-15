@@ -797,12 +797,12 @@ mod tests {
             }
         };
 
-        let (status, made) = make(Some("https://delune.tail1234.ts.net"), Some("http://192.168.1.5:7474")).await;
+        let (status, public) = make(Some("https://delune.tail1234.ts.net"), Some("http://192.168.1.5:7474")).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(made["server"], "https://delune.tail1234.ts.net", "the public address wins");
+        assert_eq!(public["server"], "https://delune.tail1234.ts.net", "the public address wins");
 
-        let (_, made) = make(None, Some("http://192.168.1.5:7474")).await;
-        assert_eq!(made["server"], "http://192.168.1.5:7474");
+        let (_, from_page) = make(None, Some("http://192.168.1.5:7474")).await;
+        assert_eq!(from_page["server"], "http://192.168.1.5:7474");
 
         let (status, refused) = make(None, Some("http://localhost:7474")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "a phone can't use localhost");

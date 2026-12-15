@@ -58,7 +58,8 @@ fn display_name(name: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
-fn human_bytes(bytes: u64) -> String {
+#[must_use]
+pub fn human_bytes(bytes: u64) -> String {
     #[allow(clippy::cast_precision_loss)] // display only
     let b = bytes as f64;
     if bytes >= GB { format!("{:.1} GB", b / 1e9) } else { format!("{:.0} MB", b / 1e6) }
@@ -66,12 +67,14 @@ fn human_bytes(bytes: u64) -> String {
 
 /// Free space where `path` lives, in bytes.
 #[cfg(unix)]
+#[must_use]
 pub fn free_space(path: &Path) -> Option<u64> {
     let stats = rustix::fs::statvfs(path).ok()?;
     Some(stats.f_bavail.saturating_mul(stats.f_frsize))
 }
 
 #[cfg(not(unix))]
+#[must_use]
 pub fn free_space(_: &Path) -> Option<u64> {
     None
 }

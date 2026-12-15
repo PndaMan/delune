@@ -11,6 +11,8 @@ use std::net::SocketAddr;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+mod alive;
+mod doctor;
 mod setup;
 
 #[derive(Debug, Parser)]
@@ -26,20 +28,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run the delune server (API, web UI, Soulseek client).
-    Serve {
-        /// Address to listen on.
-        #[arg(long, env = "DELUNE_BIND", default_value = "0.0.0.0:7474")]
-        bind: SocketAddr,
-        /// Where delune keeps staged downloads and its own data.
-        #[arg(long, env = "DELUNE_DATA_DIR", default_value = "delune-data")]
-        data_dir: std::path::PathBuf,
-        #[command(flatten)]
-        soulseek: SoulseekArgs,
-        #[command(flatten)]
-        library: LibraryArgs,
-        #[command(flatten)]
-        navidrome: NavidromeArgs,
-    },
+    Serve(ServeArgs),
     /// Set delune up: a guided wizard for folders, Navidrome, Soulseek and a service.
     Setup {
         /// Where delune keeps its data (asked for too).
@@ -55,6 +44,106 @@ enum Command {
         #[arg(long, env = "DELUNE_BIND", default_value = "0.0.0.0:7474")]
         bind: SocketAddr,
     },
+    /// Check this install (folders, disk space, database, Navidrome, Soulseek) without
+    /// needing the server running. Exits 1 when something needs fixing.
+    Doctor {
+        #[command(flatten)]
+        serve: ServeArgs,
+        /// Also write a report to attach to a bug report, secrets hidden (`-` prints it).
+        #[arg(long, value_name = "FILE")]
+        bundle: Option<std::path::PathBuf>,
+    },
+    /// Copy delune's data (a consistent database copy, settings, profile pictures)
+    /// into a folder, while the server runs. For backups.
+    Snapshot {
+        /// Where delune keeps its data.
+        #[arg(long, env = "DELUNE_DATA_DIR", default_value = "delune-data")]
+        data_dir: std::path::PathBuf,
+        /// The folder to write. An earlier snapshot there is replaced; anything else is refused.
+        dest: std::path::PathBuf,
+    },
+}
+
+#[derive(Debug, clap::Args)]
+struct ServeArgs {
+    /// Address to listen on.
+    #[arg(long, env = "DELUNE_BIND", default_value = "0.0.0.0:7474")]
+    bind: SocketAddr,
+    /// Where delune keeps staged downloads and its own data.
+    #[arg(long, env = "DELUNE_DATA_DIR", default_value = "delune-data")]
+    data_dir: std::path::PathBuf,
+    /// Where people reach delune from anywhere, like `https://delune.tail1234.ts.net`.
+    /// Phones pair with this address.
+    #[arg(long, env = "DELUNE_PUBLIC_URL")]
+    public_url: Option<String>,
+    #[command(flatten)]
+    soulseek: SoulseekArgs,
+    #[command(flatten)]
+    library: LibraryArgs,
+    #[command(flatten)]
+    navidrome: NavidromeArgs,
+}
+
+impl ServeArgs {
+    /// Flags and environment variables win; the config file fills in the rest.
+    fn resolve(self) -> Result<(SocketAddr, delune_server::ServerConfig)> {
+        let Self { bind, data_dir, public_url, mut soulseek, mut library, mut navidrome } = self;
+        let locked = delune_server::setup::Locked {
+            library: library.library_dir.is_some(),
+            soulseek: soulseek.slsk_username.is_some(),
+            navidrome: navidrome.navidrome_url.is_some(),
+        };
+        let file_path = delune_server::setup::FileConfig::path(&data_dir);
+        let file = delune_server::setup::FileConfig::load(&file_path).map_err(anyhow::Error::msg)?;
+        if !locked.library {
+            library.library_dir = file.library_dir;
+        }
+        if let (false, Some(file)) = (locked.soulseek, file.soulseek) {
+            soulseek.slsk_username = Some(file.username);
+            soulseek.slsk_password = Some(file.password);
+            if let Some(port) = file.port {
+                soulseek.slsk_port = port;
+            }
+        }
+        if let (false, Some(file)) = (locked.navidrome, file.navidrome) {
+            navidrome.navidrome_url = Some(file.url);
+            navidrome.navidrome_username = Some(file.username);
+            navidrome.navidrome_password = Some(file.password);
+        }
+        let template = delune_library::Template::parse(&library.naming_template)
+            .map_err(|e| anyhow::anyhow!("DELUNE_NAMING_TEMPLATE is invalid: {e}"))?;
+        let navidrome = match (navidrome.navidrome_url, navidrome.navidrome_username, navidrome.navidrome_password) {
+            (Some(url), Some(username), Some(password)) => {
+                Some((url, delune_navidrome::Credentials { username, password }))
+            }
+            _ => None,
+        };
+        let public_url = public_url.map(|url| check_public_url(&url)).transpose()?;
+        let config = delune_server::ServerConfig {
+            soulseek: soulseek.into_config(),
+            data_dir,
+            library: delune_server::review::LibrarySettings {
+                library_dir: library.library_dir,
+                template,
+                options: delune_library::NamingOptions::default(),
+            },
+            navidrome,
+            locked,
+            public_url,
+        };
+        Ok((bind, config))
+    }
+}
+
+/// `https://host[:port]`, without a trailing slash. Anything else would end up in
+/// pairing links phones follow.
+fn check_public_url(url: &str) -> Result<String> {
+    let url = url.trim().trim_end_matches('/');
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    match rest {
+        Some(host) if !host.is_empty() && !host.contains(['/', '@', '?', '#', ' ']) => Ok(url.to_owned()),
+        _ => anyhow::bail!("DELUNE_PUBLIC_URL must be just an address like https://delune.example.ts.net, not {url:?}"),
+    }
 }
 
 // Field names become the `--slsk-*` flags, so the shared prefix is the point.
@@ -121,58 +210,37 @@ async fn main() -> Result<()> {
         })
     });
     match command {
-        Command::Serve { bind, data_dir, mut soulseek, mut library, mut navidrome } => {
+        Command::Serve(args) => {
             init_logging();
-            preflight(&data_dir)?;
-            // Flags and environment variables win; the config file fills in the rest.
-            let locked = delune_server::setup::Locked {
-                library: library.library_dir.is_some(),
-                soulseek: soulseek.slsk_username.is_some(),
-                navidrome: navidrome.navidrome_url.is_some(),
-            };
-            let file_path = delune_server::setup::FileConfig::path(&data_dir);
-            let file = delune_server::setup::FileConfig::load(&file_path).map_err(anyhow::Error::msg)?;
-            if !locked.library {
-                library.library_dir = file.library_dir;
-            }
-            if let (false, Some(file)) = (locked.soulseek, file.soulseek) {
-                soulseek.slsk_username = Some(file.username);
-                soulseek.slsk_password = Some(file.password);
-                if let Some(port) = file.port {
-                    soulseek.slsk_port = port;
-                }
-            }
-            if let (false, Some(file)) = (locked.navidrome, file.navidrome) {
-                navidrome.navidrome_url = Some(file.url);
-                navidrome.navidrome_username = Some(file.username);
-                navidrome.navidrome_password = Some(file.password);
-            }
-            let template = delune_library::Template::parse(&library.naming_template)
-                .map_err(|e| anyhow::anyhow!("DELUNE_NAMING_TEMPLATE is invalid: {e}"))?;
-            let navidrome = match (navidrome.navidrome_url, navidrome.navidrome_username, navidrome.navidrome_password)
-            {
-                (Some(url), Some(username), Some(password)) => {
-                    Some((url, delune_navidrome::Credentials { username, password }))
-                }
-                _ => None,
-            };
-            let config = delune_server::ServerConfig {
-                soulseek: soulseek.into_config(),
-                data_dir,
-                library: delune_server::review::LibrarySettings {
-                    library_dir: library.library_dir,
-                    template,
-                    options: delune_library::NamingOptions::default(),
-                },
-                navidrome,
-                locked,
-            };
+            preflight(&args.data_dir)?;
+            let (bind, config) = args.resolve()?;
             if let Some(dir) = &config.library.library_dir {
                 check_library_dir(dir)?;
             }
+            alive::start();
+            alive::notify("READY=1");
             delune_server::serve(bind, config)
                 .await
                 .map_err(|e| anyhow::anyhow!("couldn't start the server on {bind}: {e}. Is another delune (or something else) using that port? Change it with DELUNE_BIND."))?;
+        }
+        Command::Doctor { serve, bundle } => {
+            let (bind, data_dir) = (serve.bind, serve.data_dir.clone());
+            let config = serve.resolve().map(|(_, config)| config).map_err(|e| e.to_string());
+            let report = doctor::run(doctor::Inputs { bind, data_dir: data_dir.clone(), config }).await;
+            if bundle.as_deref() != Some(std::path::Path::new("-")) {
+                print!("{}", report.render());
+            }
+            if let Some(dest) = bundle {
+                doctor::write_bundle(&doctor::bundle(&report, &data_dir), &dest)
+                    .map_err(|e| anyhow::anyhow!("couldn't write {}: {e}", dest.display()))?;
+                if dest != std::path::Path::new("-") {
+                    println!("Report saved to {}. Passwords and tokens are left out.", dest.display());
+                }
+            }
+            std::process::exit(i32::from(report.failed()));
+        }
+        Command::Snapshot { data_dir, dest } => {
+            delune_server::store::snapshot(&data_dir, &dest).map_err(anyhow::Error::msg)?;
         }
         Command::Setup { data_dir } => setup::run(data_dir)?,
         Command::Tui(args) => delune_tui::cli::run(args).await?,
@@ -286,6 +354,22 @@ mod tests {
         });
         assert!(healthy(addr));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn public_addresses_are_plain_addresses() {
+        assert_eq!(check_public_url("https://delune.tail1.ts.net/").unwrap(), "https://delune.tail1.ts.net");
+        assert!(check_public_url("http://192.168.1.5:7474").is_ok());
+        assert!(check_public_url("delune.example").is_err());
+        assert!(check_public_url("https://evil.example/@x").is_err());
+        assert!(check_public_url("javascript:alert(1)").is_err());
+    }
+
+    #[test]
+    fn doctor_takes_the_same_settings_as_serve() {
+        assert!(Cli::try_parse_from(["delune", "doctor", "--data-dir", "/data", "--bundle", "-"]).is_ok());
+        assert!(Cli::try_parse_from(["delune", "doctor", "--slsk-username", "moon"]).is_err());
+        assert!(Cli::try_parse_from(["delune", "snapshot", "/data/.snapshot"]).is_ok());
     }
 
     #[test]
