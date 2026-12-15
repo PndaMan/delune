@@ -7,6 +7,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var push = PushManager.shared
     @State private var confirmingDisconnect = false
+    /// nil until the server says, and stays nil on servers without digests.
+    @State private var weeklyDigest: Bool? = nil
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -36,6 +38,17 @@ struct SettingsView: View {
                     set: { on in Task { await push.setEnabled(on) } }
                 ))
                 .padding(.vertical, 4)
+
+                if let weekly = weeklyDigest {
+                    Toggle("Weekly digest", isOn: Binding(
+                        get: { weekly },
+                        set: { on in
+                            weeklyDigest = on
+                            Task { try? await app.api { try await $0.setWeeklyDigest(on) } }
+                        }
+                    ))
+                    .padding(.vertical, 4)
+                }
 
                 if push.enabled, push.authorization == .denied {
                     Button("Allow in Settings") {
@@ -87,6 +100,7 @@ struct SettingsView: View {
         }
         .task {
             await push.refreshAuthorization()
+            weeklyDigest = try? await app.api { try await $0.weeklyDigest() }
         }
     }
 }

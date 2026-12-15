@@ -138,6 +138,19 @@ impl Alerts {
         }
     }
 
+    /// Send a weekly digest to `username`'s channels (and iPhones).
+    pub(crate) fn send_digest(&self, username: &str, title: String, detail: String) {
+        if let Some(outbox) = self.outbox.get() {
+            let _ = outbox.send(Alert {
+                username: username.to_owned(),
+                kind: None,
+                title,
+                detail: Some(detail),
+                link: Some("/".into()),
+            });
+        }
+    }
+
     fn settings(&self, username: &str) -> AlertSettings {
         let channels = self.lock().get(username).cloned().unwrap_or_default();
         AlertSettings {
@@ -189,7 +202,7 @@ fn absolute(origin: Option<&str>, link: Option<&str>) -> Option<String> {
 /// Send one alert everywhere its person wants it, and report how each went.
 async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<AlertTestResult> {
     let channels = app.alerts.lock().get(&alert.username).cloned().unwrap_or_default();
-    if alert.kind.is_some_and(|k| channels.muted.contains(&k)) {
+    if alert.kind.is_some_and(|k| channels.muted.contains(&k)) || app.digests.holds(&alert.username, alert.kind) {
         return Vec::new();
     }
     let mut results = crate::apns::deliver(

@@ -15,6 +15,7 @@ pub mod automation;
 pub mod bandcamp;
 pub mod chat;
 pub mod diagnostics;
+pub mod digest;
 pub mod downloads;
 pub mod events;
 pub mod external;
@@ -29,12 +30,14 @@ pub mod nat;
 pub mod notifications;
 pub mod openapi;
 pub mod playlists;
+pub mod relay;
 pub mod requests;
 pub mod review;
 pub mod search;
 pub mod setup;
 pub mod sharing;
 pub mod soundcloud;
+pub mod speed;
 pub mod stats;
 pub mod store;
 pub mod uploads;
@@ -132,6 +135,10 @@ pub struct AppState {
     pub notifications: Arc<notifications::Notifier>,
     /// Where notifications go besides delune: push, ntfy, Discord.
     pub alerts: Arc<alerts::Alerts>,
+    /// Who wants the quieter notifications once a week instead.
+    pub digests: Arc<digest::Digests>,
+    /// How fast each download is going.
+    pub speeds: Arc<speed::Speeds>,
     pub requests: Arc<requests::Requests>,
     /// Where everything above is saved.
     pub db: Arc<store::Database>,
@@ -183,6 +190,8 @@ impl Default for AppState {
             locked: setup::Locked::default(),
             notifications: Arc::default(),
             alerts: Arc::default(),
+            digests: Arc::default(),
+            speeds: Arc::default(),
             requests: Arc::default(),
             db: Arc::default(),
             external: Arc::default(),
@@ -221,6 +230,7 @@ impl AppState {
         let naming = Arc::new(naming::Naming::open(&db, &config.library));
         let notifications = Arc::new(notifications::Notifier::open(&db));
         let alerts = Arc::new(alerts::Alerts::open(&db));
+        let digests = Arc::new(digest::Digests::open(&db));
         let requests = Arc::new(requests::Requests::open(&db));
         let external = Arc::new(external::External::open(&db));
         let favourites = Arc::new(favourites::Favourites::open(&db));
@@ -257,6 +267,8 @@ impl AppState {
             public_url: config.public_url,
             notifications,
             alerts,
+            digests,
+            speeds: Arc::default(),
             requests,
             external,
             favourites,
@@ -288,6 +300,8 @@ impl AppState {
         }
         alerts::start(&state);
         notifications::start(&state);
+        digest::start(&state);
+        speed::start(&state);
         accounts::start(&state);
         downloads::resume(&state);
         chat::start(&state);
@@ -421,6 +435,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/notifications/test", post(alerts::test))
         .route("/api/v1/notifications/apns", get(apns::status).post(apns::register))
         .route("/api/v1/notifications/apns/{token}", delete(apns::unregister))
+        .route("/api/v1/notifications/digest", get(digest::settings).put(digest::update))
+        .route("/api/v1/downloads/speeds", get(speed::speeds))
         .route("/api/v1/external", get(external::settings).put(external::update))
         .route("/api/v1/external/fetch", post(external::fetch))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))

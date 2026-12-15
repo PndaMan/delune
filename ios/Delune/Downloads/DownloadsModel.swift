@@ -38,7 +38,12 @@ final class DownloadsModel {
         defer { refreshing = false }
         do {
             let fresh = try await app.api { try await $0.downloads() }
-            measure(fresh)
+            // The server measures speed when it can (newer servers); otherwise estimate it here.
+            if let measured = try? await app.api({ try await $0.downloadSpeeds() }) {
+                speeds = measured
+            } else {
+                measure(fresh)
+            }
             jobs = fresh
             loaded = true
             error = nil

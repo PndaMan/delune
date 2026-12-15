@@ -50,9 +50,13 @@ enum BackgroundRefresh {
 
     static func poll() async -> Bool {
         guard let client = Store.client, client.token != nil || Store.server != nil else { return false }
-        guard let inbox = try? await client.notifications() else { return false }
         let seen = Int64(UserDefaults.standard.integer(forKey: seenKey))
-        let fresh = inbox.items.filter { !$0.read && $0.at > seen }.sorted { $0.at < $1.at }
+        guard let inbox = try? await client.notifications(since: seen) else { return false }
+        // Only what push would have sent: the things that need you.
+        let important: Set<String> = ["review-ready", "download-failed", "request-new"]
+        let fresh = inbox.items
+            .filter { !$0.read && $0.at > seen && important.contains($0.kind) }
+            .sorted { $0.at < $1.at }
         let center = UNUserNotificationCenter.current()
         for item in fresh.suffix(5) {
             let content = UNMutableNotificationContent()

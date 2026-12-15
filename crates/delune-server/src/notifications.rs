@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -166,13 +166,25 @@ pub fn job_changed(app: &AppState, job: &DownloadJob, before: JobStatus) {
     operation_id = "notifications_list",
     path = "/api/v1/notifications",
     tag = "notifications",
+    params(("since" = Option<u64>, Query, description = "Only notifications after this (Unix seconds); `unread` still counts them all")),
     responses(
         (status = 200, description = "OK", body = delune_core::api::Notifications),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Notifications> {
-    Json(app.notifications.inbox(&user.username))
+pub async fn list(State(app): State<AppState>, user: CurrentUser, Query(query): Query<Since>) -> Json<Notifications> {
+    let mut inbox = app.notifications.inbox(&user.username);
+    if let Some(since) = query.since {
+        inbox.items.retain(|n| n.at > since);
+    }
+    Json(inbox)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Since {
+    /// Only notifications after this, for clients that check in the background.
+    #[serde(default)]
+    since: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

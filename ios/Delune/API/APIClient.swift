@@ -339,7 +339,25 @@ struct APIClient: Sendable {
 
     // MARK: Notifications
 
-    func notifications() async throws -> Inbox { try await get("/notifications") }
+    func notifications(since: Int64? = nil) async throws -> Inbox {
+        try await get("/notifications", query: since.map { [URLQueryItem(name: "since", value: String($0))] } ?? [])
+    }
+
+    private struct Digest: Codable, Sendable { var weekly: Bool }
+
+    /// Whether the quieter notifications come once a week instead.
+    func weeklyDigest() async throws -> Bool { try await get("/notifications/digest", as: Digest.self).weekly }
+
+    func setWeeklyDigest(_ weekly: Bool) async throws {
+        try await call("PUT", "/notifications/digest", body: Digest(weekly: weekly))
+    }
+
+    /// Bytes per second by job id, measured on the server. Read without key conversion: the keys are ids.
+    func downloadSpeeds() async throws -> [String: Double] {
+        let (data, _) = try await perform(request("GET", "/downloads/speeds"))
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return object.compactMapValues { ($0 as? NSNumber)?.doubleValue }
+    }
 
     /// Everything when `ids` is nil.
     func markRead(_ ids: [String]?) async throws -> Inbox {

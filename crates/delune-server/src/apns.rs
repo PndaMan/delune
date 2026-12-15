@@ -57,7 +57,7 @@ pub fn worth_pushing(kind: Option<NotificationKind>) -> bool {
 }
 
 /// The key delune signs with, from the environment.
-struct Key {
+pub(crate) struct Key {
     pair: EcdsaKeyPair,
     id: String,
     team_id: String,
@@ -79,7 +79,7 @@ fn pkcs8_from_pem(text: &str) -> Result<Vec<u8>, String> {
 }
 
 impl Key {
-    fn new(pem: &str, key_id: &str, team_id: &str, topic: &str) -> Result<Self, String> {
+    pub(crate) fn new(pem: &str, key_id: &str, team_id: &str, topic: &str) -> Result<Self, String> {
         let der = pkcs8_from_pem(pem)?;
         let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der)
             .map_err(|_| "the APNs key isn't a P-256 private key (.p8 from Apple)".to_owned())?;
@@ -100,7 +100,7 @@ impl Key {
     }
 
     /// From `DELUNE_APNS_*`. `Ok(None)` when push isn't set up at all.
-    fn from_env() -> Result<Option<Self>, String> {
+    pub(crate) fn from_env() -> Result<Option<Self>, String> {
         let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let pem = match (var("DELUNE_APNS_KEY"), var("DELUNE_APNS_KEY_FILE")) {
             (Some(pem), _) => pem,
@@ -113,6 +113,10 @@ impl Key {
         let team_id = var("DELUNE_APNS_TEAM_ID").ok_or("DELUNE_APNS_TEAM_ID is missing")?;
         let topic = var("DELUNE_APNS_TOPIC").unwrap_or_else(|| DEFAULT_TOPIC.into());
         Self::new(&pem, &key_id, &team_id, &topic).map(Some)
+    }
+
+    pub(crate) fn topic(&self) -> &str {
+        &self.topic
     }
 
     /// The provider token (an ES256 JWT), made fresh when the last is getting old.
@@ -163,6 +167,8 @@ struct Device {
 pub struct Apns {
     store: Option<Arc<Database>>,
     key: Option<Key>,
+    /// Without a key of its own, delune can send through a relay that has one.
+    relay: Option<crate::relay::RelayClient>,
     /// Device tokens per person.
     devices: Mutex<BTreeMap<String, Vec<Device>>>,
 }
@@ -187,8 +193,14 @@ impl Apns {
                 None
             }
         };
+        let relay = if key.is_none() { crate::relay::RelayClient::from_env(db) } else { None };
         let devices = db.load("apns-devices").unwrap_or_default();
-        Self { store: Some(db.clone()), key, devices: Mutex::new(devices) }
+        Self { store: Some(db.clone()), key, relay, devices: Mutex::new(devices) }
+    }
+
+    /// Whether pushes can go anywhere: a key of its own, or a relay.
+    fn available(&self) -> bool {
+        self.key.is_some() || self.relay.is_some()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<Device>>> {
@@ -227,18 +239,20 @@ impl Apns {
     }
 }
 
+/// A kind's name on the wire, such as `review-ready`.
+pub(crate) fn kind_name(kind: NotificationKind) -> String {
+    serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| format!("{kind:?}"))
+}
+
 /// The body Apple delivers to the app. `link` is a web-UI path the app maps to a screen.
-fn payload(title: &str, detail: Option<&str>, link: Option<&str>, kind: Option<NotificationKind>) -> String {
-    let kind = kind.map(|k| {
-        serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| format!("{k:?}"))
-    });
+pub(crate) fn payload(title: &str, detail: Option<&str>, link: Option<&str>, kind: Option<&str>) -> String {
     let mut alert = serde_json::json!({ "title": title });
     if let Some(detail) = detail {
         alert["body"] = detail.into();
     }
     let mut aps = serde_json::json!({ "alert": alert, "sound": "default" });
     if let Some(kind) = &kind {
-        aps["thread-id"] = kind.clone().into();
+        aps["thread-id"] = (*kind).into();
     }
     serde_json::json!({
         "aps": aps,
@@ -248,21 +262,29 @@ fn payload(title: &str, detail: Option<&str>, link: Option<&str>, kind: Option<N
     .to_string()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Outcome {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", content = "message", rename_all = "lowercase")]
+pub(crate) enum Outcome {
     Delivered,
     /// The token is no good any more: the app was removed, or it's for the other environment.
     Gone,
     Failed(String),
 }
 
-async fn send_one(http: &reqwest::Client, key: &Key, device: &Device, body: &str, collapse: Option<&str>) -> Outcome {
+/// Send one notification straight to Apple.
+pub(crate) async fn push(
+    http: &reqwest::Client,
+    key: &Key,
+    token: &str,
+    environment: Environment,
+    body: &str,
+) -> Outcome {
     let bearer = match key.bearer(now()) {
         Ok(b) => b,
         Err(e) => return Outcome::Failed(e),
     };
-    let url = format!("{}/3/device/{}", device.environment.host(), device.token);
-    let mut request = http
+    let url = format!("{}/3/device/{token}", environment.host());
+    let request = http
         .post(url)
         .version(reqwest::Version::HTTP_2)
         .timeout(Duration::from_secs(15))
@@ -272,9 +294,6 @@ async fn send_one(http: &reqwest::Client, key: &Key, device: &Device, body: &str
         .header("apns-priority", "10")
         .header("content-type", "application/json")
         .body(body.to_owned());
-    if let Some(collapse) = collapse {
-        request = request.header("apns-collapse-id", collapse);
-    }
     match request.send().await {
         Ok(r) if r.status().is_success() => Outcome::Delivered,
         Ok(r) => {
@@ -309,16 +328,30 @@ pub(crate) async fn deliver(
     link: Option<&str>,
 ) -> Vec<AlertTestResult> {
     let apns = &app.alerts.apns;
-    let Some(key) = &apns.key else { return Vec::new() };
-    if !worth_pushing(kind) {
+    if !apns.available() || !worth_pushing(kind) {
         return Vec::new();
     }
     let devices = apns.lock().get(username).cloned().unwrap_or_default();
-    let body = payload(title, detail, link, kind);
+    let kind = kind.map(kind_name);
+    let body = payload(title, detail, link, kind.as_deref());
     let mut gone = Vec::new();
     let mut results = Vec::new();
     for device in &devices {
-        let outcome = send_one(http, key, device, &body, None).await;
+        let outcome = match (&apns.key, &apns.relay) {
+            (Some(key), _) => push(http, key, &device.token, device.environment, &body).await,
+            (None, Some(relay)) => {
+                let message = crate::relay::Message {
+                    token: device.token.clone(),
+                    environment: device.environment,
+                    title: title.to_owned(),
+                    body: detail.map(str::to_owned),
+                    link: link.map(str::to_owned),
+                    kind: kind.clone(),
+                };
+                relay.send(http, &message).await
+            }
+            (None, None) => break,
+        };
         if outcome == Outcome::Gone {
             gone.push(device.token.clone());
         }
@@ -378,8 +411,13 @@ fn valid_token(token: &str) -> bool {
     ),
 )]
 pub async fn status(State(app): State<AppState>, _user: CurrentUser) -> Json<ApnsStatus> {
-    let key = app.alerts.apns.key.as_ref();
-    Json(ApnsStatus { available: key.is_some(), topic: key.map(|k| k.topic.clone()) })
+    let apns = &app.alerts.apns;
+    let topic = match (&apns.key, &apns.relay) {
+        (Some(key), _) => Some(key.topic.clone()),
+        (None, Some(relay)) => relay.topic(),
+        (None, None) => None,
+    };
+    Json(ApnsStatus { available: apns.available(), topic })
 }
 
 /// `POST /api/v1/notifications/apns`: this iPhone wants notifications.
@@ -397,7 +435,7 @@ pub async fn status(State(app): State<AppState>, _user: CurrentUser) -> Json<Apn
     ),
 )]
 pub async fn register(State(app): State<AppState>, user: CurrentUser, Json(body): Json<ApnsRegistration>) -> Response {
-    if app.alerts.apns.key.is_none() {
+    if !app.alerts.apns.available() {
         return error(StatusCode::CONFLICT, "apns-off", "This server isn't set up for iPhone notifications.");
     }
     let token = body.token.trim().to_ascii_lowercase();
@@ -490,13 +528,14 @@ mod tests {
             "OK Computer is ready",
             Some("All 12 files arrived."),
             Some("/review"),
-            Some(NotificationKind::ReviewReady),
+            Some("review-ready"),
         ))
         .unwrap();
         assert_eq!(body["aps"]["alert"]["title"], "OK Computer is ready");
         assert_eq!(body["aps"]["alert"]["body"], "All 12 files arrived.");
         assert_eq!(body["link"], "/review");
-        assert!(body["kind"].is_string());
+        assert_eq!(body["kind"], "review-ready");
+        assert_eq!(kind_name(NotificationKind::DownloadFailed), "download-failed");
         let outside: serde_json::Value =
             serde_json::from_str(&payload("x", None, Some("https://evil.example"), None)).unwrap();
         assert_eq!(outside["link"], "/");
