@@ -5,6 +5,7 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 /** Where this page was opened, unless that's an address only this machine can use. */
 function defaultServer(): string {
@@ -59,7 +60,12 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
             </Dialog.Close>
           </div>
 
-          <div className="relative mx-auto mt-6 aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl bg-white">
+          <div
+            className={cn(
+              "relative mx-auto mt-6 aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl",
+              pair.data ? "bg-white" : "border border-dashed bg-muted/40",
+            )}
+          >
             {pair.data && (
               <img
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(pair.data.qr_svg)}`}
