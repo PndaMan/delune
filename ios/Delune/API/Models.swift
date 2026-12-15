@@ -400,6 +400,14 @@ enum MinQuality: String, Codable, Sendable, CaseIterable, Identifiable {
         case .hiRes: "Hi-res only"
         }
     }
+    /// The words on the "Get best copy" quality menu.
+    var shortLabel: String {
+        switch self {
+        case .any: "Any"
+        case .lossless: "Lossless"
+        case .hiRes: "Hi-res"
+        }
+    }
 }
 
 struct WishlistRequest: Codable, Sendable, Equatable {
@@ -432,6 +440,168 @@ struct WishlistUpdate: Encodable, Sendable {
 }
 
 struct Added: Codable, Sendable { var added: Int }
+
+// MARK: - Album hunts
+
+/// Where an album hunt has got to.
+enum HuntStatus: String, Codable, Sendable {
+    case searching, downloading, checking, review
+    case needsPick = "needs-pick"
+    case watching, done, cancelled, unknown
+    init(from decoder: any Decoder) throws {
+        self = HuntStatus(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+/// How one source in a hunt went.
+enum AttemptOutcome: String, Codable, Sendable {
+    case running, failed, stalled, faulty, ready, unknown
+    init(from decoder: any Decoder) throws {
+        self = AttemptOutcome(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+struct HuntTrack: Codable, Sendable, Equatable, Hashable {
+    var disc: Int
+    var position: Int
+    var title: String
+    var durationSecs: Int?
+}
+
+struct HuntAttempt: Codable, Sendable, Equatable, Hashable {
+    var username: String
+    var folder: String
+    var qualityLabel: String?
+    var jobId: String
+    var outcome: AttemptOutcome
+    /// What went wrong, in plain words.
+    var reason: String?
+    /// Someone chose this copy themselves. Optional: older servers leave it out.
+    var picked: Bool?
+    var startedAt: Int64
+}
+
+/// A copy someone can pick when there's no complete one, and what's wrong with it.
+struct HuntOption: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var candidate: Candidate
+    var matched: Int
+    var expected: Int
+    var problems: [String]
+    var id: String { candidate.id }
+}
+
+/// An album delune is getting the best copy of (`GET /api/v1/hunts`).
+struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
+    var id: String
+    var artist: String
+    var album: String
+    var year: Int?
+    var cover: String?
+    var tracks: [HuntTrack]
+    var requestedBy: String
+    var createdAt: Int64
+    var status: HuntStatus
+    var minQuality: MinQuality
+    var attempts: [HuntAttempt]
+    var options: [HuntOption]
+    /// The download in progress or in Review.
+    var downloadId: String?
+    var playlist: String?
+    var message: String?
+    var lastSearched: Int64?
+
+    /// Still going: everything except finished and stopped ones (web: hunts.ts isActive).
+    var isActive: Bool { status != .done && status != .cancelled }
+    /// Searching, downloading or checking: something is happening right now.
+    var isBusy: Bool { [.searching, .downloading, .checking].contains(status) }
+    /// The server takes a retry only when nothing is under way.
+    var canRetry: Bool { [.needsPick, .watching, .cancelled].contains(status) }
+
+    /// Where it is, in a few words (web: hunts.ts huntLabel).
+    var label: String {
+        let tries = attempts.filter { $0.outcome != .running }.count
+        switch status {
+        case .searching: return tries > 0 ? "Looking for another copy" : "Looking for the best copy"
+        case .downloading: return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading the best copy"
+        case .checking: return "Checking every track"
+        case .review: return "Ready to review"
+        case .needsPick: return "No perfect copy. Pick one"
+        case .watching: return "Waiting for a better copy"
+        case .done: return "In your library"
+        case .cancelled: return "Stopped"
+        case .unknown: return "Working on it"
+        }
+    }
+}
+
+/// `POST /api/v1/hunts`. Every optional field goes out as `null`, like the web UI's
+/// `huntRequest` (the server defaults them all, so leaving them out would work too).
+struct HuntRequest: Encodable, Sendable, Equatable {
+    var artist: String
+    var album: String
+    var year: Int? = nil
+    var cover: String? = nil
+    var deezerId: Int64? = nil
+    /// Empty: the server looks the tracklist up.
+    var tracks: [HuntTrack] = []
+    var minQuality: MinQuality = .any
+    var playlist: String? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case artist, album, year, cover, deezerId, tracks, minQuality, playlist
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(artist, forKey: .artist)
+        try c.encode(album, forKey: .album)
+        if let year { try c.encode(year, forKey: .year) } else { try c.encodeNil(forKey: .year) }
+        if let cover { try c.encode(cover, forKey: .cover) } else { try c.encodeNil(forKey: .cover) }
+        if let deezerId { try c.encode(deezerId, forKey: .deezerId) } else { try c.encodeNil(forKey: .deezerId) }
+        try c.encode(tracks, forKey: .tracks)
+        try c.encode(minQuality, forKey: .minQuality)
+        if let playlist { try c.encode(playlist, forKey: .playlist) } else { try c.encodeNil(forKey: .playlist) }
+    }
+}
+
+struct HuntPick: Encodable, Sendable { var candidateId: String }
+
+/// `POST /api/v1/hunts/batch`: how many started, and how many were already going.
+struct HuntBatch: Codable, Sendable, Equatable {
+    var started: Int
+    var already: Int
+}
+
+/// An album some of a playlist's songs are on.
+struct PlaylistAlbum: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var artist: String
+    var album: String
+    var year: Int?
+    var cover: String?
+    var deezerId: Int64?
+    var trackCount: Int?
+    /// The playlist's songs on it.
+    var songs: [String]
+    var inLibrary: Bool
+
+    var id: String { deezerId.map(String.init) ?? "\(artist)\n\(album)".lowercased() }
+
+    func huntRequest(playlist: String?, quality: MinQuality) -> HuntRequest {
+        HuntRequest(artist: artist, album: album, year: year, cover: cover, deezerId: deezerId,
+                    minQuality: quality, playlist: playlist)
+    }
+}
+
+/// `GET /api/v1/playlists/albums?url=`: a playlist as the albums its songs are on.
+struct PlaylistAlbums: Codable, Sendable, Equatable {
+    /// Kebab-case (`spotify`, `deezer`...). Kept as a string so new providers still decode.
+    var provider: String
+    var title: String
+    var albums: [PlaylistAlbum]
+    /// Songs whose album couldn't be found.
+    var unmatched: [ResolvedTrack]
+    var songs: Int
+}
 
 // MARK: - Notifications
 

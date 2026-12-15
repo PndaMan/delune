@@ -4,19 +4,21 @@ struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @State private var confirmingRemove: DownloadJob?
+    @State private var openHunt: Hunt?
 
     private var model: DownloadsModel { app.downloads }
+    private var hunts: [Hunt] { app.hunts.active }
 
     var body: some View {
         NavigationStack {
             Group {
-                if !model.loaded && model.jobs.isEmpty {
+                if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
                     if let error = model.error {
                         ContentUnavailableView("Couldn't load downloads", systemImage: "wifi.slash", description: Text(error))
                     } else {
                         ProgressView()
                     }
-                } else if model.active.isEmpty {
+                } else if model.active.isEmpty && hunts.isEmpty {
                     ContentUnavailableView("Nothing downloading", systemImage: "arrow.down.circle")
                 } else {
                     list
@@ -49,44 +51,77 @@ struct DownloadsView: View {
                 Task { await model.remove(job) }
             }
         }
+        .sheet(item: $openHunt) { hunt in
+            HuntDetailView(huntID: hunt.id, fallback: hunt)
+        }
     }
 
     private var list: some View {
-        List {
-            ForEach(model.active) { job in
-                DownloadRow(job: job, speed: model.speeds[job.id])
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) { confirmingRemove = job } label: {
-                            Label("Remove", systemImage: "trash")
+        ScrollViewReader { proxy in
+            List {
+                if !hunts.isEmpty {
+                    Section {
+                        ForEach(hunts) { hunt in
+                            Button { openHunt = hunt } label: { HuntRow(hunt: hunt) }
+                                .buttonStyle(.plain)
+                                .id(hunt.id)
                         }
-                        if job.isRunning {
-                            Button { Task { await model.stop(job) } } label: {
-                                Label("Stop", systemImage: "pause.fill")
-                            }
-                            .tint(.orange)
-                        } else if job.isStopped {
-                            Button { Task { await model.resume(job) } } label: {
-                                Label("Resume", systemImage: "play.fill")
-                            }
-                            .tint(Color.accentColor)
-                        }
+                    } header: {
+                        SectionTitle("Best copies")
                     }
-                    .swipeActions(edge: .leading) {
-                        if job.status != .ready {
-                            Button { Task { await model.anotherSource(job) } } label: {
-                                Label("Someone else", systemImage: "arrow.triangle.2.circlepath")
-                            }
-                            .tint(.indigo)
-                        }
-                    }
-                    .contextMenu { menu(for: job) }
+                }
+                Section {
+                    jobRows
+                } header: {
+                    if !hunts.isEmpty && !model.active.isEmpty { SectionTitle("Queue") }
+                }
             }
+            .listStyle(.plain)
+            .refreshable {
+                Haptics.light()
+                await model.refresh()
+                await app.hunts.refresh()
+                await app.wishlist.refresh()
+            }
+            .onChange(of: router.huntsFocus) { scrollToHunts(proxy) }
         }
-        .listStyle(.plain)
-        .refreshable {
-            Haptics.light()
-            await model.refresh()
-            await app.wishlist.refresh()
+    }
+
+    /// Notifications about hunts land here: show them first.
+    private func scrollToHunts(_ proxy: ScrollViewProxy) {
+        guard let first = hunts.first else { return }
+        withAnimation { proxy.scrollTo(first.id, anchor: .top) }
+    }
+
+    @ViewBuilder
+    private var jobRows: some View {
+        ForEach(model.active) { job in
+            DownloadRow(job: job, speed: model.speeds[job.id])
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) { confirmingRemove = job } label: {
+                        Label("Remove", systemImage: "trash")
+                    }
+                    if job.isRunning {
+                        Button { Task { await model.stop(job) } } label: {
+                            Label("Stop", systemImage: "pause.fill")
+                        }
+                        .tint(.orange)
+                    } else if job.isStopped {
+                        Button { Task { await model.resume(job) } } label: {
+                            Label("Resume", systemImage: "play.fill")
+                        }
+                        .tint(Color.accentColor)
+                    }
+                }
+                .swipeActions(edge: .leading) {
+                    if job.status != .ready {
+                        Button { Task { await model.anotherSource(job) } } label: {
+                            Label("Someone else", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .tint(.indigo)
+                    }
+                }
+                .contextMenu { menu(for: job) }
         }
     }
 

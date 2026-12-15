@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// An album from Deezer's catalogue: what exists, not a file anyone shares yet.
-/// "Find it" searches Soulseek; "Keep looking" puts it on the wishlist (web: music-views.tsx AlbumBody).
+/// "Get best copy" has delune find, download and check the best complete copy; "Find it" searches
+/// Soulseek to pick one by hand (web: music-views.tsx AlbumBody).
 struct AlbumView: View {
     let album: AlbumHit
 
@@ -41,19 +42,12 @@ struct AlbumView: View {
             .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 
             VStack(spacing: 10) {
-                Button {
-                    Router.shared.search(query)
-                } label: {
-                    Label("Find it", systemImage: "magnifyingglass")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
-                if info?.inLibrary?.inLibrary != true {
-                    KeepLookingButton(query: query)
-                        .buttonStyle(.bordered)
+                if canGetBestCopy {
+                    BestCopyButton(artist: artist, album: title, year: info?.year ?? album.year,
+                                   cover: info?.cover ?? album.cover)
+                    findButton.buttonStyle(.bordered)
+                } else {
+                    findButton.buttonStyle(.borderedProminent)
                 }
             }
             .listRowSeparator(.hidden)
@@ -75,6 +69,23 @@ struct AlbumView: View {
             info = try? await app.api { try await $0.album(artist: artist, title: title) }
             loading = false
         }
+    }
+
+    /// Not for albums already in the library, nor for people who can't download.
+    private var canGetBestCopy: Bool {
+        app.canHunt && info?.inLibrary?.inLibrary != true && !artist.isEmpty
+    }
+
+    private var findButton: some View {
+        Button {
+            Router.shared.search(query)
+        } label: {
+            Label("Find it", systemImage: "magnifyingglass")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+        }
+        .buttonBorderShape(.roundedRectangle(radius: 14))
     }
 
     private var facts: String? {

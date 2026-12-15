@@ -71,7 +71,7 @@ struct SearchView: View {
         if model.status == .idle {
             IdleSearch()
         } else if let link = model.resolved, link.isPlaylist {
-            PlaylistImportView(link: link)
+            PlaylistImportView(link: link, url: model.query ?? model.text)
         } else {
             results
         }
@@ -82,6 +82,12 @@ struct SearchView: View {
             if let link = model.resolved {
                 ResolvedHeader(link: link, query: model.query)
                     .listRowSeparator(.hidden)
+                // A pasted album link: the same best-copy hunt as a catalogue album.
+                if link.kind == "album", let artist = link.artist {
+                    BestCopyButton(artist: artist, album: link.album ?? link.title, year: link.year)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 20))
+                }
             }
 
             if !model.albums.isEmpty {

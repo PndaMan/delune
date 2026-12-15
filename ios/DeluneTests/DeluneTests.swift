@@ -214,26 +214,133 @@ import Testing
     }
 }
 
-// MARK: - Playlist import
+// MARK: - Album hunts
 
-@Suite struct PlaylistImportTests {
-    @Test func cleansEditionNotes() {
-        #expect(PlaylistImport.clean("Hey Jude (Remastered 2015)") == "Hey Jude")
-        #expect(PlaylistImport.clean("Song - 2011 Remaster") == "Song")
+@Suite struct HuntTests {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try APIClient.decoder.decode(T.self, from: Data(json.utf8))
     }
 
-    @Test func albumsAreAskedForOnce() {
-        let tracks = [
-            ResolvedTrack(title: "One", artist: "Artist, Guest", album: "LP (Deluxe)", durationSecs: nil),
-            ResolvedTrack(title: "Two", artist: "Artist", album: "LP", durationSecs: nil),
-            ResolvedTrack(title: "Loose", artist: "Other", album: nil, durationSecs: nil),
-        ]
-        let albums = PlaylistImport.requests(tracks: tracks, playlist: "Mix", mode: .albums, auto: true, quality: .lossless)
-        #expect(albums.map(\.query) == ["Artist LP", "Other Loose"])
-        #expect(albums.last?.track == "Loose")
-        let songs = PlaylistImport.requests(tracks: tracks, playlist: "Mix", mode: .songs, auto: true, quality: .lossless)
-        #expect(songs.count == 3)
-        #expect(songs.first?.query == "Artist One")
+    private static let candidate = """
+    {"id":"u/f","username":"crate","folder":"Music\\\\Burial\\\\Untrue","title":"Untrue","parent":"Burial",
+     "files":[],"audio_files":12,"total_bytes":1000,"duration_secs":null,
+     "quality":{"codec":"flac","bit_depth":16,"sample_rate":44100,"bitrate_kbps":null,"vbr":false},
+     "quality_label":"FLAC 16/44.1","quality_rank":80,"mixed_quality":false,"has_cover":true,"free_slot":true,
+     "avg_speed":1048576,"queue_length":0,"peer":null}
+    """
+
+    private static func hunt(status: String, attempts: String = "[]", options: String = "[]") -> String {
+        """
+        {"id":"h1","artist":"Burial","album":"Untrue","year":2007,"cover":"https://cdn.example/untrue.jpg",
+         "tracks":[{"disc":1,"position":1,"title":"Untitled","duration_secs":45}],
+         "requested_by":"aidan","created_at":1700000000,"status":"\(status)","min_quality":"lossless",
+         "attempts":\(attempts),"options":\(options),"download_id":null,"playlist":"Night bus",
+         "message":"Nobody has track 13.","last_searched":1700000100}
+        """
+    }
+
+    @Test func needsPickHuntDecodes() throws {
+        let attempts = """
+        [{"username":"crate","folder":"Music\\\\Untrue","quality_label":"MP3 320","job_id":"j1","outcome":"faulty",
+          "reason":"Track 4 is missing.","picked":false,"started_at":1700000050},
+         {"username":"vinyl","folder":"U","quality_label":null,"job_id":"j2","outcome":"teleported",
+          "reason":null,"started_at":1700000060}]
+        """
+        let options = #"[{"candidate":\#(Self.candidate),"matched":11,"expected":13,"problems":["Track 13 is missing"]}]"#
+        let hunt = try decode(Hunt.self, Self.hunt(status: "needs-pick", attempts: attempts, options: options))
+        #expect(hunt.status == .needsPick)
+        #expect(hunt.minQuality == .lossless)
+        #expect(hunt.tracks.first?.durationSecs == 45)
+        #expect(hunt.attempts.map(\.outcome) == [.faulty, .unknown])
+        #expect(hunt.attempts[0].reason == "Track 4 is missing.")
+        #expect(hunt.attempts[1].picked == nil)
+        #expect(hunt.options.first?.id == "u/f")
+        #expect(hunt.options.first?.matched == 11 && hunt.options.first?.expected == 13)
+        #expect(hunt.options.first?.candidate.tier == .lossless)
+        #expect(hunt.options.first?.problems == ["Track 13 is missing"])
+        #expect(hunt.playlist == "Night bus" && hunt.downloadId == nil)
+        #expect(hunt.isActive && !hunt.isBusy && hunt.canRetry)
+    }
+
+    @Test func unknownStatusStillDecodes() throws {
+        let hunt = try decode([Hunt].self, "[\(Self.hunt(status: "teleporting"))]").first
+        #expect(hunt?.status == .unknown)
+        #expect(hunt?.label == "Working on it")
+    }
+
+    private func hunt(_ status: HuntStatus, tried outcomes: [AttemptOutcome] = []) throws -> Hunt {
+        var hunt = try decode(Hunt.self, Self.hunt(status: "searching"))
+        hunt.status = status
+        hunt.attempts = outcomes.enumerated().map { index, outcome in
+            HuntAttempt(username: "u\(index)", folder: "f", qualityLabel: nil, jobId: "j\(index)", outcome: outcome,
+                        reason: nil, picked: nil, startedAt: 0)
+        }
+        return hunt
+    }
+
+    @Test func labelsSayWhereItIs() throws {
+        #expect(try hunt(.searching).label == "Looking for the best copy")
+        #expect(try hunt(.searching, tried: [.failed]).label == "Looking for another copy")
+        #expect(try hunt(.downloading, tried: [.running]).label == "Downloading the best copy")
+        #expect(try hunt(.downloading, tried: [.failed, .stalled, .running]).label == "Trying copy 3")
+        #expect(try hunt(.checking).label == "Checking every track")
+        #expect(try hunt(.review).label == "Ready to review")
+        #expect(try hunt(.needsPick).label == "No perfect copy. Pick one")
+        #expect(try hunt(.watching).label == "Waiting for a better copy")
+        #expect(try hunt(.done).label == "In your library")
+        #expect(try hunt(.cancelled).label == "Stopped")
+        #expect(try !hunt(.done).isActive && !hunt(.cancelled).isActive)
+    }
+
+    @Test func findsTheHuntForAnAlbumWhateverTheCase() throws {
+        let going = try hunt(.downloading)
+        let stopped = try hunt(.cancelled)
+        #expect(HuntsModel.find(in: [going], artist: "burial", album: " UNTRUE ")?.id == "h1")
+        #expect(HuntsModel.find(in: [stopped], artist: "Burial", album: "Untrue") == nil)
+        #expect(HuntsModel.find(in: [going], artist: "Burial", album: "Rival Dealer") == nil)
+    }
+
+    @Test func requestsEncodeLikeTheWebUI() throws {
+        let bare = try APIClient.encoder.encode(HuntRequest(artist: "Burial", album: "Untrue"))
+        let object = try #require(try JSONSerialization.jsonObject(with: bare) as? [String: Any])
+        #expect(Set(object.keys) == ["artist", "album", "year", "cover", "deezer_id", "tracks", "min_quality", "playlist"])
+        #expect(object["year"] is NSNull && object["cover"] is NSNull)
+        #expect(object["deezer_id"] is NSNull && object["playlist"] is NSNull)
+        #expect((object["tracks"] as? [Any])?.isEmpty == true)
+        #expect(object["min_quality"] as? String == "any")
+
+        let album = PlaylistAlbum(artist: "Burial", album: "Untrue", year: 2007, cover: nil, deezerId: 302127,
+                                  trackCount: 13, songs: ["Archangel"], inLibrary: false)
+        var request = album.huntRequest(playlist: "Night bus", quality: .hiRes)
+        request.tracks = [HuntTrack(disc: 1, position: 2, title: "Archangel", durationSecs: 238)]
+        let full = try #require(try JSONSerialization.jsonObject(with: APIClient.encoder.encode(request)) as? [String: Any])
+        #expect(full["deezer_id"] as? Int == 302127)
+        #expect(full["year"] as? Int == 2007)
+        #expect(full["min_quality"] as? String == "hi-res")
+        #expect(full["playlist"] as? String == "Night bus")
+        let track = try #require((full["tracks"] as? [[String: Any]])?.first)
+        #expect(track["duration_secs"] as? Int == 238 && track["position"] as? Int == 2)
+
+        let pick = try JSONSerialization.jsonObject(with: APIClient.encoder.encode(HuntPick(candidateId: "u/f"))) as? [String: Any]
+        #expect(pick?["candidate_id"] as? String == "u/f")
+    }
+
+    @Test func playlistAlbumsDecode() throws {
+        let playlist = try decode(PlaylistAlbums.self, """
+        {"provider":"spotify","title":"Night bus","songs":3,
+         "albums":[{"artist":"Burial","album":"Untrue","year":2007,"cover":"https://cdn.example/u.jpg",
+                    "deezer_id":302127,"track_count":13,"songs":["Archangel","Near Dark"],"in_library":false},
+                   {"artist":"Kode9","album":"Memories of the Future","year":null,"cover":null,"deezer_id":null,
+                    "track_count":null,"songs":["Sine"],"in_library":true}],
+         "unmatched":[{"title":"Mystery","artist":null,"album":null,"duration_secs":200}]}
+        """)
+        #expect(playlist.title == "Night bus" && playlist.songs == 3)
+        #expect(playlist.albums.map(\.id) == ["302127", "kode9\nmemories of the future"])
+        #expect(playlist.albums[0].songs.count == 2 && !playlist.albums[0].inLibrary)
+        #expect(playlist.albums[1].inLibrary && playlist.albums[1].trackCount == nil)
+        #expect(playlist.unmatched.first?.title == "Mystery")
+        let batch = try decode(HuntBatch.self, #"{"started":4,"already":1}"#)
+        #expect(batch == HuntBatch(started: 4, already: 1))
     }
 }
 

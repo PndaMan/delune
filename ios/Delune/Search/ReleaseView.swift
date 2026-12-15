@@ -9,6 +9,8 @@ struct ReleaseView: View {
     @State private var starting = false
     @State private var problem: String?
     @State private var requested = false
+    /// Which release this folder is, for "Get best copy" (the folder's own names are often messy).
+    @State private var artwork: Artwork?
 
     private var job: DownloadJob? { app.downloads.job(for: candidate) }
     private var tracks: [CandidateFile] { candidate.audio }
@@ -44,6 +46,27 @@ struct ReleaseView: View {
         }
         .listStyle(.plain)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: candidate.id) {
+            let (artist, album, context, app) = (candidate.parent, candidate.title, context, app)
+            // Same lookup (and cache entry) as the header's artwork.
+            artwork = await ArtworkCache.shared.lookup(artist: artist, album: album, context: context) {
+                do {
+                    let found = try await app.api { try await $0.artwork(artist: artist, album: album, context: context) }
+                    return .some(found)
+                } catch {
+                    return nil
+                }
+            }
+        }
+    }
+
+    /// The same album, but whichever complete copy is best, from anyone sharing it (web: BestCopyOf).
+    @ViewBuilder
+    private var bestCopy: some View {
+        if let artist = artwork?.artist ?? candidate.parent {
+            BestCopyButton(artist: artist, album: artwork?.album ?? candidate.title, cover: artwork?.cover,
+                           prominent: false)
+        }
     }
 
     private var header: some View {
@@ -97,6 +120,7 @@ struct ReleaseView: View {
                 if let problem {
                     Text(problem).font(.footnote).foregroundStyle(.red)
                 }
+                bestCopy
             }
         } else if app.me?.permissions.request ?? false {
             Button {

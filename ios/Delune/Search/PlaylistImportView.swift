@@ -1,108 +1,173 @@
 import SwiftUI
 
-/// A pasted Spotify/Deezer playlist: pick songs and put them (or their whole albums) on the
-/// wishlist, which finds and downloads them for review (web: playlist-import.tsx).
+/// A pasted Spotify/Deezer/Apple Music playlist, as the albums its songs are on. delune gets the
+/// best complete copy of each, the same way as "Get best copy" on one album (web: playlist-import.tsx).
 struct PlaylistImportView: View {
     let link: ResolvedLink
+    /// What was pasted: the server reads the playlist again from it.
+    let url: String
 
     @Environment(AppModel.self) private var app
-    @State private var mode: Mode = .songs
-    @State private var quality: MinQuality = .lossless
-    @State private var auto = true
-    @State private var skipped: Set<Int> = []
+    @State private var phase: Phase = .loading
+    @State private var skipped: Set<String> = []
+    @State private var quality: MinQuality = .any
     @State private var working = false
-    @State private var added: Int?
+    @State private var started: HuntBatch?
     @State private var problem: String?
 
-    enum Mode: String, CaseIterable, Identifiable {
-        case songs, albums
-        var id: String { rawValue }
-        var label: String { self == .songs ? "Songs" : "Whole albums" }
+    enum Phase: Equatable {
+        case loading
+        case failed(String)
+        case loaded(PlaylistAlbums)
     }
 
-    private var hasAlbums: Bool { link.tracks.contains { $0.album != nil } }
-    private var requests: [WishlistRequest] {
-        PlaylistImport.requests(
-            tracks: link.tracks.enumerated().filter { !skipped.contains($0.offset) }.map(\.element),
-            playlist: link.title, mode: mode == .albums ? .albums : .songs, auto: auto, quality: quality)
+    private var playlist: PlaylistAlbums? {
+        if case .loaded(let playlist) = phase { return playlist }
+        return nil
+    }
+
+    private var wanted: [PlaylistAlbum] {
+        (playlist?.albums ?? []).filter { !$0.inLibrary && !skipped.contains($0.id) }
     }
 
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: 6) {
-                Text(link.title)
+                Text(playlist?.title ?? link.title)
                     .font(.title.bold())
-                Text(Format.plural(link.tracks.count, "song"))
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
+                if let summary {
+                    Text(summary)
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .listRowSeparator(.hidden)
             .padding(.vertical, 6)
 
-            if link.tracks.isEmpty {
-                ContentUnavailableView("This playlist is empty", systemImage: "music.note.list")
-                    .listRowSeparator(.hidden)
-            } else {
-                Section {
-                    if hasAlbums {
-                        Picker("Add", selection: $mode) {
-                            ForEach(Mode.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    Picker("Quality", selection: $quality) {
-                        ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
-                    }
-                    Toggle("Download when found", isOn: $auto)
+            switch phase {
+            case .loading:
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Finding the album for each of \(Format.plural(link.tracks.count, "song"))")
+                        .foregroundStyle(.secondary)
                 }
-
-                Section {
-                    ForEach(Array(link.tracks.enumerated()), id: \.offset) { index, track in
-                        Button {
-                            if skipped.contains(index) { skipped.remove(index) } else { skipped.insert(index) }
-                        } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: skipped.contains(index) ? "circle" : "checkmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(skipped.contains(index) ? Color.secondary : Color.accentColor)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(track.title).lineLimit(1)
-                                    if let byline = [track.artist, track.album].compactMap({ $0 }).joined(separator: ", ").nilIfEmpty {
-                                        Text(byline)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                Spacer()
-                                Text(Format.trackTime(track.durationSecs))
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                            .opacity(skipped.contains(index) ? 0.5 : 1)
-                        }
-                        .buttonStyle(.plain)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
+                .listRowSeparator(.hidden)
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Couldn't read this playlist", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try again") { Task { await load() } }
+                }
+                .listRowSeparator(.hidden)
+            case .loaded(let playlist):
+                if playlist.albums.isEmpty {
+                    ContentUnavailableView("No albums found for these songs", systemImage: "music.note.list")
+                        .listRowSeparator(.hidden)
+                } else {
+                    ForEach(playlist.albums) { album in
+                        albumRow(album)
                     }
+                }
+                if !playlist.unmatched.isEmpty {
+                    DisclosureGroup("Couldn't find \(Format.plural(playlist.unmatched.count, "song"))") {
+                        ForEach(Array(playlist.unmatched.enumerated()), id: \.offset) { _, track in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.title).lineLimit(1)
+                                if let artist = track.artist {
+                                    Text(artist)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .listRowSeparator(.hidden)
                 }
             }
         }
         .listStyle(.plain)
         .safeAreaInset(edge: .bottom) {
-            if !link.tracks.isEmpty { addBar }
+            if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar }
         }
+        .task(id: url) { await load() }
     }
 
-    private var addBar: some View {
+    /// "12 albums, 3 in your library": facts the list itself doesn't sum up.
+    private var summary: String? {
+        guard let playlist else { return nil }
+        let owned = playlist.albums.filter(\.inLibrary).count
+        var text = Format.plural(playlist.albums.count, "album")
+        if owned > 0 { text += ", \(owned) in your library" }
+        return text
+    }
+
+    private func albumRow(_ album: PlaylistAlbum) -> some View {
+        let on = !album.inLibrary && !skipped.contains(album.id)
+        let selectable = !album.inLibrary && app.canHunt && started == nil
+        return Button {
+            guard selectable else { return }
+            if skipped.contains(album.id) { skipped.remove(album.id) } else { skipped.insert(album.id) }
+        } label: {
+            HStack(spacing: 14) {
+                Group {
+                    if album.cover != nil {
+                        RemoteImage(address: album.cover, maxPixels: 300, cornerRadius: 10)
+                    } else {
+                        FolderArtwork(artist: album.artist, album: album.album, cornerRadius: 10)
+                    }
+                }
+                .frame(width: 64, height: 64)
+                .saturation(album.inLibrary ? 0 : 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(album.album)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                    Text(album.artist)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if album.inLibrary {
+                        Text("In your library")
+                            .font(.footnote)
+                            .foregroundStyle(.green)
+                    } else if album.songs.count > 1 {
+                        Text("\(Format.plural(album.songs.count, "song")) from the playlist")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selectable || (started != nil && on) {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+            .opacity(album.inLibrary ? 0.55 : (on ? 1 : 0.6))
+        }
+        .buttonStyle(.plain)
+        .disabled(!selectable)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var getBar: some View {
         VStack(spacing: 6) {
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(.red)
             }
-            if let added {
+            if let started {
                 Button {
-                    Router.shared.go(.wishlist)
+                    Router.shared.go(.tab(.downloads))
                 } label: {
-                    Label(added == 0 ? "Already on the wishlist" : "Added \(Format.plural(added, "search", "searches"))",
+                    Label(started.started > 0 ? "Getting \(Format.plural(started.started, "album"))" : "Already getting these",
                           systemImage: "checkmark")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -110,20 +175,42 @@ struct PlaylistImportView: View {
                 }
                 .buttonStyle(.bordered)
             } else {
-                Button(action: add) {
-                    Group {
-                        if working {
-                            ProgressView()
-                        } else {
-                            Text("Add \(Format.plural(requests.count, mode == .albums ? "album" : "song"))")
+                HStack(spacing: 10) {
+                    Button(action: getAll) {
+                        Group {
+                            if working {
+                                ProgressView()
+                            } else {
+                                Text(wanted.isEmpty ? "Nothing to get" : "Get \(Format.plural(wanted.count, "album"))")
+                            }
                         }
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
                     }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(working || wanted.isEmpty)
+
+                    Menu {
+                        Picker("Lowest quality", selection: $quality) {
+                            ForEach(MinQuality.allCases) { Text($0.shortLabel).tag($0) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(quality == .any ? "Any quality" : quality.shortLabel)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .frame(height: 50)
+                        .padding(.horizontal, 4)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+                    .disabled(working)
+                    .accessibilityLabel("Lowest quality")
+                    .accessibilityValue(quality.shortLabel)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(working || requests.isEmpty)
             }
         }
         .buttonBorderShape(.roundedRectangle(radius: 14))
@@ -132,56 +219,34 @@ struct PlaylistImportView: View {
         .background(.bar)
     }
 
-    private func add() {
+    private func load() async {
+        phase = .loading
+        skipped = []
+        started = nil
+        problem = nil
+        let url = url
+        do {
+            let playlist = try await app.api { try await $0.playlistAlbums(url: url) }
+            phase = .loaded(playlist)
+        } catch {
+            if Task.isCancelled { return }
+            phase = .failed(APIError.from(error).localizedDescription)
+        }
+    }
+
+    private func getAll() {
+        guard let playlist else { return }
         working = true
         problem = nil
-        let batch = requests
+        let requests = wanted.map { $0.huntRequest(playlist: playlist.title, quality: quality) }
         Task {
             defer { working = false }
             do {
-                added = try await app.wishlist.add(batch)
+                started = try await app.hunts.startMany(requests)
+                Router.shared.go(.tab(.downloads))
             } catch {
                 problem = APIError.from(error).localizedDescription
             }
         }
     }
-}
-
-/// Pure: which wishlist searches a playlist becomes. Mirrors web/src/components/playlist-import.tsx.
-enum PlaylistImport {
-    enum Mode { case songs, albums }
-
-    /// "Hey Jude (Remastered 2015)" → "Hey Jude": folder names rarely carry edition notes.
-    static func clean(_ title: String) -> String {
-        var text = title.replacingOccurrences(of: #"\s*[(\[][^)\]]*[)\]]"#, with: "", options: .regularExpression)
-        text = text.replacingOccurrences(
-            of: #"\s+-\s+.*(remaster|version|edit|mono|stereo|live).*$"#, with: "",
-            options: [.regularExpression, .caseInsensitive])
-        return text.trimmingCharacters(in: .whitespaces)
-    }
-
-    static func requests(
-        tracks: [ResolvedTrack], playlist: String, mode: Mode, auto: Bool, quality: MinQuality
-    ) -> [WishlistRequest] {
-        var seen = Set<String>()
-        var out: [WishlistRequest] = []
-        for track in tracks {
-            let artist = track.artist?.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-            if mode == .albums, let album = track.album {
-                let query = "\(artist) \(clean(album))".trimmingCharacters(in: .whitespaces)
-                guard seen.insert(query.lowercased()).inserted else { continue }
-                out.append(WishlistRequest(query: query, track: nil, playlist: playlist, autoDownload: auto, minQuality: quality))
-            } else {
-                let title = clean(track.title)
-                out.append(WishlistRequest(
-                    query: "\(artist) \(title)".trimmingCharacters(in: .whitespaces), track: title,
-                    playlist: playlist, autoDownload: auto, minQuality: quality))
-            }
-        }
-        return out
-    }
-}
-
-extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

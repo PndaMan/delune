@@ -26,6 +26,7 @@ final class AppModel {
     let downloads = DownloadsModel()
     let inbox = InboxModel()
     let wishlist = WishlistModel()
+    let hunts = HuntsModel()
 
     @ObservationIgnored private var reauth: Task<Bool, Never>? = nil
     @ObservationIgnored private var pollTask: Task<Void, Never>? = nil
@@ -42,6 +43,8 @@ final class AppModel {
 
     var permissions: Permissions? { me?.permissions }
     var canDownload: Bool { me?.permissions.download ?? true }
+    /// "Get best copy" needs both searching and downloading (the server checks the same).
+    var canHunt: Bool { (me?.permissions.search ?? true) && canDownload }
 
     // MARK: Lifecycle
 
@@ -63,6 +66,7 @@ final class AppModel {
             }
         }
         Task { await PushManager.shared.refreshServerStatus() }
+        Task { await hunts.refresh() }
     }
 
     func wentToBackground() {
@@ -177,6 +181,7 @@ final class AppModel {
         downloads.reset()
         inbox.reset()
         wishlist.reset()
+        hunts.reset()
     }
 
     // MARK: Calling the server
@@ -243,6 +248,7 @@ final class AppModel {
         case "downloads", "progress": Task { await downloads.refresh() }
         case "notifications": Task { await inbox.refresh() }
         case "wishlist": Task { await wishlist.refresh() }
+        case "hunts": Task { await hunts.refresh() }
         case "session":
             Task { if let me = try? await api({ try await $0.currentSession() }) { self.me = me } }
         case "all": refreshAll()
@@ -254,6 +260,7 @@ final class AppModel {
         Task { await downloads.refresh() }
         Task { await inbox.refresh() }
         Task { await wishlist.refresh() }
+        Task { await hunts.refresh() }
     }
 
     /// Polling, for when the events stream isn't up (or quietly died): fast while something
@@ -264,12 +271,15 @@ final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 let live = connection.streamLive
-                let busy = downloads.jobs.contains(where: \.isRunning)
+                let busy = downloads.jobs.contains(where: \.isRunning) || hunts.hunts.contains(where: \.isBusy)
                 let seconds: Double = live ? 30 : (busy ? 2 : 10)
                 try? await Task.sleep(for: .seconds(seconds))
                 if Task.isCancelled || connection.state != .online { continue }
                 await downloads.refresh()
-                if !live { await inbox.refresh() }
+                if !live {
+                    await inbox.refresh()
+                    await hunts.refresh()
+                }
             }
         }
     }

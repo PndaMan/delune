@@ -65,6 +65,18 @@ struct APIClient: Sendable {
         return URLSession(configuration: config)
     }()
 
+    /// For the few calls the server takes minutes over.
+    static let slowSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.timeoutIntervalForRequest = 120
+        config.waitsForConnectivity = false
+        config.httpAdditionalHeaders = ["User-Agent": userAgent]
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
     init(base: URL, token: String?, session: URLSession = APIClient.sharedSession) {
         self.base = base
         self.token = token
@@ -314,6 +326,48 @@ struct APIClient: Sendable {
 
     func createRequest(_ request: NewRequest) async throws {
         try await call("POST", "/requests", body: request)
+    }
+
+    // MARK: Album hunts
+
+    /// Yours, or everyone's if you manage delune.
+    func hunts() async throws -> [Hunt] { try await get("/hunts") }
+
+    /// 201 when it started, 200 with the one already going for that album. 403 without search and
+    /// download, 409 `too-many-hunts`, 400 `no-album`.
+    func startHunt(_ hunt: HuntRequest) async throws -> Hunt {
+        try await send("POST", "/hunts", body: hunt)
+    }
+
+    /// At most 200 at once (400 `too-many-albums`).
+    func startHunts(_ hunts: [HuntRequest]) async throws -> HuntBatch {
+        try await send("POST", "/hunts/batch", body: hunts)
+    }
+
+    /// Stops it; a copy downloading is thrown away, one in Review stays. Gone already is fine.
+    func stopHunt(_ id: String) async throws {
+        do { try await call("DELETE", "/hunts/\(id.pathEscaped)") } catch APIError.server(status: 404, code: _, message: _) {}
+    }
+
+    /// 409 `already-downloading` or `download-failed`, 404 `no-such-copy`.
+    func pickCopy(_ id: String, candidateID: String) async throws -> Hunt {
+        try await send("POST", "/hunts/\(id.pathEscaped)/pick", body: HuntPick(candidateId: candidateID))
+    }
+
+    /// Search again now. 409 `busy` while it's already searching or downloading.
+    func retryHunt(_ id: String) async throws -> Hunt {
+        try await send("POST", "/hunts/\(id.pathEscaped)/retry")
+    }
+
+    /// A playlist as the albums its songs are on. Slow: the server looks each song up, so this
+    /// waits up to two minutes.
+    func playlistAlbums(url: String) async throws -> PlaylistAlbums {
+        var request = self.request("GET", "/playlists/albums", query: [URLQueryItem(name: "url", value: url)])
+        request.timeoutInterval = 120
+        // The shared session gives up after 20 s without a byte; this answer can take far longer.
+        let slow = APIClient(base: base, token: token, session: Self.slowSession)
+        let (data, _) = try await slow.perform(request)
+        return try decode(PlaylistAlbums.self, data)
     }
 
     // MARK: Wishlist

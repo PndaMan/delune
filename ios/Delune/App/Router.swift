@@ -55,6 +55,8 @@ final class Router {
     var showingSettings = false
     /// Set by the Deezer album sheet's "Find on Soulseek"; the search screen picks it up.
     var pendingSearch: String? = nil
+    /// Bumped whenever something sends people to Downloads, so it shows its hunts first.
+    private(set) var huntsFocus = 0
     /// A `delune://connect` link opened while already paired: offer to switch.
     var pendingServer: String? = nil
 
@@ -68,6 +70,7 @@ final class Router {
         case .tab(let tab):
             showingWishlist = false
             self.tab = tab
+            if tab == .downloads { huntsFocus += 1 }
         case .wishlist:
             tab = .downloads
             showingWishlist = true
