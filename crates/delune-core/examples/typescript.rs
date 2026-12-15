@@ -161,6 +161,18 @@ fn main() {
         LibraryState,
         LibraryTrack,
         SearchEvent,
+        PreferredQuality,
+        HuntTrack,
+        HuntStatus,
+        AttemptOutcome,
+        HuntAttempt,
+        HuntOption,
+        Hunt,
+        HuntRequest,
+        HuntPick,
+        HuntBatch,
+        PlaylistAlbums,
+        PlaylistAlbum,
     );
     println!("// Generated from delune-core's API types. Don't edit by hand; regenerate with");
     println!("// cargo run -q -p delune-core --example typescript --features ts > web/src/lib/api.generated.ts");

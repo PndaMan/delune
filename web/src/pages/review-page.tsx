@@ -271,10 +271,21 @@ function ReviewCard({ job }: { job: DownloadJob }) {
     enabled: job.review === "ready",
     retry: false,
   })
+  // What's wrong with the album as a whole blocks the import until someone accepts it.
+  const faulty = !!report.data?.faults.length && !job.faults_accepted && !!report.data.blocked_reason
   const importRelease = useMutation({
     meta: { quiet: true },
-    mutationFn: () => api.importRelease(job.id),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+    mutationFn: async () => {
+      if (faulty) {
+        const accepted = await api.acceptFaults(job.id)
+        if (accepted.blocked_reason) throw new Error(accepted.blocked_reason)
+      }
+      return api.importRelease(job.id)
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["downloads"] })
+      void client.invalidateQueries({ queryKey: ["review", job.id] })
+    },
   })
   const discard = useRemoveDownload()
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -291,11 +302,18 @@ function ReviewCard({ job }: { job: DownloadJob }) {
       <Button
         size="lg"
         className="h-11 flex-1 rounded-xl px-5 font-semibold sm:flex-none"
-        disabled={!canImport || !report.data || !!report.data.blocked_reason || importRelease.isPending}
+        variant={faulty ? "outline" : "default"}
+        disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
         onClick={() => importRelease.mutate()}
       >
         {importRelease.isPending ? <LoaderCircle className="animate-spin" /> : <FolderInput />}
-        {!canImport ? "Waiting for an admin" : requester ? "Approve and import" : "Import into library"}
+        {!canImport
+          ? "Waiting for an admin"
+          : faulty
+            ? "Import anyway"
+            : requester
+              ? "Approve and import"
+              : "Import into library"}
       </Button>
     </>
   )
@@ -414,8 +432,13 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
   const folder = report.tracks[0]?.destination.split("/").slice(0, -1).join("/")
   return (
     <div className="border-t">
-      {(report.warnings.length > 0 || report.conflicts.length > 0) && (
+      {(report.faults.length > 0 || report.warnings.length > 0 || report.conflicts.length > 0) && (
         <ul className="space-y-1.5 px-6 pt-4 text-[13.5px]">
+          {report.faults.map((fault) => (
+            <li key={fault} className="flex gap-2">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> {fault}
+            </li>
+          ))}
           {report.warnings.map((warning) => (
             <li key={warning} className="flex gap-2 text-muted-foreground">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-q-hires" /> {warning}

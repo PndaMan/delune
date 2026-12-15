@@ -338,6 +338,35 @@ impl Downloads {
         self.changed();
     }
 
+    /// Stop a running job, keeping what arrived. False if it isn't running.
+    pub(crate) fn cancel(&self, id: &str) -> bool {
+        self.lock()
+            .iter()
+            .find(|e| e.job.id == id && matches!(e.job.status, JobStatus::Queued | JobStatus::Downloading))
+            .is_some_and(|e| e.cancel.send(true).is_ok())
+    }
+
+    /// One job, as it is now.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<DownloadJob> {
+        self.lock().iter().find(|e| e.job.id == id).map(|e| e.job.clone())
+    }
+
+    /// Someone accepted a job's album faults: it may be imported despite them.
+    pub(crate) fn accept_faults(&self, id: &str) -> bool {
+        let mut jobs = self.lock();
+        let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id) else { return false };
+        entry.job.faults_accepted = true;
+        if let Some(checked) = &mut entry.checked
+            && checked.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(review::FAULTS_BLOCK))
+        {
+            checked.report.blocked_reason = None;
+        }
+        drop(jobs);
+        self.changed();
+        true
+    }
+
     #[must_use]
     pub fn list(&self) -> Vec<DownloadJob> {
         let mut jobs: Vec<DownloadJob> = self.lock().iter().map(|e| e.job.clone()).collect();
@@ -399,6 +428,21 @@ pub fn begin(
     request: DownloadJobRequest,
     requested_by: &str,
 ) -> Result<DownloadJob, (StatusCode, &'static str, String)> {
+    begin_with(app, request, requested_by, None)
+}
+
+/// [`begin`], for an album hunt: the job remembers the hunt, which checks the album
+/// once it arrives and decides what happens next.
+///
+/// # Errors
+///
+/// The status, code and message to report when the request can't be started.
+pub fn begin_with(
+    app: &AppState,
+    request: DownloadJobRequest,
+    requested_by: &str,
+    hunt_id: Option<String>,
+) -> Result<DownloadJob, (StatusCode, &'static str, String)> {
     let Some(client) = app.soulseek.clone() else {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
@@ -409,7 +453,7 @@ pub fn begin(
     if request.files.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "no-files", "Choose at least one file to download.".into()));
     }
-    if let Some(stray) = request.files.iter().find(|f| folder_of(&f.path) != request.folder) {
+    if let Some(stray) = request.files.iter().find(|f| !within(folder_of(&f.path), &request.folder)) {
         return Err((
             StatusCode::BAD_REQUEST,
             "file-outside-folder",
@@ -431,7 +475,7 @@ pub fn begin(
             .iter()
             .map(|f| JobFile {
                 path: f.path.clone(),
-                name: safe_file_name(&f.path),
+                name: staging_name(&request.folder, &f.path),
                 size: f.size,
                 status: FileStatus::Waiting,
                 bytes: 0,
@@ -448,6 +492,8 @@ pub fn begin(
         priority: 0,
         waiting_for_slot: None,
         error: None,
+        hunt_id,
+        faults_accepted: false,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
@@ -494,6 +540,8 @@ pub fn begin_external(
         priority: 0,
         waiting_for_slot: None,
         error: None,
+        hunt_id: None,
+        faults_accepted: false,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
@@ -614,7 +662,9 @@ fn start(app: &AppState, client: delune_soulseek::Client, job: &DownloadJob, can
         let ready = downloads.review(&id).is_some_and(|(status, ..)| status == JobStatus::Ready);
         if ready {
             check_job(&app, &id, staging, context).await;
-            crate::review::auto_import(&app, &id).await;
+            if crate::hunts::checked(&app, &id).await {
+                crate::review::auto_import(&app, &id).await;
+            }
         }
     });
 }
@@ -692,7 +742,9 @@ fn recheck(app: &AppState, job: &DownloadJob) {
     tokio::spawn(async move {
         check_job(&app, &id, staging, context).await;
         // Fetched jobs and restarts come through here too.
-        crate::review::auto_import(&app, &id).await;
+        if crate::hunts::checked(&app, &id).await {
+            crate::review::auto_import(&app, &id).await;
+        }
     });
 }
 
@@ -948,9 +1000,25 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     let Some(entry) = removed else {
         return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
     };
+    forget(&app, entry).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Remove a job and its staged files: an album hunt is done with a copy it rejected.
+pub(crate) async fn discard(app: &AppState, id: &str) {
+    let removed = {
+        let mut jobs = app.downloads.lock();
+        jobs.iter().position(|e| e.job.id == id).map(|i| jobs.remove(i))
+    };
+    if let Some(entry) = removed {
+        forget(app, entry).await;
+    }
+}
+
+async fn forget(app: &AppState, entry: Entry) {
     app.downloads.changed();
     app.downloads.wake_waiting();
-    crate::events::changed(&app, crate::events::Topic::Downloads);
+    crate::events::changed(app, crate::events::Topic::Downloads);
     let _ = entry.cancel.send(true);
     app.downloads.announce_removed(entry.job.clone());
     // Job ids are generated here, so this path can't escape the staging folder.
@@ -960,7 +1028,6 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     {
         tracing::warn!(%error, path = %staging.display(), "couldn't remove staged files");
     }
-    StatusCode::NO_CONTENT.into_response()
 }
 
 /// Verify and plan a finished job so it can be reviewed.
@@ -970,9 +1037,15 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
     joining_existing(app, &mut context, &library).await;
+    let joining = context.existing.is_some();
     let result = tokio::task::spawn_blocking(move || review::check(&staging, &context, &library)).await;
     match result {
-        Ok(Ok(checked)) => {
+        Ok(Ok(mut checked)) => {
+            // Adding tracks to an album the library has: the rest are already there.
+            let expected =
+                if joining { Vec::new() } else { crate::hunts::expected_tracks(app, id, &checked.report).await };
+            let accepted = downloads.get(id).is_some_and(|job| job.faults_accepted);
+            review::apply_faults(&mut checked, &expected, accepted);
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));
         }
@@ -1124,6 +1197,24 @@ fn folder_of(path: &str) -> &str {
     path.rfind(['\\', '/']).map_or("", |i| &path[..i])
 }
 
+/// Whether `folder` is `top` or inside it: albums on several discs keep each disc in
+/// a folder of its own under the album's.
+fn within(folder: &str, top: &str) -> bool {
+    folder == top || folder.strip_prefix(top).is_some_and(|rest| rest.starts_with(['\\', '/']) && !rest.contains(".."))
+}
+
+/// A file's name in the staging folder. Files in a disc folder keep the disc in their
+/// name, so "CD1/01.flac" and "CD2/01.flac" don't land on each other.
+fn staging_name(top: &str, path: &str) -> String {
+    let name = safe_file_name(path);
+    let folder = folder_of(path);
+    if folder == top || !within(folder, top) {
+        return name;
+    }
+    let disc = safe_file_name(folder);
+    format!("{disc} - {name}")
+}
+
 /// The last path component, made safe to use as a file name in the staging folder.
 fn safe_file_name(path: &str) -> String {
     let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
@@ -1148,6 +1239,17 @@ pub fn staging_dir(data_dir: &Path, job_id: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disc_folders_keep_their_files_apart() {
+        let top = r"@@moon\Music\The Wall";
+        assert!(within(r"@@moon\Music\The Wall\CD1", top));
+        assert!(!within(r"@@moon\Music\The Wall 2", top));
+        assert!(!within(r"@@moon\Music\The Wall\..\Other", top));
+        assert_eq!(staging_name(top, r"@@moon\Music\The Wall\CD1\01.flac"), "CD1 - 01.flac");
+        assert_eq!(staging_name(top, r"@@moon\Music\The Wall\CD2\01.flac"), "CD2 - 01.flac");
+        assert_eq!(staging_name(top, r"@@moon\Music\The Wall\cover.jpg"), "cover.jpg");
+    }
 
     #[test]
     fn file_names_cannot_escape_staging() {
@@ -1188,6 +1290,8 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
+            hunt_id: None,
+            faults_accepted: false,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -1229,6 +1333,8 @@ mod tests {
                 priority: 0,
                 waiting_for_slot: None,
                 error: None,
+                hunt_id: None,
+                faults_accepted: false,
             },
             cancel: watch::channel(false).0,
             checked: None,

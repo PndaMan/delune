@@ -76,6 +76,8 @@ export type ApiError = {
 
 export type Appearance = { theme: Theme; accent: Accent }
 
+export type AttemptOutcome = "running" | "failed" | "stalled" | "faulty" | "ready"
+
 export type AuthMode = "navidrome" | "open"
 
 export type AutomationSettings = {
@@ -91,6 +93,10 @@ export type AutomationSettings = {
    * Download what automation finds (for review), or just list it.
    */
   auto_download: boolean
+  /**
+   * What album hunts aim for when several complete copies are on offer.
+   */
+  preferred_quality: PreferredQuality
 }
 
 export type BandcampAccount = {
@@ -317,6 +323,14 @@ export type DownloadJob = {
    * Why the job failed, when the files can't say (a fetch command that got nothing).
    */
   error: string | null
+  /**
+   * The album hunt that started it, if one did.
+   */
+  hunt_id: string | null
+  /**
+   * Someone looked at its album faults and wants it anyway.
+   */
+  faults_accepted: boolean
 }
 
 export type DownloadJobRequest = {
@@ -432,6 +446,113 @@ export type HealthIgnoreRequest = { key: string }
 export type HealthKind = "split-album" | "duplicate-tracks" | "mixed-album"
 
 export type HealthStatus = "ok" | "degraded"
+
+export type Hunt = {
+  id: string
+  artist: string
+  album: string
+  year: number | null
+  cover: string | null
+  /**
+   * The release's tracklist every copy is checked against.
+   */
+  tracks: Array<HuntTrack>
+  requested_by: string
+  /**
+   * Unix seconds.
+   */
+  created_at: number
+  status: HuntStatus
+  /**
+   * The least a copy may be.
+   */
+  min_quality: MinQuality
+  /**
+   * Every source tried, oldest first.
+   */
+  attempts: Array<HuntAttempt>
+  /**
+   * The closest copies, when there's no complete one.
+   */
+  options: Array<HuntOption>
+  /**
+   * The download in progress or in Review.
+   */
+  download_id: string | null
+  /**
+   * The playlist it came from, if any.
+   */
+  playlist: string | null
+  /**
+   * Something worth knowing about how it's going.
+   */
+  message: string | null
+  /**
+   * Unix seconds.
+   */
+  last_searched: number | null
+}
+
+export type HuntAttempt = {
+  username: string
+  folder: string
+  quality_label: string | null
+  job_id: string
+  outcome: AttemptOutcome
+  /**
+   * What went wrong, in plain words.
+   */
+  reason: string | null
+  /**
+   * Someone chose this copy themselves.
+   */
+  picked: boolean
+  /**
+   * Unix seconds.
+   */
+  started_at: number
+}
+
+export type HuntBatch = { started: number; already: number }
+
+export type HuntOption = {
+  candidate: Candidate
+  /**
+   * Tracks of the album it has.
+   */
+  matched: number
+  expected: number
+  problems: Array<string>
+}
+
+export type HuntPick = {
+  /**
+   * The option's [`Candidate::id`].
+   */
+  candidate_id: string
+}
+
+export type HuntRequest = {
+  artist: string
+  album: string
+  year: number | null
+  cover: string | null
+  /**
+   * The album on Deezer, when the client knows it; its tracklist is used.
+   */
+  deezer_id: number | null
+  /**
+   * The tracklist, when the client already has it. Otherwise it's looked up.
+   */
+  tracks: Array<HuntTrack>
+  min_quality: MinQuality
+  playlist: string | null
+}
+
+export type HuntStatus =
+  "searching" | "downloading" | "checking" | "review" | "needs-pick" | "watching" | "done" | "cancelled"
+
+export type HuntTrack = { disc: number; position: number; title: string; duration_secs: number | null }
 
 export type ImportResult = { imported: number; folder: string; scan_started: boolean }
 
@@ -647,6 +768,7 @@ export type NotificationKind =
   | "download-failed"
   | "imported"
   | "new-release"
+  | "pick-a-copy"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 
@@ -711,6 +833,40 @@ export type Person = {
   sessions: number
 }
 
+export type PlaylistAlbum = {
+  artist: string
+  album: string
+  year: number | null
+  cover: string | null
+  deezer_id: number | null
+  track_count: number | null
+  /**
+   * The playlist's songs on it.
+   */
+  songs: Array<string>
+  /**
+   * The library has it already.
+   */
+  in_library: boolean
+}
+
+export type PlaylistAlbums = {
+  provider: Provider
+  title: string
+  /**
+   * Each album once, in the order its first song appears.
+   */
+  albums: Array<PlaylistAlbum>
+  /**
+   * Songs whose album couldn't be found.
+   */
+  unmatched: Array<ResolvedTrack>
+  /**
+   * Songs in the playlist.
+   */
+  songs: number
+}
+
 export type PortMapping = {
   state: PortMappingState
   /**
@@ -724,6 +880,8 @@ export type PortMapping = {
 }
 
 export type PortMappingState = "off" | "mapped" | "failed"
+
+export type PreferredQuality = "highest" | "cd"
 
 export type Presence = "online" | "away" | "offline"
 
@@ -890,6 +1048,12 @@ export type ReviewReport = {
    * Why importing isn't possible right now, if it isn't.
    */
   blocked_reason: string | null
+  /**
+   * What's wrong with it as an album, against the release's tracklist: missing
+   * tracks, tracks of the wrong length, mixed quality, files that won't play.
+   * Importing waits until someone accepts them.
+   */
+  faults: Array<string>
 }
 
 export type ReviewState = "waiting" | "checking" | "ready" | "failed"

@@ -239,6 +239,8 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
+            hunt_id: None,
+            faults_accepted: false,
         }
     }
 
@@ -253,6 +255,7 @@ mod tests {
             conflicts: vec![],
             library_dir: None,
             blocked_reason: None,
+            faults: Vec::new(),
         }
     }
 
@@ -568,5 +571,180 @@ mod tests {
             assert!(text.contains("[x]"), "tracks are ticked at {width}x{height}: {text}");
             assert!(text.contains('▀') || text.contains('▄'), "the cover is drawn at {width}x{height}");
         }
+    }
+
+    fn hunt(id: &str, status: delune_core::api::HuntStatus) -> delune_core::api::Hunt {
+        delune_core::api::Hunt {
+            id: id.into(),
+            artist: "Boards of Canada".into(),
+            album: format!("Album {id}"),
+            year: None,
+            cover: None,
+            tracks: vec![],
+            requested_by: "sam".into(),
+            created_at: 0,
+            status,
+            min_quality: delune_core::api::MinQuality::Any,
+            attempts: vec![],
+            options: vec![
+                delune_core::api::HuntOption {
+                    candidate: candidate("near", Quality::lossless(Codec::Flac, 16, 44_100)),
+                    matched: 11,
+                    expected: 12,
+                    problems: vec!["Missing 1 track: Olson".into()],
+                },
+                delune_core::api::HuntOption {
+                    candidate: candidate("mixed", Quality::lossless(Codec::Flac, 24, 96_000)),
+                    matched: 12,
+                    expected: 12,
+                    problems: vec!["The tracks aren't all the same quality".into()],
+                },
+            ],
+            download_id: None,
+            playlist: None,
+            message: None,
+            last_searched: None,
+        }
+    }
+
+    #[test]
+    fn b_gets_the_best_copy_from_anywhere() {
+        use delune_core::api::{AlbumHit, Me, Permissions};
+        let mut app = App::new("x");
+        app.on_search_event(SearchEvent::Candidates {
+            items: vec![candidate("Twoism", Quality::lossless(Codec::Flac, 16, 44_100))],
+        });
+        app.focus = Focus::Results;
+        let Action::Hunt(request) = press(&mut app, KeyCode::Char('b')) else { panic!("a result's album") };
+        assert_eq!((request.artist.as_str(), request.album.as_str()), ("Boards of Canada", "Twoism"));
+
+        app.catalog = vec![super::app::CatalogItem::Album(AlbumHit {
+            title: "Geogaddi".into(),
+            artist: "Boards of Canada".into(),
+            year: Some(2002),
+            cover: None,
+            track_count: Some(23),
+        })];
+        app.focus = Focus::Catalog;
+        let Action::Hunt(request) = press(&mut app, KeyCode::Char('b')) else { panic!("a catalogue album") };
+        assert_eq!((request.album.as_str(), request.year), ("Geogaddi", Some(2002)));
+
+        app.me = Some(Me {
+            username: "sam".into(),
+            admin: false,
+            permissions: Permissions { download: false, ..Permissions::MEMBER },
+            can_import: false,
+            mode: delune_core::api::AuthMode::Navidrome,
+            appearance: delune_core::api::Appearance::default(),
+            avatar: None,
+            token: None,
+        });
+        assert_eq!(press(&mut app, KeyCode::Char('b')), Action::None, "not without the right to download");
+        assert!(app.current_notice().is_some_and(|n| n.bad));
+    }
+
+    #[test]
+    fn hunts_lead_downloads_and_offer_their_closest_copies() {
+        use delune_core::api::HuntStatus;
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut app = App::new("x");
+        app.on_message(Message::Jobs(vec![job("a", JobStatus::Downloading)]));
+        app.on_message(Message::Hunts(vec![
+            hunt("going", HuntStatus::Downloading),
+            hunt("pick", HuntStatus::NeedsPick),
+            hunt("over", HuntStatus::Done),
+        ]));
+        app.screen = Screen::Downloads;
+        let ids: Vec<&str> = app
+            .download_rows()
+            .iter()
+            .map(|r| match r {
+                super::app::DownloadRow::Hunt(h) => h.id.as_str(),
+                super::app::DownloadRow::Job(j) => j.id.as_str(),
+            })
+            .collect();
+        assert_eq!(ids, ["pick", "going", "a"], "waiting on a choice first, finished hunts gone");
+        assert_eq!(app.job_selected, 2, "the selected download stays selected as hunts arrive");
+        app.job_selected = 0;
+
+        assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+        assert!(app.picking.is_some(), "enter opens the closest copies");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            Action::PickCopy { hunt: "pick".into(), candidate: "mixed".into() }
+        );
+        assert!(app.picking.is_none());
+        assert_eq!(press(&mut app, KeyCode::Char('r')), Action::RetryHunt("pick".into()));
+        press(&mut app, KeyCode::Char('x'));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), Action::StopHunt("pick".into()));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(press(&mut app, KeyCode::Char('s')), Action::Stop("a".into()), "downloads still work below");
+
+        app.job_selected = 0;
+        press(&mut app, KeyCode::Enter);
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+        let text: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        if std::env::var_os("DELUNE_PRINT_SCREENS").is_some() {
+            for row in text.chars().collect::<Vec<_>>().chunks(100) {
+                println!("{}", row.iter().collect::<String>());
+            }
+        }
+        assert!(text.contains("Best copies"), "{text}");
+        assert!(text.contains("Pick a copy") && text.contains("11 of 12 tracks"), "{text}");
+    }
+
+    #[test]
+    fn a_pasted_playlist_becomes_albums_to_get() {
+        use delune_core::api::{PlaylistAlbum, PlaylistAlbums, ResolvedLink};
+        use delune_core::{EntityKind, Provider};
+        let mut app = App::new("x");
+        let url = "https://open.spotify.com/playlist/abc";
+        app.begin_search(url);
+        app.on_search_event(SearchEvent::Resolved {
+            link: Box::new(ResolvedLink {
+                provider: Provider::Spotify,
+                kind: EntityKind::Playlist,
+                title: "Road trip".into(),
+                artist: None,
+                album: None,
+                year: None,
+                tracks: vec![],
+                query: String::new(),
+                upc: None,
+                isrc: None,
+                musicbrainz: None,
+            }),
+        });
+        assert!(matches!(app.effects.as_slice(), [Action::PlaylistAlbums(u)] if u == url));
+        let album = |name: &str, owned: bool| PlaylistAlbum {
+            artist: "Burial".into(),
+            album: name.into(),
+            year: None,
+            cover: None,
+            deezer_id: None,
+            track_count: None,
+            songs: vec!["Archangel".into()],
+            in_library: owned,
+        };
+        app.on_message(Message::Playlist(
+            url.into(),
+            Ok(PlaylistAlbums {
+                provider: Provider::Spotify,
+                title: "Road trip".into(),
+                albums: vec![album("Untrue", false), album("Burial", true), album("Rival Dealer", false)],
+                unmatched: vec![],
+                songs: 3,
+            }),
+        ));
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('b'));
+        let Some(confirm) = app.confirm.clone() else { panic!("asks first") };
+        let Action::Hunts(requests) = confirm.action else { panic!("gets albums") };
+        let names: Vec<&str> = requests.iter().map(|r| r.album.as_str()).collect();
+        assert_eq!(names, ["Rival Dealer"], "skips what was unticked and what you have");
+        assert_eq!(requests[0].playlist.as_deref(), Some("Road trip"));
     }
 }

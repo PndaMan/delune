@@ -4,6 +4,7 @@ import { memo, useMemo } from "react"
 
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
+import { CatalogueMark } from "@/components/source-marks"
 import type { Candidate } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
@@ -133,7 +134,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
   if (!albums.length) return null
   return (
     <section>
-      <h2 className="mb-3 text-[13px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h2>
+      <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
       <ul className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin] sm:-mx-8 sm:scroll-px-8 sm:px-8">
         {albums.map((album) => (
           <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
@@ -142,14 +143,14 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
               onClick={() => views.openAlbum({ artist: album.artist, title: album.title })}
               className="group block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Cover
-                src={album.cover ?? undefined}
-                alt=""
-                className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
-              />
+              <span className="relative block transition-transform group-hover:scale-[1.03]">
+                <Cover src={album.cover ?? undefined} alt="" className="aspect-square w-full rounded-xl shadow-md" />
+                <CatalogueMark />
+              </span>
               <span className="mt-1.5 block truncate text-[13.5px] font-medium">{album.title}</span>
-              <span className="block truncate text-[12px] text-muted-foreground">
-                {[album.artist, album.year].filter(Boolean).join(" · ")}
+              <span className="flex gap-1.5 text-[12px] text-muted-foreground">
+                <span className="truncate">{album.artist}</span>
+                {album.year && <span className="shrink-0 text-muted-foreground/60">{album.year}</span>}
               </span>
             </button>
           </li>

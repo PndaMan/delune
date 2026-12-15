@@ -1,0 +1,1364 @@
+//! Album hunts: get the best complete copy of an album, and keep at it until one
+//! arrives.
+//!
+//! A hunt starts from an album and its tracklist (from Deezer, or what most copies
+//! on Soulseek agree on). It searches Soulseek and only considers folders that hold
+//! every track of the release at one quality ([`delune_library::album_check`]),
+//! takes the best of those by the preferred quality, and downloads it. If a file
+//! fails, the person goes away, nothing moves for half an hour, or the copy turns out
+//! not to be the whole album once its files are checked, the copy is thrown away and
+//! the next best person's is tried, up to [`MAX_SOURCES`]. After that the hunt waits
+//! and searches again on the wishlist's schedule.
+//!
+//! When nobody has a complete copy, the closest ones are kept as options for someone
+//! to pick from, and the hunt keeps looking meanwhile.
+//!
+//! Everything a hunt downloads still goes through Review (ADR 0005). Hunts are saved
+//! under the `hunts` key and pick up where they were after a restart.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use axum::{
+    Json,
+    extract::{Path as UrlPath, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use delune_core::api::{
+    ApiError, AttemptOutcome, Candidate, DownloadJob, DownloadJobRequest, FileStatus, Hunt, HuntAttempt, HuntBatch,
+    HuntOption, HuntPick, HuntRequest, HuntStatus, HuntTrack, JobStatus, NotificationKind, PreferredQuality,
+    QualityTier, RequestedFile, ReviewReport, ReviewState,
+};
+use delune_library::album_check::{self, Assessment, ExpectedTrack, OfferedTrack};
+use delune_resolve::query::{broader_queries, search_query};
+use serde_json::Value;
+use tokio::sync::Semaphore;
+
+use crate::AppState;
+use crate::accounts::CurrentUser;
+use crate::store::Database;
+
+/// People a hunt tries before it waits for the wishlist's schedule.
+pub const MAX_SOURCES: usize = 5;
+/// A download where nothing arrives for this long has stalled.
+pub const STALL: Duration = Duration::from_secs(30 * 60);
+/// A person whose copy failed isn't asked again for this long.
+const TRIED_FOR: u64 = 24 * 60 * 60;
+/// Search results are reused for the next source this long, instead of searching again.
+const RESULTS_FRESH: Duration = Duration::from_secs(10 * 60);
+/// Closest copies kept for someone to pick from.
+const OPTIONS: usize = 5;
+/// Hunts one person may have going at once.
+const MAX_ACTIVE: usize = 300;
+/// Albums one batch may start.
+const MAX_BATCH: usize = 200;
+/// Hunts searching at once; the rest wait their turn, so a long playlist doesn't
+/// flood Soulseek.
+const SEARCHING_AT_ONCE: usize = 2;
+/// How often a running download is looked at.
+const WATCH_EVERY: Duration = Duration::from_secs(20);
+
+/// Every hunt, and the search results each last saw.
+#[derive(Debug)]
+pub struct Hunts {
+    store: Option<Arc<Database>>,
+    items: Mutex<Vec<Hunt>>,
+    searching: Semaphore,
+    results: Mutex<HashMap<String, (Instant, Vec<Candidate>)>>,
+    /// Hunts someone has already been told need a pick.
+    notified: Mutex<HashSet<String>>,
+}
+
+impl Default for Hunts {
+    fn default() -> Self {
+        Self {
+            store: None,
+            items: Mutex::default(),
+            searching: Semaphore::new(SEARCHING_AT_ONCE),
+            results: Mutex::default(),
+            notified: Mutex::default(),
+        }
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl Hunts {
+    #[must_use]
+    pub fn open(db: &Arc<Database>) -> Self {
+        let items = db.load("hunts").unwrap_or_default();
+        Self { store: Some(db.clone()), items: Mutex::new(items), ..Self::default() }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Hunt>> {
+        self.items.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn save(&self, items: &[Hunt]) {
+        if let Some(db) = &self.store {
+            db.save("hunts", items);
+        }
+    }
+
+    /// Every hunt, newest first.
+    #[must_use]
+    pub fn snapshot(&self) -> Vec<Hunt> {
+        let mut items = self.lock().clone();
+        items.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        items
+    }
+
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<Hunt> {
+        self.lock().iter().find(|h| h.id == id).cloned()
+    }
+
+    /// Change one hunt and save; the hunt as it is afterwards.
+    fn update(&self, id: &str, change: impl FnOnce(&mut Hunt)) -> Option<Hunt> {
+        let mut items = self.lock();
+        let hunt = items.iter_mut().find(|h| h.id == id)?;
+        change(hunt);
+        let hunt = hunt.clone();
+        self.save(&items);
+        Some(hunt)
+    }
+
+    /// The hunt waiting on download `job_id`.
+    fn by_job(&self, job_id: &str) -> Option<Hunt> {
+        self.lock().iter().find(|h| h.download_id.as_deref() == Some(job_id)).cloned()
+    }
+
+    /// The waiting hunt searched longest ago, and when that was, for the wishlist's turn.
+    pub(crate) fn next_watch(&self) -> Option<(String, u64)> {
+        self.lock()
+            .iter()
+            .filter(|h| matches!(h.status, HuntStatus::NeedsPick | HuntStatus::Watching))
+            .min_by_key(|h| h.last_searched.unwrap_or(0))
+            .map(|h| (h.id.clone(), h.last_searched.unwrap_or(0)))
+    }
+
+    fn remember(&self, id: &str, candidates: Vec<Candidate>) {
+        self.results.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), (Instant::now(), candidates));
+    }
+
+    fn recent(&self, id: &str) -> Option<Vec<Candidate>> {
+        let results = self.results.lock().unwrap_or_else(PoisonError::into_inner);
+        results.get(id).filter(|(at, _)| at.elapsed() < RESULTS_FRESH).map(|(_, c)| c.clone())
+    }
+}
+
+const fn active(status: HuntStatus) -> bool {
+    !matches!(status, HuntStatus::Done | HuntStatus::Cancelled)
+}
+
+fn to_expected(t: &HuntTrack) -> ExpectedTrack {
+    ExpectedTrack { disc: t.disc.max(1), position: t.position, title: t.title.clone(), duration_secs: t.duration_secs }
+}
+
+fn expected(hunt: &Hunt) -> Vec<ExpectedTrack> {
+    hunt.tracks.iter().map(to_expected).collect()
+}
+
+/// What a folder's audio files say about themselves. Files in a disc folder ("CD2")
+/// take their disc from it.
+fn offered(candidate: &Candidate) -> Vec<OfferedTrack> {
+    candidate
+        .files
+        .iter()
+        .filter(|f| f.audio)
+        .map(|f| {
+            let mut track = OfferedTrack::from_file_name(&f.name, f.duration_secs, f.quality);
+            let folder = f.path.rsplit_once(['\\', '/']).map_or("", |(folder, _)| folder);
+            let last = folder.rsplit(['\\', '/']).next().unwrap_or_default();
+            if folder != candidate.folder && crate::search::is_disc_folder(last) {
+                track.disc = last.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok();
+            }
+            track
+        })
+        .collect()
+}
+
+/// Albums on several discs are shared as one folder per disc. Put each person's disc
+/// folders of one album back together, as one candidate for the album folder.
+#[must_use]
+pub fn join_discs(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut out = Vec::new();
+    let mut discs: HashMap<(String, String), Vec<Candidate>> = HashMap::new();
+    for candidate in candidates {
+        let (top, last) = candidate.folder.rsplit_once(['\\', '/']).unwrap_or(("", &candidate.folder));
+        if !top.is_empty() && crate::search::is_disc_folder(last) {
+            discs.entry((candidate.username.clone(), top.to_owned())).or_default().push(candidate);
+        } else {
+            out.push(candidate);
+        }
+    }
+    for ((username, folder), mut parts) in discs {
+        if parts.len() == 1 {
+            out.extend(parts);
+            continue;
+        }
+        parts.sort_by(|a, b| a.folder.cmp(&b.folder));
+        let mut joined = parts[0].clone();
+        let (title, parent) = crate::search::display_names(&folder);
+        joined.id = format!("{username}\u{1f}{folder}");
+        joined.folder = folder;
+        joined.title = title;
+        joined.parent = parent;
+        joined.files = parts.iter().flat_map(|p| p.files.clone()).collect();
+        joined.audio_files = parts.iter().map(|p| p.audio_files).sum();
+        joined.total_bytes = parts.iter().map(|p| p.total_bytes).sum();
+        joined.duration_secs = parts.iter().map(|p| p.duration_secs).sum();
+        joined.has_cover = parts.iter().any(|p| p.has_cover);
+        let qualities: Vec<_> = joined.files.iter().filter_map(|f| f.quality).collect();
+        joined.mixed_quality = !album_check::same_quality(qualities.iter().copied());
+        if let Some(worst) = qualities.iter().copied().min_by_key(delune_core::Quality::rank) {
+            joined.quality = Some(worst);
+            joined.quality_label = Some(worst.to_string());
+            joined.quality_rank = worst.rank();
+        }
+        out.push(joined);
+    }
+    out
+}
+
+/// What a hunt does with one search's results.
+#[derive(Debug, Default)]
+pub struct Choice {
+    /// The best complete copy, if there is one.
+    pub best: Option<Candidate>,
+    /// Otherwise the closest copies.
+    pub options: Vec<HuntOption>,
+}
+
+/// Pick the best complete copy among `candidates`, leaving out the people in `tried`.
+/// Complete copies are ordered by the preferred quality, then exact tracklists over
+/// ones with extras, then quality and how soon and fast the person can send.
+#[must_use]
+pub fn choose<S: std::hash::BuildHasher>(
+    hunt: &Hunt,
+    expected: &[ExpectedTrack],
+    candidates: &[Candidate],
+    tried: &HashSet<(String, String), S>,
+    preferred: PreferredQuality,
+) -> Choice {
+    let mut assessed: Vec<(&Candidate, Assessment)> = candidates
+        .iter()
+        .filter(|c| c.audio_files > 0 && !tried.contains(&(c.username.clone(), c.folder.clone())))
+        .filter(|c| hunt.min_quality.accepts(QualityTier::of(c.quality)))
+        .map(|c| (c, album_check::assess(expected, &offered(c))))
+        .collect();
+    let complete = |a: &Assessment| a.complete();
+    let pref = |c: &Candidate| preferred.score(QualityTier::of(c.quality));
+    if assessed.iter().any(|(_, a)| complete(a)) {
+        assessed.retain(|(_, a)| complete(a));
+        assessed.sort_by(|(a, x), (b, y)| {
+            pref(b).cmp(&pref(a)).then(y.exact().cmp(&x.exact())).then(Candidate::compare_in(a, b, 1))
+        });
+        return Choice { best: assessed.first().map(|(c, _)| (*c).clone()), options: Vec::new() };
+    }
+    assessed.retain(|(_, a)| a.matched > 0);
+    assessed.sort_by(|(a, x), (b, y)| y.closeness().cmp(&x.closeness()).then(Candidate::compare_in(a, b, 1)));
+    let options = assessed
+        .into_iter()
+        .take(OPTIONS)
+        .map(|(c, a)| HuntOption {
+            candidate: c.clone(),
+            matched: u32::try_from(a.matched).unwrap_or(u32::MAX),
+            expected: u32::try_from(a.expected).unwrap_or(u32::MAX),
+            problems: a.describe(),
+        })
+        .collect();
+    Choice { best: None, options }
+}
+
+/// People and folders this hunt shouldn't ask again yet.
+fn tried(hunt: &Hunt) -> HashSet<(String, String)> {
+    let since = now().saturating_sub(TRIED_FOR);
+    hunt.attempts
+        .iter()
+        .filter(|a| a.outcome != AttemptOutcome::Running && a.started_at >= since)
+        .map(|a| (a.username.clone(), a.folder.clone()))
+        .collect()
+}
+
+/// Sources that failed, not counting copies someone picked themselves.
+fn failures(hunt: &Hunt) -> usize {
+    hunt.attempts
+        .iter()
+        .filter(|a| {
+            !a.picked && matches!(a.outcome, AttemptOutcome::Failed | AttemptOutcome::Stalled | AttemptOutcome::Faulty)
+        })
+        .count()
+}
+
+// ---------------------------------------------------------------------------------
+// Tracklists
+
+/// A Deezer album's tracks, with discs and lengths.
+pub(crate) async fn deezer_tracks(app: &AppState, id: u64) -> Option<Vec<HuntTrack>> {
+    let found = crate::music::deezer(app, &format!("/album/{id}/tracks"), &[("limit", "500")]).await?;
+    let items = found.get("data")?.as_array()?;
+    let number = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+    let tracks: Vec<HuntTrack> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            Some(HuntTrack {
+                disc: number(t, "disk_number").unwrap_or(1),
+                position: number(t, "track_position").unwrap_or_else(|| u32::try_from(i + 1).unwrap_or(1)),
+                title: t.get("title")?.as_str()?.trim().to_owned(),
+                duration_secs: number(t, "duration"),
+            })
+        })
+        .collect();
+    (!tracks.is_empty()).then_some(tracks)
+}
+
+/// The album on Deezer: its id, title, artist, year and cover.
+async fn deezer_album(app: &AppState, artist: &str, album: &str) -> Option<(u64, Option<u16>, Option<String>)> {
+    let (best, full, _) = crate::music::find_album(app, Some(artist), album).await?;
+    let id = best.get("id").and_then(Value::as_u64)?;
+    let year = full
+        .as_ref()
+        .and_then(|f| f.get("release_date"))
+        .and_then(Value::as_str)
+        .and_then(|d| d.get(..4))
+        .and_then(|y| y.parse().ok());
+    let cover = best.get("cover_xl").or_else(|| best.get("cover_medium")).and_then(Value::as_str).map(str::to_owned);
+    Some((id, year, cover))
+}
+
+/// The tracklist a finished download is checked against: its hunt's, or the album's
+/// on Deezer going by the tags. Empty when unknown.
+pub(crate) async fn expected_tracks(app: &AppState, job_id: &str, report: &ReviewReport) -> Vec<ExpectedTrack> {
+    let hunt = app.downloads.get(job_id).and_then(|job| job.hunt_id).and_then(|id| app.hunts.get(&id));
+    if let Some(hunt) = hunt {
+        return expected(&hunt);
+    }
+    if report.album.is_empty() {
+        return Vec::new();
+    }
+    let artist = Some(report.album_artist.as_str()).filter(|a| !a.is_empty());
+    let Some((best, _, _)) = crate::music::find_album(app, artist, &report.album).await else { return Vec::new() };
+    let Some(id) = best.get("id").and_then(Value::as_u64) else { return Vec::new() };
+    deezer_tracks(app, id).await.unwrap_or_default().iter().map(to_expected).collect()
+}
+
+// ---------------------------------------------------------------------------------
+// The engine
+
+/// Start (or carry on with) hunt `id` in the background.
+pub fn launch(app: &AppState, id: &str) {
+    let (app, id) = (app.clone(), id.to_owned());
+    tokio::spawn(async move { search_and_start(&app, &id, false).await });
+}
+
+/// Pick saved hunts back up. Call once at startup, after downloads resume.
+pub fn start(app: &AppState) {
+    for hunt in app.hunts.snapshot() {
+        match hunt.status {
+            HuntStatus::Searching => launch(app, &hunt.id),
+            HuntStatus::Downloading => {
+                if let Some(job) = hunt.download_id.clone() {
+                    watch_download(app, &hunt.id, &job);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Look up the tracklist when the hunt has none yet.
+async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
+    if !hunt.tracks.is_empty() {
+        return hunt.clone();
+    }
+    let Some((id, year, cover)) = deezer_album(app, &hunt.artist, &hunt.album).await else { return hunt.clone() };
+    let tracks = deezer_tracks(app, id).await.unwrap_or_default();
+    app.hunts
+        .update(&hunt.id, |h| {
+            h.tracks = tracks;
+            h.year = h.year.or(year);
+            h.cover = h.cover.clone().or(cover);
+        })
+        .unwrap_or_else(|| hunt.clone())
+}
+
+/// Search Soulseek for the hunt's album: the normal way, or with the wishlist's
+/// allowance when it's a hunt that's been waiting.
+async fn search(app: &AppState, client: &delune_soulseek::Client, hunt: &Hunt, wishlist: bool) -> Vec<Candidate> {
+    let first = search_query(Some(&hunt.artist), &hunt.album);
+    let queries: Vec<String> =
+        if wishlist { vec![first] } else { std::iter::once(first.clone()).chain(broader_queries(&first)).collect() };
+    let mut found = Vec::new();
+    for query in queries {
+        let search = if wishlist { client.wishlist_search(&query) } else { client.search(&query).await };
+        let mut search = match search {
+            Ok(search) => search,
+            Err(error) => {
+                tracing::debug!(%error, %query, "hunt search didn't start");
+                break;
+            }
+        };
+        while let Some(response) = search.next().await {
+            found.extend(crate::search::candidates(&response));
+        }
+        if !found.is_empty() {
+            break;
+        }
+    }
+    let mut found = join_discs(found);
+    let names: Vec<&str> = found.iter().map(|c| c.username.as_str()).collect();
+    let history = app.db.peers(&names);
+    for candidate in &mut found {
+        candidate.peer = history.get(&candidate.username).cloned();
+    }
+    found
+}
+
+/// Find the best complete copy and start downloading it, or list the closest ones.
+async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
+    let Some(hunt) = app.hunts.get(id) else { return };
+    let Some(client) = app.soulseek.clone() else {
+        app.hunts.update(id, |h| {
+            h.status = HuntStatus::Watching;
+            h.message = Some("Soulseek isn't set up, so nothing can be searched.".into());
+        });
+        changed(app);
+        return;
+    };
+    let hunt = fill_tracklist(app, &hunt).await;
+
+    let candidates = if let Some(candidates) = app.hunts.recent(id).filter(|_| !wishlist) {
+        candidates
+    } else {
+        let Ok(_turn) = app.hunts.searching.acquire().await else { return };
+        // Someone may have cancelled it while it waited its turn.
+        if !app.hunts.get(id).is_some_and(|h| active(h.status)) {
+            return;
+        }
+        let found = search(app, &client, &hunt, wishlist).await;
+        app.hunts.remember(id, found.clone());
+        found
+    };
+
+    let mut hunt = app.hunts.get(id).unwrap_or(hunt);
+    if !active(hunt.status) {
+        return;
+    }
+    if hunt.tracks.is_empty() {
+        let agreed = album_check::consensus(&candidates.iter().map(offered).collect::<Vec<_>>());
+        if !agreed.is_empty() {
+            let tracks: Vec<HuntTrack> = agreed
+                .iter()
+                .map(|t| HuntTrack {
+                    disc: t.disc,
+                    position: t.position,
+                    title: t.title.clone(),
+                    duration_secs: t.duration_secs,
+                })
+                .collect();
+            hunt = app
+                .hunts
+                .update(id, |h| {
+                    h.tracks = tracks;
+                    h.message = Some("Deezer doesn't know this album, so copies are checked against the tracklist most of them share.".into());
+                })
+                .unwrap_or(hunt);
+        }
+    }
+
+    let preferred = app.automation.preferred_quality();
+    let choice = choose(&hunt, &expected(&hunt), &candidates, &tried(&hunt), preferred);
+    if let Some(best) = choice.best {
+        start_attempt(app, id, &best, false);
+        return;
+    }
+    let nobody = candidates.is_empty();
+    let has_options = !choice.options.is_empty();
+    let hunt = app.hunts.update(id, |h| {
+        h.last_searched = Some(now());
+        h.options = choice.options;
+        h.status = if has_options { HuntStatus::NeedsPick } else { HuntStatus::Watching };
+        h.message = Some(if nobody {
+            "Nobody is sharing it right now. delune keeps looking.".into()
+        } else if has_options {
+            "Nobody has every track at one quality. Pick the closest, or wait: delune keeps looking.".into()
+        } else {
+            "Nothing found is this album. delune keeps looking.".into()
+        });
+    });
+    tracing::info!(%id, options = hunt.as_ref().map_or(0, |h| h.options.len()), "hunt found no complete copy");
+    changed(app);
+    if let Some(hunt) = hunt {
+        settled(app, &hunt);
+    }
+}
+
+/// Download `candidate` for hunt `id`. `picked` when someone chose it themselves.
+fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) {
+    let Some(hunt) = app.hunts.get(id) else { return };
+    let request = DownloadJobRequest {
+        username: candidate.username.clone(),
+        folder: candidate.folder.clone(),
+        title: hunt.album.clone(),
+        parent: Some(hunt.artist.clone()),
+        files: candidate.files.iter().map(|f| RequestedFile { path: f.path.clone(), size: f.size }).collect(),
+    };
+    let attempt = |job_id: String, outcome, reason| HuntAttempt {
+        username: candidate.username.clone(),
+        folder: candidate.folder.clone(),
+        quality_label: candidate.quality_label.clone(),
+        job_id,
+        outcome,
+        reason,
+        picked,
+        started_at: now(),
+    };
+    match crate::downloads::begin_with(app, request, &hunt.requested_by, Some(id.to_owned())) {
+        Ok(job) => {
+            tracing::info!(%id, from = %candidate.username, folder = %candidate.folder, "hunt downloading");
+            let updated = app.hunts.update(id, |h| {
+                h.attempts.push(attempt(job.id.clone(), AttemptOutcome::Running, None));
+                h.status = HuntStatus::Downloading;
+                h.download_id = Some(job.id.clone());
+                h.options.clear();
+                h.last_searched = Some(now());
+                h.message = None;
+            });
+            changed(app);
+            if let Some(hunt) = updated {
+                settled(app, &hunt);
+            }
+            watch_download(app, id, &job.id);
+        }
+        Err((_, _, message)) => {
+            app.hunts.update(id, |h| h.attempts.push(attempt(String::new(), AttemptOutcome::Failed, Some(message))));
+            next_source(app, id);
+        }
+    }
+}
+
+/// Watch a hunt's download until it arrives or has to be given up on.
+fn watch_download(app: &AppState, id: &str, job_id: &str) {
+    let (app, id, job_id) = (app.clone(), id.to_owned(), job_id.to_owned());
+    tokio::spawn(async move {
+        let mut progress = (0u64, Instant::now());
+        loop {
+            tokio::time::sleep(WATCH_EVERY).await;
+            if app.hunts.get(&id).and_then(|h| h.download_id) != Some(job_id.clone()) {
+                return;
+            }
+            let Some(job) = app.downloads.get(&job_id) else {
+                give_up(&app, &id, &job_id, AttemptOutcome::Failed, "It was removed from Downloads.".into(), false)
+                    .await;
+                return;
+            };
+            match verdict(&job, &mut progress) {
+                Verdict::Wait => {}
+                Verdict::Arrived => return,
+                Verdict::Stopped => {
+                    app.hunts.update(&id, |h| {
+                        finish_attempt(h, &job_id, AttemptOutcome::Failed, Some("Stopped.".into()));
+                        h.status = HuntStatus::Cancelled;
+                        h.download_id = None;
+                        h.message = Some("Stopped from Downloads.".into());
+                    });
+                    changed(&app);
+                    return;
+                }
+                Verdict::GiveUp(outcome, reason) => {
+                    app.downloads.cancel(&job_id);
+                    give_up(&app, &id, &job_id, outcome, reason, true).await;
+                    return;
+                }
+            }
+        }
+    });
+}
+
+/// What to do about a hunt's download, looked at now.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    Wait,
+    /// Every file is here; the review check takes it from there.
+    Arrived,
+    /// Someone stopped it.
+    Stopped,
+    GiveUp(AttemptOutcome, String),
+}
+
+/// `progress` is the bytes last seen and when they last grew.
+fn verdict(job: &DownloadJob, progress: &mut (u64, Instant)) -> Verdict {
+    match job.status {
+        JobStatus::Ready | JobStatus::Imported => return Verdict::Arrived,
+        JobStatus::Cancelled => return Verdict::Stopped,
+        JobStatus::Failed => return Verdict::GiveUp(AttemptOutcome::Failed, failure_reason(job)),
+        JobStatus::Queued | JobStatus::Downloading => {}
+    }
+    // One failed file means this copy won't be whole; don't wait for the rest.
+    if job.files.iter().any(|f| f.status == FileStatus::Failed) {
+        return Verdict::GiveUp(AttemptOutcome::Failed, failure_reason(job));
+    }
+    // Waiting for one of delune's own download slots isn't the person's fault.
+    if job.bytes != progress.0 || job.waiting_for_slot.is_some() {
+        *progress = (job.bytes, Instant::now());
+    } else if progress.1.elapsed() >= STALL {
+        return Verdict::GiveUp(AttemptOutcome::Stalled, "Nothing arrived for half an hour.".into());
+    }
+    Verdict::Wait
+}
+
+fn failure_reason(job: &DownloadJob) -> String {
+    job.files
+        .iter()
+        .find(|f| f.status == FileStatus::Failed)
+        .and_then(|f| f.error.clone())
+        .or_else(|| job.error.clone())
+        .map_or_else(|| "A file couldn't be downloaded.".to_owned(), |e| capitalise(&e))
+}
+
+fn capitalise(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+fn finish_attempt(hunt: &mut Hunt, job_id: &str, outcome: AttemptOutcome, reason: Option<String>) {
+    if let Some(attempt) = hunt.attempts.iter_mut().rev().find(|a| a.job_id == job_id) {
+        attempt.outcome = outcome;
+        attempt.reason = reason;
+    }
+}
+
+/// This copy didn't work out: throw it away and move on to the next person.
+async fn give_up(app: &AppState, id: &str, job_id: &str, outcome: AttemptOutcome, reason: String, discard: bool) {
+    tracing::info!(%id, job = %job_id, ?outcome, %reason, "hunt moving on from a copy");
+    app.hunts.update(id, |h| {
+        finish_attempt(h, job_id, outcome, Some(reason));
+        h.download_id = None;
+        h.status = HuntStatus::Searching;
+    });
+    if discard {
+        crate::downloads::discard(app, job_id).await;
+    }
+    next_source(app, id);
+}
+
+/// Try the next person, or wait for the wishlist's schedule after too many failures.
+fn next_source(app: &AppState, id: &str) {
+    let Some(hunt) = app.hunts.get(id) else { return };
+    if failures(&hunt) >= MAX_SOURCES {
+        let hunt = app.hunts.update(id, |h| {
+            h.status = HuntStatus::Watching;
+            h.download_id = None;
+            h.last_searched = Some(now());
+            h.message = Some(format!(
+                "{MAX_SOURCES} copies didn't work out. delune keeps looking and tries again when someone new shares it."
+            ));
+        });
+        changed(app);
+        if let Some(hunt) = hunt {
+            settled(app, &hunt);
+        }
+        return;
+    }
+    app.hunts.update(id, |h| h.status = HuntStatus::Searching);
+    changed(app);
+    launch(app, id);
+}
+
+/// A download finished its review check. For a hunt's download, check it's the whole
+/// album: a faulty copy the hunt chose itself is thrown away and the next one tried.
+/// True when the download may go on to be imported automatically.
+pub async fn checked(app: &AppState, job_id: &str) -> bool {
+    let Some(hunt) = app.hunts.by_job(job_id) else { return true };
+    let picked = hunt.attempts.iter().rev().find(|a| a.job_id == job_id).is_some_and(|a| a.picked);
+    let review = app.downloads.review(job_id);
+    let faults = match &review {
+        Some((_, ReviewState::Ready, Some(checked))) => checked.report.faults.clone(),
+        _ => vec!["Its files couldn't be checked".to_owned()],
+    };
+    if !faults.is_empty() && !picked {
+        give_up(app, &hunt.id, job_id, AttemptOutcome::Faulty, faults.join(". "), true).await;
+        return false;
+    }
+    app.hunts.update(&hunt.id, |h| {
+        finish_attempt(h, job_id, AttemptOutcome::Ready, None);
+        h.status = HuntStatus::Review;
+        h.message = None;
+    });
+    let from = app.downloads.get(job_id).map(|j| j.username).unwrap_or_default();
+    let tracks = hunt.tracks.len();
+    app.notifications.notify(
+        &hunt.requested_by,
+        NotificationKind::ReviewReady,
+        format!("{} by {} is ready for review", hunt.album, hunt.artist),
+        Some(if faults.is_empty() {
+            format!("All {tracks} tracks, one quality, from {from}.")
+        } else {
+            format!("The copy you picked, from {from}.")
+        }),
+        "/review",
+    );
+    crate::events::changed(app, crate::events::Topic::Notifications);
+    changed(app);
+    true
+}
+
+/// A download's status changed: a hunt's copy that was imported is done, and one
+/// removed from Review ends the hunt.
+pub fn job_changed(app: &AppState, job: &DownloadJob) {
+    let Some(hunt) = app.hunts.by_job(&job.id) else { return };
+    let status = match (hunt.status, job.status) {
+        (_, JobStatus::Imported) => HuntStatus::Done,
+        (HuntStatus::Review, JobStatus::Cancelled) => HuntStatus::Cancelled,
+        _ => return,
+    };
+    app.hunts.update(&hunt.id, |h| {
+        h.status = status;
+        if status == HuntStatus::Cancelled {
+            h.download_id = None;
+            h.message = Some("Removed from Review.".into());
+        }
+    });
+    changed(app);
+}
+
+/// The wishlist's turn went to a waiting hunt: search again with its allowance.
+pub(crate) async fn watch_once(app: &AppState, id: &str) {
+    app.hunts.update(id, |h| h.last_searched = Some(now()));
+    search_and_start(app, id, true).await;
+}
+
+/// A hunt stopped searching. Tell its owner about hunts that need a pick: once for a
+/// whole playlist when the last of its albums has been searched, or straight away for
+/// a single album.
+fn settled(app: &AppState, hunt: &Hunt) {
+    let items = app.hunts.snapshot();
+    let batch: Vec<&Hunt> = items
+        .iter()
+        .filter(|h| h.requested_by == hunt.requested_by && h.playlist.is_some() && h.playlist == hunt.playlist)
+        .collect();
+    let mut notified = app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner);
+    let waiting: Vec<&Hunt> = if hunt.playlist.is_some() {
+        if batch.iter().any(|h| h.status == HuntStatus::Searching) {
+            return;
+        }
+        batch.into_iter().filter(|h| h.status == HuntStatus::NeedsPick && !notified.contains(&h.id)).collect()
+    } else if hunt.status == HuntStatus::NeedsPick && !notified.contains(&hunt.id) {
+        vec![hunt]
+    } else {
+        Vec::new()
+    };
+    if waiting.is_empty() {
+        return;
+    }
+    notified.extend(waiting.iter().map(|h| h.id.clone()));
+    drop(notified);
+    let title = match waiting.as_slice() {
+        [one] => format!("Nobody has all of {} at one quality", one.album),
+        many => format!("{} albums need you to pick a copy", many.len()),
+    };
+    let detail = hunt.playlist.as_ref().map(|p| format!("From {p}"));
+    app.notifications.notify(&hunt.requested_by, NotificationKind::PickACopy, title, detail, "/downloads");
+    crate::events::changed(app, crate::events::Topic::Notifications);
+}
+
+fn changed(app: &AppState) {
+    crate::events::changed(app, crate::events::Topic::Hunts);
+}
+
+// ---------------------------------------------------------------------------------
+// Routes
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(ApiError::new(code, message))).into_response()
+}
+
+/// Make a hunt from a request, or return the one already going for that album.
+fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(bool, Hunt), Box<Response>> {
+    let (artist, album) = (request.artist.trim().to_owned(), request.album.trim().to_owned());
+    if artist.is_empty() || album.is_empty() {
+        return Err(Box::new(error(StatusCode::BAD_REQUEST, "no-album", "Say which album, and by whom.")));
+    }
+    let mut items = app.hunts.lock();
+    let same = |h: &&Hunt| {
+        h.requested_by == username
+            && active(h.status)
+            && h.artist.eq_ignore_ascii_case(&artist)
+            && h.album.eq_ignore_ascii_case(&album)
+    };
+    if let Some(existing) = items.iter().find(same) {
+        return Ok((false, existing.clone()));
+    }
+    if items.iter().filter(|h| h.requested_by == username && active(h.status)).count() >= MAX_ACTIVE {
+        return Err(Box::new(error(
+            StatusCode::CONFLICT,
+            "too-many-hunts",
+            "You're already getting a lot of albums. Let some finish first.",
+        )));
+    }
+    let hunt = Hunt {
+        id: crate::store::new_id("h"),
+        artist,
+        album,
+        year: request.year,
+        cover: request.cover,
+        tracks: request.tracks,
+        requested_by: username.to_owned(),
+        created_at: now(),
+        status: HuntStatus::Searching,
+        min_quality: request.min_quality,
+        attempts: Vec::new(),
+        options: Vec::new(),
+        download_id: None,
+        playlist: request.playlist,
+        message: None,
+        last_searched: None,
+    };
+    items.push(hunt.clone());
+    app.hunts.save(&items);
+    Ok((true, hunt))
+}
+
+/// Fill in the tracklist from Deezer when the client named the album there.
+async fn with_deezer(app: &AppState, mut request: HuntRequest) -> HuntRequest {
+    if request.tracks.is_empty()
+        && let Some(id) = request.deezer_id
+    {
+        request.tracks = deezer_tracks(app, id).await.unwrap_or_default();
+    }
+    request
+}
+
+/// `GET /api/v1/hunts`: yours, or everyone's if you manage delune.
+#[utoipa::path(
+    get,
+    operation_id = "hunts_list",
+    path = "/api/v1/hunts",
+    tag = "hunts",
+    responses(
+        (status = 200, description = "OK", body = Vec<delune_core::api::Hunt>),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hunt>> {
+    Json(app.hunts.snapshot().into_iter().filter(|h| user.can_see(Some(&h.requested_by))).collect())
+}
+
+/// `POST /api/v1/hunts`: get the best complete copy of an album.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_create",
+    path = "/api/v1/hunts",
+    tag = "hunts",
+    request_body = delune_core::api::HuntRequest,
+    responses(
+        (status = 201, description = "Started", body = delune_core::api::Hunt),
+        (status = 200, description = "Already going", body = delune_core::api::Hunt),
+        (status = 400, description = "Bad request", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request): Json<HuntRequest>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
+    let request = with_deezer(&app, request).await;
+    match create_hunt(&app, &user.username, request) {
+        Ok((true, hunt)) => {
+            launch(&app, &hunt.id);
+            changed(&app);
+            (StatusCode::CREATED, Json(hunt)).into_response()
+        }
+        Ok((false, hunt)) => Json(hunt).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// `POST /api/v1/hunts/batch`: many albums at once, such as a playlist's.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_create_many",
+    path = "/api/v1/hunts/batch",
+    tag = "hunts",
+    request_body = Vec<delune_core::api::HuntRequest>,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::HuntBatch),
+        (status = 400, description = "Bad request", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn create_many(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(requests): Json<Vec<HuntRequest>>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
+    if requests.len() > MAX_BATCH {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "too-many-albums",
+            &format!("That's more than {MAX_BATCH} albums. Start them in smaller groups."),
+        );
+    }
+    let mut result = HuntBatch { started: 0, already: 0 };
+    let mut fresh = Vec::new();
+    for request in requests {
+        let request = with_deezer(&app, request).await;
+        match create_hunt(&app, &user.username, request) {
+            Ok((true, hunt)) => {
+                result.started += 1;
+                fresh.push(hunt.id);
+            }
+            Ok((false, _)) => result.already += 1,
+            Err(response) if fresh.is_empty() && result.already == 0 => return *response,
+            Err(_) => break,
+        }
+    }
+    for id in &fresh {
+        launch(&app, id);
+    }
+    changed(&app);
+    Json(result).into_response()
+}
+
+fn owned(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<Response>> {
+    app.hunts
+        .get(id)
+        .filter(|h| user.can_see(Some(&h.requested_by)))
+        .ok_or_else(|| Box::new(error(StatusCode::NOT_FOUND, "no-such-hunt", "That album isn't being looked for.")))
+}
+
+/// `POST /api/v1/hunts/{id}/pick`: download one of the closest copies anyway.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_pick",
+    path = "/api/v1/hunts/{id}/pick",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    request_body = delune_core::api::HuntPick,
+    responses(
+        (status = 200, description = "Downloading it", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn pick(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+    Json(pick): Json<HuntPick>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
+    let hunt = match owned(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    if hunt.download_id.is_some() {
+        return error(StatusCode::CONFLICT, "already-downloading", "A copy of this is already downloading.");
+    }
+    let Some(option) = hunt.options.iter().find(|o| o.candidate.id == pick.candidate_id) else {
+        return error(StatusCode::NOT_FOUND, "no-such-copy", "That copy isn't on offer any more. Search again.");
+    };
+    start_attempt(&app, &id, &option.candidate.clone(), true);
+    match app.hunts.get(&id) {
+        Some(hunt) if hunt.download_id.is_some() => Json(hunt).into_response(),
+        _ => error(StatusCode::CONFLICT, "download-failed", "That copy couldn't be started. Try another."),
+    }
+}
+
+/// `POST /api/v1/hunts/{id}/retry`: search again now.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_retry",
+    path = "/api/v1/hunts/{id}/retry",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, description = "Searching", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
+    let hunt = match owned(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    if !matches!(hunt.status, HuntStatus::NeedsPick | HuntStatus::Watching | HuntStatus::Cancelled) {
+        return error(StatusCode::CONFLICT, "busy", "It's already being looked for or downloaded.");
+    }
+    // Starting over: everyone may be asked again.
+    app.hunts.results.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    let hunt = app.hunts.update(&id, |h| {
+        h.status = HuntStatus::Searching;
+        h.message = None;
+        for attempt in &mut h.attempts {
+            attempt.started_at = 0;
+        }
+    });
+    app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    launch(&app, &id);
+    changed(&app);
+    Json(hunt).into_response()
+}
+
+/// `DELETE /api/v1/hunts/{id}`: stop looking. A copy downloading is stopped and
+/// thrown away; one already in Review stays there.
+#[utoipa::path(
+    delete,
+    operation_id = "hunts_remove",
+    path = "/api/v1/hunts/{id}",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    responses(
+        (status = 204, description = "Done"),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let hunt = match owned(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    {
+        let mut items = app.hunts.lock();
+        items.retain(|h| h.id != id);
+        app.hunts.save(&items);
+    }
+    if hunt.status == HuntStatus::Downloading
+        && let Some(job) = &hunt.download_id
+    {
+        app.downloads.cancel(job);
+        crate::downloads::discard(&app, job).await;
+    }
+    changed(&app);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use delune_core::api::{CandidateFile, MinQuality};
+    use delune_core::{Codec, Quality};
+
+    const CD: Quality = Quality::lossless(Codec::Flac, 16, 44_100);
+    const HIRES: Quality = Quality::lossless(Codec::Flac, 24, 96_000);
+    const MP3: Quality = Quality::lossy(Codec::Mp3, 320);
+
+    fn hunt(tracks: &[(&str, u32)]) -> Hunt {
+        Hunt {
+            id: "h1".into(),
+            artist: "Pink Floyd".into(),
+            album: "Animals".into(),
+            year: None,
+            cover: None,
+            tracks: tracks
+                .iter()
+                .enumerate()
+                .map(|(i, (t, d))| HuntTrack {
+                    disc: 1,
+                    position: u32::try_from(i + 1).unwrap(),
+                    title: (*t).into(),
+                    duration_secs: Some(*d),
+                })
+                .collect(),
+            requested_by: "aidan".into(),
+            created_at: 0,
+            status: HuntStatus::Searching,
+            min_quality: MinQuality::Any,
+            attempts: Vec::new(),
+            options: Vec::new(),
+            download_id: None,
+            playlist: None,
+            message: None,
+            last_searched: None,
+        }
+    }
+
+    const ANIMALS: &[(&str, u32)] = &[
+        ("Pigs on the Wing 1", 85),
+        ("Dogs", 1023),
+        ("Pigs (Three Different Ones)", 680),
+        ("Sheep", 620),
+        ("Pigs on the Wing 2", 86),
+    ];
+
+    fn folder(user: &str, folder: &str, names: &[&str], quality: Quality) -> Candidate {
+        let files: Vec<CandidateFile> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| CandidateFile {
+                path: format!("{folder}\\{n}"),
+                name: (*n).into(),
+                size: 1000,
+                audio: true,
+                quality: Some(quality),
+                quality_label: Some(quality.to_string()),
+                duration_secs: ANIMALS.get(i).map(|(_, d)| *d),
+            })
+            .collect();
+        Candidate {
+            id: format!("{user}\u{1f}{folder}"),
+            username: user.into(),
+            folder: folder.into(),
+            title: folder.rsplit('\\').next().unwrap().into(),
+            parent: None,
+            audio_files: u32::try_from(files.len()).unwrap(),
+            total_bytes: 0,
+            duration_secs: None,
+            quality: Some(quality),
+            quality_label: Some(quality.to_string()),
+            quality_rank: quality.rank(),
+            mixed_quality: false,
+            has_cover: false,
+            free_slot: true,
+            avg_speed: 1000,
+            queue_length: 0,
+            peer: None,
+            files,
+        }
+    }
+
+    const WHOLE: &[&str] = &[
+        "01 - Pigs on the Wing 1.flac",
+        "02 - Dogs.flac",
+        "03 - Pigs (Three Different Ones).flac",
+        "04 - Sheep.flac",
+        "05 - Pigs on the Wing 2.flac",
+    ];
+
+    #[test]
+    fn takes_the_best_complete_copy_over_a_better_fragment() {
+        let h = hunt(ANIMALS);
+        let fragment = folder("hires", "@@a\\Animals", &WHOLE[..3], HIRES);
+        let whole = folder("cd", "@@b\\Animals", WHOLE, CD);
+        let choice = choose(&h, &expected(&h), &[fragment, whole], &HashSet::new(), PreferredQuality::Highest);
+        assert_eq!(choice.best.unwrap().username, "cd");
+    }
+
+    #[test]
+    fn preferred_quality_decides_between_complete_copies() {
+        let h = hunt(ANIMALS);
+        let found = [folder("cd", "@@b\\Animals", WHOLE, CD), folder("hires", "@@a\\Animals", WHOLE, HIRES)];
+        let best = |p| choose(&h, &expected(&h), &found, &HashSet::new(), p).best.unwrap().username;
+        assert_eq!(best(PreferredQuality::Highest), "hires");
+        assert_eq!(best(PreferredQuality::Cd), "cd");
+    }
+
+    #[test]
+    fn an_exact_copy_beats_one_with_extras() {
+        let h = hunt(ANIMALS);
+        let mut extra = WHOLE.to_vec();
+        extra.push("06 - Dogs (Live 1977).flac");
+        let found = [folder("extra", "@@a\\Animals", &extra, CD), folder("exact", "@@b\\Animals", WHOLE, CD)];
+        let choice = choose(&h, &expected(&h), &found, &HashSet::new(), PreferredQuality::Highest);
+        assert_eq!(choice.best.unwrap().username, "exact");
+    }
+
+    #[test]
+    fn mixed_quality_and_tried_people_are_left_out() {
+        let h = hunt(ANIMALS);
+        let mut mixed = folder("mixed", "@@a\\Animals", WHOLE, CD);
+        mixed.files[0].quality = Some(HIRES);
+        let tried_one = folder("tried", "@@b\\Animals", WHOLE, CD);
+        let tried: HashSet<_> = [("tried".to_owned(), "@@b\\Animals".to_owned())].into();
+        let choice = choose(&h, &expected(&h), &[mixed, tried_one], &tried, PreferredQuality::Highest);
+        assert!(choice.best.is_none());
+        assert_eq!(choice.options.len(), 1);
+        assert_eq!(choice.options[0].candidate.username, "mixed");
+        assert_eq!(choice.options[0].problems, vec!["The tracks aren't all the same quality".to_owned()]);
+    }
+
+    #[test]
+    fn without_a_complete_copy_the_closest_are_offered() {
+        let h = hunt(ANIMALS);
+        let three = folder("three", "@@a\\Animals", &WHOLE[..3], CD);
+        let four = folder("four", "@@b\\Animals", &WHOLE[..4], MP3);
+        let choice = choose(&h, &expected(&h), &[three, four], &HashSet::new(), PreferredQuality::Highest);
+        assert!(choice.best.is_none());
+        let order: Vec<_> = choice.options.iter().map(|o| o.candidate.username.as_str()).collect();
+        assert_eq!(order, ["four", "three"]);
+        assert_eq!(choice.options[0].matched, 4);
+        assert_eq!(choice.options[0].problems, vec!["Missing 1 track: Pigs on the Wing 2".to_owned()]);
+    }
+
+    #[test]
+    fn the_minimum_quality_holds() {
+        let mut h = hunt(ANIMALS);
+        h.min_quality = MinQuality::Lossless;
+        let choice = choose(
+            &h,
+            &expected(&h),
+            &[folder("mp3", "@@a\\Animals", WHOLE, MP3)],
+            &HashSet::new(),
+            PreferredQuality::Highest,
+        );
+        assert!(choice.best.is_none());
+        assert!(choice.options.is_empty());
+    }
+
+    #[test]
+    fn disc_folders_join_into_one_album() {
+        let one = folder("moon", "@@a\\The Wall\\CD1", &["01 - In the Flesh.flac"], CD);
+        let two = folder("moon", "@@a\\The Wall\\CD2", &["01 - Hey You.flac"], CD);
+        let other = folder("sun", "@@b\\The Wall\\CD1", &["01 - In the Flesh.flac"], CD);
+        let mut joined = join_discs(vec![one, two, other]);
+        joined.sort_by(|a, b| a.username.cmp(&b.username));
+        assert_eq!(joined.len(), 2);
+        assert_eq!(joined[0].folder, "@@a\\The Wall");
+        assert_eq!(joined[0].audio_files, 2);
+        assert_eq!(joined[0].title, "The Wall");
+        assert_eq!(joined[1].folder, "@@b\\The Wall\\CD1", "a lone disc folder stays as it is");
+        let discs: Vec<_> = offered(&joined[0]).iter().map(|t| t.disc).collect();
+        assert_eq!(discs, [Some(1), Some(2)]);
+    }
+
+    fn job(status: JobStatus, files: &[FileStatus], bytes: u64) -> DownloadJob {
+        DownloadJob {
+            id: "j".into(),
+            username: "u".into(),
+            folder: "f".into(),
+            title: "t".into(),
+            parent: None,
+            created_at: 0,
+            status,
+            files: files
+                .iter()
+                .map(|s| delune_core::api::JobFile {
+                    path: "p".into(),
+                    name: "n".into(),
+                    size: 10,
+                    status: *s,
+                    bytes: 0,
+                    place_in_queue: None,
+                    error: Some("peer went away".into()),
+                })
+                .collect(),
+            bytes,
+            total_bytes: 10,
+            review: ReviewState::Waiting,
+            requested_by: None,
+            imported_to: None,
+            imported_at: None,
+            priority: 0,
+            waiting_for_slot: None,
+            error: None,
+            hunt_id: Some("h1".into()),
+            faults_accepted: false,
+        }
+    }
+
+    #[test]
+    fn one_failed_file_gives_up_on_the_copy_straight_away() {
+        let mut progress = (0, Instant::now());
+        let running = job(JobStatus::Downloading, &[FileStatus::Failed, FileStatus::Transferring], 5);
+        assert_eq!(verdict(&running, &mut progress), Verdict::GiveUp(AttemptOutcome::Failed, "Peer went away".into()));
+    }
+
+    #[test]
+    fn half_an_hour_without_progress_is_a_stall() {
+        let queued = job(JobStatus::Queued, &[FileStatus::Queued], 0);
+        let mut progress = (0, Instant::now());
+        assert_eq!(verdict(&queued, &mut progress), Verdict::Wait);
+        let mut long_ago = (0, Instant::now().checked_sub(STALL).unwrap());
+        assert!(matches!(verdict(&queued, &mut long_ago), Verdict::GiveUp(AttemptOutcome::Stalled, _)));
+        // Bytes arriving resets the clock.
+        let mut moving = (0, Instant::now().checked_sub(STALL).unwrap());
+        let arriving = job(JobStatus::Downloading, &[FileStatus::Transferring], 7);
+        assert_eq!(verdict(&arriving, &mut moving), Verdict::Wait);
+        assert_eq!(moving.0, 7);
+    }
+
+    #[test]
+    fn failures_count_only_copies_delune_chose() {
+        let mut h = hunt(ANIMALS);
+        let attempt = |outcome, picked| HuntAttempt {
+            username: "u".into(),
+            folder: "f".into(),
+            quality_label: None,
+            job_id: "j".into(),
+            outcome,
+            reason: None,
+            picked,
+            started_at: now(),
+        };
+        h.attempts = vec![
+            attempt(AttemptOutcome::Failed, false),
+            attempt(AttemptOutcome::Faulty, true),
+            attempt(AttemptOutcome::Stalled, false),
+            attempt(AttemptOutcome::Running, false),
+        ];
+        assert_eq!(failures(&h), 2);
+        assert_eq!(tried(&h).len(), 1, "the same person and folder count once; running ones don't count");
+    }
+
+    #[tokio::test]
+    async fn hunts_are_private_and_need_the_right_to_download() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        let app = AppState { accounts, ..AppState::default() };
+        let mut seeded = hunt(&[("Dogs", 1023)]);
+        seeded.requested_by = "sam".into();
+        seeded.status = HuntStatus::NeedsPick;
+        app.hunts.lock().push(seeded);
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: &str, token: Option<&str>, body: &str| {
+            let mut request = Request::builder().method(method).uri(uri).header("content-type", "application/json");
+            if let Some(token) = token {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            let request = request.body(Body::from(body.to_owned())).unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap() }
+        };
+
+        assert_eq!(call("GET", "/api/v1/hunts", None, "").await.status(), StatusCode::UNAUTHORIZED);
+        for (token, count) in [(&sams, 1), (&anns, 0)] {
+            let response = call("GET", "/api/v1/hunts", Some(token), "").await;
+            let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+            assert_eq!(serde_json::from_slice::<Vec<Hunt>>(&body).unwrap().len(), count, "only your own");
+        }
+        for (method, uri, body) in [
+            ("POST", "/api/v1/hunts/h1/pick", r#"{"candidate_id":"x"}"#),
+            ("POST", "/api/v1/hunts/h1/retry", ""),
+            ("DELETE", "/api/v1/hunts/h1", ""),
+        ] {
+            assert_eq!(call(method, uri, Some(&anns), body).await.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::NeedsPick, "untouched by a stranger");
+        let empty = call(
+            "POST",
+            "/api/v1/hunts",
+            Some(&sams),
+            r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#,
+        );
+        assert_eq!(empty.await.status(), StatusCode::BAD_REQUEST);
+    }
+}

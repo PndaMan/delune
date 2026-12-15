@@ -81,6 +81,11 @@ impl Automation {
         }
     }
 
+    /// Which complete copy album hunts take first.
+    pub(crate) fn preferred_quality(&self) -> delune_core::api::PreferredQuality {
+        self.lock().settings.preferred_quality
+    }
+
     /// Whether automation-made wishlist items download on their own.
     pub(crate) fn auto_download(&self) -> bool {
         self.lock().settings.auto_download

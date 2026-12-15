@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use delune_core::api::{
-    AlbumInfo, ArtistInfo, Candidate, DownloadJob, Health, ImportResult, LibraryMatch, LibraryState, Me, MusicSearch,
-    ReviewReport, SearchEvent, SoulseekStatus,
+    AlbumInfo, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntBatch, ImportResult, LibraryMatch, LibraryState,
+    Me, MusicSearch, PlaylistAlbums, ReviewReport, SearchEvent, SoulseekStatus,
 };
 use futures_util::StreamExt;
 use reqwest::{Client, Method};
@@ -168,6 +168,57 @@ pub fn perform(action: Action, cx: &Context) {
                 let _ = cx.tx.send(Message::Album(key, found));
                 return;
             }
+            Action::Hunt(request) => {
+                let body = serde_json::to_value(&*request).unwrap_or_default();
+                api::call::<Hunt>(&cx.http, Method::POST, &cx.url("/api/v1/hunts"), Some(&body))
+                    .await
+                    .map(|h| format!("Getting the best copy of “{}”. Press 2 to watch it.", h.album))
+            }
+            Action::Hunts(requests) => {
+                // The server takes up to 200 at a time.
+                let mut total = HuntBatch { started: 0, already: 0 };
+                let mut result = Ok(());
+                for chunk in requests.chunks(200) {
+                    let body = serde_json::to_value(chunk).unwrap_or_default();
+                    match api::call::<HuntBatch>(&cx.http, Method::POST, &cx.url("/api/v1/hunts/batch"), Some(&body))
+                        .await
+                    {
+                        Ok(batch) => {
+                            total.started += batch.started;
+                            total.already += batch.already;
+                        }
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                    }
+                }
+                result.map(|()| {
+                    let already =
+                        if total.already > 0 { format!(", {} already going", total.already) } else { String::new() };
+                    format!("Getting {} album(s){already}. Press 2 to watch.", total.started)
+                })
+            }
+            Action::PickCopy { hunt, candidate } => {
+                let body = serde_json::json!({ "candidate_id": candidate });
+                api::call::<Hunt>(&cx.http, Method::POST, &cx.url(&format!("/api/v1/hunts/{hunt}/pick")), Some(&body))
+                    .await
+                    .map(|_| "Downloading that copy.".into())
+            }
+            Action::RetryHunt(id) => {
+                api::call::<Hunt>(&cx.http, Method::POST, &cx.url(&format!("/api/v1/hunts/{id}/retry")), None)
+                    .await
+                    .map(|_| "Searching again.".into())
+            }
+            Action::StopHunt(id) => api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/hunts/{id}")), None)
+                .await
+                .map(|()| "Stopped.".into()),
+            Action::PlaylistAlbums(url) => {
+                let address = api::url_with(&cx.base, "/api/v1/playlists/albums", &[("url", &url)]);
+                let found = cx.settle(api::get::<PlaylistAlbums>(&cx.http, &address).await);
+                let _ = cx.tx.send(Message::Playlist(url, found));
+                return;
+            }
             Action::Cover { .. } | Action::Picture { .. } | Action::None | Action::StartSearch(_) => return,
         };
         let notice = cx.settle(notice);
@@ -244,12 +295,18 @@ async fn fetch_me(cx: Context) {
     }
 }
 
-/// Refetch the download list when told to, and every few seconds regardless.
+/// Refetch the download list and best copies when told to, and every few seconds regardless.
 async fn refresh_jobs(cx: Context) {
     let url = cx.url("/api/v1/downloads");
+    let hunts = cx.url("/api/v1/hunts");
     loop {
         if let Ok(jobs) = cx.settle(api::get::<Vec<DownloadJob>>(&cx.http, &url).await)
             && cx.tx.send(Message::Jobs(jobs)).is_err()
+        {
+            return;
+        }
+        if let Ok(found) = cx.settle(api::get::<Vec<Hunt>>(&cx.http, &hunts).await)
+            && cx.tx.send(Message::Hunts(found)).is_err()
         {
             return;
         }
@@ -277,7 +334,7 @@ async fn listen(cx: Context) {
             while let Some(Ok(chunk)) = body.next().await {
                 for topic in parser.push(&chunk) {
                     match topic.as_str() {
-                        "downloads" | "progress" => cx.jobs_changed.notify_one(),
+                        "downloads" | "progress" | "hunts" => cx.jobs_changed.notify_one(),
                         "session" | "people" => {
                             tokio::spawn(fetch_me(cx.clone()));
                         }

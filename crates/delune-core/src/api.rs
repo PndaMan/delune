@@ -368,6 +368,11 @@ pub struct ReviewReport {
     pub library_dir: Option<String>,
     /// Why importing isn't possible right now, if it isn't.
     pub blocked_reason: Option<String>,
+    /// What's wrong with it as an album, against the release's tracklist: missing
+    /// tracks, tracks of the wrong length, mixed quality, files that won't play.
+    /// Importing waits until someone accepts them.
+    #[serde(default)]
+    pub faults: Vec<String>,
 }
 
 /// `POST /api/v1/downloads/{id}/import`
@@ -442,6 +447,12 @@ pub struct DownloadJob {
     /// Why the job failed, when the files can't say (a fetch command that got nothing).
     #[serde(default)]
     pub error: Option<String>,
+    /// The album hunt that started it, if one did.
+    #[serde(default)]
+    pub hunt_id: Option<String>,
+    /// Someone looked at its album faults and wants it anyway.
+    #[serde(default)]
+    pub faults_accepted: bool,
 }
 
 impl DownloadJob {
@@ -583,6 +594,8 @@ pub enum NotificationKind {
     Imported,
     /// A followed artist released something.
     NewRelease,
+    /// Album hunts found no complete copy and need someone to choose one.
+    PickACopy,
 }
 
 /// Something that happened that someone should know about.
@@ -1529,12 +1542,239 @@ pub struct AutomationSettings {
     pub upgrade_to: MinQuality,
     /// Download what automation finds (for review), or just list it.
     pub auto_download: bool,
+    /// What album hunts aim for when several complete copies are on offer.
+    #[serde(default)]
+    pub preferred_quality: PreferredQuality,
 }
 
 impl Default for AutomationSettings {
     fn default() -> Self {
-        Self { quality_upgrades: false, upgrade_to: MinQuality::Lossless, auto_download: true }
+        Self {
+            quality_upgrades: false,
+            upgrade_to: MinQuality::Lossless,
+            auto_download: true,
+            preferred_quality: PreferredQuality::Highest,
+        }
     }
+}
+
+/// Which complete copy album hunts take first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum PreferredQuality {
+    /// Hi-res over CD over lossy.
+    #[default]
+    Highest,
+    /// CD quality over hi-res (smaller files, the same to most ears), then hi-res,
+    /// then lossy.
+    Cd,
+}
+
+impl PreferredQuality {
+    /// How much this preference wants a tier: higher is better.
+    #[must_use]
+    pub const fn score(self, tier: QualityTier) -> u8 {
+        match (self, tier) {
+            (_, QualityTier::Unknown) => 0,
+            (_, QualityTier::Lossy) => 1,
+            (Self::Highest, QualityTier::Lossless) | (Self::Cd, QualityTier::HiRes) => 2,
+            (Self::Highest, QualityTier::HiRes) | (Self::Cd, QualityTier::Lossless) => 3,
+        }
+    }
+}
+
+/// One track of the album a hunt is after.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntTrack {
+    pub disc: u32,
+    pub position: u32,
+    pub title: String,
+    pub duration_secs: Option<u32>,
+}
+
+/// Where an album hunt has got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum HuntStatus {
+    /// Looking up the tracklist and searching Soulseek.
+    Searching,
+    /// A complete copy is downloading.
+    Downloading,
+    /// Downloaded; checking it's the whole album.
+    Checking,
+    /// A clean copy is waiting in Review.
+    Review,
+    /// Nobody has a complete copy at one quality. Someone can pick the closest, and
+    /// delune keeps looking meanwhile.
+    NeedsPick,
+    /// Every source tried failed; looking again on the wishlist's schedule.
+    Watching,
+    /// In the library.
+    Done,
+    Cancelled,
+}
+
+/// How one source in a hunt went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum AttemptOutcome {
+    Running,
+    /// A file couldn't be downloaded, or the person went away.
+    Failed,
+    /// Nothing arrived for half an hour.
+    Stalled,
+    /// It arrived, but wasn't the whole album at one quality.
+    Faulty,
+    /// It arrived whole and went to Review.
+    Ready,
+}
+
+/// One source a hunt tried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntAttempt {
+    pub username: String,
+    pub folder: String,
+    pub quality_label: Option<String>,
+    pub job_id: String,
+    pub outcome: AttemptOutcome,
+    /// What went wrong, in plain words.
+    pub reason: Option<String>,
+    /// Someone chose this copy themselves.
+    #[serde(default)]
+    pub picked: bool,
+    /// Unix seconds.
+    pub started_at: u64,
+}
+
+/// A copy someone can pick when there's no complete one, and what's wrong with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntOption {
+    pub candidate: Candidate,
+    /// Tracks of the album it has.
+    pub matched: u32,
+    pub expected: u32,
+    pub problems: Vec<String>,
+}
+
+/// An album delune is getting the best copy of: `GET /api/v1/hunts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Hunt {
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    /// The release's tracklist every copy is checked against.
+    pub tracks: Vec<HuntTrack>,
+    pub requested_by: String,
+    /// Unix seconds.
+    pub created_at: u64,
+    pub status: HuntStatus,
+    /// The least a copy may be.
+    pub min_quality: MinQuality,
+    /// Every source tried, oldest first.
+    pub attempts: Vec<HuntAttempt>,
+    /// The closest copies, when there's no complete one.
+    pub options: Vec<HuntOption>,
+    /// The download in progress or in Review.
+    pub download_id: Option<String>,
+    /// The playlist it came from, if any.
+    pub playlist: Option<String>,
+    /// Something worth knowing about how it's going.
+    pub message: Option<String>,
+    /// Unix seconds.
+    pub last_searched: Option<u64>,
+}
+
+/// `POST /api/v1/hunts`: get the best complete copy of an album.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntRequest {
+    pub artist: String,
+    pub album: String,
+    #[serde(default)]
+    pub year: Option<u16>,
+    #[serde(default)]
+    pub cover: Option<String>,
+    /// The album on Deezer, when the client knows it; its tracklist is used.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
+    /// The tracklist, when the client already has it. Otherwise it's looked up.
+    #[serde(default)]
+    pub tracks: Vec<HuntTrack>,
+    #[serde(default = "any_quality")]
+    pub min_quality: MinQuality,
+    #[serde(default)]
+    pub playlist: Option<String>,
+}
+
+const fn any_quality() -> MinQuality {
+    MinQuality::Any
+}
+
+/// `POST /api/v1/hunts/{id}/pick`: take one of the options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntPick {
+    /// The option's [`Candidate::id`].
+    pub candidate_id: String,
+}
+
+/// `POST /api/v1/hunts/batch`: how many hunts started, and how many were already going.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HuntBatch {
+    pub started: u32,
+    pub already: u32,
+}
+
+/// `GET /api/v1/playlists/albums?url=…`: a playlist as the albums its songs are on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PlaylistAlbums {
+    pub provider: Provider,
+    pub title: String,
+    /// Each album once, in the order its first song appears.
+    pub albums: Vec<PlaylistAlbum>,
+    /// Songs whose album couldn't be found.
+    pub unmatched: Vec<ResolvedTrack>,
+    /// Songs in the playlist.
+    pub songs: u32,
+}
+
+/// An album some of a playlist's songs are on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PlaylistAlbum {
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    pub deezer_id: Option<u64>,
+    pub track_count: Option<u32>,
+    /// The playlist's songs on it.
+    pub songs: Vec<String>,
+    /// The library has it already.
+    pub in_library: bool,
 }
 
 /// An artist someone follows. `GET /api/v1/follows`.
@@ -2122,6 +2362,8 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
+            hunt_id: None,
+            faults_accepted: false,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

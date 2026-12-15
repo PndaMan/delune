@@ -148,7 +148,7 @@ function hint(c: Classification | undefined): string | null {
   switch (c?.kind) {
     case "link":
       return c.entity === "playlist"
-        ? `A ${PROVIDER_NAMES[c.provider]} playlist. Playlists can't be searched yet; paste an album or track link.`
+        ? `A ${PROVIDER_NAMES[c.provider]} playlist. Press Enter to see its albums`
         : `A ${PROVIDER_NAMES[c.provider]} ${c.entity}. Press Enter to find it on Soulseek`
     case "short-link":
       return `A ${PROVIDER_NAMES[c.provider]} link. Press Enter to find it on Soulseek`

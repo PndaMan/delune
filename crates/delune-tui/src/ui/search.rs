@@ -13,11 +13,11 @@ use ratatui::{
 };
 
 use delune_core::EntityKind;
-use delune_core::api::{AlbumInfo, ArtistInfo, Candidate, LibraryState};
+use delune_core::api::{AlbumInfo, ArtistInfo, Candidate, LibraryState, PlaylistAlbums};
 
 use super::theme::{
-    ACCENT, CD, ERR, FAINT, HIRES, MUTED, OK, TEXT, WARN, bold, duration, fg, human_bytes, human_speed, mark_span,
-    spinner,
+    ACCENT, CATALOGUE, CD, ERR, FAINT, HIRES, MUTED, OK, TEXT, WARN, bold, duration, fg, human_bytes, human_speed,
+    mark_span, spinner,
 };
 use super::{Keys, empty, heading, picture, picture_area, selected_style};
 use crate::app::{App, CatalogItem, Focus, Loadable, Page, SearchState, library_key};
@@ -69,10 +69,17 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
 
     match app.focus {
         Focus::Input => vec![("enter", "search"), ("tab ↓", "results"), ("esc", "clear")],
-        Focus::Catalog => vec![("enter", "open"), ("tab", "releases"), ("esc", "search box")],
+        Focus::Catalog => vec![("enter", "open"), ("b", "get best copy"), ("tab", "releases"), ("esc", "search box")],
         _ => {
             let download = if app.can_download() { "download" } else { "ask for it" };
-            vec![("enter", "open"), ("d", download), ("i", "album info"), ("a", "artist"), ("/", "search")]
+            vec![
+                ("enter", "open"),
+                ("d", download),
+                ("b", "get best copy"),
+                ("i", "album info"),
+                ("a", "artist"),
+                ("/", "search"),
+            ]
         }
     }
 }
@@ -183,7 +190,7 @@ fn draw_idle(frame: &mut Frame<'_>, area: Rect, app: &App) {
 fn draw_catalog(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let focused = app.focus == Focus::Catalog;
     let [title, list] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
-    frame.render_widget(heading("Artists & albums", "", area.width), title);
+    frame.render_widget(heading("Artists & albums", "on Deezer", area.width), title);
     let rows = app.catalog.iter().map(|item| match item {
         CatalogItem::Artist(a) => {
             let listeners = a.listeners.map(compact_count).map(|n| format!("  {n} fans")).unwrap_or_default();
@@ -195,11 +202,11 @@ fn draw_catalog(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
         CatalogItem::Album(a) => {
             let mark = matching::album_mark(&a.title, false, &app.jobs);
-            let year = a.year.map(|y| format!(" {y}")).unwrap_or_default();
             let mut spans = vec![
-                Span::styled("◼ ", fg(MUTED)),
+                Span::styled("◆ ", fg(CATALOGUE)),
                 Span::styled(a.title.clone(), fg(TEXT)),
-                Span::styled(format!("  {}{year}", a.artist), fg(MUTED)),
+                Span::styled(format!("  {}", a.artist), fg(MUTED)),
+                Span::styled(a.year.map(|y| format!("  {y}")).unwrap_or_default(), fg(FAINT)),
             ];
             if mark.is_some() {
                 spans.push(Span::raw("  "));
@@ -252,10 +259,14 @@ fn draw_results(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
         let owned = mark.is_some_and(matching::Mark::is_yours);
         let title_style = if owned { fg(MUTED) } else { fg(TEXT) };
-        let release = Line::from(vec![
+        let mut release = Line::from(vec![
             Span::styled(c.title.clone(), title_style),
             Span::styled(c.parent.as_deref().map(|p| format!("  {p}")).unwrap_or_default(), fg(FAINT)),
         ]);
+        if !wide {
+            // Narrow terminals have no From column; who shares it still shows.
+            release.push_span(Span::styled(format!("  @{}", c.username), fg(FAINT)));
+        }
         let wait = if c.free_slot {
             Span::styled("now", fg(OK))
         } else {
@@ -366,7 +377,7 @@ fn draw_page(frame: &mut Frame<'_>, area: Rect, app: &App, page: &Page) -> Keys 
         .iter()
         .map(|p| match p {
             Page::Artist { name, .. } => name.clone(),
-            Page::Album { title, .. } => title.clone(),
+            Page::Album { title, .. } | Page::Playlist { title, .. } => title.clone(),
             Page::Release { candidate, .. } => format!("{} (from {})", candidate.title, candidate.username),
         })
         .collect();
@@ -386,7 +397,17 @@ fn draw_page(frame: &mut Frame<'_>, area: Rect, app: &App, page: &Page) -> Keys 
                 Loadable::Loading => empty(frame, body, &format!("{} Looking up {name}…", spinner()), &[]),
                 Loadable::Failed(e) => empty(frame, body, &format!("Couldn't look up {name}"), &[e]),
             }
-            vec![("enter", "open album"), ("s", "search for it"), ("esc", "back")]
+            vec![("enter", "open album"), ("b", "get best copy"), ("s", "search for it"), ("esc", "back")]
+        }
+        Page::Playlist { title, info, selected, skipped, .. } => {
+            match info {
+                Loadable::Ready(info) => draw_playlist(frame, body, app, info, *selected, skipped),
+                Loadable::Loading => {
+                    empty(frame, body, &format!("{} Finding the album for each song in {title}…", spinner()), &[]);
+                }
+                Loadable::Failed(e) => empty(frame, body, &format!("Couldn't read {title}"), &[e]),
+            }
+            vec![("space", "tick"), ("b", "get the ticked albums"), ("enter", "open album"), ("esc", "back")]
         }
         Page::Release { candidate, selected, excluded } => {
             draw_release(frame, body, app, candidate, *selected, excluded.as_ref());
@@ -395,6 +416,7 @@ fn draw_page(frame: &mut Frame<'_>, area: Rect, app: &App, page: &Page) -> Keys 
                 ("space", "tick"),
                 ("t", "all or none"),
                 ("d", download),
+                ("b", "get best copy"),
                 ("i", "album info"),
                 ("a", "artist"),
                 ("esc", "back"),
@@ -413,12 +435,73 @@ fn draw_page(frame: &mut Frame<'_>, area: Rect, app: &App, page: &Page) -> Keys 
             }
             if source.is_some() {
                 let download = if app.can_download() { "download this copy" } else { "ask for it" };
-                vec![("d", download), ("s", "search for others"), ("a", "artist"), ("esc", "back")]
+                vec![("d", download), ("b", "get best copy"), ("s", "search for others"), ("esc", "back")]
             } else {
-                vec![("s", "search Soulseek for it"), ("a", "artist"), ("esc", "back")]
+                vec![("b", "get best copy"), ("s", "search Soulseek for it"), ("a", "artist"), ("esc", "back")]
             }
         }
     }
+}
+
+fn draw_playlist(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    info: &PlaylistAlbums,
+    selected: usize,
+    skipped: &std::collections::HashSet<usize>,
+) {
+    let owned = info.albums.iter().filter(|a| a.in_library).count();
+    let wanted = info.albums.iter().enumerate().filter(|(i, a)| !a.in_library && !skipped.contains(i)).count();
+    let mut detail = vec![format!("{} albums from {} songs", info.albums.len(), info.songs)];
+    if owned > 0 {
+        detail.push(format!("{owned} in your library"));
+    }
+    if !info.unmatched.is_empty() {
+        detail.push(format!("{} without an album", info.unmatched.len()));
+    }
+    let detail = detail.join(", ");
+    let [head, list] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(vec![
+                Span::styled(info.title.clone(), bold(TEXT)),
+                Span::styled(format!("  {wanted} ticked"), fg(ACCENT)),
+            ]),
+            Line::from(Span::styled(detail, fg(MUTED))),
+        ]),
+        head,
+    );
+    let rows = info.albums.iter().enumerate().map(|(i, a)| {
+        let tick = if a.in_library {
+            Span::styled("✓", fg(OK))
+        } else if skipped.contains(&i) {
+            Span::styled("○", fg(FAINT))
+        } else {
+            Span::styled("●", fg(ACCENT))
+        };
+        let style = if a.in_library { fg(MUTED) } else { fg(TEXT) };
+        let mut title = vec![Span::styled(a.album.clone(), style), Span::styled(format!("  {}", a.artist), fg(MUTED))];
+        if let Some(year) = a.year {
+            title.push(Span::styled(format!("  {year}"), fg(FAINT)));
+        }
+        let mark = matching::album_mark(&a.album, a.in_library, &app.jobs);
+        if mark.is_some() && !a.in_library {
+            title.push(Span::raw("  "));
+            title.push(mark_span(mark));
+        }
+        Row::new(vec![
+            Cell::from(tick),
+            Cell::from(vec![Line::from(title), Line::from(Span::styled(a.songs.join(", "), fg(FAINT)))]),
+        ])
+        .height(2)
+    });
+    let table = Table::new(rows, [Constraint::Length(2), Constraint::Fill(1)])
+        .column_spacing(1)
+        .row_highlight_style(selected_style(app.focus == Focus::Page))
+        .highlight_symbol("▌");
+    let mut state = TableState::default().with_selected(Some(selected));
+    frame.render_stateful_widget(table, list, &mut state);
 }
 
 fn draw_artist(frame: &mut Frame<'_>, area: Rect, app: &App, info: &ArtistInfo, selected: usize) {

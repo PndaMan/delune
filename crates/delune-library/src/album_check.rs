@@ -1,0 +1,540 @@
+//! Whether a set of files is a whole album, with nothing missing, wrong or mixed.
+//!
+//! Album hunts use [`assess`] to choose between Soulseek folders before downloading
+//! anything, from file names and the durations peers report. Review uses
+//! [`album_faults`] on the downloaded files, from their tags. Both compare against
+//! the release's tracklist (from Deezer), so "complete" means "has every track of
+//! this release", not "has about as many files as the other results".
+//!
+//! Everything here is pure, so the rules are tested without a network or a disk.
+
+use std::path::Path;
+
+use delune_core::Quality;
+
+use crate::merge::{file_title, same_song, title_key};
+
+/// One track of the release being looked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedTrack {
+    /// From 1. Releases on one disc use 1 throughout.
+    pub disc: u32,
+    /// Position on its disc, from 1.
+    pub position: u32,
+    pub title: String,
+    pub duration_secs: Option<u32>,
+}
+
+/// One audio file on offer: in a peer's folder, or downloaded and tagged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferedTrack {
+    /// The song title: from tags when there are any, otherwise from the file name.
+    pub title: String,
+    /// The track number, when the tags or file name give one.
+    pub number: Option<u32>,
+    pub disc: Option<u32>,
+    pub duration_secs: Option<u32>,
+    pub quality: Option<Quality>,
+}
+
+impl OfferedTrack {
+    /// What a shared file's name and reported details say about it. "103 - Time.flac"
+    /// on a two-disc release is disc 1, track 3.
+    #[must_use]
+    pub fn from_file_name(name: &str, duration_secs: Option<u32>, quality: Option<Quality>) -> Self {
+        let (number, _) = crate::import::parse_file_name(Path::new(name));
+        Self { title: file_title(name), number, disc: None, duration_secs, quality }
+    }
+}
+
+/// How well some files cover a release.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Assessment {
+    /// Tracks of the release found among the files.
+    pub matched: usize,
+    /// Tracks of the release.
+    pub expected: usize,
+    /// Titles of the release's tracks that no file is.
+    pub missing: Vec<String>,
+    /// Audio files that aren't any track of the release (bonus tracks, another edition).
+    pub extras: usize,
+    /// Titles of matched tracks whose length is clearly not the release's: another
+    /// version, or a cut-off file.
+    pub wrong_length: Vec<String>,
+    /// Every audio file is the same quality ([`same_quality`]).
+    pub uniform: bool,
+}
+
+impl Assessment {
+    /// Every track, the right lengths, one quality. Extras are allowed.
+    #[must_use]
+    pub fn complete(&self) -> bool {
+        self.expected > 0 && self.missing.is_empty() && self.wrong_length.is_empty() && self.uniform
+    }
+
+    /// Complete, with nothing else besides.
+    #[must_use]
+    pub fn exact(&self) -> bool {
+        self.complete() && self.extras == 0
+    }
+
+    /// How close an incomplete copy comes, for ordering options someone picks from:
+    /// more tracks, then fewer wrong lengths, then uniform quality, then fewer extras.
+    #[must_use]
+    pub fn closeness(&self) -> (usize, std::cmp::Reverse<usize>, bool, std::cmp::Reverse<usize>) {
+        let good = self.matched.saturating_sub(self.wrong_length.len());
+        (good, std::cmp::Reverse(self.wrong_length.len()), self.uniform, std::cmp::Reverse(self.extras))
+    }
+
+    /// What's wrong, in plain words, one line per kind of problem. Empty when complete.
+    #[must_use]
+    pub fn describe(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.missing.is_empty() {
+            out.push(format!("Missing {}: {}", count(self.missing.len(), "track"), list(&self.missing)));
+        }
+        if !self.wrong_length.is_empty() {
+            out.push(format!(
+                "{} the wrong length for this release: {}",
+                if self.wrong_length.len() == 1 {
+                    "1 track is".to_owned()
+                } else {
+                    format!("{} tracks are", self.wrong_length.len())
+                },
+                list(&self.wrong_length)
+            ));
+        }
+        if !self.uniform {
+            out.push("The tracks aren't all the same quality".to_owned());
+        }
+        out
+    }
+}
+
+fn count(n: usize, what: &str) -> String {
+    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+/// Up to four titles, then how many more.
+fn list(titles: &[String]) -> String {
+    let shown: Vec<&str> = titles.iter().take(4).map(String::as_str).collect();
+    let more = titles.len().saturating_sub(shown.len());
+    if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
+}
+
+/// A length counts as different when it's off by more than this many seconds, or 3%
+/// of the track, whichever is more. Rips and stores disagree by a second or two.
+fn tolerance(expected: u32) -> u32 {
+    (expected * 3 / 100).max(4)
+}
+
+fn lengths_differ(expected: Option<u32>, offered: Option<u32>) -> bool {
+    match (expected, offered) {
+        (Some(e), Some(o)) if e > 0 && o > 0 => e.abs_diff(o) > tolerance(e),
+        _ => false,
+    }
+}
+
+/// Match files to the release's tracks and say what's missing, extra or off.
+#[must_use]
+pub fn assess(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Assessment {
+    let discs = expected.iter().map(|t| t.disc).max().unwrap_or(1);
+    let keys: Vec<String> = offered.iter().map(|o| title_key(&o.title)).collect();
+    let mut used = vec![false; offered.len()];
+    let mut pairs: Vec<Option<usize>> = vec![None; expected.len()];
+
+    // Exact titles first, so a loose match can't take a file another track names exactly.
+    for (i, track) in expected.iter().enumerate() {
+        let wanted = title_key(&track.title);
+        pairs[i] = best_unused(&used, offered, |j| keys[j] == wanted && !wanted.is_empty(), track);
+        if let Some(j) = pairs[i] {
+            used[j] = true;
+        }
+    }
+    for (i, track) in expected.iter().enumerate() {
+        if pairs[i].is_some() {
+            continue;
+        }
+        let wanted = title_key(&track.title);
+        pairs[i] = best_unused(&used, offered, |j| same_song(&keys[j], &wanted), track);
+        if let Some(j) = pairs[i] {
+            used[j] = true;
+        }
+    }
+    // Then by position, for folders whose names say little ("Track 03.flac"), as long
+    // as the length agrees.
+    for (i, track) in expected.iter().enumerate() {
+        if pairs[i].is_some() {
+            continue;
+        }
+        let at = |j: usize| {
+            let o = &offered[j];
+            let (disc, number) = place(o, discs);
+            number == Some(track.position)
+                && disc.is_none_or(|d| d == track.disc)
+                && track.duration_secs.is_some()
+                && o.duration_secs.is_some()
+                && !lengths_differ(track.duration_secs, o.duration_secs)
+        };
+        pairs[i] = best_unused(&used, offered, at, track);
+        if let Some(j) = pairs[i] {
+            used[j] = true;
+        }
+    }
+
+    let mut out = Assessment {
+        expected: expected.len(),
+        uniform: same_quality(offered.iter().filter_map(|o| o.quality)),
+        ..Assessment::default()
+    };
+    for (track, pair) in expected.iter().zip(&pairs) {
+        match pair {
+            Some(j) => {
+                out.matched += 1;
+                if lengths_differ(track.duration_secs, offered[*j].duration_secs) {
+                    out.wrong_length.push(track.title.clone());
+                }
+            }
+            None => out.missing.push(track.title.clone()),
+        }
+    }
+    out.extras = used.iter().filter(|u| !**u).count();
+    out
+}
+
+/// The unused file that satisfies `fits`, preferring one at the track's own place,
+/// then one whose length agrees.
+fn best_unused(
+    used: &[bool],
+    offered: &[OfferedTrack],
+    fits: impl Fn(usize) -> bool,
+    track: &ExpectedTrack,
+) -> Option<usize> {
+    (0..offered.len()).filter(|&j| !used[j] && fits(j)).max_by_key(|&j| {
+        let o = &offered[j];
+        let at_place = o.number.is_some_and(|n| n == track.position || n % 100 == track.position);
+        let length_ok = !lengths_differ(track.duration_secs, o.duration_secs);
+        (length_ok, at_place, std::cmp::Reverse(j))
+    })
+}
+
+/// Disc and track number of a file. Numbers past 100 on a release with several discs
+/// carry the disc in front ("203" is disc 2, track 3).
+fn place(offered: &OfferedTrack, discs: u32) -> (Option<u32>, Option<u32>) {
+    match (offered.disc, offered.number) {
+        (Some(disc), number) => (Some(disc), number),
+        (None, Some(n)) if discs > 1 && n > 100 => (Some(n / 100), Some(n % 100)),
+        (None, number) => (None, number),
+    }
+}
+
+/// Whether these are all the same quality. Lossless files must share codec, bit
+/// depth and sample rate; lossy ones codec and bitrate band (all 320, all V0 and so
+/// on), since variable-bitrate files never report exactly the same rate.
+pub fn same_quality(qualities: impl IntoIterator<Item = Quality>) -> bool {
+    let mut qualities = qualities.into_iter();
+    let Some(first) = qualities.next() else { return true };
+    qualities.all(|q| {
+        q.codec == first.codec
+            && if q.codec.is_lossless() {
+                q.bit_depth == first.bit_depth && q.sample_rate == first.sample_rate
+            } else {
+                band(q) == band(first)
+            }
+    })
+}
+
+/// A lossy file's bitrate band: 320, V0/256, V2/192, then 64 kbps steps.
+fn band(q: Quality) -> u32 {
+    match q.bitrate_kbps.unwrap_or(0) {
+        300.. => 320,
+        220..300 => 256,
+        170..220 => 192,
+        n => n / 64 * 64,
+    }
+}
+
+/// The qualities present, worst first, as people read them ("FLAC 16/44.1 and FLAC 24/96").
+#[must_use]
+pub fn quality_mix(qualities: impl IntoIterator<Item = Quality>) -> String {
+    let mut seen: Vec<Quality> = Vec::new();
+    for q in qualities {
+        if !seen.iter().any(|s| same_quality([*s, q])) {
+            seen.push(q);
+        }
+    }
+    seen.sort_by_key(Quality::rank);
+    let labels: Vec<String> = seen.iter().map(ToString::to_string).collect();
+    labels.join(" and ")
+}
+
+/// Problems with a downloaded album, as review lists them, given the release's
+/// tracklist and what each downloaded file turned out to be. `damaged` counts files
+/// that won't play or skip.
+///
+/// A download of a few chosen songs isn't an album: when fewer than half the
+/// release's tracks are there, missing tracks aren't a fault.
+#[must_use]
+pub fn album_faults(expected: &[ExpectedTrack], tracks: &[OfferedTrack], damaged: usize) -> Vec<String> {
+    let mut faults = Vec::new();
+    if !expected.is_empty() {
+        let mut found = assess(expected, tracks);
+        if found.matched * 2 < found.expected {
+            found.missing.clear();
+        }
+        faults.extend(found.describe().into_iter().filter(|f| !f.starts_with("The tracks aren't")));
+    }
+    if !same_quality(tracks.iter().filter_map(|t| t.quality)) {
+        faults.push(format!(
+            "The tracks aren't all the same quality ({})",
+            quality_mix(tracks.iter().filter_map(|t| t.quality))
+        ));
+    }
+    if damaged > 0 {
+        faults.push(format!("{} won't play properly", count(damaged, "file")));
+    }
+    faults
+}
+
+/// The tracklist most copies agree on, for albums no catalogue knows: the set of
+/// song titles shared by the most folders (at least two), numbered as the first of
+/// them numbers it. Empty when no two folders agree.
+#[must_use]
+pub fn consensus(folders: &[Vec<OfferedTrack>]) -> Vec<ExpectedTrack> {
+    let sets: Vec<Vec<String>> = folders
+        .iter()
+        .map(|tracks| {
+            let mut keys: Vec<String> = tracks.iter().map(|t| title_key(&t.title)).filter(|k| !k.is_empty()).collect();
+            keys.sort();
+            keys.dedup();
+            keys
+        })
+        .collect();
+    let best = (0..folders.len())
+        .filter(|&i| !sets[i].is_empty() && sets[i].len() == folders[i].len())
+        .map(|i| (sets.iter().filter(|s| **s == sets[i]).count(), sets[i].len(), std::cmp::Reverse(i)))
+        .max();
+    let Some((agree, _, std::cmp::Reverse(i))) = best else { return Vec::new() };
+    if agree < 2 {
+        return Vec::new();
+    }
+    let mut tracks: Vec<ExpectedTrack> = folders[i]
+        .iter()
+        .enumerate()
+        .map(|(n, t)| {
+            let (disc, number) = place(t, 2);
+            ExpectedTrack {
+                disc: disc.unwrap_or(1),
+                position: number.unwrap_or_else(|| u32::try_from(n + 1).unwrap_or(1)),
+                title: t.title.clone(),
+                duration_secs: t.duration_secs,
+            }
+        })
+        .collect();
+    tracks.sort_by_key(|t| (t.disc, t.position));
+    tracks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use delune_core::Codec;
+
+    fn release(titles: &[(&str, u32)]) -> Vec<ExpectedTrack> {
+        titles
+            .iter()
+            .enumerate()
+            .map(|(i, (title, secs))| ExpectedTrack {
+                disc: 1,
+                position: u32::try_from(i + 1).unwrap(),
+                title: (*title).to_owned(),
+                duration_secs: Some(*secs),
+            })
+            .collect()
+    }
+
+    fn file(name: &str, secs: Option<u32>, quality: Quality) -> OfferedTrack {
+        OfferedTrack::from_file_name(name, secs, Some(quality))
+    }
+
+    const CD: Quality = Quality::lossless(Codec::Flac, 16, 44_100);
+    const HIRES: Quality = Quality::lossless(Codec::Flac, 24, 96_000);
+
+    fn dark_side() -> Vec<ExpectedTrack> {
+        release(&[("Speak to Me", 67), ("Breathe (In the Air)", 169), ("On the Run", 225), ("Time", 413)])
+    }
+
+    #[test]
+    fn a_whole_album_at_one_quality_is_complete_and_exact() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), CD),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("03 - On the Run.flac", Some(226), CD),
+            file("04 - Time.flac", Some(412), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert!(found.complete(), "{found:?}");
+        assert!(found.exact());
+        assert!(found.describe().is_empty());
+    }
+
+    #[test]
+    fn a_missing_track_is_named() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), CD),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("04 - Time.flac", Some(412), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert!(!found.complete());
+        assert_eq!(found.missing, vec!["On the Run".to_owned()]);
+        assert_eq!(found.describe(), vec!["Missing 1 track: On the Run".to_owned()]);
+    }
+
+    #[test]
+    fn mixed_quality_is_never_complete() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), HIRES),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("03 - On the Run.flac", Some(226), CD),
+            file("04 - Time.flac", Some(412), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert_eq!(found.matched, 4);
+        assert!(!found.uniform);
+        assert!(!found.complete());
+    }
+
+    #[test]
+    fn bonus_tracks_are_complete_but_not_exact() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), CD),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("03 - On the Run.flac", Some(226), CD),
+            file("04 - Time.flac", Some(412), CD),
+            file("05 - Time (Live at Wembley).flac", Some(500), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert!(found.complete());
+        assert!(!found.exact());
+        assert_eq!(found.extras, 1);
+    }
+
+    #[test]
+    fn a_live_take_does_not_stand_in_for_the_studio_track() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), CD),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("03 - On the Run.flac", Some(226), CD),
+            file("04 - Time (Live).flac", Some(500), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert_eq!(found.missing, vec!["Time".to_owned()]);
+    }
+
+    #[test]
+    fn a_cut_off_file_is_the_wrong_length() {
+        let files = [
+            file("01 - Speak to Me.flac", Some(68), CD),
+            file("02 - Breathe.flac", Some(169), CD),
+            file("03 - On the Run.flac", Some(226), CD),
+            file("04 - Time.flac", Some(200), CD),
+        ];
+        let found = assess(&dark_side(), &files);
+        assert_eq!(found.wrong_length, vec!["Time".to_owned()]);
+        assert!(!found.complete());
+    }
+
+    #[test]
+    fn track_numbers_match_when_names_say_nothing() {
+        let files = [
+            file("Track01.flac", Some(67), CD),
+            file("Track02.flac", Some(170), CD),
+            file("Track03.flac", Some(225), CD),
+            file("Track04.flac", Some(413), CD),
+        ];
+        // "Track01" parses as a title, not a number, so these need real numbers.
+        assert!(!assess(&dark_side(), &files).complete());
+        let files = [
+            file("01.flac", Some(67), CD),
+            file("02.flac", Some(170), CD),
+            file("03.flac", Some(225), CD),
+            file("04.flac", Some(413), CD),
+        ];
+        assert!(assess(&dark_side(), &files).complete());
+    }
+
+    #[test]
+    fn two_discs_number_from_one_each() {
+        let mut expected = release(&[("Intro", 60), ("Song", 200)]);
+        expected.extend(release(&[("Intro", 61), ("Other", 180)]).into_iter().map(|t| ExpectedTrack { disc: 2, ..t }));
+        let files = [
+            file("101 - Intro.flac", Some(60), CD),
+            file("102 - Song.flac", Some(200), CD),
+            file("201 - Intro.flac", Some(61), CD),
+            file("202 - Other.flac", Some(180), CD),
+        ];
+        let found = assess(&expected, &files);
+        assert!(found.exact(), "{found:?}");
+    }
+
+    #[test]
+    fn lossy_files_in_one_band_are_the_same_quality() {
+        let v0 = |kbps| Quality { vbr: true, ..Quality::lossy(Codec::Mp3, kbps) };
+        assert!(same_quality([v0(245), v0(262), v0(231)]));
+        assert!(!same_quality([v0(245), Quality::lossy(Codec::Mp3, 320)]));
+        assert!(!same_quality([Quality::lossy(Codec::Mp3, 320), Quality::lossy(Codec::Aac, 320)]));
+        assert!(same_quality([CD, CD]));
+        assert!(!same_quality([CD, HIRES]));
+    }
+
+    #[test]
+    fn review_names_each_kind_of_fault() {
+        let tagged = |title: &str, n: u32, secs: u32, q: Quality| OfferedTrack {
+            title: title.into(),
+            number: Some(n),
+            disc: Some(1),
+            duration_secs: Some(secs),
+            quality: Some(q),
+        };
+        let tracks = [
+            tagged("Speak to Me", 1, 67, CD),
+            tagged("Breathe (In the Air)", 2, 169, HIRES),
+            tagged("Time", 4, 413, CD),
+        ];
+        let faults = album_faults(&dark_side(), &tracks, 1);
+        assert_eq!(
+            faults,
+            vec![
+                "Missing 1 track: On the Run".to_owned(),
+                "The tracks aren't all the same quality (FLAC 16/44.1 and FLAC 24/96)".to_owned(),
+                "1 file won't play properly".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_few_chosen_songs_are_not_missing_the_rest() {
+        let tracks = [OfferedTrack {
+            title: "Time".into(),
+            number: Some(4),
+            disc: None,
+            duration_secs: Some(413),
+            quality: Some(CD),
+        }];
+        assert!(album_faults(&dark_side(), &tracks, 0).is_empty());
+    }
+
+    #[test]
+    fn the_tracklist_most_folders_share_wins() {
+        let folder = |names: &[&str]| names.iter().map(|n| file(n, Some(100), CD)).collect::<Vec<_>>();
+        let agreed = consensus(&[
+            folder(&["01 - A.flac", "02 - B.flac"]),
+            folder(&["01 - A.flac", "02 - B.flac", "03 - Bonus.flac"]),
+            folder(&["1. A.flac", "2. B.flac"]),
+        ]);
+        let titles: Vec<_> = agreed.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["A", "B"]);
+        assert!(consensus(&[folder(&["01 - A.flac"]), folder(&["01 - C.flac"])]).is_empty());
+    }
+}

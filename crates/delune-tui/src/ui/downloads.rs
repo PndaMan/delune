@@ -8,13 +8,13 @@ use ratatui::{
     widgets::{Block, Borders, Cell, Padding, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState},
 };
 
-use delune_core::api::{DownloadJob, FileStatus, JobStatus, ReviewState};
+use delune_core::api::{AttemptOutcome, DownloadJob, FileStatus, Hunt, HuntStatus, JobStatus, ReviewState};
 
 use super::theme::{
     ACCENT, ERR, FAINT, MUTED, OK, SELECTED_BG, TEXT, WARN, ago, bar, bold, eta, fg, human_bytes, human_speed,
 };
 use super::{Keys, empty};
-use crate::app::{App, Group};
+use crate::app::{App, DownloadRow, Group};
 use crate::matching::{self, is_audio};
 
 /// Where a download is, in a few words.
@@ -69,10 +69,63 @@ const fn icon(job: &DownloadJob) -> (&'static str, Color) {
     }
 }
 
+/// Where a hunt has got to, in a few words.
+fn describe_hunt(hunt: &Hunt) -> (String, Color) {
+    let tries = hunt.attempts.iter().filter(|a| a.outcome != AttemptOutcome::Running).count();
+    match hunt.status {
+        HuntStatus::Searching if tries > 0 => ("Looking for another copy".into(), ACCENT),
+        HuntStatus::Searching => ("Looking for the best copy".into(), ACCENT),
+        HuntStatus::Downloading if tries > 0 => (format!("Trying copy {}", tries + 1), ACCENT),
+        HuntStatus::Downloading => ("Downloading the best copy".into(), ACCENT),
+        HuntStatus::Checking => ("Checking every track".into(), OK),
+        HuntStatus::Review => ("Ready for review, enter".into(), WARN),
+        HuntStatus::NeedsPick => (format!("No perfect copy. Enter picks from {}", hunt.options.len()), WARN),
+        HuntStatus::Watching => ("Waiting for a better copy to turn up".into(), MUTED),
+        HuntStatus::Done => ("In your library".into(), OK),
+        HuntStatus::Cancelled => ("Stopped".into(), MUTED),
+    }
+}
+
+fn hunt_row(hunt: &Hunt, others: bool, wide: bool) -> Row<'_> {
+    let (status, color) = describe_hunt(hunt);
+    let symbol = match hunt.status {
+        HuntStatus::NeedsPick | HuntStatus::Review => Span::styled("◆", fg(WARN)),
+        HuntStatus::Watching => Span::styled("◇", fg(MUTED)),
+        _ => Span::styled(super::theme::spinner(), fg(ACCENT)),
+    };
+    let who = if others { format!("  for {}", hunt.requested_by) } else { String::new() };
+    let title = Line::from(vec![
+        Span::styled(hunt.album.clone(), fg(TEXT)),
+        Span::styled(format!("  {}", hunt.artist), fg(MUTED)),
+        Span::styled(who, fg(FAINT)),
+    ]);
+    let mut detail = vec![Span::styled(status, fg(color))];
+    if let Some(message) = &hunt.message {
+        detail.push(Span::styled(format!("  {message}"), fg(FAINT)));
+    }
+    let failed = hunt.attempts.iter().filter(|a| !matches!(a.outcome, AttemptOutcome::Running | AttemptOutcome::Ready));
+    let last = failed.clone().next_back().map(|a| a.reason.clone().unwrap_or_default());
+    let tried = failed.count();
+    let side = if tried > 0 {
+        vec![
+            Line::from(Span::styled(format!("{tried} didn't work"), fg(MUTED))),
+            Line::from(Span::styled(last.unwrap_or_default(), fg(FAINT))),
+        ]
+    } else {
+        vec![Line::from(""), Line::from("")]
+    };
+    let mut cells = vec![Cell::from(symbol), Cell::from(vec![title, Line::from(detail)]), Cell::from(side)];
+    if wide {
+        cells.push(Cell::from(vec![Line::from(""), Line::from(Span::styled(ago(hunt.created_at), fg(FAINT)))]));
+    }
+    Row::new(cells).height(2)
+}
+
+#[allow(clippy::too_many_lines, reason = "one screen, drawn top to bottom")]
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
     let area = area.inner(ratatui::layout::Margin::new(1, 0));
-    let jobs = app.download_list();
-    if jobs.is_empty() {
+    let shown = app.download_rows();
+    if shown.is_empty() {
         let hidden = app.jobs.iter().filter(|j| j.status == JobStatus::Imported).count();
         let hint = if hidden > 0 {
             format!("{hidden} imported album(s) hidden. Press i to show them.")
@@ -93,24 +146,33 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
     let [list, files] = Layout::vertical([Constraint::Fill(1), Constraint::Length(files_height)]).areas(rest);
 
     let wide = list.width >= 96;
+    let jobs = app.download_list();
+    let hunts = app.active_hunts();
+    let me = app.me.as_ref().map(|me| me.username.as_str());
     let others = app.manages()
-        && jobs
-            .iter()
-            .any(|j| app.me.as_ref().is_some_and(|me| j.requested_by.as_deref().is_some_and(|by| by != me.username)));
+        && (jobs.iter().any(|j| me.is_some_and(|me| j.requested_by.as_deref().is_some_and(|by| by != me)))
+            || hunts.iter().any(|h| me.is_some_and(|me| h.requested_by != me)));
     let mut rows = Vec::new();
     let mut selected_row = 0;
-    let mut last_group = None;
-    for (i, job) in jobs.iter().enumerate() {
-        let group = Group::of(job);
+    let mut last_group: Option<Option<Group>> = None;
+    for (i, row) in shown.iter().enumerate() {
+        // `None` is the best copies, above every download.
+        let group = match row {
+            DownloadRow::Hunt(_) => None,
+            DownloadRow::Job(job) => Some(Group::of(job)),
+        };
         if last_group != Some(group) {
-            let count = jobs.iter().filter(|j| Group::of(j) == group).count();
+            let (title, count) = match group {
+                None => ("Best copies", hunts.len()),
+                Some(group) => (group.title(), jobs.iter().filter(|j| Group::of(j) == group).count()),
+            };
             if last_group.is_some() {
                 rows.push(Row::new([""]).height(1));
             }
             rows.push(Row::new([
                 Cell::from(""),
                 Cell::from(Line::from(vec![
-                    Span::styled(group.title().to_uppercase(), bold(MUTED)),
+                    Span::styled(title, bold(MUTED)),
                     Span::styled(format!("  {count}"), fg(FAINT)),
                 ])),
             ]));
@@ -119,7 +181,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         if i == app.job_selected {
             selected_row = rows.len();
         }
-        rows.push(job_row(app, job, wide, others));
+        rows.push(match row {
+            DownloadRow::Hunt(hunt) => hunt_row(hunt, others, wide),
+            DownloadRow::Job(job) => job_row(app, job, wide, others),
+        });
     }
 
     let mut widths = vec![Constraint::Length(2), Constraint::Fill(1), Constraint::Length(20)];
@@ -132,8 +197,8 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         .highlight_symbol("▌");
     let mut state = TableState::default().with_selected(Some(selected_row));
     frame.render_stateful_widget(table, list, &mut state);
-    if usize::from(list.height) < jobs.len() * 2 + 4 {
-        let mut scroll = ScrollbarState::new(jobs.len()).position(app.job_selected);
+    if usize::from(list.height) < shown.len() * 2 + 4 {
+        let mut scroll = ScrollbarState::new(shown.len()).position(app.job_selected);
         frame.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight).thumb_style(fg(FAINT)).track_symbol(None),
             list,
@@ -141,7 +206,11 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         );
     }
 
-    let job = jobs.get(app.job_selected).copied();
+    let job = match shown.get(app.job_selected) {
+        Some(DownloadRow::Job(job)) => Some(*job),
+        Some(DownloadRow::Hunt(hunt)) => return hunt_keys(hunt, app.show_imported),
+        None => None,
+    };
     if files_height > 0
         && let Some(job) = job
     {
@@ -165,6 +234,19 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
     }
     keys.push(("x", "remove"));
     keys.push(("i", if app.show_imported { "hide imported" } else { "show imported" }));
+    keys
+}
+
+fn hunt_keys(hunt: &Hunt, show_imported: bool) -> Keys {
+    let mut keys: Keys = Vec::new();
+    match hunt.status {
+        HuntStatus::NeedsPick => keys.extend([("enter", "pick a copy"), ("r", "search again")]),
+        HuntStatus::Watching => keys.push(("r", "search again")),
+        HuntStatus::Review => keys.push(("enter", "review")),
+        _ => {}
+    }
+    keys.push(("x", "stop"));
+    keys.push(("i", if show_imported { "hide imported" } else { "show imported" }));
     keys
 }
 

@@ -1,0 +1,139 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { toApiError } from "@/lib/api"
+import type {
+  Hunt,
+  HuntBatch,
+  HuntRequest,
+  PlaylistAlbums,
+} from "@/lib/api.generated"
+
+export type {
+  AttemptOutcome,
+  Hunt,
+  HuntAttempt,
+  HuntBatch,
+  HuntOption,
+  HuntRequest,
+  HuntStatus,
+  HuntTrack,
+  PlaylistAlbum,
+  PlaylistAlbums,
+} from "@/lib/api.generated"
+
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    signal,
+    headers: body === undefined ? { accept: "application/json" } : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) throw await toApiError(res)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+/** A hunt request with the defaults filled in: any quality, the tracklist looked up by the server. */
+export function huntRequest(album: Partial<HuntRequest> & { artist: string; album: string }): HuntRequest {
+  return {
+    year: null,
+    cover: null,
+    deezer_id: null,
+    tracks: [],
+    min_quality: "any",
+    playlist: null,
+    ...album,
+  }
+}
+
+/** Where a hunt is, in a few words. */
+export function huntLabel(hunt: Hunt): string {
+  const tries = hunt.attempts.filter((a) => a.outcome !== "running").length
+  switch (hunt.status) {
+    case "searching":
+      return tries ? "Looking for another copy" : "Looking for the best copy"
+    case "downloading":
+      return tries ? `Trying copy ${tries + 1}` : "Downloading the best copy"
+    case "checking":
+      return "Checking every track"
+    case "review":
+      return "Ready to review"
+    case "needs-pick":
+      return "No perfect copy. Pick one"
+    case "watching":
+      return "Waiting for a better copy"
+    case "done":
+      return "In your library"
+    case "cancelled":
+      return "Stopped"
+  }
+}
+
+/** Hunts still going: everything except finished and stopped ones. */
+export const isActive = (hunt: Hunt) => hunt.status !== "done" && hunt.status !== "cancelled"
+
+export function useHunts() {
+  return useQuery({ queryKey: ["hunts"], queryFn: ({ signal }) => call<Hunt[]>("GET", "/hunts", undefined, signal) })
+}
+
+/** The active hunt for an album, if one is going. */
+export function useHuntFor(artist: string | null | undefined, album: string | null | undefined) {
+  const hunts = useHunts()
+  const a = artist?.toLowerCase()
+  const t = album?.toLowerCase()
+  return hunts.data?.find((h) => isActive(h) && h.artist.toLowerCase() === a && h.album.toLowerCase() === t)
+}
+
+export function useStartHunt() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (request: HuntRequest) => call<Hunt>("POST", "/hunts", request),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  })
+}
+
+export function useStartHunts() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (requests: HuntRequest[]) => call<HuntBatch>("POST", "/hunts/batch", requests),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  })
+}
+
+export function usePickCopy() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, candidate_id }: { id: string; candidate_id: string }) =>
+      call<Hunt>("POST", `/hunts/${encodeURIComponent(id)}/pick`, { candidate_id }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["hunts"] })
+      void client.invalidateQueries({ queryKey: ["downloads"] })
+    },
+  })
+}
+
+export function useRetryHunt() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => call<Hunt>("POST", `/hunts/${encodeURIComponent(id)}/retry`),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  })
+}
+
+export function useStopHunt() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => call<void>("DELETE", `/hunts/${encodeURIComponent(id)}`),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  })
+}
+
+/** A playlist as the albums its songs are on. Slow for long playlists: each song is looked up. */
+export function usePlaylistAlbums(url: string | null) {
+  return useQuery({
+    queryKey: ["playlist-albums", url],
+    enabled: !!url,
+    staleTime: 10 * 60_000,
+    queryFn: ({ signal }) =>
+      call<PlaylistAlbums>("GET", `/playlists/albums?url=${encodeURIComponent(url ?? "")}`, undefined, signal),
+  })
+}

@@ -293,7 +293,7 @@ pub(crate) fn display_names(folder: &str) -> (String, Option<String>) {
     (last.to_owned(), parent.map(str::to_owned))
 }
 
-fn is_disc_folder(name: &str) -> bool {
+pub(crate) fn is_disc_folder(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let rest = lower.strip_prefix("cd").or_else(|| lower.strip_prefix("disc")).or_else(|| lower.strip_prefix("disk"));
     rest.is_some_and(|r| {

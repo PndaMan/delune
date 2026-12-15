@@ -2,6 +2,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { ArrowDownToLine, Bookmark, LoaderCircle, RotateCw, Sparkles, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { BestCopyButton } from "@/components/best-copy"
 import { HomeFeed } from "@/components/home-feed"
 import { PurchasesButton, PurchasesSheet } from "@/components/bandcamp"
 import { EmptyState } from "@/components/empty-state"
@@ -29,7 +30,8 @@ import { useHiddenUsers } from "@/lib/hidden-users"
 import { useMe } from "@/lib/session"
 import { SearchContext, useAccentColour, useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
-import { useMusicSearch } from "@/lib/music"
+import { type HuntRequest, huntRequest } from "@/lib/hunts"
+import { type AlbumHit, useMusicSearch } from "@/lib/music"
 import { artistOfAlbums, namedArtist, trackHits } from "@/lib/search-kinds"
 import { moonPhase } from "@/lib/moon-phase"
 import { SORTS, type SortKey, tierOf, typicalTracks } from "@/lib/quality"
@@ -325,6 +327,10 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
     resolved ? (resolved.album ?? resolved.title) : (top?.title ?? null),
   )
   const accent = useAccentColour(heroArt.data?.thumb)
+  const bestCopy = useMemo(
+    () => albumToGet(query, resolved, albums, artist ? null : top, heroArt.data),
+    [query, resolved, albums, artist, top, heroArt.data],
+  )
 
   return (
     <div
@@ -388,6 +394,7 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
                 <StatusLine search={search} visible={visible.length} query={query} />
               </>
             )}
+            {bestCopy && <BestCopyButton album={bestCopy} variant="default" className="mt-4 w-fit" />}
           </div>
         </section>
 
@@ -407,7 +414,7 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
             <ArtistGrid artists={artists} />
           </div>
         ) : resolved?.kind === "playlist" ? (
-          <PlaylistImport link={resolved} />
+          <PlaylistImport link={resolved} url={query} />
         ) : search.status === "failed" ? (
           search.errorCode === "search-excluded" ? (
             <EmptyState
@@ -487,20 +494,18 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
             />
             {plainSearch && (kind === "all" || kind === "albums") && albums.length > 0 && (
               <div className="mt-6">
-                <AlbumStrip albums={albums} title={artist ? `${artist.name} on Deezer` : "Albums on Deezer"} />
+                <AlbumStrip albums={albums} title={artist ? `${artist.name}'s albums` : "Albums"} />
               </div>
             )}
             {plainSearch && kind === "all" && tracks.length > 0 && (
               <section className="mt-6">
-                <h2 className="mb-3 text-[13px] font-semibold tracking-wide text-muted-foreground uppercase">Songs</h2>
+                <h2 className="mb-3 text-[17px] font-semibold">Songs</h2>
                 <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
               </section>
             )}
             <div className="mt-6 pb-16">
               {plainSearch && kind === "all" && visible.length > 0 && (
-                <h2 className="mb-3 text-[13px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Albums on Soulseek
-                </h2>
+                <h2 className="mb-3 text-[17px] font-semibold">Copies on Soulseek</h2>
               )}
               {search.candidates.length === 0 ? (
                 <Waiting />
@@ -607,6 +612,39 @@ function ResolvedHeading({ link }: { link: ResolvedLink }) {
       )}
     </>
   )
+}
+
+/**
+ * The album "Get best copy" in the hero gets: the pasted album, the Deezer album the
+ * search names, or failing those the top copy's album. Nothing for an artist on their own.
+ */
+function albumToGet(
+  query: string,
+  link: ResolvedLink | null | undefined,
+  albums: AlbumHit[],
+  top: Candidate | undefined | null,
+  art: { artist: string; album: string } | null | undefined,
+): HuntRequest | null {
+  if (link) {
+    const album = link.kind === "album" ? link.title : link.kind === "track" ? link.album : null
+    if (!link.artist || !album) return null
+    return huntRequest({
+      artist: link.artist,
+      album,
+      year: link.year,
+      tracks:
+        link.kind === "album"
+          ? link.tracks.map((t, i) => ({ disc: 1, position: i + 1, title: t.title, duration_secs: t.duration_secs }))
+          : [],
+    })
+  }
+  const words = query.trim().toLowerCase()
+  const named = albums.find((a) => a.title.length > 1 && words.includes(a.title.toLowerCase()))
+  if (named) return huntRequest({ artist: named.artist, album: named.title, year: named.year, cover: named.cover })
+  if (!top) return null
+  const artist = art?.artist ?? top.parent
+  const album = art?.album ?? top.title
+  return artist && album ? huntRequest({ artist, album }) : null
 }
 
 function looksLikeLink(query: string) {

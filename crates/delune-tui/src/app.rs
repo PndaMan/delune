@@ -9,9 +9,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyModifiers};
+use delune_core::EntityKind;
 use delune_core::api::{
-    AlbumHit, AlbumInfo, ArtistHit, ArtistInfo, Candidate, DownloadJob, Health, JobStatus, LibraryMatch, Me,
-    MusicSearch, ResolvedLink, ReviewReport, ReviewState, SearchEvent, SoulseekStatus,
+    AlbumHit, AlbumInfo, ArtistHit, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntRequest, HuntStatus,
+    JobStatus, LibraryMatch, Me, MinQuality, MusicSearch, PlaylistAlbums, ResolvedLink, ReviewReport, ReviewState,
+    SearchEvent, SoulseekStatus,
 };
 use tokio::task::JoinHandle;
 
@@ -79,12 +81,24 @@ pub enum Page {
         /// everything is picked, except what the library has when it has only some.
         excluded: Option<HashSet<String>>,
     },
+    /// A pasted playlist as the albums its songs are on.
+    Playlist {
+        url: String,
+        title: String,
+        info: Loadable<Box<PlaylistAlbums>>,
+        selected: usize,
+        /// Albums left out, by position.
+        skipped: HashSet<usize>,
+    },
 }
 
 impl Page {
     fn selected_mut(&mut self) -> &mut usize {
         match self {
-            Self::Artist { selected, .. } | Self::Album { selected, .. } | Self::Release { selected, .. } => selected,
+            Self::Artist { selected, .. }
+            | Self::Album { selected, .. }
+            | Self::Release { selected, .. }
+            | Self::Playlist { selected, .. } => selected,
         }
     }
 
@@ -93,6 +107,7 @@ impl Page {
             Self::Artist { info: Loadable::Ready(info), .. } => info.albums.len(),
             Self::Album { info: Loadable::Ready(info), .. } => info.tracks.len(),
             Self::Release { candidate, .. } => candidate.files.iter().filter(|f| f.audio).count(),
+            Self::Playlist { info: Loadable::Ready(info), .. } => info.albums.len(),
             _ => 0,
         }
     }
@@ -140,6 +155,20 @@ pub enum Focus {
     Catalog,
     Results,
     Page,
+}
+
+/// Choosing one of a hunt's closest copies, when none was perfect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picking {
+    pub hunt: String,
+    pub selected: usize,
+}
+
+/// A row on the Downloads screen: an album being hunted for, or a download.
+#[derive(Debug, Clone, Copy)]
+pub enum DownloadRow<'a> {
+    Hunt(&'a Hunt),
+    Job(&'a DownloadJob),
 }
 
 /// A short message about the last action.
@@ -204,6 +233,8 @@ pub enum Message {
     Artist(String, Result<ArtistInfo, String>),
     Album(String, Result<AlbumInfo, String>),
     Jobs(Vec<DownloadJob>),
+    Hunts(Vec<Hunt>),
+    Playlist(String, Result<PlaylistAlbums, String>),
     Report(String, Result<ReviewReport, String>),
     Picture(String, Option<image::DynamicImage>),
     Notice(Result<String, String>),
@@ -248,6 +279,19 @@ pub enum Action {
         key: String,
         url: String,
     },
+    /// Get the best complete copy of an album.
+    Hunt(Box<HuntRequest>),
+    /// The best copies of many albums, such as a playlist's.
+    Hunts(Vec<HuntRequest>),
+    /// Download one of a hunt's closest copies.
+    PickCopy {
+        hunt: String,
+        candidate: String,
+    },
+    RetryHunt(String),
+    StopHunt(String),
+    /// A playlist's albums.
+    PlaylistAlbums(String),
 }
 
 /// All state the UI renders from.
@@ -277,6 +321,10 @@ pub struct App {
     pub pages: Vec<Page>,
     /// Every download job the server shows us, newest first.
     pub jobs: Vec<DownloadJob>,
+    /// Albums delune is getting the best copy of.
+    pub hunts: Vec<Hunt>,
+    /// The pick-a-copy list, when open.
+    pub picking: Option<Picking>,
     pub rates: HashMap<String, Rate>,
     pub jobs_loaded: bool,
     pub job_selected: usize,
@@ -301,6 +349,21 @@ pub struct App {
 #[must_use]
 pub fn library_key(artist: Option<&str>, album: &str) -> String {
     format!("{}\u{1f}{}", matching::title_key(artist.unwrap_or("")), matching::title_key(album))
+}
+
+/// A request for an album's best copy, with the tracklist left to the server.
+#[must_use]
+pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntRequest {
+    HuntRequest {
+        artist,
+        album,
+        year,
+        cover: None,
+        deezer_id: None,
+        tracks: Vec::new(),
+        min_quality: MinQuality::Any,
+        playlist: None,
+    }
 }
 
 fn page_key(artist: Option<&str>, title: &str) -> String {
@@ -328,6 +391,8 @@ impl App {
             library: HashMap::new(),
             pages: Vec::new(),
             jobs: Vec::new(),
+            hunts: Vec::new(),
+            picking: None,
             rates: HashMap::new(),
             jobs_loaded: false,
             job_selected: 0,
@@ -435,6 +500,51 @@ impl App {
         jobs
     }
 
+    /// Hunts still going, those waiting on a choice first.
+    #[must_use]
+    pub fn active_hunts(&self) -> Vec<&Hunt> {
+        let mut hunts: Vec<&Hunt> =
+            self.hunts.iter().filter(|h| !matches!(h.status, HuntStatus::Done | HuntStatus::Cancelled)).collect();
+        hunts.sort_by_key(|h| (h.status != HuntStatus::NeedsPick, std::cmp::Reverse(h.created_at)));
+        hunts
+    }
+
+    /// The Downloads screen's rows: albums being hunted for, then downloads.
+    #[must_use]
+    pub fn download_rows(&self) -> Vec<DownloadRow<'_>> {
+        self.active_hunts()
+            .into_iter()
+            .map(DownloadRow::Hunt)
+            .chain(self.download_list().into_iter().map(DownloadRow::Job))
+            .collect()
+    }
+
+    /// The hunt the pick-a-copy list is for.
+    #[must_use]
+    pub fn picking_hunt(&self) -> Option<&Hunt> {
+        let picking = self.picking.as_ref()?;
+        self.hunts.iter().find(|h| h.id == picking.hunt)
+    }
+
+    /// Get the best copy of an album, if this person may download.
+    fn best_copy(&mut self, artist: Option<String>, album: String, year: Option<u16>) -> Action {
+        let Some(artist) = artist.filter(|a| !a.trim().is_empty()) else {
+            self.say("This doesn't say who the artist is.", true);
+            return Action::None;
+        };
+        if !self.can_hunt() {
+            self.say("Your account can't start downloads. Ask an admin.", true);
+            return Action::None;
+        }
+        Action::Hunt(Box::new(hunt_request(artist, album, year)))
+    }
+
+    /// Whether this person may get best copies (unknown counts as yes; the server decides).
+    #[must_use]
+    pub fn can_hunt(&self) -> bool {
+        self.me.as_ref().is_none_or(|me| me.permissions.download && me.permissions.search)
+    }
+
     /// The Review screen's list: waiting first, then recent imports.
     #[must_use]
     pub fn review_list(&self) -> Vec<&DownloadJob> {
@@ -486,6 +596,9 @@ impl App {
         if self.help {
             self.help = false;
             return Action::None;
+        }
+        if self.picking.is_some() {
+            return self.on_pick_key(code);
         }
         // F1–F3 and alt-1–3 switch screens even while typing.
         let alt = modifiers.contains(KeyModifiers::ALT);
@@ -585,6 +698,12 @@ impl App {
         }
         match code {
             KeyCode::Char('d') => return self.download_selected(),
+            KeyCode::Char('b') => {
+                if let Some(c) = self.selected_candidate().cloned() {
+                    let artist = matching::artist_from_folder(c.parent.as_deref());
+                    return self.best_copy(artist, c.title, None);
+                }
+            }
             KeyCode::Enter | KeyCode::Char('o') => {
                 if let Some(c) = self.selected_candidate().cloned() {
                     self.open_release(c);
@@ -635,6 +754,11 @@ impl App {
                 Some(CatalogItem::Album(a)) => return self.open_album(Some(a.artist), a.title),
                 None => {}
             },
+            KeyCode::Char('b') => match self.catalog.get(self.catalog_selected).cloned() {
+                Some(CatalogItem::Album(a)) => return self.best_copy(Some(a.artist), a.title, a.year),
+                Some(CatalogItem::Artist(_)) => self.say("Pick one of their albums first.", true),
+                None => {}
+            },
             _ => {}
         }
         Action::None
@@ -643,6 +767,9 @@ impl App {
     fn on_page_key(&mut self, code: KeyCode) -> Action {
         if let Some(Page::Release { .. }) = self.pages.last() {
             return self.on_release_key(code);
+        }
+        if let Some(Page::Playlist { .. }) = self.pages.last() {
+            return self.on_playlist_key(code);
         }
         let Some(page) = self.pages.last_mut() else {
             self.focus = Focus::Input;
@@ -681,6 +808,25 @@ impl App {
                 return self.search_page();
             }
             KeyCode::Char('s') => return self.search_page(),
+            KeyCode::Char('b') => {
+                let wanted = match page {
+                    Page::Album { artist, title, info, .. } => {
+                        let year = if let Loadable::Ready(info) = info { info.year } else { None };
+                        let artist = match info {
+                            Loadable::Ready(info) => info.artist.clone().or_else(|| artist.clone()),
+                            _ => artist.clone(),
+                        };
+                        Some((artist, title.clone(), year))
+                    }
+                    Page::Artist { name, info: Loadable::Ready(info), selected } => {
+                        info.albums.get(*selected).map(|a| (Some(name.clone()), a.title.clone(), a.year))
+                    }
+                    _ => None,
+                };
+                if let Some((artist, album, year)) = wanted {
+                    return self.best_copy(artist, album, year);
+                }
+            }
             KeyCode::Char('a') => {
                 if let Page::Album { artist: Some(artist), .. } = page {
                     let artist = artist.clone();
@@ -730,6 +876,10 @@ impl App {
                 return self.download(candidate, narrowed);
             }
             KeyCode::Char('i') => return self.album_info(&candidate),
+            KeyCode::Char('b') => {
+                let artist = matching::artist_from_folder(candidate.parent.as_deref());
+                return self.best_copy(artist, candidate.title, None);
+            }
             KeyCode::Char('a') => {
                 if let Some(artist) = matching::artist_from_folder(candidate.parent.as_deref()) {
                     return self.open_artist(artist);
@@ -745,6 +895,89 @@ impl App {
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => self.close_page(),
             KeyCode::Tab => self.focus = Focus::Input,
             _ => {}
+        }
+        Action::None
+    }
+
+    fn on_playlist_key(&mut self, code: KeyCode) -> Action {
+        let Some(Page::Playlist { title, info, selected, skipped, .. }) = self.pages.last_mut() else {
+            return Action::None;
+        };
+        let albums = match info {
+            Loadable::Ready(info) => info.albums.clone(),
+            _ => Vec::new(),
+        };
+        let last = albums.len().saturating_sub(1);
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => *selected = selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *selected = (*selected + 1).min(last),
+            KeyCode::Home | KeyCode::Char('g') => *selected = 0,
+            KeyCode::End | KeyCode::Char('G') => *selected = last,
+            KeyCode::PageDown => *selected = (*selected + 10).min(last),
+            KeyCode::PageUp => *selected = selected.saturating_sub(10),
+            KeyCode::Char(' ') => {
+                let current = *selected;
+                if albums.get(current).is_some_and(|a| !a.in_library) && !skipped.remove(&current) {
+                    skipped.insert(current);
+                }
+                *selected = (current + 1).min(last);
+            }
+            KeyCode::Enter | KeyCode::Char('o') => {
+                if let Some(album) = albums.get(*selected) {
+                    let (artist, title) = (album.artist.clone(), album.album.clone());
+                    return self.open_album(Some(artist), title);
+                }
+            }
+            KeyCode::Char('b') => {
+                let playlist = title.clone();
+                let wanted: Vec<HuntRequest> = albums
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, a)| !a.in_library && !skipped.contains(i))
+                    .map(|(_, a)| HuntRequest {
+                        cover: a.cover.clone(),
+                        deezer_id: a.deezer_id,
+                        playlist: Some(playlist.clone()),
+                        ..hunt_request(a.artist.clone(), a.album.clone(), a.year)
+                    })
+                    .collect();
+                if wanted.is_empty() {
+                    self.say("Nothing to get: tick an album with space.", true);
+                } else if !self.can_hunt() {
+                    self.say("Your account can't start downloads. Ask an admin.", true);
+                } else {
+                    let count = wanted.len();
+                    let albums = if count == 1 { "album".to_owned() } else { format!("{count} albums") };
+                    self.ask(format!("Get the best copy of {albums} from “{playlist}”?"), Action::Hunts(wanted));
+                }
+            }
+            KeyCode::Esc | KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => self.close_page(),
+            KeyCode::Tab => self.focus = Focus::Input,
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// The pick-a-copy list: move, pick one, or close it.
+    fn on_pick_key(&mut self, code: KeyCode) -> Action {
+        let options = self.picking_hunt().map_or(0, |h| h.options.len());
+        let Some(picking) = self.picking.as_mut() else { return Action::None };
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => picking.selected = picking.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => {
+                picking.selected = (picking.selected + 1).min(options.saturating_sub(1));
+            }
+            KeyCode::Enter | KeyCode::Char('d') => {
+                let chosen = self.picking_hunt().and_then(|h| {
+                    let picking = self.picking.as_ref()?;
+                    h.options.get(picking.selected).map(|o| (h.id.clone(), o.candidate.id.clone()))
+                });
+                self.picking = None;
+                if let Some((hunt, candidate)) = chosen {
+                    return Action::PickCopy { hunt, candidate };
+                }
+            }
+            _ => self.picking = None,
         }
         Action::None
     }
@@ -900,9 +1133,20 @@ impl App {
     }
 
     fn on_downloads_key(&mut self, code: KeyCode) -> Action {
-        let shown = self.download_list();
-        let last = shown.len().saturating_sub(1);
-        let job = shown.get(self.job_selected).map(|j| (*j).clone());
+        let (last, hunt, job) = {
+            let rows = self.download_rows();
+            let (hunt, job) = match rows.get(self.job_selected) {
+                Some(DownloadRow::Hunt(h)) => (Some((*h).clone()), None),
+                Some(DownloadRow::Job(j)) => (None, Some((*j).clone())),
+                None => (None, None),
+            };
+            (rows.len().saturating_sub(1), hunt, job)
+        };
+        if let Some(hunt) = hunt
+            && let Some(action) = self.on_hunt_key(code, &hunt)
+        {
+            return action;
+        }
         match code {
             KeyCode::Up | KeyCode::Char('k') => self.job_selected = self.job_selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => self.job_selected = (self.job_selected + 1).min(last),
@@ -915,7 +1159,7 @@ impl App {
             }
             KeyCode::Char('i') => {
                 self.show_imported = !self.show_imported;
-                self.job_selected = self.job_selected.min(self.download_list().len().saturating_sub(1));
+                self.job_selected = self.job_selected.min(self.download_rows().len().saturating_sub(1));
             }
             KeyCode::Char('s' | ' ') => {
                 if let Some(job) = job {
@@ -965,6 +1209,31 @@ impl App {
             _ => {}
         }
         Action::None
+    }
+
+    /// Keys for a hunt's row; `None` leaves the key to the list.
+    fn on_hunt_key(&mut self, code: KeyCode, hunt: &Hunt) -> Option<Action> {
+        match code {
+            KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::NeedsPick && !hunt.options.is_empty() => {
+                self.picking = Some(Picking { hunt: hunt.id.clone(), selected: 0 });
+            }
+            KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::Review => {
+                let id = hunt.download_id.clone()?;
+                self.screen = Screen::Review;
+                self.review_selected = self.review_list().iter().position(|j| j.id == id).unwrap_or(0);
+                self.report_scroll = 0;
+                return Some(self.report_to_load());
+            }
+            KeyCode::Char('r') if matches!(hunt.status, HuntStatus::NeedsPick | HuntStatus::Watching) => {
+                return Some(Action::RetryHunt(hunt.id.clone()));
+            }
+            KeyCode::Char('x' | 'D') | KeyCode::Delete => {
+                self.ask(format!("Stop getting “{}”?", hunt.album), Action::StopHunt(hunt.id.clone()));
+            }
+            KeyCode::Char('s' | ' ' | 'p' | 'f') | KeyCode::Enter => {}
+            _ => return None,
+        }
+        Some(Action::None)
     }
 
     /// Search again for a download's album.
@@ -1156,6 +1425,19 @@ impl App {
                 }
             }
             Message::Jobs(jobs) => self.on_jobs(jobs),
+            Message::Hunts(hunts) => self.on_hunts(hunts),
+            Message::Playlist(url, result) => {
+                for page in &mut self.pages {
+                    if let Page::Playlist { url: u, info, .. } = page
+                        && *u == url
+                    {
+                        *info = match &result {
+                            Ok(found) => Loadable::Ready(Box::new(found.clone())),
+                            Err(e) => Loadable::Failed(e.clone()),
+                        };
+                    }
+                }
+            }
             Message::Report(id, result) => {
                 let report = result.map_or_else(Loadable::Failed, |r| Loadable::Ready(Box::new(r)));
                 self.reports.insert(id, report);
@@ -1172,7 +1454,7 @@ impl App {
 
     fn on_jobs(&mut self, jobs: Vec<DownloadJob>) {
         let now = Instant::now();
-        let selected_id = self.download_list().get(self.job_selected).map(|j| j.id.clone());
+        let selected_id = self.download_rows().get(self.job_selected).map(|r| row_id(*r).to_owned());
         let reviewing_id = self.review_list().get(self.review_selected).map(|j| j.id.clone());
         for job in &jobs {
             // Reviews that were redone need fetching again.
@@ -1201,20 +1483,50 @@ impl App {
         }
         self.jobs = jobs;
         self.jobs_loaded = true;
-        // Keep the same job selected as the lists reorder.
-        let list = self.download_list();
-        let index = selected_id.and_then(|id| list.iter().position(|j| j.id == id));
-        let len = list.len();
-        self.job_selected = index.unwrap_or(self.job_selected).min(len.saturating_sub(1));
+        self.keep_download_selected(selected_id);
         let review = self.review_list();
         let index = reviewing_id.and_then(|id| review.iter().position(|j| j.id == id));
         let len = review.len();
         self.review_selected = index.unwrap_or(self.review_selected).min(len.saturating_sub(1));
     }
 
+    /// Keep the same row selected on Downloads as the list reorders.
+    fn keep_download_selected(&mut self, id: Option<String>) {
+        let rows = self.download_rows();
+        let index = id.and_then(|id| rows.iter().position(|r| row_id(*r) == id));
+        let len = rows.len();
+        self.job_selected = index.unwrap_or(self.job_selected).min(len.saturating_sub(1));
+    }
+
+    fn on_hunts(&mut self, hunts: Vec<Hunt>) {
+        let selected_id = self.download_rows().get(self.job_selected).map(|r| row_id(*r).to_owned());
+        self.hunts = hunts;
+        self.keep_download_selected(selected_id);
+        if self.picking_hunt().is_none_or(|h| h.status != HuntStatus::NeedsPick) {
+            self.picking = None;
+        }
+    }
+
     pub fn on_search_event(&mut self, event: SearchEvent) {
         match event {
-            SearchEvent::Resolved { link } => self.resolved = Some(*link),
+            SearchEvent::Resolved { link } => {
+                if link.kind == EntityKind::Playlist {
+                    let url = match &self.search {
+                        SearchState::Running { query, .. } | SearchState::Done { query, .. } => query.clone(),
+                        _ => self.query.clone(),
+                    };
+                    self.pages.push(Page::Playlist {
+                        url: url.clone(),
+                        title: link.title.clone(),
+                        info: Loadable::Loading,
+                        selected: 0,
+                        skipped: HashSet::new(),
+                    });
+                    self.focus = Focus::Page;
+                    self.effects.push(Action::PlaylistAlbums(url));
+                }
+                self.resolved = Some(*link);
+            }
             SearchEvent::Started { query, timeout_secs } => {
                 let peers = match self.search {
                     SearchState::Running { peers, .. } => peers,
@@ -1271,6 +1583,14 @@ impl App {
             timeout: Duration::from_secs(20),
             peers: 0,
         };
+    }
+}
+
+/// A Downloads row's id: the hunt's or the job's.
+const fn row_id(row: DownloadRow<'_>) -> &str {
+    match row {
+        DownloadRow::Hunt(h) => h.id.as_str(),
+        DownloadRow::Job(j) => j.id.as_str(),
     }
 }
 

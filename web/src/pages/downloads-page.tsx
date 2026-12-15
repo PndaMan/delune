@@ -17,11 +17,13 @@ import { UploadButton } from "@/components/upload-dialog"
 import { Cover } from "@/components/cover"
 import { EmptyState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
+import { HuntsSection } from "@/components/hunts-section"
 import { RequestsSection } from "@/components/requests-section"
 import { Button } from "@/components/ui/button"
 import type { DownloadJob, JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { describeJob, useAnotherSource, useDownloads, useRemoveDownload, useToggleDownload } from "@/lib/downloads"
+import { isActive, useHunts } from "@/lib/hunts"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
 import { parseTrackName } from "@/lib/track-name"
@@ -32,6 +34,7 @@ export function DownloadsPage() {
   const downloads = useDownloads()
   // Imported albums are done; they're listed under Review's "Recently imported".
   const jobs = (downloads.data ?? []).filter((job) => job.status !== "imported")
+  const hunting = (useHunts().data ?? []).some(isActive)
 
   return (
     <PageFrame title="Downloads" wide action={<UploadButton />}>
@@ -42,13 +45,14 @@ export function DownloadsPage() {
         See everything you've downloaded and requested
       </Link>
       <RequestsSection />
+      <HuntsSection />
       {downloads.isPending ? (
         <div className="mt-8 space-y-3">
           {[0, 1].map((i) => (
             <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted/40" />
           ))}
         </div>
-      ) : jobs.length === 0 ? (
+      ) : jobs.length === 0 && hunting ? null : jobs.length === 0 ? (
         <EmptyState
           illumination={0.25}
           title="Nothing downloading"

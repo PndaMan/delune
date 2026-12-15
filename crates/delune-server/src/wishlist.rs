@@ -152,8 +152,21 @@ pub fn start(app: &AppState) {
         tokio::time::sleep(FIRST_RUN_AFTER).await;
         loop {
             let online = matches!(*client.state().borrow(), SessionState::Online { .. });
-            if online && let Some(item) = app.wishlist.next() {
-                run_one(&app, &client, item).await;
+            // Album hunts waiting for a copy share the wishlist's one search per
+            // interval with wishlist items: whichever was searched longest ago goes.
+            let item = app.wishlist.next();
+            let hunt = app.hunts.next_watch();
+            let hunt_first = match (&item, &hunt) {
+                (Some(item), Some((_, searched))) => *searched < item.last_searched.unwrap_or(0),
+                (None, Some(_)) => true,
+                _ => false,
+            };
+            if online {
+                if hunt_first && let Some((id, _)) = hunt {
+                    crate::hunts::watch_once(&app, &id).await;
+                } else if let Some(item) = item {
+                    run_one(&app, &client, item).await;
+                }
             }
             tokio::time::sleep(client.wishlist_interval()).await;
         }

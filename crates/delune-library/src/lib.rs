@@ -9,6 +9,7 @@
 //! - [`layout`] — working out an existing library's naming template.
 //! - [`extras`] — embedded artwork and lyrics.
 
+pub mod album_check;
 pub mod extras;
 pub mod health;
 pub mod import;

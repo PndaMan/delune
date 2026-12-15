@@ -14,6 +14,7 @@ import type * as Web9 from "@/lib/favourites"
 import type * as Web10 from "@/lib/bandcamp"
 import type * as Web11 from "@/lib/soundcloud"
 import type * as Web8 from "@/lib/wishlist"
+import type * as Web12 from "@/lib/hunts"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 type Expect<T extends true> = T
@@ -63,6 +64,11 @@ export type Contract = [
   Expect<Same<Web1.Appearance, Server.Appearance>>,
   Expect<Same<Web1.Theme, Server.Theme>>,
   Expect<Same<Web2.AutomationSettings, Server.AutomationSettings>>,
+  Expect<Same<Web2.PreferredQuality, Server.PreferredQuality>>,
+  Expect<Same<Web12.Hunt, Server.Hunt>>,
+  Expect<Same<Web12.HuntRequest, Server.HuntRequest>>,
+  Expect<Same<Web12.HuntBatch, Server.HuntBatch>>,
+  Expect<Same<Web12.PlaylistAlbums, Server.PlaylistAlbums>>,
   Expect<Same<Web2.Follow, Server.Follow>>,
   Expect<Same<Web3.ChatMessage, Server.ChatMessage>>,
   Expect<Same<Web3.ChatOverview, Server.ChatOverview>>,
