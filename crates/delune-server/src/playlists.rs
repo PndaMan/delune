@@ -15,7 +15,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, LibraryState, PlaylistAlbum, PlaylistAlbums, ResolvedTrack};
+use delune_core::api::{ApiError, LibraryState, PlaylistAlbum, PlaylistAlbums, ResolvedLink, ResolvedTrack};
 use delune_resolve::EntityKind;
 use serde::Deserialize;
 use serde_json::Value;
@@ -36,9 +36,35 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
+/// Read a pasted playlist link: the playlist, and a key that names it however the
+/// link was written (the service and its id), so pasting it again finds the same one.
+pub(crate) async fn read(app: &AppState, url: &str) -> Result<(String, ResolvedLink), Box<Response>> {
+    let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
+    let delune_resolve::Query::Link(parsed) = delune_resolve::classify(url) else {
+        return Err(fail(StatusCode::BAD_REQUEST, "not-a-link", "Paste a link to a playlist."));
+    };
+    let key = match &parsed {
+        delune_resolve::Parsed::Link(link) => format!("{}/{:?}/{}", link.provider.name(), link.kind, link.id),
+        delune_resolve::Parsed::ShortLink { url, .. } => url.trim().to_owned(),
+    };
+    let link = match app.resolver.resolve(&parsed).await {
+        Ok(link) => link,
+        Err(delune_resolve::ResolveError::Unsupported(message)) => {
+            return Err(fail(StatusCode::BAD_REQUEST, "unsupported", &message));
+        }
+        Err(e) => {
+            return Err(fail(StatusCode::NOT_FOUND, "link-unresolved", &format!("Couldn't read that playlist: {e}.")));
+        }
+    };
+    if link.kind != EntityKind::Playlist {
+        return Err(fail(StatusCode::BAD_REQUEST, "not-a-playlist", "That's not a playlist."));
+    }
+    Ok((key, link))
+}
+
 /// The first of a song's artists: "Daft Punk, Pharrell Williams" is Daft Punk's.
 /// Only commas separate them; "Simon & Garfunkel" is one act.
-fn lead_artist(artist: Option<&str>) -> Option<&str> {
+pub(crate) fn lead_artist(artist: Option<&str>) -> Option<&str> {
     artist.and_then(|a| a.split(',').next()).map(str::trim).filter(|a| !a.is_empty())
 }
 
@@ -57,7 +83,7 @@ struct Found {
 
 /// Whether a release is the song's own single: "Archangel", "Archangel - Single",
 /// "Archangel (EP)".
-fn named_for(release: &str, song: &str) -> bool {
+pub(crate) fn named_for(release: &str, song: &str) -> bool {
     let (release, song) = (normalize(release), normalize(song));
     // `normalize` drops spaces and punctuation: "Archangel - Single" is "archangelsingle".
     [Some(release.as_str()), release.strip_suffix("single"), release.strip_suffix("ep")]
@@ -167,21 +193,10 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
     if let Some(denied) = user.refuse_unless(|p| p.search, "search") {
         return denied;
     }
-    let delune_resolve::Query::Link(parsed) = delune_resolve::classify(&params.url) else {
-        return error(StatusCode::BAD_REQUEST, "not-a-link", "Paste a link to a playlist.");
+    let link = match read(&app, &params.url).await {
+        Ok((_, link)) => link,
+        Err(response) => return *response,
     };
-    let link = match app.resolver.resolve(&parsed).await {
-        Ok(link) => link,
-        Err(delune_resolve::ResolveError::Unsupported(message)) => {
-            return error(StatusCode::BAD_REQUEST, "unsupported", &message);
-        }
-        Err(e) => {
-            return error(StatusCode::NOT_FOUND, "link-unresolved", &format!("Couldn't read that playlist: {e}."));
-        }
-    };
-    if link.kind != EntityKind::Playlist {
-        return error(StatusCode::BAD_REQUEST, "not-a-playlist", "That's not a playlist.");
-    }
     let songs = u32::try_from(link.tracks.len()).unwrap_or(u32::MAX);
 
     // Songs whose service names their album need one lookup per album, not per song.

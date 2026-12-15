@@ -678,6 +678,16 @@ pub struct Appearance {
     pub accent: Accent,
 }
 
+/// How delune behaves for one person, saved to their account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Preferences {
+    /// Make a pasted playlist into a Navidrome playlist without asking.
+    #[serde(default)]
+    pub auto_playlists: bool,
+}
+
 /// `GET /api/v1/session`: who is signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -692,6 +702,8 @@ pub struct Me {
     pub mode: AuthMode,
     #[serde(default)]
     pub appearance: Appearance,
+    #[serde(default)]
+    pub preferences: Preferences,
     /// Changes whenever their profile picture does; none without one.
     #[serde(default)]
     pub avatar: Option<u64>,
@@ -1793,6 +1805,30 @@ pub struct PlaylistAlbums {
     pub unmatched: Vec<ResolvedTrack>,
     /// Songs in the playlist.
     pub songs: u32,
+}
+
+/// `POST /api/v1/playlists/navidrome`: make a pasted playlist into a Navidrome
+/// playlist, or bring the one made from it before up to date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NavidromePlaylistRequest {
+    /// A Spotify, Deezer or Apple Music playlist link.
+    pub url: String,
+}
+
+/// The Navidrome playlist made from a pasted one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NavidromePlaylist {
+    /// Navidrome's id for it.
+    pub id: String,
+    pub name: String,
+    /// Songs on it, in the original's order.
+    pub added: u32,
+    /// The original's songs the library doesn't have (yet).
+    pub missing: u32,
 }
 
 /// An album some of a playlist's songs are on.

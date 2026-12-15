@@ -413,6 +413,12 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         .unwrap_or_default();
     app.downloads.mark_imported(id, &folder);
     crate::events::changed(app, crate::events::Topic::Downloads);
+    // A Navidrome playlist made from the playlist this hunt came from gets the new songs.
+    if let Some(hunt) = app.downloads.get(id).and_then(|job| job.hunt_id).and_then(|hunt| app.hunts.get(&hunt))
+        && let Some(playlist) = &hunt.playlist
+    {
+        crate::mirrors::after_import(app, &hunt.requested_by, playlist);
+    }
     // Requests tell their requester themselves; otherwise say who approved it.
     if let Some(owner) = owner.filter(|o| *o != actor && !crate::requests::asked_for(app, id)) {
         app.notifications.notify(

@@ -123,7 +123,28 @@ import Testing
         #expect(me.canImport)
         #expect(me.mode == .navidrome)
         #expect(me.token == "abc")
+        #expect(me.preferences == nil, "older servers leave preferences out")
         #expect(try decode(Me?.self, "null") == nil)
+
+        let withPreferences = try decode(Me.self, """
+        {"username":"aidan","admin":false,"permissions":{"search":true,"download":true,"skip_approval":false,
+         "manage":false,"request":true},"can_import":false,"mode":"navidrome",
+         "appearance":{"theme":"system","accent":"moon"},"preferences":{"auto_playlists":true},"avatar":null}
+        """)
+        #expect(withPreferences.preferences?.autoPlaylists == true)
+    }
+
+    @Test func navidromePlaylist() throws {
+        let made = try decode(NavidromePlaylist.self, """
+        {"id":"p1","name":"Road trip","added":9,"missing":3}
+        """)
+        #expect(made.id == "p1")
+        #expect(made.added == 9)
+        #expect(made.summary == "Playlist made, 3 missing")
+        #expect(NavidromePlaylist(id: "p", name: "x", added: 2, missing: 0).summary == "Playlist made")
+
+        let encoded = try APIClient.encoder.encode(Preferences(autoPlaylists: true))
+        #expect(String(decoding: encoded, as: UTF8.self) == #"{"auto_playlists":true}"#)
     }
 
     @Test func searchEvents() throws {

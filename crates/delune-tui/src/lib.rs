@@ -480,6 +480,7 @@ mod tests {
             can_import: false,
             mode: delune_core::api::AuthMode::Navidrome,
             appearance: delune_core::api::Appearance::default(),
+            preferences: delune_core::api::Preferences::default(),
             avatar: None,
             token: None,
         });
@@ -639,6 +640,7 @@ mod tests {
             can_import: false,
             mode: delune_core::api::AuthMode::Navidrome,
             appearance: delune_core::api::Appearance::default(),
+            preferences: delune_core::api::Preferences::default(),
             avatar: None,
             token: None,
         });
@@ -778,6 +780,101 @@ mod tests {
         let names: Vec<&str> = requests.iter().map(|r| r.album.as_str()).collect();
         assert_eq!(names, ["Rival Dealer"], "skips what was unticked and what you have");
         assert_eq!(requests[0].playlist.as_deref(), Some("Road trip"));
+    }
+
+    #[test]
+    fn getting_a_playlist_asks_to_make_it_a_navidrome_playlist() {
+        use delune_core::api::{Me, Permissions, PlaylistAlbum, PlaylistAlbums, Preferences, ResolvedLink};
+        use delune_core::{EntityKind, Provider};
+        let url = "https://open.spotify.com/playlist/abc";
+        let opened = |auto: bool| {
+            let mut app = App::new("x");
+            app.me = Some(Me {
+                username: "sam".into(),
+                admin: false,
+                permissions: Permissions::MEMBER,
+                can_import: false,
+                mode: delune_core::api::AuthMode::Navidrome,
+                appearance: delune_core::api::Appearance::default(),
+                preferences: Preferences { auto_playlists: auto },
+                avatar: None,
+                token: None,
+            });
+            app.begin_search(url);
+            app.on_search_event(SearchEvent::Resolved {
+                link: Box::new(ResolvedLink {
+                    provider: Provider::Spotify,
+                    kind: EntityKind::Playlist,
+                    title: "Road trip".into(),
+                    artist: None,
+                    album: None,
+                    year: None,
+                    tracks: vec![],
+                    query: String::new(),
+                    upc: None,
+                    isrc: None,
+                    musicbrainz: None,
+                }),
+            });
+            app.effects.clear();
+            let album = PlaylistAlbum {
+                artist: "Burial".into(),
+                album: "Untrue".into(),
+                year: None,
+                cover: None,
+                deezer_id: None,
+                track_count: None,
+                songs: vec!["Archangel".into()],
+                in_library: false,
+                owned_tracks: 0,
+            };
+            app.on_message(Message::Playlist(
+                url.into(),
+                Ok(PlaylistAlbums {
+                    provider: Provider::Spotify,
+                    title: "Road trip".into(),
+                    albums: vec![album],
+                    unmatched: vec![],
+                    songs: 1,
+                }),
+            ));
+            press(&mut app, KeyCode::Char('b'));
+            app
+        };
+
+        // Asked every time, after saying yes to getting the albums.
+        let mut app = opened(false);
+        assert!(matches!(press(&mut app, KeyCode::Char('y')), Action::Hunts(_)));
+        assert_eq!(app.confirm.as_ref().map(|c| c.prompt.as_str()), Some("Make playlist?"));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), Action::NavidromePlaylist(url.into()));
+        assert!(app.confirm.is_none());
+
+        let mut app = opened(false);
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(press(&mut app, KeyCode::Char('n')), Action::None, "no is no");
+        assert!(app.confirm.is_none() && app.effects.is_empty());
+
+        // Saying no to the albums asks nothing more.
+        let mut app = opened(false);
+        assert_eq!(press(&mut app, KeyCode::Esc), Action::None);
+        assert!(app.confirm.is_none());
+
+        // With auto-create on, it's just done.
+        let mut app = opened(true);
+        assert!(matches!(press(&mut app, KeyCode::Char('y')), Action::Hunts(_)));
+        assert!(app.confirm.is_none());
+        assert_eq!(app.effects, [Action::NavidromePlaylist(url.into())]);
+    }
+
+    #[test]
+    fn a_made_playlist_says_only_what_is_missing() {
+        use crate::tasks::playlist_notice;
+        use delune_core::api::NavidromePlaylist;
+        let said = |added, missing| {
+            playlist_notice(&NavidromePlaylist { id: "p".into(), name: "Road trip".into(), added, missing })
+        };
+        assert_eq!(said(12, 0), "Playlist made.");
+        assert_eq!(said(9, 3), "Playlist made, 3 missing.");
     }
 
     #[test]

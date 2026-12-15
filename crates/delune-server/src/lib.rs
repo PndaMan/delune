@@ -24,6 +24,7 @@ pub mod finishing;
 pub mod hunts;
 pub mod library;
 pub mod library_health;
+pub mod mirrors;
 pub mod music;
 pub mod naming;
 pub mod nat;
@@ -123,6 +124,8 @@ pub struct AppState {
     pub wishlist: Arc<wishlist::Wishlist>,
     /// Albums delune is getting the best complete copy of.
     pub hunts: Arc<hunts::Hunts>,
+    /// Pasted playlists made into Navidrome playlists.
+    pub mirrors: Arc<mirrors::Mirrors>,
     pub totals: Arc<sharing::Totals>,
     pub automation: Arc<automation::Automation>,
     pub finishing: Arc<finishing::Finishing>,
@@ -181,6 +184,7 @@ impl Default for AppState {
             sharing: Arc::default(),
             wishlist: Arc::default(),
             hunts: Arc::default(),
+            mirrors: Arc::default(),
             totals: Arc::default(),
             automation: Arc::default(),
             finishing: Arc::default(),
@@ -212,6 +216,7 @@ impl AppState {
     /// # Errors
     ///
     /// When delune's database can't be opened.
+    #[allow(clippy::too_many_lines, reason = "opens each part of the server in turn")]
     pub fn start(config: ServerConfig) -> std::io::Result<Self> {
         diagnostics::mark_start();
         let db = Arc::new(store::Database::open(&config.data_dir).map_err(|e| {
@@ -258,6 +263,7 @@ impl AppState {
             sharing,
             wishlist,
             hunts,
+            mirrors: Arc::new(mirrors::Mirrors::open(&db)),
             totals,
             automation,
             finishing,
@@ -327,6 +333,7 @@ pub fn router(state: AppState) -> Router {
     let signed_in = Router::new()
         .route("/api/v1/users", get(accounts::people))
         .route("/api/v1/session/appearance", put(accounts::set_appearance))
+        .route("/api/v1/session/preferences", put(accounts::set_preferences))
         .route("/api/v1/session/avatar", put(accounts::set_avatar).delete(accounts::remove_avatar))
         .route("/api/v1/avatars/{username}", get(accounts::avatar))
         .route("/api/v1/users/approval", put(accounts::set_approval))
@@ -368,6 +375,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
         .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
         .route("/api/v1/playlists/albums", get(playlists::albums))
+        .route("/api/v1/playlists/navidrome", post(mirrors::create))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))
         .route("/api/v1/import-options", get(finishing::get_options).put(finishing::set_options))
         .route("/api/v1/follows", get(automation::follows).post(automation::follow))

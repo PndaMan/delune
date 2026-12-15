@@ -5,6 +5,7 @@ import type {
   Hunt,
   HuntBatch,
   HuntRequest,
+  NavidromePlaylist,
   PlaylistAlbums,
 } from "@/lib/api.generated"
 
@@ -17,6 +18,7 @@ export type {
   HuntRequest,
   HuntStatus,
   HuntTrack,
+  NavidromePlaylist,
   PlaylistAlbum,
   PlaylistAlbums,
 } from "@/lib/api.generated"
@@ -136,5 +138,13 @@ export function usePlaylistAlbums(url: string | null) {
     staleTime: 10 * 60_000,
     queryFn: ({ signal }) =>
       call<PlaylistAlbums>("GET", `/playlists/albums?url=${encodeURIComponent(url ?? "")}`, undefined, signal),
+  })
+}
+
+/** Make a pasted playlist into a Navidrome playlist; pasting it again updates the same one. */
+export function useNavidromePlaylist() {
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: (url: string) => call<NavidromePlaylist>("POST", "/playlists/navidrome", { url }),
   })
 }

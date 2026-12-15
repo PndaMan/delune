@@ -23,7 +23,9 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, Appearance, AuthMode, LoginRequest, Me, People, Permissions, Person, SessionInfo};
+use delune_core::api::{
+    ApiError, Appearance, AuthMode, LoginRequest, Me, People, Permissions, Person, Preferences, SessionInfo,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -76,6 +78,8 @@ struct Stored {
 struct Profile {
     #[serde(default)]
     appearance: Appearance,
+    #[serde(default)]
+    preferences: Preferences,
     /// Content type and version of their picture, when they've set one.
     #[serde(default)]
     avatar: Option<(String, u64)>,
@@ -281,6 +285,14 @@ impl Accounts {
     #[cfg(test)]
     pub(crate) fn signed_in(&self, username: &str, admin: bool) -> (String, CurrentUser) {
         self.signed_in_on(username, admin, None)
+    }
+
+    /// Change what someone may do, for tests.
+    #[cfg(test)]
+    pub(crate) fn set_person_permissions(&self, username: &str, permissions: Permissions) {
+        if let Some(record) = self.lock().users.get_mut(username) {
+            record.permissions = permissions;
+        }
     }
 
     /// Like [`Self::signed_in`], remembering what signed in.
@@ -567,6 +579,7 @@ fn me(accounts: &Accounts, user: &CurrentUser, token: Option<String>) -> Me {
         can_import: user.can_import,
         mode: accounts.mode(),
         appearance: profile.appearance,
+        preferences: profile.preferences,
         avatar: profile.avatar.map(|(_, version)| version),
         token,
     }
@@ -599,6 +612,32 @@ pub async fn set_appearance(
     state.profiles.entry(user.username.clone()).or_default().appearance = appearance;
     accounts.save(&mut state);
     Json(appearance)
+}
+
+/// `PUT /api/v1/session/preferences`
+#[utoipa::path(
+    put,
+    operation_id = "accounts_set_preferences",
+    path = "/api/v1/session/preferences",
+    tag = "session",
+    request_body = delune_core::api::Preferences,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::Preferences),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_preferences(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(preferences): Json<Preferences>,
+) -> Json<Preferences> {
+    let accounts = &app.accounts;
+    let mut state = accounts.lock();
+    state.profiles.entry(user.username.clone()).or_default().preferences = preferences;
+    accounts.save(&mut state);
+    drop(state);
+    crate::events::changed(&app, crate::events::Topic::Session);
+    Json(preferences)
 }
 
 const MAX_AVATAR_BYTES: usize = 1 << 20;
