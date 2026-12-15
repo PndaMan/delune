@@ -4,7 +4,8 @@
 //! playlist (Spotify, Deezer or Apple Music) becomes a list of albums: each song's
 //! album found on Deezer, each album listed once, with the playlist's songs on it
 //! and whether the library has it already. Clients then start an album hunt for
-//! each one they want.
+//! each one they want. A song that's out as a single and on an album counts as the
+//! album's.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -53,10 +54,23 @@ struct Found {
     year: Option<u16>,
     cover: Option<String>,
     track_count: Option<u32>,
+    /// A single (or one named after the song), which an album with the song beats.
+    single: bool,
+}
+
+/// Whether a release is the song's own single: "Archangel", "Archangel - Single",
+/// "Archangel (EP)".
+fn named_for(release: &str, song: &str) -> bool {
+    let (release, song) = (normalize(release), normalize(song));
+    // `normalize` drops spaces and punctuation: "Archangel - Single" is "archangelsingle".
+    [Some(release.as_str()), release.strip_suffix("single"), release.strip_suffix("ep")]
+        .into_iter()
+        .flatten()
+        .any(|r| names_match(r, &song))
 }
 
 /// The album a song is on, from Deezer's track search: the same title by the same
-/// artist, preferring an exact title.
+/// artist, preferring an album over the song's single, then an exact title.
 fn pick_track_album(results: &Value, title: &str, artist: Option<&str>) -> Option<Found> {
     let wanted = normalize(title);
     let wanted_artist = artist.map(normalize);
@@ -68,8 +82,10 @@ fn pick_track_album(results: &Value, title: &str, artist: Option<&str>) -> Optio
         });
         title_ok && artist_ok
     };
-    let exact = |t: &&Value| t.get("title").and_then(Value::as_str).is_some_and(|n| normalize(n) == wanted);
-    let best = items.iter().filter(fits).find(exact).or_else(|| items.iter().find(fits))?;
+    let exact = |t: &Value| t.get("title").and_then(Value::as_str).is_some_and(|n| normalize(n) == wanted);
+    let single = |t: &Value| t.pointer("/album/title").and_then(Value::as_str).is_none_or(|a| named_for(a, title));
+    // `min_by_key` keeps the first of equals, so Deezer's order breaks ties.
+    let best = items.iter().filter(fits).min_by_key(|t| (single(t), !exact(t)))?;
     let album = best.get("album")?;
     Some(Found {
         id: album.get("id").and_then(Value::as_u64),
@@ -78,6 +94,7 @@ fn pick_track_album(results: &Value, title: &str, artist: Option<&str>) -> Optio
         year: None,
         cover: album.get("cover_medium").and_then(Value::as_str).map(str::to_owned),
         track_count: None,
+        single: single(best),
     })
 }
 
@@ -95,6 +112,7 @@ fn from_album(best: &Value, full: Option<&Value>) -> Option<Found> {
             .and_then(|y| y.parse().ok()),
         cover: text(best, "/cover_medium"),
         track_count: best.get("nb_tracks").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+        single: best.get("record_type").and_then(Value::as_str) == Some("single"),
     })
 }
 
@@ -166,7 +184,7 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
     let mut pace = tokio::time::interval(PACE);
     for track in link.tracks {
         let artist = lead_artist(track.artist.as_deref()).map(str::to_owned);
-        let album = match (&track.album, &artist) {
+        let named = match (&track.album, &artist) {
             (Some(album), Some(artist)) => {
                 let key = (normalize(artist), normalize(album));
                 if let Some(known) = by_album.get(&key) {
@@ -192,6 +210,19 @@ pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params
                 results.and_then(|r| pick_track_album(&r, &track.title, artist.as_deref()))
             }
             _ => None,
+        };
+        // The service named the song's single: look for an album with it on.
+        let album = match named {
+            Some(single) if (single.single || named_for(&single.album, &track.title)) && lookups < MAX_LOOKUPS => {
+                lookups += 1;
+                pace.tick().await;
+                let query = format!("artist:\"{}\" track:\"{}\"", single.artist, track.title);
+                let results =
+                    crate::music::deezer(&app, "/search/track", &[("q", query.as_str()), ("limit", "25")]).await;
+                let on_album = results.and_then(|r| pick_track_album(&r, &track.title, Some(&single.artist)));
+                Some(on_album.filter(|a| !a.single).unwrap_or(single))
+            }
+            other => other,
         };
         found.push((track, album));
     }
@@ -229,7 +260,15 @@ mod tests {
     }
 
     fn album(id: Option<u64>, name: &str) -> Found {
-        Found { id, artist: "Pink Floyd".into(), album: name.into(), year: None, cover: None, track_count: None }
+        Found {
+            id,
+            artist: "Pink Floyd".into(),
+            album: name.into(),
+            year: None,
+            cover: None,
+            track_count: None,
+            single: false,
+        }
     }
 
     #[test]
@@ -259,6 +298,27 @@ mod tests {
         assert_eq!(found.album, "The Dark Side of the Moon");
         assert_eq!(found.cover.as_deref(), Some("c"));
         assert!(pick_track_album(&results, "Breathe", Some("Pink Floyd")).is_none());
+    }
+
+    #[test]
+    fn a_song_on_a_single_and_an_album_is_the_albums() {
+        let results = json!({"data": [
+            {"title": "Archangel", "artist": {"name": "Burial"}, "album": {"id": 1, "title": "Archangel - Single"}},
+            {"title": "Archangel", "artist": {"name": "Burial"}, "album": {"id": 2, "title": "Untrue"}}
+        ]});
+        let found = pick_track_album(&results, "Archangel", Some("Burial")).unwrap();
+        assert_eq!((found.id, found.single), (Some(2), false));
+
+        let only_single = json!({"data": [
+            {"title": "Archangel", "artist": {"name": "Burial"}, "album": {"id": 1, "title": "Archangel (EP)"}}
+        ]});
+        let found = pick_track_album(&only_single, "Archangel", Some("Burial")).unwrap();
+        assert_eq!((found.id, found.single), (Some(1), true), "a single is still better than nothing");
+
+        assert!(named_for("Archangel - Single", "Archangel") && named_for("ARCHANGEL", "Archangel"));
+        assert!(!named_for("Untrue", "Archangel"));
+        let single = json!({"id": 1, "title": "Archangel", "artist": {"name": "Burial"}, "record_type": "single"});
+        assert!(from_album(&single, None).unwrap().single);
     }
 
     #[test]
