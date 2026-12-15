@@ -62,7 +62,8 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           alt=""
           className="size-14 rounded-xl sm:size-16"
         />
-        <div className="min-w-0 flex-1">
+        {/* Phones: cover and words on one line, the buttons under them. */}
+        <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-4.5rem)]">
           <p className="truncate text-[16px] font-semibold">{hunt.album}</p>
           <p className="truncate text-sm text-muted-foreground">
             {hunt.artist}
@@ -79,7 +80,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           </p>
           {hunt.message && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
           {canRetry && (
             <Button variant="outline" size="sm" disabled={retry.isPending} onClick={() => retry.mutate(hunt.id)}>
               <RotateCw /> Search again
@@ -154,7 +155,7 @@ function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
         <SharerAvatar username={c.username} className="inset-0 ring-0" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14.5px]">
+        <p className="text-[14.5px] sm:truncate">
           <span className={cn("font-semibold", TIER_TEXT[tierOf(c.quality)])}>{c.quality_label ?? "Unknown"}</span>
           <span className="text-muted-foreground">
             , {option.matched} of {option.expected} tracks, from {c.username}

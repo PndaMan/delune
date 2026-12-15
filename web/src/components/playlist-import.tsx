@@ -125,7 +125,13 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
       {albums.data.unmatched.length > 0 && <Unmatched songs={albums.data.unmatched.map((s) => s.title)} />}
 
       {canGet && (
-        <div className="sticky bottom-[calc(var(--chrome-bottom,0px)+var(--player-height,0px)+1rem)] mt-6 flex flex-wrap items-center gap-3 rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md">
+        <div
+          className={cn(
+            "sticky bottom-[calc(var(--chrome-bottom,0px)+var(--player-height,0px)+1rem)] mt-6 flex flex-wrap items-center justify-end gap-3",
+            // Only a bar once there's something to say; before that, just the button.
+            (result || getAll.isError) && "rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md",
+          )}
+        >
           {result ? (
             <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-q-lossless">
               <Check className="size-4 shrink-0" />
@@ -135,7 +141,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
               {result.already > 0 && result.started > 0 ? `, ${result.already} already going` : ""}
             </p>
           ) : (
-            <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error?.message}</p>
+            getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error.message}</p>
           )}
           {result ? (
             <Button variant="outline" nativeButton={false} render={<Link to="/downloads" />}>
@@ -144,7 +150,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
           ) : (
             <Button
               size="lg"
-              className="h-11 rounded-xl px-5 font-semibold"
+              className="h-11 rounded-xl px-5 font-semibold shadow-lg"
               disabled={!wanted.length || getAll.isPending}
               onClick={() => getAll.mutate()}
             >

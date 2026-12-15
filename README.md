@@ -100,7 +100,15 @@ or your Navidrome's.
 - Search Soulseek, or paste a link from Spotify, Apple Music, Tidal, Qobuz, Deezer,
   YouTube Music, SoundCloud, Bandcamp or MusicBrainz. Links resolve to the release,
   and results rank by how much of its tracklist each folder holds.
-- Paste a Spotify or Deezer playlist to put its songs, or their albums, on the wishlist.
+- **Get best copy** of any album, from a search, a Deezer album or a pasted link.
+  delune checks every copy on Soulseek against the release's tracklist, downloads
+  the best complete one at a single quality, and moves on to someone else's copy
+  when one fails, stalls or turns out incomplete. When no copy is perfect, it lists
+  the closest ones to pick from.
+- Paste a Spotify, Apple Music or Deezer playlist to see the albums its songs are on,
+  with the ones you own greyed out, and get the best copy of the rest in one press.
+- Albums from the Deezer catalogue carry a small mark; copies on Soulseek show who
+  shares them.
 - Results ranked lossless first, complete before partial, then resolution and
   availability, with artwork, "in library" and "N missing" badges, and filters.
 - A wishlist that keeps searching and downloads good copies for review. Follow an
@@ -122,7 +130,8 @@ or your Navidrome's.
 
 **Check and import**
 - Every download waits for review. Each file is decoded, and transcodes posing as
-  FLAC are flagged.
+  FLAC are flagged. Albums missing tracks, with tracks of the wrong length or at mixed
+  quality are held until you accept what's wrong.
 - Naming templates with live preview, matched to your library; imports land in the
   Navidrome folder and trigger a scan.
 - Synced lyrics from LRCLIB (a sidecar `.lrc`, in the tags, or both) and cover art on

@@ -88,7 +88,8 @@ Navidrome.
 2. **Resolve**: links become a release or track from each service's public metadata
    (`delune_resolve::Resolver`: Deezer and iTunes APIs, Spotify's embed page, oEmbed,
    JSON-LD, Open Graph, MusicBrainz), cached for an hour. Playlists become a list of
-   songs to put on the wishlist. See [ADR 0003](adr/0003-link-resolution.md).
+   songs; `GET /api/v1/playlists/albums` groups them into the albums they're on (see
+   *Album hunts* below). See [ADR 0003](adr/0003-link-resolution.md).
 3. **Search**: `SourcePolicy::search_order()` decides which sources are asked, in
    what order; Soulseek is always first, enforced in one tested function.
    `GET /api/v1/search` streams a `resolved` event for links, then results over
@@ -111,6 +112,37 @@ Navidrome.
    background artwork is embedded, lyrics are fetched from LRCLIB, and Navidrome
    rescans (`delune_server::finishing`).
 
+## Album hunts
+
+"Get best copy" (web, `b` in the TUI, and every album of a pasted playlist) starts
+a hunt: `POST /api/v1/hunts`, or `/api/v1/hunts/batch` for a playlist's albums. A
+hunt lives in `delune_server::hunts` and works on whole albums only.
+
+1. **Tracklist**: the client's (a pasted album link's), Deezer's when the album is
+   found there, or failing both the tracklist most copies on Soulseek share
+   (`delune_library::album_check::consensus`).
+2. **Search and choose**: Soulseek is searched (two hunts at a time); disc folders
+   are joined into one candidate, each candidate is assessed against the tracklist
+   (`album_check::assess`: missing, extra and wrong-length tracks, and whether every
+   track is the same codec and depth/rate or lossy bitrate band), and the best
+   complete one is picked by the "Best copy" setting, exactness, then the usual
+   ranking. Copies tried in the last day aren't tried again.
+3. **Download and watch**: a normal download job, tagged with the hunt's id. A
+   failed file, 30 minutes without progress, or a stopped job ends the attempt and
+   the next copy is tried, up to five.
+4. **Check**: once the job is checked for review, `hunts::checked` runs the same
+   album check on the files that arrived. A faulty copy is discarded and the hunt
+   moves on; a clean one waits in Review like any download (ADR 0005 still holds).
+5. **No perfect copy**: after five sources, or when nothing complete exists, the
+   hunt keeps its closest copies as options to pick from (one `pick-a-copy`
+   notification per batch) and goes back to **watching**, sharing the wishlist's
+   search allowance.
+
+Manual downloads get the same album check: `ReviewReport.faults` lists what's
+wrong and blocks the import until someone allowed to import accepts it
+(`POST /api/v1/downloads/{id}/accept-faults`). Hunts are private to whoever started
+them, and picking or retrying one needs the right to download.
+
 Beside the main flow: the **wishlist** repeats searches on Soulseek's wishlist
 interval; **automation** follows artists and looks for quality upgrades; **sharing**
 indexes the library, answers searches (including from the distributed network) and
@@ -122,7 +154,7 @@ Everything delune keeps lives in its data directory:
 
 - `delune.db`: one SQLite database (WAL mode, readable only by delune). Each part of
   the server saves its state as a JSON document under its own key (`jobs`,
-  `accounts`, `wishlist`, `requests`, `notifications`, settings…), written in one
+  `accounts`, `wishlist`, `hunts`, `requests`, `notifications`, settings…), written in one
   transaction. A `peers` table records how downloads from each Soulseek user went,
   which breaks ties when ranking results. JSON files from before the database are
   imported on first start and kept as `*.json.imported`.
@@ -161,8 +193,11 @@ empty and error states, and correct at 400px wide.
 ratatui with the standard single-state model: `App` holds state, `ui::draw` is a
 pure function of it, and background tasks talk to the event loop over a channel
 instead of touching the terminal. Three screens (Search, Downloads, Review) cover
-the whole flow; destructive actions ask for confirmation. Album art via
-`ratatui-image` is planned.
+the whole flow; destructive actions ask for confirmation. `b` gets the best copy of
+the album under the cursor, Downloads lists hunts above downloads with a pick-a-copy
+list, and a pasted playlist opens as its albums. Catalogue albums (from Deezer) get
+their own mark and colour, apart from copies on Soulseek. Covers are drawn with
+`ratatui-image`.
 
 ## Testing
 
