@@ -1,0 +1,113 @@
+name: Docker setup
+
+# Runs deploy/setup.sh from a clean checkout the way a new user would, then checks
+# that delune survives a Docker restart with its data, that updating is a no-op when
+# nothing changed, that a broken update rolls itself back, that backups (local and
+# offsite) work, and that doctor passes on a healthy install and keeps secrets out.
+on:
+  pull_request:
+    paths:
+      - deploy/**
+      - compose.yaml
+      - Dockerfile
+      - .dockerignore
+      - crates/delune/src/**
+      - crates/delune-server/src/store.rs
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: Setup, restart, update, rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DELUNE_SETUP_YES: "1"
+      NAVIDROME: bundled
+      DELUNE_BUILD: source
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up from scratch
+        run: |
+          export MUSIC_DIR="$RUNNER_TEMP/music"
+          mkdir -p "$MUSIC_DIR"
+          OFFSITE=1 RESTIC_REPOSITORY="$RUNNER_TEMP/offsite" RESTIC_PASSWORD=ci-only-password ./deploy/setup.sh
+          test "$(stat -c %a .env)" = 600
+          test "$(stat -c %a backup.env)" = 600
+          # delune's container never sees the backup password.
+          if docker compose exec -T delune env | grep -q RESTIC; then exit 1; fi
+
+      - name: Sign in with the Navidrome admin it created
+        run: |
+          password=$(sed -n "s/^NAVIDROME_ADMIN_PASSWORD='\(.*\)'$/\1/p" .env)
+          test -n "$password"
+          for _ in $(seq 30); do
+            curl -fsS http://localhost:4533/ping >/dev/null 2>&1 && break
+            sleep 2
+          done
+          body=$(jq -n --arg p "$password" '{username: "admin", password: $p, token: true}')
+          token=$(curl -fsS -H 'content-type: application/json' -d "$body" http://localhost:7474/api/v1/session | jq -r .token)
+          test -n "$token" && test "$token" != null
+          echo "::add-mask::$token"
+          echo "TOKEN=$token" >> "$GITHUB_ENV"
+          curl -fsS -H "authorization: Bearer $token" http://localhost:7474/api/v1/session | jq -e '.admin == true'
+
+      - name: Comes back after Docker restarts, still signed in
+        run: |
+          sudo systemctl restart docker
+          for _ in $(seq 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q delune)" 2>/dev/null || true)
+            [ "$status" = healthy ] && break
+            sleep 5
+          done
+          test "$status" = healthy
+          curl -fsS -H "authorization: Bearer $TOKEN" http://localhost:7474/api/v1/session | jq -e '.username == "admin"'
+
+      - name: Running setup again changes nothing
+        run: |
+          before=$(sha256sum .env)
+          MUSIC_DIR="$RUNNER_TEMP/music" ./deploy/setup.sh
+          test "$before" = "$(sha256sum .env)"
+
+      - name: Doctor passes and keeps secrets out of its report
+        run: |
+          ./deploy/doctor.sh | tee doctor.out
+          grep -q 'All good' doctor.out
+          report=$(ls delune-report-*.txt)
+          test "$(stat -c %a "$report")" = 600
+          password=$(sed -n "s/^NAVIDROME_ADMIN_PASSWORD='\(.*\)'$/\1/p" .env)
+          if grep -qF "$password" "$report"; then exit 1; fi
+
+      - name: Nightly backup, here and offsite
+        run: |
+          ./deploy/backup.sh
+          newest=$(ls -1t backups/delune-nightly-*.tar.gz | head -n 1)
+          tar -tzf "$newest" | grep -q delune.db
+          count=$(docker compose --profile offsite run --rm --no-deps --entrypoint restic offsite --no-cache snapshots --json | jq length)
+          test "$count" -ge 2
+
+      - name: Updating with nothing new is a no-op
+        run: DELUNE_UPDATE_SKIP_FETCH=1 ./deploy/update.sh | tee update.out && grep -q 'up to date' update.out
+
+      - name: A broken update rolls back
+        run: |
+          printf 'FROM busybox\nCMD ["sleep", "900"]\n' | docker build -q -t ghcr.io/pndaman/delune:latest -
+          if DELUNE_UPDATE_SKIP_FETCH=1 ./deploy/update.sh; then
+            echo "::error::the broken image was kept"
+            exit 1
+          fi
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q delune)")" = healthy
+          curl -fsS -H "authorization: Bearer $TOKEN" http://localhost:7474/api/v1/session | jq -e '.username == "admin"'
+          ls backups/delune-data-*.tar.gz
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 200

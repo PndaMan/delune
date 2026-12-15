@@ -8,3 +8,13 @@ node_modules/
 
 # Built documentation (mdbook build docs/book)
 /docs/book/book/
+
+# Docker Compose install state (deploy/setup.sh)
+/data/
+/navidrome-data/
+/backups/
+/deploy/update.log
+backup.env
+backup.env.new
+delune-report-*.txt
+restore/

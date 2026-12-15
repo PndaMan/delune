@@ -162,7 +162,12 @@ struct Inner {
 
 #[derive(Debug)]
 enum Command {
-    Search { token: u32, query: String },
+    Search {
+        token: u32,
+        query: String,
+    },
+    /// Drop the session and sign in again now, skipping any wait.
+    Reconnect,
 }
 
 impl Client {
@@ -516,6 +521,13 @@ impl Client {
         self.inner.shared.uploads.clear_finished();
     }
 
+    /// Start the server session afresh: sign out and back in now, or stop waiting to
+    /// retry and try at once. For a session that's stuck; does nothing once the
+    /// client has stopped for good (a rejected password).
+    pub fn reconnect(&self) {
+        let _ = self.inner.commands.try_send(Command::Reconnect);
+    }
+
     fn ensure_online(&self) -> Result<(), Error> {
         match &*self.inner.state.borrow() {
             SessionState::Online { .. } => Ok(()),
@@ -673,6 +685,7 @@ async fn supervise(
                             // Searches are refused while offline, so this can only be a
                             // race with the connection dropping; the search simply times out.
                             Some(Command::Search { .. }) => {}
+                            Some(Command::Reconnect) => break,
                         },
                     }
                 }
@@ -786,6 +799,7 @@ async fn run_session(
                     tracing::debug!(token, %query, "searching");
                     ServerRequest::FileSearch { token, query }
                 }
+                Some(Command::Reconnect) => return lost("restarting the session".into()),
             },
             Some(request) = server_out_rx.recv() => request,
             _ = ping.tick() => ServerRequest::Ping,

@@ -1,20 +1,110 @@
-# delune next to an existing Navidrome. Copy .env.example to .env and fill it in.
+# delune with Docker Compose. The easy way in is the guided setup, which writes .env
+# for you and starts everything:
+#
+#   ./deploy/setup.sh
+#
+# By hand: copy .env.example to .env, set MUSIC_DIR, then `docker compose up -d`.
+# Everything else has a working default or can be set from the web UI.
+
+name: delune
+
+x-logging: &logging
+  # Logs rotate instead of filling the disk: at most 3 × 10 MB per container.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   delune:
+    # Published images arrive with the first release; until then (or with
+    # DELUNE_BUILD=source in .env) the setup and update scripts build it from this checkout.
+    image: ghcr.io/pndaman/delune:${DELUNE_IMAGE_TAG:-latest}
     build: .
-    # image: ghcr.io/pndaman/delune:latest   (published images arrive with v0.1)
     restart: unless-stopped
-    env_file: .env
+    init: true
+    # Runs as the owner of your music folder, so imports are files you can manage.
+    user: "${PUID:-65532}:${PGID:-65532}"
+    env_file:
+      - path: .env
+        required: false
     environment:
       DELUNE_DATA_DIR: /data
       DELUNE_LIBRARY_DIR: /music
     ports:
-      - "7474:7474"   # web UI and API; put a reverse proxy with HTTPS in front
-      - "2234:2234"   # Soulseek, so peers can reach you
+      - "${DELUNE_PORT:-7474}:7474"        # web UI and API; put HTTPS in front for use away from home
+      - "${DELUNE_SLSK_PORT:-2234}:${DELUNE_SLSK_PORT:-2234}"   # Soulseek, so peers can reach you
     volumes:
-      - delune-data:/data
+      # Settings, database, staged downloads. A plain folder, so backups are a copy.
+      - ${DATA_DIR:-./data}:/data
       # The same music folder Navidrome scans.
-      - /path/to/music:/music
+      - ${MUSIC_DIR:?Set MUSIC_DIR in .env to your music folder (or run ./deploy/setup.sh)}:/music
+    extra_hosts:
+      # Lets a Navidrome running on this machine (outside Docker) be reached as
+      # http://host.docker.internal:4533.
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "delune", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 30s
+    logging: *logging
+    depends_on:
+      navidrome:
+        condition: service_started
+        required: false
+
+  # Navidrome, for people who don't run it yet: COMPOSE_PROFILES=navidrome in .env
+  # (the setup script does this when you ask for it). Its admin account is created on
+  # first start with NAVIDROME_ADMIN_PASSWORD.
+  navidrome:
+    profiles: [navidrome]
+    image: deluan/navidrome:${NAVIDROME_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    user: "${PUID:-65532}:${PGID:-65532}"
+    environment:
+      ND_MUSICFOLDER: /music
+      ND_DATAFOLDER: /data
+      ND_LOGLEVEL: info
+      # delune asks for a rescan after each import; this is only a safety net.
+      ND_SCANSCHEDULE: "@every 6h"
+      ND_DEVAUTOCREATEADMINPASSWORD: ${NAVIDROME_ADMIN_PASSWORD:-}
+    ports:
+      - "${NAVIDROME_PORT:-4533}:4533"
+    volumes:
+      - ${NAVIDROME_DATA_DIR:-./navidrome-data}:/data
+      - ${MUSIC_DIR:?Set MUSIC_DIR in .env}:/music
+    logging: *logging
+
+  # Offsite backups with restic, for people who chose them in ./deploy/setup.sh:
+  # deploy/backup.sh runs this every night and after each update. Its repository and
+  # password live in backup.env, which only this service reads (delune never sees them).
+  offsite:
+    profiles: [offsite]
+    image: restic/restic:0.20.0
+    user: "${PUID:-65532}:${PGID:-65532}"
+    hostname: delune
+    env_file:
+      - path: backup.env
+        required: false
+    environment:
+      HOME: /tmp
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        restic backup --no-cache --quiet --host delune --tag delune /backup &&
+        restic forget --no-cache --quiet --host delune --tag delune
+        --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+    volumes:
+      # The consistent copy deploy/backup.sh just made, plus your answers in .env,
+      # so a new machine can be set up from the backup alone.
+      - ${DATA_DIR:-./data}/.snapshot:/backup/data:ro
+      - ./.env:/backup/settings.env:ro
+      # Only used when the repository is a folder (a USB disk, a NAS mount).
+      - ${BACKUP_REPO_DIR:-./backups}:/repo
+    logging: *logging
 
   # Through a VPN instead: uncomment gluetun, give delune `network_mode: service:gluetun`,
   # and move delune's `ports` onto gluetun. Soulseek traffic then only leaves through
@@ -29,6 +119,4 @@ services:
   #     - "7474:7474"
   #     - "2234:2234"
   #   restart: unless-stopped
-
-volumes:
-  delune-data:
+  #   logging: *logging

@@ -57,9 +57,21 @@ export type AlertSettings = {
    * The key browsers subscribe to push with.
    */
   push_key: string | null
+  /**
+   * ntfy messages open the delune app (`delune://open/...`) instead of the web UI.
+   */
+  app_links: boolean
 }
 
-export type AlertSettingsUpdate = { ntfy: string | null; discord: string | null; muted: Array<NotificationKind> }
+export type AlertSettingsUpdate = {
+  ntfy: string | null
+  discord: string | null
+  muted: Array<NotificationKind>
+  /**
+   * Open the delune app from ntfy messages; left out, the current choice stays.
+   */
+  app_links?: boolean | null
+}
 
 export type AlertTestResult = { channel: string; ok: boolean; message: string }
 
@@ -769,6 +781,7 @@ export type NotificationKind =
   | "imported"
   | "new-release"
   | "pick-a-copy"
+  | "server-problem"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 

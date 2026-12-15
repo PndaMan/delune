@@ -36,6 +36,12 @@ const SESSION_IDLE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Failed sign-ins allowed per username before a pause.
 const MAX_FAILURES: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
+/// How long a code for pairing a phone works (once).
+const PAIR_CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
+/// Wrong pairing codes tolerated per minute, from anyone, before pairing pauses.
+const MAX_PAIR_FAILURES: u32 = 10;
+/// Letters and digits that can't be mistaken for each other.
+const PAIR_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 /// The name of the implicit admin in open mode.
 pub const OPEN_MODE_USER: &str = "admin";
 
@@ -46,6 +52,10 @@ pub struct Accounts {
     avatars: Option<PathBuf>,
     state: Mutex<Stored>,
     failures: Mutex<HashMap<String, (u32, Instant)>>,
+    /// Codes for pairing a phone, by hash: who made each and when it stops working.
+    pair_codes: Mutex<HashMap<String, (String, Instant)>>,
+    /// Wrong pairing codes in the current minute.
+    pair_failures: Mutex<(u32, Option<Instant>)>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -160,6 +170,11 @@ fn describe_device(user_agent: &str) -> String {
     }
 }
 
+/// `k7qf 2mxp` and `K7QF-2MXP` are the same code.
+fn normalise_pair_code(code: &str) -> String {
+    code.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect()
+}
+
 fn new_token() -> String {
     let mut bytes = [0u8; 32];
     // The OS random source failing is unrecoverable; refusing to sign anyone in is right.
@@ -182,13 +197,23 @@ impl Accounts {
             avatars: Some(data_dir.join("avatars")),
             state: Mutex::new(state),
             failures: Mutex::default(),
+            pair_codes: Mutex::default(),
+            pair_failures: Mutex::default(),
         }
     }
 
     /// In-memory accounts for tests.
     #[must_use]
     pub fn in_memory(navidrome_url: Option<String>) -> Self {
-        Self { navidrome_url, store: None, avatars: None, state: Mutex::default(), failures: Mutex::default() }
+        Self {
+            navidrome_url,
+            store: None,
+            avatars: None,
+            state: Mutex::default(),
+            failures: Mutex::default(),
+            pair_codes: Mutex::default(),
+            pair_failures: Mutex::default(),
+        }
     }
 
     #[must_use]
@@ -282,6 +307,56 @@ impl Accounts {
         user.session = Some(public_id(&key));
         self.save(&mut state);
         (token, user)
+    }
+
+    /// A one-time code that signs `username` in on another device, such as a phone
+    /// scanning it from the web UI. Returns the code (`K7QF-2MXP`) and when it expires.
+    fn new_pair_code(&self, username: &str) -> (String, u64) {
+        let mut bytes = [0u8; 8];
+        getrandom::fill(&mut bytes).expect("the operating system's random number generator is unavailable");
+        let letters: String =
+            bytes.iter().map(|b| char::from(PAIR_ALPHABET[usize::from(*b) % PAIR_ALPHABET.len()])).collect();
+        let code = format!("{}-{}", &letters[..4], &letters[4..]);
+        let mut codes = self.pair_codes.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        codes.retain(|_, (_, expires)| *expires > now);
+        codes.insert(hash(&normalise_pair_code(&code)), (username.to_owned(), now + PAIR_CODE_LIFETIME));
+        (code, self::now() + PAIR_CODE_LIFETIME.as_secs())
+    }
+
+    /// Who a pairing code belongs to, using it up. `Err` when too many wrong codes
+    /// arrived lately, `Ok(None)` when this one is wrong or expired.
+    fn redeem_pair_code(&self, code: &str) -> Result<Option<String>, ()> {
+        let mut failures = self.pair_failures.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(since) = failures.1
+            && since.elapsed() > LOCKOUT
+        {
+            *failures = (0, None);
+        }
+        if failures.0 >= MAX_PAIR_FAILURES {
+            return Err(());
+        }
+        let mut codes = self.pair_codes.lock().unwrap_or_else(PoisonError::into_inner);
+        match codes.remove(&hash(&normalise_pair_code(code))) {
+            Some((username, expires)) if expires > Instant::now() => Ok(Some(username)),
+            _ => {
+                failures.0 += 1;
+                failures.1.get_or_insert_with(Instant::now);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Everyone who should hear about problems with delune itself.
+    pub(crate) fn admins(&self) -> Vec<String> {
+        if self.mode() == AuthMode::Open {
+            return vec![OPEN_MODE_USER.to_owned()];
+        }
+        self.lock().users.values().filter(|u| u.admin).map(|u| u.username.clone()).collect()
+    }
+
+    fn is_admin(&self, username: &str) -> bool {
+        self.lock().users.get(username).is_some_and(|u| u.admin)
     }
 
     /// People delune knows, to check against Navidrome.
@@ -718,6 +793,183 @@ pub async fn sign_in(State(app): State<AppState>, headers: HeaderMap, Json(reque
     response
 }
 
+/// A code for signing a phone in, shown in the web UI as a QR code.
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct PairCode {
+    /// Like `K7QF-2MXP`. Works once.
+    pub code: String,
+    /// The address the phone will use.
+    pub server: String,
+    /// Unix seconds.
+    pub expires_at: u64,
+    /// `delune://pair?server=…&code=…`, which opens the delune app.
+    pub link: String,
+    /// `link` as a QR code, an SVG image.
+    pub qr_svg: String,
+}
+
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+pub struct PairCodeRequest {
+    /// This server's address as the phone should reach it, like
+    /// `https://music.example.com`. Left out: delune's public address
+    /// (`DELUNE_PUBLIC_URL`) when set, otherwise where the web UI is open.
+    #[serde(default)]
+    pub server: Option<String>,
+}
+
+/// Where a phone should reach delune when the person didn't say: the public address,
+/// or the one this request came to unless only this machine can use it.
+fn default_pair_server(app: &AppState, headers: &HeaderMap) -> Option<String> {
+    if let Some(url) = &app.public_url {
+        return Some(url.clone());
+    }
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(str::to_owned).or_else(|| {
+        let host = headers.get(header::HOST).and_then(|v| v.to_str().ok())?;
+        let scheme = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).unwrap_or("http");
+        Some(format!("{scheme}://{host}"))
+    })?;
+    let parsed = url::Url::parse(&origin).ok()?;
+    let local = match parsed.host()? {
+        url::Host::Domain(name) => name == "localhost",
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    (!local).then_some(origin)
+}
+
+/// The app link for pairing with `server` using `code`. `None` unless `server` is
+/// a plain http(s) address.
+fn pair_link(server: &str, code: &str) -> Option<String> {
+    let parsed = url::Url::parse(server.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    let base = parsed.origin().ascii_serialization();
+    let mut link = url::Url::parse("delune://pair").ok()?;
+    link.query_pairs_mut().append_pair("server", &base).append_pair("code", code);
+    Some(link.into())
+}
+
+fn qr_svg(text: &str) -> String {
+    use qrcode::render::svg;
+    qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_or_else(
+        |_| String::new(),
+        |code| {
+            code.render::<svg::Color<'_>>()
+                .min_dimensions(240, 240)
+                .quiet_zone(true)
+                .dark_color(svg::Color("#0b0c10"))
+                .light_color(svg::Color("#ffffff"))
+                .build()
+        },
+    )
+}
+
+/// `POST /api/v1/session/pair-codes`: a one-time code that signs another device in
+/// as you, for ten minutes, with the link and QR code that carry it to the app.
+#[utoipa::path(
+    post,
+    operation_id = "accounts_pair_code",
+    path = "/api/v1/session/pair-codes",
+    tag = "session",
+    request_body = PairCodeRequest,
+    responses(
+        (status = 200, description = "OK", body = PairCode),
+        (status = 400, description = "Not a usable server address", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn create_pair_code(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    headers: HeaderMap,
+    Json(request): Json<PairCodeRequest>,
+) -> Response {
+    let Some(server) = request
+        .server
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| default_pair_server(&app, &headers))
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "server-address-needed",
+            "Enter the address your phone reaches delune at.",
+        );
+    };
+    // Checked before a code exists, so a bad address never leaves one behind.
+    if pair_link(&server, "CHECK").is_none() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "bad-server-address",
+            "Use the address your phone reaches delune at, starting with http:// or https://.",
+        );
+    }
+    let (code, expires_at) = app.accounts.new_pair_code(&user.username);
+    let link = pair_link(&server, &code).unwrap_or_default();
+    tracing::info!(username = %user.username, "made a code for pairing a device");
+    Json(PairCode { qr_svg: qr_svg(&link), code, server, expires_at, link }).into_response()
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct PairRequest {
+    pub code: String,
+    /// What's being paired, such as "iPhone", for the list of devices.
+    #[serde(default)]
+    pub device: Option<String>,
+}
+
+/// `POST /api/v1/session/pair`: trade a pairing code for a session. The response
+/// always carries the token, as for a sign-in that asked for one.
+#[utoipa::path(
+    post,
+    operation_id = "accounts_pair",
+    path = "/api/v1/session/pair",
+    tag = "session",
+    request_body = PairRequest,
+    security(()),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::Me),
+        (status = 401, description = "Wrong or expired code", body = delune_core::api::ApiError),
+        (status = 429, description = "Too many wrong codes", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn pair(State(app): State<AppState>, headers: HeaderMap, Json(request): Json<PairRequest>) -> Response {
+    let accounts = &app.accounts;
+    if accounts.mode() == AuthMode::Open {
+        return match accounts.authenticate(None) {
+            Some(user) => Json(me(accounts, &user, None)).into_response(),
+            None => error(StatusCode::INTERNAL_SERVER_ERROR, "no-session", "Couldn't start a session."),
+        };
+    }
+    let username = match accounts.redeem_pair_code(&request.code) {
+        Err(()) => {
+            return error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too-many-attempts",
+                "Too many wrong codes. Wait a minute, then scan a new one.",
+            );
+        }
+        Ok(None) => {
+            return error(
+                StatusCode::UNAUTHORIZED,
+                "pair-code-invalid",
+                "That code has expired or was already used. Make a new one in delune.",
+            );
+        }
+        Ok(Some(username)) => username,
+    };
+    let device = request
+        .device
+        .map(|d| d.trim().chars().take(60).collect::<String>())
+        .filter(|d| !d.is_empty())
+        .or_else(|| headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(describe_device));
+    let admin = accounts.is_admin(&username);
+    let (token, user) = accounts.signed_in_on(&username, admin, device);
+    tracing::info!(username = %user.username, "paired a device");
+    Json(me(accounts, &user, Some(token))).into_response()
+}
+
 /// `DELETE /api/v1/session`
 #[utoipa::path(
     delete,
@@ -1015,6 +1267,53 @@ mod tests {
         assert!(accounts.locked_out("SAM"));
         accounts.clear_failures("sam");
         assert!(!accounts.locked_out("sam"));
+    }
+
+    #[test]
+    fn pairing_codes_work_once_and_only_for_their_owner() {
+        let accounts = Accounts::in_memory(Some("http://navidrome".into()));
+        accounts.signed_in("sam", true);
+        let (code, expires_at) = accounts.new_pair_code("sam");
+        assert_eq!(code.len(), 9);
+        assert!(expires_at > now());
+        assert_eq!(accounts.redeem_pair_code(&code.to_lowercase().replace('-', " ")), Ok(Some("sam".into())));
+        assert_eq!(accounts.redeem_pair_code(&code), Ok(None), "a code works once");
+        assert!(accounts.is_admin("sam"));
+    }
+
+    #[test]
+    fn pairing_links_carry_the_server_and_code() {
+        assert_eq!(
+            pair_link("https://music.example.com/some/page", "K7QF-2MXP").as_deref(),
+            Some("delune://pair?server=https%3A%2F%2Fmusic.example.com&code=K7QF-2MXP")
+        );
+        assert_eq!(
+            pair_link("http://192.168.1.5:7474", "AB").as_deref(),
+            Some("delune://pair?server=http%3A%2F%2F192.168.1.5%3A7474&code=AB")
+        );
+        assert_eq!(pair_link("javascript:alert(1)", "AB"), None);
+        assert_eq!(pair_link("music.example.com", "AB"), None);
+        assert!(qr_svg("delune://pair?server=x&code=y").starts_with("<?xml"));
+    }
+
+    #[test]
+    fn pairing_pauses_after_many_wrong_codes() {
+        let accounts = Accounts::in_memory(Some("http://navidrome".into()));
+        let (code, _) = accounts.new_pair_code("sam");
+        for _ in 0..MAX_PAIR_FAILURES {
+            assert_eq!(accounts.redeem_pair_code("AAAA-AAAA"), Ok(None));
+        }
+        assert_eq!(accounts.redeem_pair_code(&code), Err(()), "even a right code waits out the pause");
+    }
+
+    #[test]
+    fn pairing_codes_expire() {
+        let accounts = Accounts::in_memory(Some("http://navidrome".into()));
+        let (code, _) = accounts.new_pair_code("sam");
+        for (_, expires) in accounts.pair_codes.lock().unwrap().values_mut() {
+            *expires = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+        }
+        assert_eq!(accounts.redeem_pair_code(&code), Ok(None));
     }
 
     #[test]

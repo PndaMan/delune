@@ -219,6 +219,36 @@ async fn reconnects_after_the_server_drops_us() {
 }
 
 #[tokio::test]
+async fn reconnect_skips_the_wait_and_restarts_a_live_session() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    // A long retry wait, so only reconnect() can bring it back in time.
+    let client = Client::start(Config { relogin_after: Duration::from_secs(3600), ..config(&server) });
+    let (socket, _) = server.accept().await.unwrap();
+    let mut conn = framed(socket);
+    expect_code(&mut conn, code::LOGIN).await;
+    conn.send(login_ok()).await.unwrap();
+    wait_for(&client, |s| matches!(s, SessionState::Online { .. })).await;
+
+    // While online: the session restarts.
+    client.reconnect();
+    let (socket, _) = timeout(WAIT, server.accept()).await.expect("client should sign in again").unwrap();
+    let mut conn = framed(socket);
+    expect_code(&mut conn, code::LOGIN).await;
+    conn.send(login_ok()).await.unwrap();
+    wait_for(&client, |s| matches!(s, SessionState::Online { .. })).await;
+
+    // While waiting an hour to retry: it tries now.
+    conn.send(Writer::new().finish(code::RELOGGED)).await.unwrap();
+    wait_for(&client, |s| matches!(s, SessionState::Reconnecting { .. })).await;
+    client.reconnect();
+    let (socket, _) = timeout(WAIT, server.accept()).await.expect("reconnect should skip the wait").unwrap();
+    let mut conn = framed(socket);
+    expect_code(&mut conn, code::LOGIN).await;
+    conn.send(login_ok()).await.unwrap();
+    wait_for(&client, |s| matches!(s, SessionState::Online { .. })).await;
+}
+
+#[tokio::test]
 async fn logged_in_elsewhere_signs_back_in_later() {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = Client::start(Config { relogin_after: Duration::from_millis(300), ..config(&server) });

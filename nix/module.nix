@@ -286,6 +286,9 @@ in
 
           serviceConfig = {
             ExecStart = "${lib.getExe cfg.package} serve";
+            # delune says when it's up, and keeps saying it's alive: if it hangs, systemd restarts it.
+            Type = "notify";
+            WatchdogSec = 120;
             EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
             User = cfg.user;
             Group = cfg.group;

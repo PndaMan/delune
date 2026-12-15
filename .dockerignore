@@ -5,3 +5,10 @@ web/dist
 docs/research
 .local
 .env
+data
+navidrome-data
+backups
+ios
+backup.env
+delune-report-*.txt
+restore

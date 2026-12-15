@@ -194,6 +194,8 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Type=notify
+WatchdogSec=120
 {user}ExecStart="{exe}" serve
 Environment="DELUNE_DATA_DIR={data}"
 Environment="DELUNE_BIND={bind}"

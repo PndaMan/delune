@@ -29,6 +29,8 @@ use utoipa::OpenApi;
         crate::accounts::remove_avatar,
         crate::accounts::avatar,
         crate::accounts::devices,
+        crate::accounts::create_pair_code,
+        crate::accounts::pair,
         crate::accounts::revoke_device,
         crate::accounts::revoke_other_devices,
         crate::accounts::people,

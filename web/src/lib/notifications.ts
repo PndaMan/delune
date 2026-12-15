@@ -11,6 +11,7 @@ export type NotificationKind =
   | "imported"
   | "new-release"
   | "pick-a-copy"
+  | "server-problem"
 
 export type Notification = {
   id: string

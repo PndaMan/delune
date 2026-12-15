@@ -9,6 +9,9 @@ User=delune
 Group=delune
 EnvironmentFile=/etc/delune/delune.env
 Environment=DELUNE_DATA_DIR=/var/lib/delune
+# delune says when it's up, and keeps saying it's alive: if it hangs, systemd restarts it.
+Type=notify
+WatchdogSec=120
 ExecStart=/usr/bin/delune serve
 Restart=on-failure
 RestartSec=5

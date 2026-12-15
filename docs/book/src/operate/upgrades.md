@@ -6,7 +6,7 @@
 |---|---|
 | Install script | Run it again. It skips a version that's already installed and restarts your user service. |
 | NixOS | `nix flake lock --update-input delune`, then `nixos-rebuild switch` |
-| Docker Compose | `git pull && docker compose up -d --build` |
+| Docker Compose | `./deploy/update.sh` (backs up, updates, rolls back if unhealthy; [details](../install/docker.md#updates)) |
 | Arch / Homebrew | your package manager |
 | Source | `git pull`, rebuild the web app and the binaries, restart |
 
@@ -16,8 +16,17 @@ again.
 
 ## Backups
 
-Back up the [data folder](../reference/data-folder.md). With restic, borg or similar,
-include `delune.db*` and `config.toml`; `staging/` is optional.
+Docker installs back themselves up: see [Docker: Backups](../install/docker.md#backups).
+
+Elsewhere, back up the [data folder](../reference/data-folder.md). `delune snapshot
+<folder>` writes a consistent copy of everything worth keeping while delune runs, for
+restic, borg or similar to pick up:
+
+```sh
+delune snapshot /var/lib/delune/.snapshot   # DELUNE_DATA_DIR says where the data is
+```
+
+It only ever replaces an earlier snapshot in that folder.
 
 Your music is in Navidrome's folder, not delune's, and your listening history is in
 Navidrome's database.
@@ -34,6 +43,14 @@ Navidrome's database.
 `DELUNE_LOG=debug` (or `info,delune_soulseek=debug`) shows more.
 
 ## Health
+
+`delune doctor` checks an install from the outside, server running or not, and exits
+1 if something needs fixing. `delune doctor --bundle report.txt` also saves a report to
+attach to a bug, with passwords and tokens left out.
+
+Under systemd, delune runs as `Type=notify` with `WatchdogSec=120`: if it stops
+responding, systemd restarts it. Elsewhere it exits by itself after two minutes stuck,
+for Docker or your service manager to restart.
 
 `GET /api/v1/health` answers without sign-in:
 

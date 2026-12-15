@@ -61,6 +61,7 @@ export const KIND_LABELS: [NotificationKind, string][] = [
   ["request-approved", "Your requests approved"],
   ["request-declined", "Your requests declined"],
   ["request-new", "New requests to decide on"],
+  ["server-problem", "Problems with delune itself"],
 ]
 
 const DEVICE_KEY = "delune.push-device"

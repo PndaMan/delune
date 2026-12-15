@@ -38,6 +38,7 @@ pub mod stats;
 pub mod store;
 pub mod uploads;
 pub mod users;
+pub mod watchdog;
 mod web;
 pub mod webpush;
 pub mod wishlist;
@@ -74,6 +75,9 @@ pub struct ServerConfig {
     pub navidrome: Option<(String, delune_navidrome::Credentials)>,
     /// Connections set by flags or environment variables rather than the config file.
     pub locked: setup::Locked,
+    /// Where people reach delune from anywhere, like `https://delune.tail1234.ts.net`:
+    /// the address phones pair with.
+    pub public_url: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -84,6 +88,7 @@ impl Default for ServerConfig {
             library: review::LibrarySettings::default(),
             navidrome: None,
             locked: setup::Locked::default(),
+            public_url: None,
         }
     }
 }
@@ -142,6 +147,8 @@ pub struct AppState {
     pub upload_sessions: Arc<uploads::Sessions>,
     /// The last library check, which fixes act on.
     pub library_health: Arc<library_health::LastScan>,
+    /// Where people reach delune from anywhere, when that's been set.
+    pub public_url: Option<String>,
 }
 
 impl Default for AppState {
@@ -184,6 +191,7 @@ impl Default for AppState {
             nat_wake: Arc::new(tokio::sync::watch::channel(0).0),
             upload_sessions: Arc::default(),
             library_health: Arc::default(),
+            public_url: None,
         }
     }
 }
@@ -245,6 +253,7 @@ impl AppState {
             naming,
             navidrome_account,
             locked: config.locked,
+            public_url: config.public_url,
             notifications,
             alerts,
             requests,
@@ -290,6 +299,7 @@ impl AppState {
         favourites::start(&state);
         bandcamp::start(&state);
         soundcloud::start(&state);
+        watchdog::start(&state);
         Ok(state)
     }
 }
@@ -308,6 +318,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/users/{username}/permissions", put(accounts::set_permissions))
         .route("/api/v1/users/{username}/sessions", delete(accounts::revoke_person))
         .route("/api/v1/session/devices", get(accounts::devices))
+        .route("/api/v1/session/pair-codes", post(accounts::create_pair_code))
         .route("/api/v1/session/devices/sign-out-others", post(accounts::revoke_other_devices))
         .route("/api/v1/session/devices/{id}", delete(accounts::revoke_device))
         .route("/api/v1/classify", get(classify_input))
@@ -422,6 +433,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/health", get(health))
         .route("/api/v1/openapi.json", get(openapi::document))
         .route("/api/v1/session", get(accounts::session).post(accounts::sign_in).delete(accounts::sign_out))
+        .route("/api/v1/session/pair", post(accounts::pair))
         .merge(signed_in)
         .fallback(web::serve_asset)
         .with_state(state)
@@ -714,6 +726,87 @@ mod tests {
         assert_eq!(status("/api/v1/session", Some(&token)).await, StatusCode::OK);
         assert_eq!(status("/api/v1/downloads", Some(&token)).await, StatusCode::OK);
         assert_eq!(status("/api/v1/users", Some(&token)).await, StatusCode::FORBIDDEN, "members can't manage people");
+    }
+
+    #[tokio::test]
+    async fn a_phone_pairs_once_with_a_code_made_while_signed_in() {
+        let accounts = Arc::new(accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("sam", false);
+        let app = router(AppState { accounts, ..AppState::default() });
+        let post = |uri: &'static str, token: Option<String>, body: String| {
+            let app = app.clone();
+            async move {
+                let mut request = Request::post(uri).header("content-type", "application/json");
+                if let Some(token) = token {
+                    request = request.header("authorization", format!("Bearer {token}"));
+                }
+                let response = app.oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
+                let status = response.status();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+            }
+        };
+        let server = r#"{"server":"https://music.example.com"}"#.to_owned();
+
+        let (status, _) = post("/api/v1/session/pair-codes", None, server.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "only someone signed in can make a code");
+        let (status, _) =
+            post("/api/v1/session/pair-codes", Some(token.clone()), r#"{"server":"ftp://x"}"#.into()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, made) = post("/api/v1/session/pair-codes", Some(token), server).await;
+        assert_eq!(status, StatusCode::OK);
+        let code = made["code"].as_str().unwrap().to_owned();
+        assert!(made["link"].as_str().unwrap().ends_with(&format!("&code={code}")));
+
+        let pair = format!(r#"{{"code":"{code}","device":"Sam's iPhone"}}"#);
+        let (status, me) = post("/api/v1/session/pair", None, pair.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(me["username"], "sam");
+        let phone = me["token"].as_str().unwrap().to_owned();
+        let (status, _) = post("/api/v1/session/pair-codes", Some(phone), r#"{"server":"http://a.b"}"#.into()).await;
+        assert_eq!(status, StatusCode::OK, "the phone's token is a real session");
+
+        let (status, again) = post("/api/v1/session/pair", None, pair).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "a code works once");
+        assert_eq!(again["code"], "pair-code-invalid");
+    }
+
+    #[tokio::test]
+    async fn pair_codes_default_to_the_public_address_never_localhost() {
+        let accounts = Arc::new(accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("sam", false);
+        let make = |public_url: Option<&str>, origin: Option<&'static str>| {
+            let app = router(AppState {
+                accounts: accounts.clone(),
+                public_url: public_url.map(str::to_owned),
+                ..AppState::default()
+            });
+            let token = token.clone();
+            async move {
+                let mut request = Request::post("/api/v1/session/pair-codes")
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {token}"));
+                if let Some(origin) = origin {
+                    request = request.header("origin", origin);
+                }
+                let response = app.oneshot(request.body(Body::from("{}")).unwrap()).await.unwrap();
+                let status = response.status();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+            }
+        };
+
+        let (status, public) = make(Some("https://delune.tail1234.ts.net"), Some("http://192.168.1.5:7474")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(public["server"], "https://delune.tail1234.ts.net", "the public address wins");
+
+        let (_, from_page) = make(None, Some("http://192.168.1.5:7474")).await;
+        assert_eq!(from_page["server"], "http://192.168.1.5:7474");
+
+        let (status, refused) = make(None, Some("http://localhost:7474")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "a phone can't use localhost");
+        assert_eq!(refused["code"], "server-address-needed");
     }
 
     #[tokio::test]

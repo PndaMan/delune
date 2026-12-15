@@ -596,6 +596,8 @@ pub enum NotificationKind {
     NewRelease,
     /// Album hunts found no complete copy and need someone to choose one.
     PickACopy,
+    /// Something about delune itself needs an admin, such as Soulseek staying offline.
+    ServerProblem,
 }
 
 /// Something that happened that someone should know about.
@@ -1357,6 +1359,9 @@ pub struct AlertSettings {
     pub devices: Vec<AlertDevice>,
     /// The key browsers subscribe to push with.
     pub push_key: Option<String>,
+    /// ntfy messages open the delune app (`delune://open/...`) instead of the web UI.
+    #[serde(default)]
+    pub app_links: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1380,6 +1385,9 @@ pub struct AlertSettingsUpdate {
     pub discord: Option<String>,
     #[serde(default)]
     pub muted: Vec<NotificationKind>,
+    /// Open the delune app from ntfy messages; left out, the current choice stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_links: Option<bool>,
 }
 
 /// `POST /api/v1/notifications/devices`: what `PushManager.subscribe` returned.
