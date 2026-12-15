@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Navidrome sign-in, for servers paired by address rather than a one-time code.
+/// Navidrome sign-in, for servers paired by address rather than a one-time code. The moon, the
+/// wordmark and two fields on the night sky, like the web's sign-in.
 struct SignInView: View {
     let server: URL
 
@@ -17,60 +18,100 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Sign in")
-                        .font(.largeTitle.bold())
+                VStack(spacing: 0) {
+                    MoonView.tonight(size: 112, glow: true, minimum: 0.3)
+                        .padding(.top, Spacing.xl)
+                        .padding(.bottom, Spacing.l)
+                    Text("delune")
+                        .font(.plex(size: 40, weight: .bold, relativeTo: .largeTitle))
+                        .tracking(-0.6)
+                        .foregroundStyle(.ink)
+                    Text("Sign in with your Navidrome account.")
+                        .font(.plex(.body))
+                        .foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xs)
                     Text(server.host() ?? server.absoluteString)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 12)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.inkTertiary)
+                        .padding(.top, 2)
+                        .padding(.bottom, Spacing.xl)
 
-                    TextField("Navidrome username", text: $username)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.next)
-                        .focused($field, equals: .username)
-                        .onSubmit { field = .password }
-                        .modifier(InputStyle())
-                    SecureField("Password", text: $password)
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .focused($field, equals: .password)
-                        .onSubmit(signIn)
-                        .modifier(InputStyle())
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        label("Username")
+                        TextField("", text: $username)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.next)
+                            .focused($field, equals: .username)
+                            .onSubmit { field = .password }
+                            .deluneField(focused: field == .username)
+                        label("Password").padding(.top, Spacing.xs)
+                        SecureField("", text: $password)
+                            .textContentType(.password)
+                            .submitLabel(.go)
+                            .focused($field, equals: .password)
+                            .onSubmit(signIn)
+                            .deluneField(focused: field == .password)
 
-                    Toggle("Stay signed in", isOn: $remember)
-                        .padding(.vertical, 4)
-
-                    if let problem {
-                        Text(problem)
-                            .font(.subheadline)
-                            .foregroundStyle(.red)
-                    }
-
-                    Button(action: signIn) {
-                        Group {
-                            if working { ProgressView() } else { Text("Sign in") }
+                        Toggle(isOn: $remember) {
+                            Text("Stay signed in").font(.plex(.body)).foregroundStyle(.ink)
                         }
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
+                        .tint(.brand)
+                        .padding(.vertical, Spacing.xs)
+
+                        if let problem {
+                            Label(problem, systemImage: "exclamationmark.circle")
+                                .font(.plex(.detail))
+                                .foregroundStyle(.danger)
+                                .transition(.opacity)
+                        }
+
+                        Button(action: signIn) {
+                            Group {
+                                if working { ProgressView().tint(.onBrand) } else { Text("Sign in") }
+                            }
+                            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
+                        .foregroundStyle(.onBrand)
+                        .disabled(working || username.isEmpty || password.isEmpty)
+                        .padding(.top, Spacing.xs)
+                        .sensoryFeedback(.success, trigger: app.me != nil) { _, signedIn in signedIn }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 14))
-                    .disabled(working || username.isEmpty || password.isEmpty)
+
+                    Text("Your password goes to your Navidrome server to be checked. delune doesn't store it.")
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.inkTertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xl)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, Spacing.page)
+                .padding(.bottom, Spacing.xxl)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+                .animation(.smooth, value: problem)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .nightSky()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Other server") { Task { await app.disconnect() } }
                 }
             }
         }
-        .onAppear { field = username.isEmpty ? .username : .password }
+        .onAppear {
+            guard !DemoMode.isOn else { return }
+            field = username.isEmpty ? .username : .password
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.plex(.detail)).foregroundStyle(.inkSecondary)
     }
 
     private func signIn() {
@@ -86,14 +127,5 @@ struct SignInView: View {
                 problem = APIError.from(error).localizedDescription
             }
         }
-    }
-}
-
-struct InputStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 14)
-            .frame(height: 50)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

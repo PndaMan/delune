@@ -133,6 +133,7 @@ final class Router {
         case .inbox: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
+        case .downloadsEmpty, .reviewEmpty, .requests, .profileMenu, .signIn, .pairing: openLibraryDemoScreen(screen)
         }
     }
 }

@@ -31,7 +31,7 @@ private struct TopBarModifier: ViewModifier {
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    ProfileMenu()
+                    ProfileMenu(page: title)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -73,47 +73,6 @@ struct InboxBell: View {
                 }
         }
         .accessibilityLabel(unread > 0 ? "Notifications, \(unread) unread" : "Notifications")
-    }
-}
-
-/// The avatar, with Soulseek's state as its dot, and the menu behind it.
-struct ProfileMenu: View {
-    @Environment(AppModel.self) private var app
-    @Environment(Router.self) private var router
-
-    var body: some View {
-        let me = app.me
-        Menu {
-            Section(me.map { $0.mode == .open ? "delune" : $0.username.capitalized } ?? "") {
-                if app.canManage, let soulseek = app.soulseek {
-                    Label("Soulseek: \(soulseek.summary)", systemImage: "moon.stars")
-                }
-            }
-            Button { router.present(.history) } label: {
-                Label("History", systemImage: "clock.arrow.circlepath")
-            }
-            Button { router.go(.tab(.settings)) } label: {
-                Label("Settings", systemImage: "slider.horizontal.3")
-            }
-            if me?.mode == .navidrome, !Store.pairedWithCode {
-                Divider()
-                Button(role: .destructive) { Task { await app.signOut() } } label: {
-                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                }
-            }
-        } label: {
-            AvatarView(username: me?.username ?? "?", version: me?.avatar, size: 34, status: statusColor)
-        }
-        .accessibilityLabel(me.map { "\($0.username), menu" } ?? "Menu")
-    }
-
-    private var statusColor: Color? {
-        guard app.canManage, let state = app.soulseek?.state else { return nil }
-        switch state {
-        case .online: return .statusGood
-        case .connecting, .reconnecting, .unknown: return .statusWait
-        case .stopped, .notConfigured: return .statusBad
-        }
     }
 }
 

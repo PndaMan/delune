@@ -32,4 +32,5 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case wishlist
     case history
     case components
+    case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profileMenu = "profile-menu", signIn = "sign-in", pairing
 }

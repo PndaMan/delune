@@ -57,7 +57,7 @@ enum DemoCovers {
                 colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [deep.cgColor, mid.cgColor] as CFArray,
                 locations: [0, 1])!
             cg.drawLinearGradient(
-                gradient, start: CGPoint(x: size * jitter, y: 0), end: CGPoint(x: size * (1 - jitter), y: size), options: [])
+                gradient, start: CGPoint(x: size * jitter, y: 0), end: CGPoint(x: size * (1 - jitter), y: size), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
 
             light.setFill()
             light.setStroke()

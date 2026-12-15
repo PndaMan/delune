@@ -1,15 +1,24 @@
+import Observation
 import SwiftUI
-import UIKit
 
-/// The Settings tab (placeholder for the full settings list, spec D §1): who you are, the server,
-/// notifications, and the way out. Flat rows, no cards.
+/// The Settings tab's navigation, so links and demo screenshots can push into it.
+@MainActor
+@Observable
+final class SettingsNavigation {
+    static let shared = SettingsNavigation()
+    var path: [SettingsRoute] = []
+    /// The "Pair a phone" sheet.
+    var pairing = false
+}
+
+/// The Settings tab: flat native rows on the night sky, no cards and no blurbs (spec D §1).
+/// Everyone gets their account, notifications, appearance and the server; admins also get the
+/// groups the web shows them.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @Environment(Router.self) private var router
-    @State private var push = PushManager.shared
+    @State private var navigation = SettingsNavigation.shared
     @State private var confirmingDisconnect = false
-    /// nil until the server says, and stays nil on servers without digests.
-    @State private var weeklyDigest: Bool? = nil
+    @State private var confirmingSignOut = false
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -17,124 +26,129 @@ struct SettingsView: View {
         return "\(short) (\(build))"
     }
 
+    private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
+    private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigation.path) {
             List {
-                PageTitle("Settings")
-                    .flatListRow()
-                    .listRowSeparator(.hidden)
+                PageTitle("Settings").titleRow()
 
                 if let me = app.me {
-                    FlatRow(
-                        me.mode == .open ? "delune" : me.username.capitalized,
-                        detail: DemoMode.isOn ? "demo.delune" : Store.server?.host()
-                    ) {
-                        AvatarView(username: me.username, version: me.avatar, size: 52)
-                    } trailing: {
-                        Text(me.admin ? "Admin" : "Member")
-                            .font(.plex(.footnote))
-                            .foregroundStyle(.inkSecondary)
-                    }
-                    .flatListRow()
-                }
-
-                Section {
-                    Toggle("Notifications", isOn: Binding(
-                        get: { push.enabled },
-                        set: { on in Task { await push.setEnabled(on) } }
-                    ))
-                    .font(.plex(.rowTitle))
-                    .padding(.vertical, 6)
-                    .flatListRow()
-
-                    if let weekly = weeklyDigest {
-                        Toggle("Weekly digest", isOn: Binding(
-                            get: { weekly },
-                            set: { on in
-                                weeklyDigest = on
-                                Task { try? await app.api { try await $0.setWeeklyDigest(on) } }
-                            }
-                        ))
-                        .font(.plex(.rowTitle))
-                        .padding(.vertical, 6)
-                        .flatListRow()
-                    }
-
-                    if push.enabled, push.authorization == .denied {
-                        Button("Allow in Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
+                    NavigationLink(value: SettingsRoute.account) {
+                        HStack(spacing: Spacing.m) {
+                            AvatarView(username: me.username, version: me.avatar, size: 60)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(me.mode == .open ? "delune" : me.username.firstName)
+                                    .plexStyle(.headline)
+                                    .foregroundStyle(.ink)
+                                Text(me.mode == .open ? "Open mode" : me.admin ? "Admin" : "Member")
+                                    .font(.plex(.detail))
+                                    .foregroundStyle(.inkSecondary)
                             }
                         }
-                        .font(.plex(.rowTitle))
+                        .padding(.vertical, Spacing.s)
+                    }
+                    .flatListRow()
+                }
+
+                Section {
+                    link(.notifications, "Notifications", "bell")
+                    link(.appearance, "Appearance", "paintpalette")
+                    Button { navigation.pairing = true } label: {
+                        SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                    link(.server, "Server", "server.rack", value: serverHost)
+                }
+
+                if app.canManage {
+                    Section {
+                        link(.health, "Health", "heart.text.square")
+                        link(.people, "People", "person.2")
+                        link(.transfers, "Downloads", "arrow.down.to.line")
+                        link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
+                        link(.automation, "Automation", "gearshape.2")
+                        link(.library, "Library and imports", "books.vertical")
+                        link(.connections, "Connections", "powerplug")
+                        link(.sources, "Other sources", "globe")
+                    } header: {
+                        SettingsHeader("Admin")
+                    }
+                }
+
+                Section {
+                    SettingsValue(title: "Version", value: version).flatListRow()
+                    if canSignOut {
+                        Button { confirmingSignOut = true } label: {
+                            SettingsLabel(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                        .buttonStyle(.plain)
                         .flatListRow()
                     }
-                } header: {
-                    SectionHeader("Notifications")
-                }
-
-                Section {
-                    row("History", systemImage: "clock.arrow.circlepath") { router.present(.history) }
-                    row("Wishlist", systemImage: "list.star") { router.present(.wishlist) }
-                } header: {
-                    SectionHeader("Your music")
-                }
-
-                Section {
-                    if app.me?.mode != .open, !Store.pairedWithCode {
-                        row("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
-                            Task { await app.signOut() }
+                    Button { confirmingDisconnect = true } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "xmark.circle").frame(width: 26)
+                            Text("Disconnect from this server")
                         }
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.danger)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
-                    Button(role: .destructive) { confirmingDisconnect = true } label: {
-                        Label("Disconnect from this server", systemImage: "xmark.circle")
-                            .font(.plex(.rowTitle))
-                            .foregroundStyle(.danger)
-                            .padding(.vertical, 6)
-                    }
+                    .buttonStyle(.plain)
                     .flatListRow()
-
-                    HStack {
-                        Text("Version")
-                        Spacer()
-                        Text(version).monospacedDigit()
-                    }
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.vertical, 6)
-                    .flatListRow()
-                    .listRowSeparator(.hidden, edges: .bottom)
                 } header: {
-                    SectionHeader("This phone")
+                    SettingsHeader("This iPhone")
                 }
+
+                Color.clear.frame(height: Spacing.xxl).titleRow()
             }
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .nightSky()
             .deluneTopBar("Settings")
-            .confirmationDialog("Disconnect?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+            .navigationDestination(for: SettingsRoute.self) { route in
+                destination(route)
+            }
+            .confirmationDialog("Disconnect from \(serverHost)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) {
+                    Haptics.light()
                     Task { await app.disconnect() }
                 }
             }
+            .confirmationDialog("Sign out?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { Task { await app.signOut() } }
+            }
         }
-        .task {
-            await push.refreshAuthorization()
-            weeklyDigest = try? await app.api { try await $0.weeklyDigest() }
-        }
+        .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
 
-    private func row(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.plex(.rowTitle))
-                .foregroundStyle(.ink)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+    private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String? = nil) -> some View {
+        NavigationLink(value: route) {
+            SettingsLabel(title: title, systemImage: systemImage, value: value)
         }
-        .buttonStyle(.plain)
         .flatListRow()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: SettingsRoute) -> some View {
+        switch route {
+        case .account: AccountSettings()
+        case .notifications: NotificationSettings()
+        case .appearance: AppearanceSettings()
+        case .server: ServerSettings()
+        case .health: HealthSettings()
+        case .people: PeopleSettings()
+        case .person(let username): PersonSettings(username: username)
+        case .transfers: TransferSettings()
+        case .sharing: SharingSettings()
+        case .automation: AutomationSettingsView()
+        case .library: LibrarySettings()
+        case .connections: ConnectionSettings()
+        case .sources: SourcesSettings()
+        }
     }
 }
 
