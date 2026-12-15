@@ -8,12 +8,16 @@ struct DeluneApp: App {
     @State private var app = AppModel.shared
     @State private var router = Router.shared
 
+    init() {
+        Typography.applyToUIKit()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
                 .environment(router)
-                .tint(Color.accentColor)
+                .tint(.brand)
                 .onOpenURL { url in handle(url) }
         }
         .onChange(of: scenePhase) { _, phase in

@@ -69,8 +69,13 @@ import Testing
         ("/wishlist", .wishlist),
         ("/?wishlist=true", .wishlist),
         ("/", .tab(.search)),
-        ("/settings", .settings),
-        ("/settings/health", .settings),
+        ("/settings", .tab(.settings)),
+        ("/settings/health", .tab(.settings)),
+        ("/soulseek", .tab(.soulseek)),
+        ("/soulseek/users/vinylghost", .tab(.soulseek)),
+        ("/history", .history),
+        ("/notifications", .inbox),
+        ("delune://open/soulseek/messages", .tab(.soulseek)),
         ("/reviewers", .tab(.search)),
         ("delune://open/review", .tab(.review)),
         ("delune://open/downloads", .tab(.downloads)),
@@ -82,6 +87,21 @@ import Testing
     ])
     func routes(link: String, expected: Destination) {
         #expect(Destination.from(link: link) == expected)
+    }
+
+    @MainActor @Test func tabsCloseSheetsAndWishlistOpensOverSearch() {
+        let router = Router()
+        router.go(.inbox)
+        #expect(router.sheet == .inbox)
+        router.open(link: "/review")
+        #expect(router.sheet == nil)
+        #expect(router.tab == .review)
+        router.open(link: "/?wishlist=true")
+        #expect(router.tab == .search)
+        #expect(router.showingWishlist)
+        router.goHome()
+        #expect(router.sheet == nil)
+        #expect(router.searchReset == 1)
     }
 
     @Test func missingLinkGoesHome() {
@@ -352,5 +372,90 @@ import Testing
 @Suite struct BackoffTests {
     @Test func doublesToThirtySeconds() {
         #expect((0..<7).map(ConnectionMonitor.backoff(attempt:)) == [1, 2, 4, 8, 16, 30, 30])
+    }
+}
+
+// MARK: - Demo mode
+
+/// Every demo fixture decodes through the same typed calls the screens use.
+@Suite struct DemoFixtureTests {
+    let api = DemoAPI(latency: .zero)
+
+    @Test func sessionAndLibrary() async throws {
+        let me = try #require(try await api.currentSession())
+        #expect(me.permissions.manage)
+        #expect(try await api.health().name == "delune")
+        #expect(try await !api.setup().needed)
+        #expect(try await !api.radar().isEmpty)
+        #expect(try await !api.recentlyAdded().isEmpty)
+        #expect(try await api.libraryStats().albums > 0)
+    }
+
+    @Test func downloadsReviewAndRequests() async throws {
+        let jobs = try await api.downloads()
+        #expect(jobs.contains { $0.status == .downloading })
+        let ready = try #require(jobs.first { $0.status == .ready })
+        let report = try #require(try await api.review(ready.id))
+        #expect(!report.tracks.isEmpty)
+        #expect(try await !api.downloadSpeeds().isEmpty)
+        #expect(try await api.requests().contains { $0.status == .pending })
+        #expect(try await api.hunts().contains { $0.status == .needsPick })
+        #expect(try await !api.wishlist().isEmpty)
+        #expect(try await api.importRelease(ready.id).imported > 0)
+        try await api.stop(jobs[0].id)
+    }
+
+    @Test func searchAndCatalogue() async throws {
+        #expect(try await api.classify("ok computer") == .text(query: "ok computer"))
+        let music = try await api.musicSearch("radiohead")
+        #expect(music.albums.first?.artist == "Radiohead")
+        #expect(try await api.album(artist: "Radiohead", title: "OK Computer").tracks.count == 12)
+        #expect(try await api.artwork(artist: "Burial", album: "Untrue", context: nil)?.album == "Untrue")
+        var found = 0
+        var finished = false
+        for try await event in api.search("radiohead ok computer") {
+            if case .candidates(let items) = event { found += items.count }
+            if case .finished = event { finished = true }
+        }
+        #expect(found > 5)
+        #expect(finished)
+        #expect(try await api.playlistAlbums(url: "https://open.spotify.com/playlist/x").albums.count == 4)
+    }
+
+    @Test func inboxAndSoulseek() async throws {
+        #expect(try await api.notifications().unread == 3)
+        #expect(try await api.markRead(nil).unread == 0)
+        #expect(try await api.weeklyDigest() == false)
+        #expect(try await !api.apnsStatus().available)
+        #expect(try await api.soulseekStatus().state == .online)
+        #expect(try await api.soulseekStats().sharedFiles > 0)
+        #expect(try await !api.favourites().isEmpty)
+        #expect(try await !api.chat().conversations.isEmpty)
+        #expect(try await api.soulseekUser("vinylghost").exists)
+        #expect(try await !api.uploads().isEmpty)
+    }
+
+    @Test func coversAreDrawn() async throws {
+        let address = DemoCovers.address(artist: "Radiohead", album: "OK Computer")
+        let url = try #require(api.resolve(address))
+        let png = try await api.imageData(url)
+        #expect(png.count > 1000)
+    }
+
+    @Test func unknownEndpointsSayNotFound() async {
+        await #expect(throws: APIError.self) { try await api.get("/no/such/thing", as: [String].self) }
+    }
+}
+
+@Suite struct AlbumNameTests {
+    @Test(arguments: [
+        ("1997 - OK Computer [FLAC 24-96]", "OK Computer"),
+        ("Untrue (2007) [FLAC]", "Untrue"),
+        ("Rounds", "Rounds"),
+        ("[FLAC]", "[FLAC]"),
+        ("2020 - Punisher", "Punisher"),
+    ])
+    func stripsYearAndTags(folder: String, album: String) {
+        #expect(Format.albumName(folder) == album)
     }
 }

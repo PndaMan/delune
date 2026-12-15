@@ -10,11 +10,11 @@ struct InboxView: View {
             Group {
                 if model.items.isEmpty {
                     if model.loaded {
-                        ContentUnavailableView("All quiet", systemImage: "bell")
+                        EmptyState("All quiet", illumination: 1)
                     } else if let error = model.error {
-                        ContentUnavailableView("Couldn't load", systemImage: "wifi.slash", description: Text(error))
+                        ErrorState(error) { Task { await model.refresh() } }
                     } else {
-                        ProgressView()
+                        LoadingState()
                     }
                 } else {
                     List(model.items) { item in
@@ -24,15 +24,18 @@ struct InboxView: View {
                             InboxRow(item: item)
                         }
                         .buttonStyle(.plain)
+                        .flatListRow()
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                     .refreshable {
                         Haptics.light()
                         await model.refresh()
                     }
                 }
             }
-            .navigationTitle("Inbox")
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !model.items.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -62,22 +65,23 @@ private struct InboxRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
                 .font(.title3)
-                .foregroundStyle(item.read ? Color.secondary : Color.accentColor)
+                .foregroundStyle(item.read ? Color.inkTertiary : Color.brand)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title)
-                        .font(.body.weight(item.read ? .regular : .semibold))
+                        .font(.plex(item.read ? .body : .bodyMedium))
+                        .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
                         .lineLimit(2)
                     Spacer(minLength: 8)
                     Text(Format.relative(item.at))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.inkTertiary)
                 }
                 if let detail = item.detail {
                     Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
                         .lineLimit(3)
                 }
             }
@@ -88,7 +92,7 @@ private struct InboxRow: View {
 
     private var symbol: String {
         switch item.kind {
-        case "review-ready": "checkmark.seal"
+        case "review-ready": "tray"
         case "download-failed": "exclamationmark.triangle"
         case "imported": "music.note.house"
         case "new-release": "opticaldisc"

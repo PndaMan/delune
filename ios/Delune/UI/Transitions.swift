@@ -1,35 +1,26 @@
 import SwiftUI
 
 extension View {
-    /// The album art grows into the release page (iOS 18+); a normal push before that.
-    @ViewBuilder
+    /// The album art that grows into the next screen (pair with `zoomDestination`).
     func zoomSource(id: some Hashable, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) {
-            matchedTransitionSource(id: id, in: namespace)
-        } else {
-            self
-        }
+        matchedTransitionSource(id: id, in: namespace)
     }
 
-    @ViewBuilder
+    /// The screen the album art grows into.
     func zoomDestination(id: some Hashable, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) {
-            navigationTransition(.zoom(sourceID: id, in: namespace))
-        } else {
-            self
-        }
+        navigationTransition(.zoom(sourceID: id, in: namespace))
     }
 }
 
-/// Section heading in a plain list: big, bold, sentence case.
+/// Section heading in a plain list: big, bold, sentence case. Prefer `SectionHeader`.
 struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
 
     var body: some View {
         Text(text)
-            .font(.title3.bold())
-            .foregroundStyle(.primary)
+            .plexStyle(.section)
+            .foregroundStyle(.ink)
             .textCase(nil)
             .padding(.top, 8)
     }

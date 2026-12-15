@@ -16,12 +16,10 @@ struct SearchView: View {
         @Bindable var model = model
         NavigationStack(path: $path) {
             content
-                .navigationTitle("Search")
-                .searchable(
-                    text: $model.text,
-                    placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Artist, album or link"
-                )
+                .nightSky()
+                .deluneTopBar("Search")
+                // In the search tab, iOS 26 puts this field in the tab bar.
+                .searchable(text: $model.text, prompt: "Artist, album or link")
                 .onSubmit(of: .search) { model.submit(model.text) }
                 .toolbar { toolbar }
                 .navigationDestination(for: SearchRoute.self) { route in
@@ -35,22 +33,20 @@ struct SearchView: View {
                     }
                 }
         }
-        .onChange(of: router.pendingSearch) { _, query in
+        .onChange(of: router.pendingSearch, initial: true) { _, query in
             guard let query else { return }
             router.pendingSearch = nil
             path = []
             model.submit(query)
         }
+        .onChange(of: router.searchReset) {
+            path = []
+            model.clear()
+        }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { router.showingSettings = true } label: {
-                Image(systemName: "person.crop.circle")
-            }
-            .accessibilityLabel("Settings")
-        }
         if !model.candidates.isEmpty {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
@@ -69,7 +65,7 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         if model.status == .idle {
-            IdleSearch()
+            SearchHome()
         } else if let link = model.resolved, link.isPlaylist {
             PlaylistImportView(link: link, url: model.query ?? model.text)
         } else {
@@ -137,6 +133,7 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .animation(.default, value: model.visible.count)
     }
 
@@ -161,21 +158,6 @@ struct SearchView: View {
             KeepLookingButton(query: model.searchedFor ?? model.query ?? "")
         }
         .listRowSeparator(.hidden)
-    }
-}
-
-/// Before anything is typed: a calm, empty canvas.
-private struct IdleSearch: View {
-    var body: some View {
-        VStack {
-            Spacer()
-            Image(systemName: "moon.stars")
-                .font(.system(size: 56, weight: .light))
-                .foregroundStyle(.tint.opacity(0.6))
-            Spacer()
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 

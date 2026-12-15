@@ -13,7 +13,7 @@ actor ImageLoader {
         cache.countLimit = 300
     }
 
-    func image(_ url: URL, client: APIClient, maxPixels: CGFloat) async -> UIImage? {
+    func image(_ url: URL, client: any DeluneAPI, maxPixels: CGFloat) async -> UIImage? {
         if let cached = cache.object(forKey: url as NSURL) { return cached }
         if let running = inFlight[url] { return await running.value }
         let task = Task<UIImage?, Never> {
@@ -43,16 +43,13 @@ struct RemoteImage: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.quaternary)
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
             } else {
-                Image(systemName: "music.note")
-                    .font(.title2)
-                    .foregroundStyle(.tertiary)
+                CoverPlaceholder()
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

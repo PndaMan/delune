@@ -12,14 +12,15 @@ struct WishlistView: View {
             Group {
                 if model.items.isEmpty {
                     if model.loaded || model.error != nil {
-                        ContentUnavailableView("Nothing on the wishlist", systemImage: "list.star")
+                        EmptyState("Nothing on the wishlist")
                     } else {
-                        ProgressView()
+                        LoadingState()
                     }
                 } else {
                     List {
                         ForEach(model.items) { item in
                             WishlistRow(item: item)
+                                .flatListRow()
                                 .swipeActions(edge: .trailing) {
                                     Button(role: .destructive) { Task { await model.remove(item) } } label: {
                                         Label("Remove", systemImage: "trash")
@@ -38,6 +39,7 @@ struct WishlistView: View {
                     }
                 }
             }
+            .nightSky()
             .navigationTitle("Wishlist")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -55,17 +57,17 @@ private struct WishlistRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.track ?? item.query)
-                .font(.body.weight(.semibold))
+                .font(.plex(.rowTitle))
                 .lineLimit(2)
             if item.track != nil {
                 Text(item.query)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
             Text(status)
-                .font(.footnote)
-                .foregroundStyle(item.downloadId != nil ? Color.green : Color.secondary)
+                .font(.plex(.footnote))
+                .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
         }
         .padding(.vertical, 4)
         .opacity(item.paused ? 0.55 : 1)

@@ -3,44 +3,45 @@ import SwiftUI
 /// Downloads waiting for a yes before they reach the library.
 struct ReviewListView: View {
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
     @Namespace private var zoom
 
     var body: some View {
         NavigationStack {
-            Group {
+            List {
+                PageTitle("Review")
+                    .flatListRow()
+                    .listRowSeparator(.hidden)
                 if app.downloads.readyForReview.isEmpty {
-                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal")
+                    EmptyState("Nothing to review", illumination: 1)
+                        .flatListRow()
+                        .listRowSeparator(.hidden)
                 } else {
-                    List(app.downloads.readyForReview) { job in
+                    ForEach(app.downloads.readyForReview) { job in
                         NavigationLink(value: job) {
-                            HStack(spacing: 14) {
-                                FolderArtwork(artist: job.parent, album: job.title, cornerRadius: 10)
-                                    .frame(width: 64, height: 64)
-                                    .zoomSource(id: job.id, in: zoom)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(job.title).font(.body.weight(.semibold)).lineLimit(1)
-                                    if let parent = job.parent {
-                                        Text(parent).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Text(JobDescription.describe(job))
-                                        .font(.footnote)
-                                        .foregroundStyle(job.review == .ready ? Color.green : Color.secondary)
-                                }
+                            FlatRow(
+                                Format.albumName(job.title),
+                                detail: job.parent,
+                                note: job.requestedBy.map { "For \($0.capitalized)" }
+                            ) {
+                                CoverArt.folder(artist: job.parent, album: job.title, size: CoverSize.row)
+                                    .matchedTransitionSource(id: job.id, in: zoom)
                             }
-                            .padding(.vertical, 4)
                         }
-                    }
-                    .listStyle(.plain)
-                    .refreshable {
-                        Haptics.light()
-                        await app.downloads.refresh()
+                        .flatListRow()
                     }
                 }
             }
-            .navigationTitle("Review")
+            .listStyle(.plain)
+            .nightSky()
+            .refreshable {
+                Haptics.light()
+                await app.downloads.refresh()
+            }
+            .deluneTopBar("Review")
             .navigationDestination(for: DownloadJob.self) { job in
                 ReviewDetailView(jobID: job.id, fallback: job)
-                    .zoomDestination(id: job.id, in: zoom)
+                    .navigationTransition(.zoom(sourceID: job.id, in: zoom))
             }
         }
     }

@@ -5,7 +5,8 @@ struct RootView: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        Group {
+        ZStack {
+            NightSky()
             switch app.phase {
             case .pairing:
                 PairingView()
@@ -16,32 +17,42 @@ struct RootView: View {
             }
         }
         .animation(.smooth, value: app.phase)
+        .font(.plex(.body))
+        .foregroundStyle(.ink)
+        .preferredColorScheme(.dark)
     }
 }
 
-private struct MainTabs: View {
+/// The app once signed in: five tabs on Liquid Glass, sheets for the inbox, wishlist and history,
+/// and the offline banner. Each tab's root view owns its NavigationStack and `.deluneTopBar(_:)`;
+/// replace a tab's contents by changing the view inside its `Tab`.
+struct MainTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
 
     var body: some View {
         @Bindable var router = router
         TabView(selection: $router.tab) {
-            SearchView()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
-            DownloadsView()
-                .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
-                .tag(AppTab.downloads)
-                .badge(app.downloads.active.filter(\.isRunning).count)
-            ReviewListView()
-                .tabItem { Label("Review", systemImage: "checkmark.seal") }
-                .tag(AppTab.review)
-                .badge(app.downloads.readyForReview.count)
-            InboxView()
-                .tabItem { Label("Inbox", systemImage: "bell") }
-                .tag(AppTab.inbox)
-                .badge(app.inbox.unread)
+            Tab(value: AppTab.search, role: .search) {
+                SearchView()
+            }
+            Tab("Downloads", systemImage: "arrow.down.to.line", value: AppTab.downloads) {
+                DownloadsView()
+            }
+            Tab("Review", systemImage: "tray", value: AppTab.review) {
+                ReviewListView()
+            }
+            .badge(app.downloads.readyForReview.count)
+            if app.canManage {
+                Tab("Soulseek", systemImage: "globe.europe.africa", value: AppTab.soulseek) {
+                    SoulseekScreen()
+                }
+            }
+            Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
+                SettingsView()
+            }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.connection.showsBanner {
                 OfflineBanner()
@@ -49,11 +60,16 @@ private struct MainTabs: View {
             }
         }
         .animation(.smooth, value: app.connection.showsBanner)
-        .sheet(isPresented: $router.showingWishlist) {
-            WishlistView()
+        .glassSheet(item: $router.sheet, detentsFor: { $0 == .inbox ? [.medium, .large] : [.large] }) { sheet in
+            switch sheet {
+            case .inbox: InboxView()
+            case .wishlist: WishlistView()
+            case .history: HistoryScreen()
+            }
         }
-        .sheet(isPresented: $router.showingSettings) {
-            SettingsView()
+        .onChange(of: app.canManage) { _, canManage in
+            // Soulseek is for admins only; a link there from anyone else lands on Search.
+            if !canManage, router.tab == .soulseek { router.tab = .search }
         }
         .confirmationDialog(
             "Switch servers?",
@@ -77,25 +93,32 @@ private struct MainTabs: View {
                 Text(server)
             }
         }
+        .task {
+            if let screen = DemoMode.screen { router.openDemoScreen(screen) }
+        }
+        .fullScreenCover(isPresented: .constant(DemoMode.screen == .components)) {
+            ComponentGallery()
+        }
     }
 }
 
-/// Thin, quiet, never blocking.
+/// Thin, quiet, never blocking: a glass capsule under the top bar.
 private struct OfflineBanner: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.xs) {
             Image(systemName: "wifi.slash")
             Text("Can't reach your server")
-            Spacer(minLength: 0)
             Button("Retry") { app.connection.reconnect() }
-                .font(.footnote.weight(.semibold))
+                .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
+                .foregroundStyle(.brand)
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .font(.plex(size: 13, weight: .regular, relativeTo: .footnote))
+        .foregroundStyle(.ink)
+        .padding(.horizontal, Spacing.m)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.top, Spacing.xxs)
     }
 }

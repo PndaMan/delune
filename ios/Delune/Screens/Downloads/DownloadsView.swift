@@ -13,33 +13,25 @@ struct DownloadsView: View {
         NavigationStack {
             Group {
                 if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
-                    if let error = model.error {
-                        ContentUnavailableView("Couldn't load downloads", systemImage: "wifi.slash", description: Text(error))
-                    } else {
-                        ProgressView()
+                    ScrollView {
+                        PageTitle("Downloads").padding(.horizontal, Spacing.page)
+                        if let error = model.error {
+                            ErrorState(error) { Task { await model.refresh() } }
+                        } else {
+                            LoadingState()
+                        }
                     }
                 } else if model.active.isEmpty && hunts.isEmpty {
-                    ContentUnavailableView("Nothing downloading", systemImage: "arrow.down.circle")
+                    ScrollView {
+                        PageTitle("Downloads") { wishlistButton }.padding(.horizontal, Spacing.page)
+                        EmptyState("Nothing downloading", actionTitle: "Find an album") { router.go(.tab(.search)) }
+                    }
                 } else {
                     list
                 }
             }
-            .navigationTitle("Downloads")
-            .toolbar {
-                if app.me?.permissions.download ?? true {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.showingWishlist = true } label: {
-                            Image(systemName: "list.star")
-                                .overlay(alignment: .topTrailing) {
-                                    if app.wishlist.waiting > 0 {
-                                        Circle().fill(Color.accentColor).frame(width: 7, height: 7).offset(x: 3, y: -2)
-                                    }
-                                }
-                        }
-                        .accessibilityLabel("Wishlist")
-                    }
-                }
-            }
+            .nightSky()
+            .deluneTopBar("Downloads")
         }
         .confirmationDialog(
             confirmingRemove?.isRunning == true ? "Cancel this download?" : "Remove this download and its files?",
@@ -56,27 +48,49 @@ struct DownloadsView: View {
         }
     }
 
+    /// The wishlist, with a dot while it's still looking for something.
+    @ViewBuilder
+    private var wishlistButton: some View {
+        if app.me?.permissions.download ?? true {
+            Button { router.showingWishlist = true } label: {
+                Image(systemName: "list.star")
+                    .overlay(alignment: .topTrailing) {
+                        if app.wishlist.waiting > 0 { UnreadDot(size: 7).offset(x: 4, y: -3) }
+                    }
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .accessibilityLabel("Wishlist")
+        }
+    }
+
     private var list: some View {
         ScrollViewReader { proxy in
             List {
+                PageTitle("Downloads") { wishlistButton }
+                    .flatListRow()
+                    .listRowSeparator(.hidden)
                 if !hunts.isEmpty {
                     Section {
                         ForEach(hunts) { hunt in
                             Button { openHunt = hunt } label: { HuntRow(hunt: hunt) }
                                 .buttonStyle(.plain)
                                 .id(hunt.id)
+                                .flatListRow()
                         }
                     } header: {
-                        SectionTitle("Best copies")
+                        SectionHeader("Best copies")
                     }
                 }
                 Section {
                     jobRows
                 } header: {
-                    if !hunts.isEmpty && !model.active.isEmpty { SectionTitle("Queue") }
+                    if !hunts.isEmpty && !model.active.isEmpty { SectionHeader("Queue") }
                 }
             }
             .listStyle(.plain)
+            .listSectionSeparator(.hidden)
             .refreshable {
                 Haptics.light()
                 await model.refresh()
@@ -97,6 +111,7 @@ struct DownloadsView: View {
     private var jobRows: some View {
         ForEach(model.active) { job in
             DownloadRow(job: job, speed: model.speeds[job.id])
+                .flatListRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(role: .destructive) { confirmingRemove = job } label: {
                         Label("Remove", systemImage: "trash")
@@ -105,12 +120,12 @@ struct DownloadsView: View {
                         Button { Task { await model.stop(job) } } label: {
                             Label("Stop", systemImage: "pause.fill")
                         }
-                        .tint(.orange)
+                        .tint(.statusWait)
                     } else if job.isStopped {
                         Button { Task { await model.resume(job) } } label: {
                             Label("Resume", systemImage: "play.fill")
                         }
-                        .tint(Color.accentColor)
+                        .tint(.brand)
                     }
                 }
                 .swipeActions(edge: .leading) {
@@ -118,7 +133,7 @@ struct DownloadsView: View {
                         Button { Task { await model.anotherSource(job) } } label: {
                             Label("Someone else", systemImage: "arrow.triangle.2.circlepath")
                         }
-                        .tint(.indigo)
+                        .tint(.wash)
                     }
                 }
                 .contextMenu { menu(for: job) }
@@ -154,46 +169,27 @@ private struct DownloadRow: View {
     let speed: Double?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            FolderArtwork(artist: job.parent, album: job.title, cornerRadius: 10)
-                .frame(width: 56, height: 56)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(job.title)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                if let parent = job.parent {
-                    Text(parent)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                if job.isRunning || job.status == .failed {
-                    ProgressView(value: job.progress)
-                        .tint(job.status == .failed ? Color.red : Color.accentColor)
-                        .padding(.vertical, 2)
-                }
-                HStack(spacing: 8) {
-                    Text(JobDescription.describe(job))
-                        .foregroundStyle(statusColor)
-                        .lineLimit(2)
-                    Spacer(minLength: 4)
-                    if job.status == .downloading, let speed, speed >= 1 {
-                        Text(Format.speed(speed))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(.footnote)
+        FlatRow(
+            Format.albumName(job.title), detail: job.parent, note: JobDescription.describe(job), noteStyle: statusColor
+        ) {
+            CoverArt.folder(
+                artist: job.parent, album: job.title, size: CoverSize.row,
+                progress: job.isRunning ? job.progress : nil)
+        } trailing: {
+            if job.status == .downloading, let speed, speed >= 1 {
+                Text(Format.speed(speed))
+                    .font(.plex(.footnote))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
             }
         }
-        .padding(.vertical, 4)
     }
 
     private var statusColor: Color {
         switch job.status {
-        case .ready: .green
-        case .failed: .red
-        default: .secondary
+        case .ready: .statusGood
+        case .failed: .danger
+        default: .inkSecondary
         }
     }
 }

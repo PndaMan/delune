@@ -127,7 +127,7 @@ final class DownloadsModel {
         await refresh()
     }
 
-    private func act(_ op: @Sendable (APIClient) async throws -> Void) async {
+    private func act(_ op: @Sendable (any DeluneAPI) async throws -> Void) async {
         do {
             try await app.api(op)
         } catch {
