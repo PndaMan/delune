@@ -14,6 +14,8 @@ pub const WARN: Color = Color::Rgb(0xf2, 0xc1, 0x6b);
 pub const ERR: Color = Color::Rgb(0xff, 0x7a, 0x85);
 pub const HIRES: Color = Color::Rgb(0xf5, 0xc4, 0x6b);
 pub const CD: Color = Color::Rgb(0x7d, 0xd8, 0xc0);
+/// Albums from the Deezer catalogue, as opposed to copies on Soulseek.
+pub const CATALOGUE: Color = Color::Rgb(0xff, 0x9e, 0xd2);
 pub const SELECTED_BG: Color = Color::Rgb(0x2a, 0x31, 0x47);
 
 pub fn fg(color: Color) -> Style {

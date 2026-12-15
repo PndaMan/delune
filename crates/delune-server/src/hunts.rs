@@ -1330,8 +1330,7 @@ mod tests {
         app.hunts.lock().push(seeded);
         let router = crate::router(app.clone());
         let call = |method: &str, uri: &str, token: Option<&str>, body: &str| {
-            let mut request =
-                Request::builder().method(method).uri(uri).header("content-type", "application/json");
+            let mut request = Request::builder().method(method).uri(uri).header("content-type", "application/json");
             if let Some(token) = token {
                 request = request.header("authorization", format!("Bearer {token}"));
             }
@@ -1354,7 +1353,12 @@ mod tests {
             assert_eq!(call(method, uri, Some(&anns), body).await.status(), StatusCode::NOT_FOUND, "{uri}");
         }
         assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::NeedsPick, "untouched by a stranger");
-        let empty = call("POST", "/api/v1/hunts", Some(&sams), r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#);
+        let empty = call(
+            "POST",
+            "/api/v1/hunts",
+            Some(&sams),
+            r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#,
+        );
         assert_eq!(empty.await.status(), StatusCode::BAD_REQUEST);
     }
 }

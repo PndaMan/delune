@@ -28,6 +28,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Screen::Review => review::draw(frame, body, app),
     };
     draw_footer(frame, footer, app, &keys);
+    if let Some(hunt) = app.picking_hunt()
+        && let Some(picking) = &app.picking
+    {
+        draw_pick(frame, hunt, picking.selected);
+    }
     if app.help {
         draw_help(frame);
     }
@@ -152,6 +157,45 @@ fn draw_confirm(frame: &mut Frame<'_>, prompt: &str) {
     frame.render_widget(Paragraph::new(lines).block(block).wrap(Wrap { trim: true }), area);
 }
 
+/// The closest copies of an album when none was perfect, to choose one.
+fn draw_pick(frame: &mut Frame<'_>, hunt: &delune_core::api::Hunt, selected: usize) {
+    let mut lines = vec![
+        Line::from(Span::styled(format!("{}  {}", hunt.album, hunt.artist), bold(TEXT))),
+        Line::from(Span::styled("No copy has the whole album at one quality.", fg(MUTED))),
+        Line::from(""),
+    ];
+    for (i, option) in hunt.options.iter().enumerate() {
+        let c = &option.candidate;
+        let style = if i == selected { Style::new().bg(SELECTED_BG) } else { Style::new() };
+        lines.push(
+            Line::from(vec![
+                Span::styled(if i == selected { "▌" } else { " " }, fg(ACCENT)),
+                Span::styled(c.quality_label.clone().unwrap_or_else(|| "unknown".into()), bold(ACCENT)),
+                Span::styled(format!("  {} of {} tracks", option.matched, option.expected), fg(TEXT)),
+                Span::styled(format!("  @{}", c.username), fg(FAINT)),
+            ])
+            .style(style),
+        );
+        let problems = if option.problems.is_empty() { String::new() } else { option.problems.join(". ") };
+        lines.push(Line::from(Span::styled(format!("  {problems}"), fg(WARN))).style(style));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(vec![
+        Span::styled("enter", fg(ACCENT)),
+        Span::styled(" download it for review   ", fg(MUTED)),
+        Span::styled("esc", fg(ACCENT)),
+        Span::styled(" close", fg(MUTED)),
+    ]));
+    let height = u16::try_from(lines.len()).unwrap_or(20) + 2;
+    let area = overlay(frame, 78, height);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(fg(ACCENT))
+        .title(Span::styled(" Pick a copy ", bold(ACCENT)))
+        .padding(Padding::horizontal(1));
+    frame.render_widget(Paragraph::new(lines).block(block).wrap(Wrap { trim: false }), area);
+}
+
 const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Everywhere",
@@ -170,6 +214,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("tab", "move between the box and the lists"),
             ("enter  o", "open a release: its files and cover"),
             ("d", "download a release (or ask an admin)"),
+            ("b", "get the best complete copy of an album"),
             ("i", "the album's tracklist"),
             ("a", "open the artist"),
             ("space  t", "tick a track, or all of them"),
@@ -183,8 +228,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("s  space", "stop or resume"),
             ("p", "download next"),
             ("f", "find another copy"),
-            ("x", "remove"),
-            ("enter", "review"),
+            ("x", "remove, or stop getting a best copy"),
+            ("enter", "review, or pick a copy"),
+            ("r", "search again for a best copy"),
             ("i", "show imported"),
         ],
     ),
