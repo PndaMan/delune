@@ -728,6 +728,7 @@ mod tests {
             track_count: None,
             songs: vec!["Archangel".into()],
             in_library: owned,
+            owned_tracks: if owned { 8 } else { 0 },
         };
         app.on_message(Message::Playlist(
             url.into(),
@@ -746,5 +747,44 @@ mod tests {
         let names: Vec<&str> = requests.iter().map(|r| r.album.as_str()).collect();
         assert_eq!(names, ["Rival Dealer"], "skips what was unticked and what you have");
         assert_eq!(requests[0].playlist.as_deref(), Some("Road trip"));
+    }
+
+    #[test]
+    fn getting_a_playlist_says_what_the_library_had() {
+        use crate::tasks::batch_notice;
+        use delune_core::api::HuntBatch;
+        let said = |started, already, in_library| batch_notice(&HuntBatch { started, already, in_library });
+        assert_eq!(said(4, 0, 8), "Getting 4, 8 in library. Press 2 to watch.");
+        assert_eq!(said(1, 2, 0), "Getting 3. Press 2 to watch.");
+        assert_eq!(said(0, 0, 3), "All in library.");
+    }
+
+    #[test]
+    fn best_copy_of_an_album_you_have_asks_first() {
+        use delune_core::api::{AlbumHit, LibraryMatch, LibraryState};
+        let mut app = App::new("x");
+        app.catalog = vec![super::app::CatalogItem::Album(AlbumHit {
+            title: "Geogaddi".into(),
+            artist: "Boards of Canada".into(),
+            year: Some(2002),
+            cover: None,
+            track_count: Some(23),
+        })];
+        app.library.insert(
+            super::app::library_key(Some("Boards of Canada"), "Geogaddi"),
+            Some(LibraryMatch {
+                state: LibraryState::InLibrary,
+                album: None,
+                artist: None,
+                year: None,
+                tracks: vec![],
+                quality_label: None,
+            }),
+        );
+        app.focus = Focus::Catalog;
+        assert!(matches!(press(&mut app, KeyCode::Char('b')), Action::None));
+        let Some(confirm) = app.confirm.clone() else { panic!("asks first") };
+        let Action::Hunt(request) = confirm.action else { panic!("gets it again") };
+        assert!(request.again && request.album == "Geogaddi");
     }
 }

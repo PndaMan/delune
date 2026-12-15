@@ -136,6 +136,10 @@ struct PlaylistImportView: View {
                         Text("In your library")
                             .font(.footnote)
                             .foregroundStyle(.green)
+                    } else if let owned = album.ownedTracks, owned > 0, let total = album.trackCount {
+                        Text("\(owned)/\(total)").monospacedDigit()
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else if album.songs.count > 1 {
                         Text("\(Format.plural(album.songs.count, "song")) from the playlist")
                             .font(.footnote)
@@ -167,8 +171,7 @@ struct PlaylistImportView: View {
                 Button {
                     Router.shared.go(.tab(.downloads))
                 } label: {
-                    Label(started.started > 0 ? "Getting \(Format.plural(started.started, "album"))" : "Already getting these",
-                          systemImage: "checkmark")
+                    Label(started.summary, systemImage: "checkmark")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
@@ -239,10 +242,13 @@ struct PlaylistImportView: View {
         working = true
         problem = nil
         let requests = wanted.map { $0.huntRequest(playlist: playlist.title, quality: quality) }
+        let owned = playlist.albums.filter(\.inLibrary).count
         Task {
             defer { working = false }
             do {
-                started = try await app.hunts.startMany(requests)
+                var batch = try await app.hunts.startMany(requests)
+                batch.inLibrary = (batch.inLibrary ?? 0) + owned
+                started = batch
                 Router.shared.go(.tab(.downloads))
             } catch {
                 problem = APIError.from(error).localizedDescription

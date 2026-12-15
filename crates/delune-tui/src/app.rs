@@ -12,8 +12,8 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use delune_core::EntityKind;
 use delune_core::api::{
     AlbumHit, AlbumInfo, ArtistHit, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntRequest, HuntStatus,
-    JobStatus, LibraryMatch, Me, MinQuality, MusicSearch, PlaylistAlbums, ResolvedLink, ReviewReport, ReviewState,
-    SearchEvent, SoulseekStatus,
+    JobStatus, LibraryMatch, LibraryState, Me, MinQuality, MusicSearch, PlaylistAlbums, ResolvedLink, ReviewReport,
+    ReviewState, SearchEvent, SoulseekStatus,
 };
 use tokio::task::JoinHandle;
 
@@ -363,6 +363,7 @@ pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntReq
         tracks: Vec::new(),
         min_quality: MinQuality::Any,
         playlist: None,
+        again: false,
     }
 }
 
@@ -534,6 +535,16 @@ impl App {
         };
         if !self.can_hunt() {
             self.say("Your account can't start downloads. Ask an admin.", true);
+            return Action::None;
+        }
+        let owned = self
+            .library
+            .get(&library_key(Some(&artist), &album))
+            .and_then(Option::as_ref)
+            .is_some_and(|l| l.state == LibraryState::InLibrary);
+        if owned {
+            let again = HuntRequest { again: true, ..hunt_request(artist, album.clone(), year) };
+            self.ask(format!("“{album}” is in your library. Get again?"), Action::Hunt(Box::new(again)));
             return Action::None;
         }
         Action::Hunt(Box::new(hunt_request(artist, album, year)))

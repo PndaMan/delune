@@ -86,6 +86,7 @@ final class HuntsModel {
                 let batch = try await app.api { try await $0.startHunts(part) }
                 total.started += batch.started
                 total.already += batch.already
+                total.inLibrary = (total.inLibrary ?? 0) + (batch.inLibrary ?? 0)
             }
             Haptics.success()
             Task { await PushManager.shared.askAfterFirstDownload() }

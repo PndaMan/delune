@@ -15,7 +15,7 @@ use axum::{
     Json,
     extract::{Query, State},
 };
-use delune_core::api::{LibraryMatch, LibraryState, LibraryTrack};
+use delune_core::api::{HuntTrack, LibraryMatch, LibraryState, LibraryTrack};
 use delune_core::{Codec, Quality};
 use delune_navidrome::{AlbumWithSongs, Song};
 use serde::Deserialize;
@@ -95,12 +95,7 @@ pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: 
     if album.is_empty() {
         return unknown();
     }
-    let key = format!(
-        "{}\u{1f}{}\u{1f}{}",
-        normalize(artist.as_deref().unwrap_or("")),
-        normalize(&album),
-        normalize(context.unwrap_or(""))
-    );
+    let key = cache_key(artist.as_deref(), &album, context);
     if let Some(hit) = app.library_cache.get(&key) {
         return hit;
     }
@@ -135,6 +130,37 @@ pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: 
     result
 }
 
+fn cache_key(artist: Option<&str>, album: &str, context: Option<&str>) -> String {
+    format!("{}\u{1f}{}\u{1f}{}", normalize(artist.unwrap_or("")), normalize(album), normalize(context.unwrap_or("")))
+}
+
+/// Pretend Navidrome answered `found` for this album, for tests.
+#[cfg(test)]
+pub fn remember(app: &AppState, artist: &str, album: &str, found: LibraryMatch) {
+    let (artist, album) = clean_names(Some(artist), album);
+    app.library_cache.put(cache_key(artist.as_deref(), &album, None), found);
+}
+
+/// Whether the library has every track of an album, so getting it again would add
+/// nothing. Goes by the tracklist when there is one, else by `track_count`; with
+/// neither, finding the album is enough.
+#[must_use]
+pub fn has_whole(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>) -> bool {
+    use delune_library::merge::{same_song, title_key};
+    if found.state != LibraryState::InLibrary {
+        return false;
+    }
+    if !tracks.is_empty() {
+        let have: Vec<String> = found.tracks.iter().map(|t| title_key(&t.title)).collect();
+        return tracks
+            .iter()
+            .map(|t| title_key(&t.title))
+            .filter(|key| !key.is_empty())
+            .all(|key| have.iter().any(|h| same_song(h, &key)));
+    }
+    track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
+}
+
 fn describe(album: &AlbumWithSongs) -> LibraryMatch {
     let worst = album.song.iter().filter_map(song_quality).min_by_key(Quality::rank);
     LibraryMatch {
@@ -165,6 +191,33 @@ fn song_quality(song: &Song) -> Option<Quality> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn library(state: LibraryState, titles: &[&str]) -> LibraryMatch {
+        LibraryMatch {
+            state,
+            tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+            ..unknown()
+        }
+    }
+
+    fn listed(titles: &[&str]) -> Vec<HuntTrack> {
+        (1..)
+            .zip(titles)
+            .map(|(position, t)| HuntTrack { disc: 1, position, title: (*t).into(), duration_secs: None })
+            .collect()
+    }
+
+    #[test]
+    fn an_album_counts_as_had_only_with_every_track() {
+        let whole = library(LibraryState::InLibrary, &["Archangel", "Near Dark (Remastered)"]);
+        assert!(has_whole(&whole, &listed(&["Archangel", "Near Dark"]), None), "the same songs, however titled");
+        assert!(!has_whole(&whole, &listed(&["Archangel", "Near Dark", "Ghost Hardware"]), None), "one missing");
+        assert!(has_whole(&whole, &[], Some(2)) && !has_whole(&whole, &[], Some(3)), "by count without a tracklist");
+        assert!(has_whole(&whole, &[], None), "finding it is all there is to go on");
+        let unknown = library(LibraryState::Unknown, &["Archangel", "Near Dark"]);
+        assert!(!has_whole(&unknown, &listed(&["Archangel"]), None), "can't check, so don't skip");
+        assert!(!has_whole(&library(LibraryState::NotInLibrary, &[]), &[], None));
+    }
 
     fn song(title: &str, suffix: &str, depth: Option<u8>) -> Song {
         Song {

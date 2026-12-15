@@ -176,7 +176,7 @@ pub fn perform(action: Action, cx: &Context) {
             }
             Action::Hunts(requests) => {
                 // The server takes up to 200 at a time.
-                let mut total = HuntBatch { started: 0, already: 0 };
+                let mut total = HuntBatch { started: 0, already: 0, in_library: 0 };
                 let mut result = Ok(());
                 for chunk in requests.chunks(200) {
                     let body = serde_json::to_value(chunk).unwrap_or_default();
@@ -186,6 +186,7 @@ pub fn perform(action: Action, cx: &Context) {
                         Ok(batch) => {
                             total.started += batch.started;
                             total.already += batch.already;
+                            total.in_library += batch.in_library;
                         }
                         Err(e) => {
                             result = Err(e);
@@ -193,11 +194,7 @@ pub fn perform(action: Action, cx: &Context) {
                         }
                     }
                 }
-                result.map(|()| {
-                    let already =
-                        if total.already > 0 { format!(", {} already going", total.already) } else { String::new() };
-                    format!("Getting {} album(s){already}. Press 2 to watch.", total.started)
-                })
+                result.map(|()| batch_notice(&total))
             }
             Action::PickCopy { hunt, candidate } => {
                 let body = serde_json::json!({ "candidate_id": candidate });
@@ -407,5 +404,16 @@ pub async fn stream_search(cx: Context, query: String) {
                 return;
             }
         }
+    }
+}
+
+/// What a playlist's "get all" did, as short as it goes.
+#[must_use]
+pub fn batch_notice(batch: &HuntBatch) -> String {
+    let going = batch.started + batch.already;
+    match (going, batch.in_library) {
+        (0, _) => "All in library.".to_owned(),
+        (n, 0) => format!("Getting {n}. Press 2 to watch."),
+        (n, had) => format!("Getting {n}, {had} in library. Press 2 to watch."),
     }
 }

@@ -570,6 +570,15 @@ struct HuntPick: Encodable, Sendable { var candidateId: String }
 struct HuntBatch: Codable, Sendable, Equatable {
     var started: Int
     var already: Int
+    /// Skipped: the library already has every track. Older servers leave it out.
+    var inLibrary: Int? = nil
+
+    /// "Getting 4, 8 in library".
+    var summary: String {
+        let going = started + already, had = inLibrary ?? 0
+        if going == 0 { return "All in library" }
+        return had > 0 ? "Getting \(going), \(had) in library" : "Getting \(going)"
+    }
 }
 
 /// An album some of a playlist's songs are on.
@@ -583,6 +592,8 @@ struct PlaylistAlbum: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// The playlist's songs on it.
     var songs: [String]
     var inLibrary: Bool
+    /// How many of its tracks the library has, when it has some.
+    var ownedTracks: Int? = nil
 
     var id: String { deezerId.map(String.init) ?? "\(artist)\n\(album)".lowercased() }
 

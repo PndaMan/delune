@@ -489,6 +489,8 @@ fn draw_playlist(
         if mark.is_some() && !a.in_library {
             title.push(Span::raw("  "));
             title.push(mark_span(mark));
+        } else if let Some(total) = a.track_count.filter(|_| !a.in_library && a.owned_tracks > 0) {
+            title.push(Span::styled(format!("  {}/{total}", a.owned_tracks), fg(MUTED)));
         }
         Row::new(vec![
             Cell::from(tick),

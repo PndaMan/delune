@@ -35,7 +35,9 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   const getAll = useMutation({
     meta: { quiet: true },
     mutationFn: async () => {
-      const total: HuntBatch = { started: 0, already: 0 }
+      // Albums the library already has whole never leave the page; count them in.
+      const owned = (albums.data?.albums ?? []).filter((a) => a.in_library).length
+      const total: HuntBatch = { started: 0, already: 0, in_library: owned }
       for (let i = 0; i < wanted.length; i += BATCH) {
         const batch = await start.mutateAsync(
           wanted.slice(i, i + BATCH).map((a) =>
@@ -51,6 +53,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
         )
         total.started += batch.started
         total.already += batch.already
+        total.in_library += batch.in_library
       }
       return total
     },
@@ -135,10 +138,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
           {result ? (
             <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-q-lossless">
               <Check className="size-4 shrink-0" />
-              {result.started
-                ? `Getting ${plural(result.started, "album")}`
-                : "Already getting all of these"}
-              {result.already > 0 && result.started > 0 ? `, ${result.already} already going` : ""}
+              {batchSummary(result)}
             </p>
           ) : (
             getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error.message}</p>
@@ -181,7 +181,12 @@ function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; 
       </span>
       {album.in_library ? (
         <span className="shrink-0 text-[13px] text-q-lossless">In your library</span>
-      ) : (
+      ) : album.owned_tracks > 0 && album.track_count ? (
+        <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+          {album.owned_tracks}/{album.track_count}
+        </span>
+      ) : null}
+      {!album.in_library && (
         onToggle && (
           <span
             aria-hidden
@@ -227,4 +232,11 @@ function Unmatched({ songs }: { songs: string[] }) {
       {open && <p className="mt-2 px-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
     </div>
   )
+}
+
+/** What "Get all" did, as short as it goes. */
+function batchSummary({ started, already, in_library }: HuntBatch): string {
+  const going = started + already
+  if (going === 0) return "All in library"
+  return in_library > 0 ? `Getting ${going}, ${in_library} in library` : `Getting ${going}`
 }
