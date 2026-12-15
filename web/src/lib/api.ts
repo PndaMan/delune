@@ -127,6 +127,8 @@ export type ReviewReport = {
   conflicts: string[]
   library_dir: string | null
   blocked_reason: string | null
+  /** What's wrong with it as an album: missing tracks, wrong lengths, mixed quality. */
+  faults: string[]
 }
 
 export type ImportResult = { imported: number; folder: string; scan_started: boolean }
@@ -163,6 +165,10 @@ export type DownloadJob = {
   error: string | null
   /** While held back by the limit on downloads at once: its place in line, from 1. */
   waiting_for_slot: number | null
+  /** The album hunt that started it, if one did. */
+  hunt_id: string | null
+  /** Someone looked at its album faults and wants it anyway. */
+  faults_accepted: boolean
 }
 
 export type DownloadJobRequest = {
@@ -394,6 +400,8 @@ export const api = {
     if (!res.ok) throw await toApiError(res)
     return res.json() as Promise<ReviewReport>
   },
+  /** Import an album despite its faults. */
+  acceptFaults: (id: string) => send<ReviewReport>("POST", `/downloads/${encodeURIComponent(id)}/accept-faults`),
   importRelease: async (id: string): Promise<ImportResult> => {
     const res = await fetch(`/api/v1/downloads/${encodeURIComponent(id)}/import`, { method: "POST" })
     if (!res.ok) throw await toApiError(res)

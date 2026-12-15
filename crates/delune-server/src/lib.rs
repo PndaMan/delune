@@ -19,6 +19,7 @@ pub mod events;
 pub mod external;
 pub mod favourites;
 pub mod finishing;
+pub mod hunts;
 pub mod library;
 pub mod library_health;
 pub mod music;
@@ -26,6 +27,7 @@ pub mod naming;
 pub mod nat;
 pub mod notifications;
 pub mod openapi;
+pub mod playlists;
 pub mod requests;
 pub mod review;
 pub mod search;
@@ -110,6 +112,8 @@ pub struct AppState {
     pub chat: Arc<chat::Chat>,
     pub sharing: Arc<sharing::Sharing>,
     pub wishlist: Arc<wishlist::Wishlist>,
+    /// Albums delune is getting the best complete copy of.
+    pub hunts: Arc<hunts::Hunts>,
     pub totals: Arc<sharing::Totals>,
     pub automation: Arc<automation::Automation>,
     pub finishing: Arc<finishing::Finishing>,
@@ -161,6 +165,7 @@ impl Default for AppState {
             chat: Arc::default(),
             sharing: Arc::default(),
             wishlist: Arc::default(),
+            hunts: Arc::default(),
             totals: Arc::default(),
             automation: Arc::default(),
             finishing: Arc::default(),
@@ -200,6 +205,7 @@ impl AppState {
         let chat = Arc::new(chat::Chat::open(&db));
         let sharing = Arc::new(sharing::Sharing::open(&db, &config.data_dir));
         let wishlist = Arc::new(wishlist::Wishlist::open(&db));
+        let hunts = Arc::new(hunts::Hunts::open(&db));
         let totals = Arc::new(sharing::Totals::open(&db));
         let automation = Arc::new(automation::Automation::open(&db));
         let finishing = Arc::new(finishing::Finishing::open(&db));
@@ -232,6 +238,7 @@ impl AppState {
             chat,
             sharing,
             wishlist,
+            hunts,
             totals,
             automation,
             finishing,
@@ -277,6 +284,7 @@ impl AppState {
         sharing::start(&state);
         nat::start(&state);
         wishlist::start(&state);
+        hunts::start(&state);
         sharing::Totals::start(&state);
         automation::start(&state);
         favourites::start(&state);
@@ -328,6 +336,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sharing", get(sharing::status).put(sharing::update))
         .route("/api/v1/wishlist", get(wishlist::list).post(wishlist::add))
         .route("/api/v1/wishlist/batch", post(wishlist::add_many))
+        .route("/api/v1/hunts", get(hunts::list).post(hunts::create))
+        .route("/api/v1/hunts/batch", post(hunts::create_many))
+        .route("/api/v1/hunts/{id}", delete(hunts::remove))
+        .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
+        .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
+        .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))
         .route("/api/v1/import-options", get(finishing::get_options).put(finishing::set_options))
         .route("/api/v1/follows", get(automation::follows).post(automation::follow))
@@ -366,6 +380,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/downloads/{id}/prioritise", post(downloads::prioritise))
         .route("/api/v1/downloads/{id}/review", get(review::report))
         .route("/api/v1/downloads/{id}/import", post(review::import))
+        .route("/api/v1/downloads/{id}/accept-faults", post(review::accept_faults))
         .route("/api/v1/downloads/{id}/files/{name}", get(review::play))
         .route("/api/v1/downloads/{id}/files/{name}/spectrogram", get(review::spectrogram))
         .route("/api/v1/library/album", get(library::album))
@@ -829,6 +844,8 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
+            hunt_id: None,
+            faults_accepted: false,
         };
         requests::job_changed(&state, &job);
         let (_, body) = call("GET", "/api/v1/requests", &sam, None).await;

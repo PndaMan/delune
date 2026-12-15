@@ -237,7 +237,15 @@ impl Resolver {
                 };
                 let json =
                     self.json(link.provider, &format!("https://api.deezer.com/{path}/{id}"), BROWSER_AGENT).await?;
-                deezer(kind, &json)
+                let mut resolved = deezer(kind, &json)?;
+                if kind == EntityKind::Playlist {
+                    self.deezer_rest(id, &json, &mut resolved).await;
+                }
+                Ok(resolved)
+            }
+            (Provider::AppleMusic, EntityKind::Playlist) => {
+                let page = self.text(link.provider, &format!("https://music.apple.com/us/playlist/{id}")).await?;
+                apple_playlist(&page)
             }
             (Provider::AppleMusic, kind) => {
                 let url = match kind {
@@ -285,6 +293,21 @@ impl Resolver {
                 musicbrainz(kind, entity, &self.json(link.provider, &url, MUSICBRAINZ_AGENT).await?)
             }
             (Provider::Soulseek, _) => Err(ResolveError::Unsupported("Soulseek links can't be resolved".into())),
+        }
+    }
+
+    /// Deezer lists a playlist's first tracks with it; fetch the rest a page at a time.
+    async fn deezer_rest(&self, id: &str, json: &Value, resolved: &mut ResolvedLink) {
+        let total = json.get("nb_tracks").and_then(Value::as_u64).unwrap_or(0).min(PLAYLIST_TRACKS);
+        // Pages are counted from the tracks Deezer gave, so an unreadable row can't
+        // make the loop ask for the same page forever.
+        let mut index = json.pointer("/tracks/data").and_then(Value::as_array).map_or(0, Vec::len) as u64;
+        while index < total {
+            let url = format!("https://api.deezer.com/playlist/{id}/tracks?limit=100&index={index}");
+            let Ok(page) = self.json(Provider::Deezer, &url, BROWSER_AGENT).await else { break };
+            let Some(items) = page.get("data").and_then(Value::as_array).filter(|i| !i.is_empty()) else { break };
+            index += items.len() as u64;
+            resolved.tracks.extend(items.iter().filter_map(deezer_track));
         }
     }
 
@@ -458,22 +481,24 @@ fn finish(
     ResolvedLink { provider, kind, title, artist, album, year, tracks, query, upc: None, isrc: None, musicbrainz: None }
 }
 
+/// The most songs read from one playlist.
+const PLAYLIST_TRACKS: u64 = 2_000;
+
+fn deezer_track(t: &Value) -> Option<ResolvedTrack> {
+    Some(ResolvedTrack {
+        album: str_at(t, "/album/title").map(str::to_owned),
+        title: str_at(t, "/title")?.to_owned(),
+        artist: str_at(t, "/artist/name").map(str::to_owned),
+        duration_secs: t.get("duration").and_then(Value::as_u64).and_then(|d| u32::try_from(d).ok()),
+    })
+}
+
 fn deezer(kind: EntityKind, json: &Value) -> Result<ResolvedLink, ResolveError> {
     let provider = Provider::Deezer;
     let tracks = |json: &Value| {
-        json.pointer("/tracks/data").and_then(Value::as_array).map_or_else(Vec::new, |items| {
-            items
-                .iter()
-                .filter_map(|t| {
-                    Some(ResolvedTrack {
-                        album: str_at(t, "/album/title").map(str::to_owned),
-                        title: str_at(t, "/title")?.to_owned(),
-                        artist: str_at(t, "/artist/name").map(str::to_owned),
-                        duration_secs: t.get("duration").and_then(Value::as_u64).and_then(|d| u32::try_from(d).ok()),
-                    })
-                })
-                .collect()
-        })
+        json.pointer("/tracks/data")
+            .and_then(Value::as_array)
+            .map_or_else(Vec::new, |items| items.iter().filter_map(deezer_track).collect())
     };
     let artist = str_at(json, "/artist/name").map(str::to_owned);
     Ok(match kind {
@@ -540,6 +565,39 @@ fn apple(kind: EntityKind, json: &Value) -> Result<ResolvedLink, ResolveError> {
         }
         EntityKind::Playlist => return Err(unsupported_playlist(provider)),
     })
+}
+
+/// An Apple Music playlist from its public page, which carries the tracklist (with
+/// each song's album) as the data the page was drawn from.
+fn apple_playlist(page: &str) -> Result<ResolvedLink, ResolveError> {
+    let provider = Provider::AppleMusic;
+    let payload =
+        html::scripts(page, "id", "serialized-server-data").next().ok_or(ResolveError::NotFound { provider })?;
+    let data: Value = serde_json::from_str(payload).map_err(|_| ResolveError::Unreadable { provider })?;
+    let sections =
+        data.pointer("/data/0/data/sections").and_then(Value::as_array).ok_or(ResolveError::Unreadable { provider })?;
+    let kind_of = |s: &Value| s.get("itemKind").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let items = |kind: &'static str| {
+        sections
+            .iter()
+            .filter(move |s| kind_of(s) == kind)
+            .flat_map(|s| s.get("items").and_then(Value::as_array).into_iter().flatten())
+    };
+    let header = items("containerDetailHeaderLockup").next();
+    let title = header.and_then(|h| str_at(h, "/title")).ok_or(ResolveError::Unreadable { provider })?.to_owned();
+    let owner = header.and_then(|h| str_at(h, "/subtitleLinks/0/title")).map(str::to_owned);
+    let tracks = items("trackLockup")
+        .take(usize::try_from(PLAYLIST_TRACKS).unwrap_or(usize::MAX))
+        .filter_map(|t| {
+            Some(ResolvedTrack {
+                title: str_at(t, "/title")?.to_owned(),
+                artist: str_at(t, "/artistName").map(str::to_owned),
+                album: str_at(t, "/tertiaryLinks/0/title").map(str::to_owned),
+                duration_secs: t.get("duration").and_then(Value::as_u64).and_then(|ms| u32::try_from(ms / 1000).ok()),
+            })
+        })
+        .collect();
+    Ok(finish(provider, EntityKind::Playlist, title, owner, None, None, tracks))
 }
 
 fn spotify(kind: EntityKind, page: &str) -> Result<ResolvedLink, ResolveError> {
@@ -838,5 +896,25 @@ mod tests {
         .unwrap();
         let r = musicbrainz(EntityKind::Album, "release", &json).unwrap();
         assert_eq!((r.artist.as_deref(), r.year, r.tracks.len()), (Some("Pink Floyd"), Some(1973), 1));
+    }
+
+    #[test]
+    fn apple_music_playlists_list_each_song_with_its_album() {
+        let page = r#"<html><script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+            {"itemKind":"containerDetailHeaderLockup","items":[{"title":"Late Night","subtitleLinks":[{"title":"Apple Music"}]}]},
+            {"itemKind":"trackLockup","items":[
+                {"title":"Time","artistName":"Pink Floyd","duration":413000,"tertiaryLinks":[{"title":"The Dark Side of the Moon"}]},
+                {"title":"Airbag","artistName":"Radiohead","duration":284000,"tertiaryLinks":[{"title":"OK Computer"}]},
+                {"artistName":"No title, skipped"}
+            ]}
+        ]}}]}</script></html>"#;
+        let link = apple_playlist(page).unwrap();
+        assert_eq!(link.kind, EntityKind::Playlist);
+        assert_eq!(link.title, "Late Night");
+        assert_eq!(link.artist.as_deref(), Some("Apple Music"));
+        assert_eq!(link.tracks.len(), 2);
+        assert_eq!(link.tracks[0].album.as_deref(), Some("The Dark Side of the Moon"));
+        assert_eq!(link.tracks[1].artist.as_deref(), Some("Radiohead"));
+        assert_eq!(link.tracks[1].duration_secs, Some(284));
     }
 }

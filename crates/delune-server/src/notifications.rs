@@ -116,6 +116,7 @@ pub fn start(app: &AppState) {
                     job_changed(&app, &job, before);
                     crate::requests::job_changed(&app, &job);
                     crate::wishlist::job_changed(&app, &job);
+                    crate::hunts::job_changed(&app, &job);
                     crate::events::changed(&app, crate::events::Topic::Downloads);
                     crate::events::changed(&app, crate::events::Topic::Notifications);
                 }
@@ -131,6 +132,11 @@ pub fn start(app: &AppState) {
 /// A download changed status: tell whoever it was for when it's ready or failed.
 pub fn job_changed(app: &AppState, job: &DownloadJob, before: JobStatus) {
     let Some(owner) = job.requested_by.as_deref() else { return };
+    // An album hunt speaks for its own downloads: a failed copy is quietly replaced,
+    // and it says "ready" only once the album has passed its check.
+    if job.hunt_id.is_some() {
+        return;
+    }
     let name = match &job.parent {
         Some(artist) => format!("{} by {artist}", job.title),
         None => job.title.clone(),

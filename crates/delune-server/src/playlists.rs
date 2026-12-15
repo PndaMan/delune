@@ -1,0 +1,266 @@
+//! A playlist, as the albums its songs are on.
+//!
+//! delune gets whole albums, never single songs pulled out of them, so a pasted
+//! playlist (Spotify, Deezer or Apple Music) becomes a list of albums: each song's
+//! album found on Deezer, each album listed once, with the playlist's songs on it
+//! and whether the library has it already. Clients then start an album hunt for
+//! each one they want.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use delune_core::api::{ApiError, LibraryState, PlaylistAlbum, PlaylistAlbums, ResolvedTrack};
+use delune_resolve::EntityKind;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::AppState;
+use crate::accounts::CurrentUser;
+use crate::artwork::{names_match, normalize};
+
+/// Time between requests to Deezer, which allows about ten a second.
+const PACE: Duration = Duration::from_millis(120);
+/// Songs looked up one by one, at most, so a huge playlist answers in reasonable time.
+const MAX_LOOKUPS: usize = 500;
+
+#[derive(Debug, Deserialize)]
+pub struct AlbumsParams {
+    url: String,
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(ApiError::new(code, message))).into_response()
+}
+
+/// The first of a song's artists: "Daft Punk, Pharrell Williams" is Daft Punk's.
+/// Only commas separate them; "Simon & Garfunkel" is one act.
+fn lead_artist(artist: Option<&str>) -> Option<&str> {
+    artist.and_then(|a| a.split(',').next()).map(str::trim).filter(|a| !a.is_empty())
+}
+
+/// An album found for some of the playlist's songs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Found {
+    id: Option<u64>,
+    artist: String,
+    album: String,
+    year: Option<u16>,
+    cover: Option<String>,
+    track_count: Option<u32>,
+}
+
+/// The album a song is on, from Deezer's track search: the same title by the same
+/// artist, preferring an exact title.
+fn pick_track_album(results: &Value, title: &str, artist: Option<&str>) -> Option<Found> {
+    let wanted = normalize(title);
+    let wanted_artist = artist.map(normalize);
+    let items = results.get("data")?.as_array()?;
+    let fits = |t: &&Value| {
+        let title_ok = t.get("title").and_then(Value::as_str).is_some_and(|n| names_match(&normalize(n), &wanted));
+        let artist_ok = wanted_artist.as_ref().is_none_or(|a| {
+            t.pointer("/artist/name").and_then(Value::as_str).is_some_and(|n| names_match(&normalize(n), a))
+        });
+        title_ok && artist_ok
+    };
+    let exact = |t: &&Value| t.get("title").and_then(Value::as_str).is_some_and(|n| normalize(n) == wanted);
+    let best = items.iter().filter(fits).find(exact).or_else(|| items.iter().find(fits))?;
+    let album = best.get("album")?;
+    Some(Found {
+        id: album.get("id").and_then(Value::as_u64),
+        artist: best.pointer("/artist/name").and_then(Value::as_str)?.to_owned(),
+        album: album.get("title").and_then(Value::as_str)?.to_owned(),
+        year: None,
+        cover: album.get("cover_medium").and_then(Value::as_str).map(str::to_owned),
+        track_count: None,
+    })
+}
+
+/// What the album search found for an album the playlist's service named.
+fn from_album(best: &Value, full: Option<&Value>) -> Option<Found> {
+    let text = |v: &Value, p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_owned);
+    Some(Found {
+        id: best.get("id").and_then(Value::as_u64),
+        artist: text(best, "/artist/name")?,
+        album: text(best, "/title")?,
+        year: full
+            .and_then(|f| f.get("release_date"))
+            .and_then(Value::as_str)
+            .and_then(|d| d.get(..4))
+            .and_then(|y| y.parse().ok()),
+        cover: text(best, "/cover_medium"),
+        track_count: best.get("nb_tracks").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
+    })
+}
+
+/// One entry per album, in the order the playlist first reaches each, with the
+/// playlist's songs on it.
+fn group(found: Vec<(ResolvedTrack, Option<Found>)>) -> (Vec<(Found, Vec<String>)>, Vec<ResolvedTrack>) {
+    let mut albums: Vec<(Found, Vec<String>)> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut unmatched = Vec::new();
+    for (track, album) in found {
+        let Some(album) = album else {
+            unmatched.push(track);
+            continue;
+        };
+        let key = album.id.map_or_else(
+            || format!("{}\u{1f}{}", normalize(&album.artist), normalize(&album.album)),
+            |id| id.to_string(),
+        );
+        if let Some(&i) = index.get(&key) {
+            albums[i].1.push(track.title);
+        } else {
+            index.insert(key, albums.len());
+            albums.push((album, vec![track.title]));
+        }
+    }
+    (albums, unmatched)
+}
+
+/// `GET /api/v1/playlists/albums?url=…`: the albums a playlist's songs are on.
+#[utoipa::path(
+    get,
+    operation_id = "playlists_albums",
+    path = "/api/v1/playlists/albums",
+    tag = "hunts",
+    params(("url" = String, Query, description = "A Spotify, Deezer or Apple Music playlist link")),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::PlaylistAlbums),
+        (status = 400, description = "Not a playlist", body = delune_core::api::ApiError),
+        (status = 404, description = "Couldn't be read", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn albums(State(app): State<AppState>, user: CurrentUser, Query(params): Query<AlbumsParams>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search, "search") {
+        return denied;
+    }
+    let delune_resolve::Query::Link(parsed) = delune_resolve::classify(&params.url) else {
+        return error(StatusCode::BAD_REQUEST, "not-a-link", "Paste a link to a playlist.");
+    };
+    let link = match app.resolver.resolve(&parsed).await {
+        Ok(link) => link,
+        Err(delune_resolve::ResolveError::Unsupported(message)) => {
+            return error(StatusCode::BAD_REQUEST, "unsupported", &message);
+        }
+        Err(e) => {
+            return error(StatusCode::NOT_FOUND, "link-unresolved", &format!("Couldn't read that playlist: {e}."));
+        }
+    };
+    if link.kind != EntityKind::Playlist {
+        return error(StatusCode::BAD_REQUEST, "not-a-playlist", "That's not a playlist.");
+    }
+    let songs = u32::try_from(link.tracks.len()).unwrap_or(u32::MAX);
+
+    // Songs whose service names their album need one lookup per album, not per song.
+    let mut by_album: HashMap<(String, String), Option<Found>> = HashMap::new();
+    let mut found = Vec::new();
+    let mut lookups = 0usize;
+    let mut pace = tokio::time::interval(PACE);
+    for track in link.tracks {
+        let artist = lead_artist(track.artist.as_deref()).map(str::to_owned);
+        let album = match (&track.album, &artist) {
+            (Some(album), Some(artist)) => {
+                let key = (normalize(artist), normalize(album));
+                if let Some(known) = by_album.get(&key) {
+                    known.clone()
+                } else {
+                    pace.tick().await;
+                    let hit = crate::music::find_album(&app, Some(artist), album)
+                        .await
+                        .and_then(|(best, full, _)| from_album(&best, full.as_ref()));
+                    by_album.insert(key, hit.clone());
+                    hit
+                }
+            }
+            _ if lookups < MAX_LOOKUPS => {
+                lookups += 1;
+                pace.tick().await;
+                let query = match &artist {
+                    Some(a) => format!("artist:\"{a}\" track:\"{}\"", track.title),
+                    None => track.title.clone(),
+                };
+                let results =
+                    crate::music::deezer(&app, "/search/track", &[("q", query.as_str()), ("limit", "10")]).await;
+                results.and_then(|r| pick_track_album(&r, &track.title, artist.as_deref()))
+            }
+            _ => None,
+        };
+        found.push((track, album));
+    }
+
+    let (grouped, unmatched) = group(found);
+    let mut albums = Vec::with_capacity(grouped.len());
+    for (album, songs) in grouped {
+        let owned = crate::library::lookup(&app, Some(&album.artist), &album.album, None).await;
+        albums.push(PlaylistAlbum {
+            in_library: owned.state == LibraryState::InLibrary
+                && album.track_count.is_none_or(|n| owned.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX)),
+            artist: album.artist,
+            album: album.album,
+            year: album.year,
+            cover: album.cover,
+            deezer_id: album.id,
+            track_count: album.track_count,
+            songs,
+        });
+    }
+    Json(PlaylistAlbums { provider: link.provider, title: link.title, albums, unmatched, songs }).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn track(title: &str) -> ResolvedTrack {
+        ResolvedTrack { title: title.into(), artist: Some("Pink Floyd".into()), album: None, duration_secs: None }
+    }
+
+    fn album(id: Option<u64>, name: &str) -> Found {
+        Found { id, artist: "Pink Floyd".into(), album: name.into(), year: None, cover: None, track_count: None }
+    }
+
+    #[test]
+    fn songs_on_one_album_make_one_entry_in_playlist_order() {
+        let (albums, unmatched) = group(vec![
+            (track("Time"), Some(album(Some(1), "The Dark Side of the Moon"))),
+            (track("Dogs"), Some(album(Some(2), "Animals"))),
+            (track("Money"), Some(album(Some(1), "The Dark Side of the Moon"))),
+            (track("Lost"), None),
+            (track("Sheep"), Some(album(None, "Animals (2018 Remix)"))),
+        ]);
+        let names: Vec<_> = albums.iter().map(|(a, songs)| (a.album.as_str(), songs.len())).collect();
+        assert_eq!(names, [("The Dark Side of the Moon", 2), ("Animals", 1), ("Animals (2018 Remix)", 1)]);
+        assert_eq!(albums[0].1, ["Time", "Money"]);
+        assert_eq!(unmatched.len(), 1);
+    }
+
+    #[test]
+    fn a_song_is_found_on_its_own_artists_album() {
+        let results = json!({"data": [
+            {"title": "Time (Live)", "artist": {"name": "Pink Floyd"}, "album": {"id": 9, "title": "Pulse"}},
+            {"title": "Time", "artist": {"name": "Hans Zimmer"}, "album": {"id": 8, "title": "Inception"}},
+            {"title": "Time", "artist": {"name": "Pink Floyd"}, "album": {"id": 7, "title": "The Dark Side of the Moon", "cover_medium": "c"}}
+        ]});
+        let found = pick_track_album(&results, "Time", Some("Pink Floyd")).unwrap();
+        assert_eq!(found.id, Some(7));
+        assert_eq!(found.album, "The Dark Side of the Moon");
+        assert_eq!(found.cover.as_deref(), Some("c"));
+        assert!(pick_track_album(&results, "Breathe", Some("Pink Floyd")).is_none());
+    }
+
+    #[test]
+    fn the_first_of_several_artists_leads() {
+        assert_eq!(lead_artist(Some("Daft Punk, Pharrell Williams")), Some("Daft Punk"));
+        assert_eq!(lead_artist(Some("Simon & Garfunkel")), Some("Simon & Garfunkel"));
+        assert_eq!(lead_artist(None), None);
+    }
+}

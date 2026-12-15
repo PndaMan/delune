@@ -15,7 +15,7 @@ use axum::{
 };
 use delune_core::api::{ApiError, ImportResult, JobStatus, ReviewReport, ReviewState, ReviewTrack};
 use delune_library::import::{self, Plan, ReleaseContext, StagedTrack};
-use delune_library::{NamingOptions, Template, inspect, verify};
+use delune_library::{NamingOptions, Template, album_check, inspect, verify};
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
@@ -140,8 +140,45 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         conflicts,
         library_dir: settings.library_dir.as_ref().map(|p| p.display().to_string()),
         blocked_reason,
+        faults: Vec::new(),
     };
     Ok(Checked { report, plan })
+}
+
+/// How a review's reason for blocking starts when the album's faults are the reason,
+/// so accepting them can lift it.
+pub const FAULTS_BLOCK: &str = "This isn't the whole album at one quality";
+
+/// Check the tracks against the release's tracklist (`expected`, empty when unknown)
+/// and list what's wrong with them as an album. Unless someone accepted them, faults
+/// block importing.
+pub fn apply_faults(checked: &mut Checked, expected: &[album_check::ExpectedTrack], accepted: bool) {
+    let report = &mut checked.report;
+    let tracks: Vec<album_check::OfferedTrack> = report
+        .tracks
+        .iter()
+        .map(|t| album_check::OfferedTrack {
+            title: t.title.clone(),
+            number: Some(t.track).filter(|n| *n > 0),
+            disc: Some(t.disc).filter(|d| *d > 0),
+            duration_secs: t.duration_secs,
+            quality: t.quality,
+        })
+        .collect();
+    let damaged = report.tracks.iter().filter(|t| t.problem.is_some() && !t.suspect_transcode).count();
+    let mut faults = album_check::album_faults(expected, &tracks, damaged);
+    let converted = report.tracks.iter().filter(|t| t.suspect_transcode).count();
+    if converted > 0 {
+        faults.push(if converted == 1 {
+            "1 file looks converted from a lossy copy".to_owned()
+        } else {
+            format!("{converted} files look converted from a lossy copy")
+        });
+    }
+    if !faults.is_empty() && !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+    report.faults = faults;
 }
 
 /// Inspect and verify one audio file, describing anything wrong with it.
@@ -220,6 +257,34 @@ pub async fn report(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
             error(StatusCode::GONE, "already-imported", "This release is already in your library.")
         }
         _ => error(StatusCode::ACCEPTED, "not-ready", "Still checking the files."),
+    }
+}
+
+/// `POST /api/v1/downloads/{id}/accept-faults`: import this album despite what's wrong with it.
+#[utoipa::path(
+    post,
+    operation_id = "review_accept_faults",
+    path = "/api/v1/downloads/{id}/accept-faults",
+    tag = "review",
+    params(
+        ("id" = String, Path),
+    ),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::ReviewReport),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    if !app.downloads.owner(&id).is_some_and(|owner| user.can_see(owner.as_deref())) {
+        return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    }
+    app.downloads.accept_faults(&id);
+    crate::events::changed(&app, crate::events::Topic::Downloads);
+    match app.downloads.review(&id) {
+        Some((_, ReviewState::Ready, Some(checked))) => Json(checked.report).into_response(),
+        _ => error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
     }
 }
 

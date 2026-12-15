@@ -59,6 +59,11 @@ const UPGRADE_OPTIONS: { value: AutomationSettings["upgrade_to"]; label: string 
   { value: "hi-res", label: "Hi-res" },
 ]
 
+const PREFERRED_OPTIONS: { value: AutomationSettings["preferred_quality"]; label: string }[] = [
+  { value: "highest", label: "Highest" },
+  { value: "cd", label: "CD quality" },
+]
+
 const GROUPS = [
   {
     id: "account",
@@ -622,6 +627,16 @@ function AutomationSettingsPanel() {
   )
   return (
     <div className="overflow-hidden rounded-2xl border bg-card/50">
+      <div className="flex items-center gap-4 border-b px-5 py-4">
+        <span className="min-w-0 flex-1 text-[15px]">Best copy</span>
+        <Choice
+          value={s.preferred_quality}
+          onChange={(preferred_quality) => set({ preferred_quality })}
+          options={PREFERRED_OPTIONS}
+          label="Best copy"
+          className="h-9"
+        />
+      </div>
       {row(
         "Quality upgrades",
         "Slowly look through the library for lossy albums and search for better copies.",

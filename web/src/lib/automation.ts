@@ -4,10 +4,14 @@ import { toApiError } from "@/lib/api"
 import type { AlbumFollow } from "@/lib/api.generated"
 import type { MinQuality } from "@/lib/wishlist"
 
+export type PreferredQuality = "highest" | "cd"
+
 export type AutomationSettings = {
   quality_upgrades: boolean
   upgrade_to: MinQuality
   auto_download: boolean
+  /** Which complete copy album hunts take first. */
+  preferred_quality: PreferredQuality
 }
 
 export type Follow = {

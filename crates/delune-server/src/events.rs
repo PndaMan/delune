@@ -42,6 +42,8 @@ pub enum Topic {
     Automation,
     ImportOptions,
     External,
+    /// Album hunts.
+    Hunts,
     /// Download progress: only the download list needs refreshing.
     Progress,
 }
@@ -66,6 +68,7 @@ impl Topic {
             Self::Automation => "automation",
             Self::ImportOptions => "import-options",
             Self::External => "external",
+            Self::Hunts => "hunts",
             Self::Progress => "progress",
         }
     }

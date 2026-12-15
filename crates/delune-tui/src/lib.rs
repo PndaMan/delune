@@ -239,6 +239,8 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
+            hunt_id: None,
+            faults_accepted: false,
         }
     }
 
@@ -253,6 +255,7 @@ mod tests {
             conflicts: vec![],
             library_dir: None,
             blocked_reason: None,
+            faults: Vec::new(),
         }
     }
 

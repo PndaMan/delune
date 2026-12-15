@@ -50,7 +50,7 @@ pub struct LyricsParams {
     duration_secs: Option<u32>,
 }
 
-async fn deezer(app: &AppState, path: &str, query: &[(&str, &str)]) -> Option<Value> {
+pub(crate) async fn deezer(app: &AppState, path: &str, query: &[(&str, &str)]) -> Option<Value> {
     let response = app
         .music_http
         .get(format!("{DEEZER}{path}"))

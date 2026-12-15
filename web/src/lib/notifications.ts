@@ -10,6 +10,7 @@ export type NotificationKind =
   | "download-failed"
   | "imported"
   | "new-release"
+  | "pick-a-copy"
 
 export type Notification = {
   id: string
