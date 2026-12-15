@@ -1,6 +1,6 @@
 # delune for iPhone
 
-A native SwiftUI client for your delune server. iOS 17 or later, no third-party code.
+A native SwiftUI client for your delune server. iOS 26 or later (Liquid Glass), no third-party code.
 
 ## Install
 
@@ -31,11 +31,40 @@ open Delune.xcodeproj
 
 The bundle id comes from the `DELUNE_BUNDLE_ID` build setting (default `com.pndaman.delune`).
 
+## Demo mode
+
+Launch with `-demo` (or the environment variable `DELUNE_DEMO=1`) and the app runs against built-in
+fixtures: no server, no network, nothing saved, so a real pairing on the phone is left alone. Covers are
+drawn in code. `-demo-screen <name>` opens a screen at launch (`search`, `search-results`, `downloads`,
+`review`, `soulseek`, `settings`, `inbox`, `wishlist`, `history`, `components`). Xcode previews use the
+demo too.
+
+- Every endpoint is a typed method on the `DeluneAPI` protocol (`Delune/API/DeluneAPI.swift`), built on
+  one request primitive. `APIClient` answers over HTTP, `DemoAPI` from `Delune/Demo/DemoFixtures.swift`.
+- **Adding an endpoint:** add its method to a `DeluneAPI` extension, then a route with realistic data to
+  `DemoFixtures.routes`, e.g. `route("GET", "/soulseek/rooms/:name") { .ok(...) }`. `DeluneTests` checks
+  that each fixture decodes.
+- **Adding a screenshot:** add a case to `DemoScreen`, open it in `Router.openDemoScreen(_:)`, and add its
+  name to `SCREENS` in `.github/workflows/ios.yml`.
+
+## Layout
+
+- `App/`: the app, `RootView` and `MainTabs` (the tab bar and sheets), `Router` (deep links).
+- `UI/Theme/`: colours (`Palette`), type (`Typography`, IBM Plex Sans from `Resources/Fonts`, OFL),
+  radii and spacing (`Metrics`), the `NightSky` background.
+- `UI/Components/`: `MoonView`, the top bar (`deluneTopBar`), `CoverArt`, `QualityMark`, `FlatRow`,
+  `PageTitle`, `SectionHeader`, `StickyActionButton`, `EmptyState`/`LoadingState`/`ErrorState`,
+  `AvatarView`, `glassSheet`.
+- `Screens/<Area>/`: one folder per tab or sheet. `API/`, `Connection/`, `Push/`, `Demo/`: the rest.
+
 ## CI
 
 - `ios.yml` builds an unsigned Release IPA for every change under `ios/` (artifact `Delune-unsigned`).
   Tags `ios-vX.Y.Z` publish a release with the IPA and an AltStore source, never marked "latest" so the
-  server's install script keeps finding server releases. *Run workflow* with `test` also runs the unit tests.
+  server's install script keeps finding server releases.
+- The `simulator` job (pull requests, pushes to `feat/ios-*`, *Run workflow* with `test`) builds once for the
+  iOS 26 simulator, runs the unit tests, and saves a demo-mode screenshot of each screen as the
+  `ios-screenshots` artifact.
 - `ios-signed.yml` (manual) signs with an App Store Connect API key through automatic signing. It needs
   these repository secrets:
 

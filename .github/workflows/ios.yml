@@ -7,7 +7,9 @@
 #     never marked "latest": install.sh reads /releases/latest for the server, so iOS releases must not
 #     take that spot. The AltStore source is also kept on a rolling `ios-altstore` release, whose URL never
 #     changes: https://github.com/<repo>/releases/download/ios-altstore/altstore-source.json
-#   - Unit tests run on a simulator for pull requests, and when asked: Actions > iOS > Run workflow > mode: test.
+#   - The simulator job (pull requests, pushes to feat/ios-* branches, and Run workflow > mode: test) builds
+#     once for the iOS 26 simulator, runs the unit tests, then launches the app in demo mode once per
+#     screen (`-demo -demo-screen <name>`) and saves screenshots as the `ios-screenshots` artifact.
 #
 # No third-party Swift packages, so nothing to resolve or cache but XcodeGen and DerivedData.
 name: iOS
@@ -18,7 +20,7 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
   push:
-    branches: [main]
+    branches: [main, "feat/ios-**"]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
@@ -143,16 +145,6 @@ jobs:
           name: Delune-unsigned
           path: out/
           if-no-files-found: error
-      - name: Unit tests (simulator)
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'test')
-        working-directory: ios
-        run: |
-          set -o pipefail
-          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$SIM" || true
-          xcodebuild test -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
       - name: Save XcodeGen
         if: always() && steps.xg.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -165,6 +157,119 @@ jobs:
         with:
           path: ios/.dd
           key: ios-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+
+  simulator:
+    name: Simulator tests and screenshots
+    needs: preflight
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'test') ||
+      startsWith(github.ref, 'refs/heads/feat/ios')
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DD: ${{ github.workspace }}/ios/.dd-sim
+      # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift).
+      SCREENS: search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox wishlist history components search-home search-typeahead search-running release-sheet album artist radar stats playlist-import downloads-empty review-empty requests profile-menu sign-in pairing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
+      - name: Restore XcodeGen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Restore DerivedData
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: ios-dd-sim-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: ios-dd-sim-${{ env.XCODE_VER }}-
+      - name: App icon
+        run: bash ios/scripts/make-icon.sh
+      - name: XcodeGen
+        run: |
+          if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/xg.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
+          fi
+          cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      - name: Pick a simulator
+        run: |
+          # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              for d in devices:
+                  name = d["name"]
+                  if not name.startswith("iPhone"):
+                      continue
+                  score = ((int(m[1]), int(m[2])), name == "iPhone 17 Pro", "iPhone 17" in name)
+                  if best is None or score > best[0]:
+                      best = (score, d["udid"], name, runtime)
+          print(best[1])
+          print(best[2], best[3], file=sys.stderr)
+          ')
+          [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Unit tests
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
+      - name: Screenshots
+        run: |
+          APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          mkdir -p shots
+          xcrun simctl ui "$SIM" appearance dark
+          xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$SIM" "$APP"
+          # The first launch after install is slow (font registration, caches), so throw one away.
+          xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
+          sleep 10
+          for screen in $SCREENS; do
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
+            # Demo data arrives in about a second; the search stream finishes in about three.
+            sleep 6
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen.png"
+          done
+          xcrun simctl terminate "$SIM" "$BUNDLE" || true
+          ls -l shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-screenshots
+          path: shots/
+          if-no-files-found: warn
+      - name: Save DerivedData
+        if: always() && env.XCODE_VER != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: ios-dd-sim-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
 
   release:
     name: Publish to the release
@@ -216,7 +321,7 @@ jobs:
                   date: $date,
                   downloadURL: $url,
                   size: $size,
-                  minOSVersion: "17.0"
+                  minOSVersion: "26.0"
                 }],
                 appPermissions: {
                   entitlements: [],

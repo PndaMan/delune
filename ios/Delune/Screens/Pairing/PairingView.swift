@@ -1,0 +1,250 @@
+import AVFoundation
+import SwiftUI
+import VisionKit
+
+/// First launch: scan the server's QR code, or type its address.
+struct PairingView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+
+    @State private var address = ""
+    @State private var working = false
+    @State private var problem: String?
+    @State private var camera: CameraState = .unknown
+    /// The last payload acted on, so one QR in view isn't tried over and over.
+    @State private var lastScan: String?
+    @FocusState private var typing: Bool
+
+    enum CameraState { case unknown, ready, unavailable }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    MoonView.tonight(size: 72, glow: true, minimum: 0.3)
+                        .padding(.top, Spacing.m)
+                    Text("Connect to delune")
+                        .font(.plex(.title))
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.m)
+                    Text("Scan the code from Settings on the web.")
+                        .font(.plex(.body))
+                        .foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xs)
+                        .padding(.bottom, Spacing.l)
+
+                    scanner
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                                .strokeBorder(Color.hairline, lineWidth: 1)
+                        )
+
+                    if let notice = app.pairingNotice ?? problem {
+                        Label(notice, systemImage: problem == nil ? "info.circle" : "exclamationmark.circle")
+                            .font(.plex(.detail))
+                            .foregroundStyle(problem == nil ? Color.inkSecondary : .danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, Spacing.m)
+                            .transition(.opacity)
+                    }
+
+                    Text("Or type its address")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, Spacing.l)
+                        .padding(.bottom, Spacing.s)
+
+                    HStack(spacing: 10) {
+                        TextField("http://server:7474", text: $address)
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .focused($typing)
+                            .onSubmit { connect(address) }
+                            .deluneField(focused: typing)
+                        PasteButton(payloadType: String.self) { strings in
+                            if let first = strings.first {
+                                address = first
+                                connect(first)
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonBorderShape(.circle)
+                        .tint(.surface)
+                    }
+
+                    Button {
+                        connect(address)
+                    } label: {
+                        Group {
+                            if working { ProgressView().tint(.onBrand) } else { Text("Connect") }
+                        }
+                        .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.brand)
+                    .foregroundStyle(.onBrand)
+                    .disabled(working || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .padding(.top, Spacing.m)
+                }
+                .padding(.horizontal, Spacing.page)
+                .padding(.bottom, Spacing.xxl)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .nightSky()
+            .toolbar {
+                if app.canCancelPairing {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { app.cancelPairing() }
+                    }
+                }
+            }
+            .animation(.smooth, value: problem)
+        }
+        .task { await prepareCamera() }
+        .onAppear(perform: takePending)
+        .onChange(of: router.pendingServer) { _, _ in takePending() }
+    }
+
+    @ViewBuilder
+    private var scanner: some View {
+        switch camera {
+        case .ready:
+            ZStack {
+                QRScanner(isActive: !working && !typing) { payload in scanned(payload) }
+                ScannerFrame()
+                if working {
+                    Rectangle().fill(.black.opacity(0.45))
+                    ProgressView().tint(.white).controlSize(.large)
+                }
+            }
+        case .unknown:
+            Rectangle().fill(Color.surface.opacity(0.6))
+        case .unavailable:
+            ZStack {
+                Rectangle().fill(Color.surface.opacity(0.6))
+                ScannerFrame().opacity(0.5)
+                VStack(spacing: Spacing.s) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 56, weight: .light))
+                        .foregroundStyle(.inkTertiary)
+                    Text(DemoMode.isOn ? "The camera shows here" : "No camera here")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                    if !DemoMode.isOn, AVCaptureDevice.authorizationStatus(for: .video) == .denied,
+                        let settings = URL(string: UIApplication.openSettingsURLString)
+                    {
+                        Link("Allow the camera", destination: settings)
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glass)
+                            .padding(.top, Spacing.xs)
+                    }
+                }
+            }
+        }
+    }
+
+    private func prepareCamera() async {
+        guard DataScannerViewController.isSupported else { camera = .unavailable; return }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: camera = .ready
+        case .notDetermined:
+            camera = await AVCaptureDevice.requestAccess(for: .video) ? .ready : .unavailable
+        default: camera = .unavailable
+        }
+    }
+
+    private func takePending() {
+        guard let pending = router.pendingServer else { return }
+        router.pendingServer = nil
+        address = PairingLink.server(from: pending) ?? pending
+        connect(pending)
+    }
+
+    private func scanned(_ payload: String) {
+        guard !working, payload != lastScan, PairingLink.server(from: payload) != nil else { return }
+        lastScan = payload
+        address = PairingLink.server(from: payload) ?? payload
+        connect(payload)
+    }
+
+    private func connect(_ input: String) {
+        let candidates = PairingLink.candidates(input)
+        guard !candidates.isEmpty else {
+            problem = "That isn't a server address."
+            return
+        }
+        let code = PairingLink.code(from: input)
+        typing = false
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            var found: URL?
+            for candidate in candidates {
+                if let answer = await APIClient.probe(candidate) {
+                    found = answer.0
+                    break
+                }
+            }
+            guard let base = found else {
+                Haptics.error()
+                problem = "No delune server answered there."
+                lastScan = nil
+                return
+            }
+            guard let code else {
+                await app.paired(with: base)
+                return
+            }
+            do {
+                try await app.pair(with: base, code: code)
+            } catch let error as APIError {
+                Haptics.error()
+                switch error.code {
+                case "pair-code-invalid": problem = "That code expired, make a new one."
+                case "too-many-attempts": problem = "Too many tries. Wait a minute, then scan again."
+                default: problem = error.localizedDescription
+                }
+                lastScan = nil
+            } catch {
+                Haptics.error()
+                problem = error.localizedDescription
+                lastScan = nil
+            }
+        }
+    }
+}
+
+/// Four soft corners marking where the code goes.
+private struct ScannerFrame: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height) * 0.62
+            let arm = side * 0.18
+            Path { path in
+                let x0 = (proxy.size.width - side) / 2, y0 = (proxy.size.height - side) / 2
+                let x1 = x0 + side, y1 = y0 + side
+                path.move(to: CGPoint(x: x0, y: y0 + arm)); path.addLine(to: CGPoint(x: x0, y: y0)); path.addLine(to: CGPoint(x: x0 + arm, y: y0))
+                path.move(to: CGPoint(x: x1 - arm, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0)); path.addLine(to: CGPoint(x: x1, y: y0 + arm))
+                path.move(to: CGPoint(x: x1, y: y1 - arm)); path.addLine(to: CGPoint(x: x1, y: y1)); path.addLine(to: CGPoint(x: x1 - arm, y: y1))
+                path.move(to: CGPoint(x: x0 + arm, y: y1)); path.addLine(to: CGPoint(x: x0, y: y1)); path.addLine(to: CGPoint(x: x0, y: y1 - arm))
+            }
+            .stroke(Color.ink.opacity(0.85), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

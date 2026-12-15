@@ -1,0 +1,163 @@
+import SwiftUI
+
+/// What delune keeps looking for on your behalf. Add straight from here; swipe to pause or remove.
+struct WishlistView: View {
+    @Environment(AppModel.self) private var app
+    @State private var adding = ""
+    @State private var working = false
+    @State private var problem: String?
+    @FocusState private var typing: Bool
+
+    private var model: WishlistModel { app.wishlist }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                PageTitle("Wishlist").titleRow()
+                addField.titleRow().padding(.bottom, Spacing.xs)
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                }
+                if model.items.isEmpty {
+                    Group {
+                        if model.loaded || model.error != nil {
+                            EmptyState("Nothing on the wishlist", illumination: 0.15)
+                        } else {
+                            LoadingState()
+                        }
+                    }
+                    .titleRow()
+                } else {
+                    ForEach(model.items) { item in
+                        WishlistRow(item: item)
+                            .flatListRow()
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    Haptics.light()
+                                    Task { await model.remove(item) }
+                                } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                                Button {
+                                    Haptics.light()
+                                    Task { await model.setPaused(item, !item.paused) }
+                                } label: {
+                                    Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
+                                }
+                                .tint(.statusWait)
+                            }
+                            .contextMenu {
+                                Button { Router.shared.search(item.query) } label: {
+                                    Label("Search now", systemImage: "magnifyingglass")
+                                }
+                                Button { Task { await model.setPaused(item, !item.paused) } } label: {
+                                    Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play" : "pause")
+                                }
+                                Button(role: .destructive) { Task { await model.remove(item) } } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .nightSky()
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable {
+                Haptics.light()
+                await model.refresh()
+            }
+            .navigationTitle("Wishlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .task { await model.refresh() }
+    }
+
+    private var addField: some View {
+        HStack(spacing: Spacing.xs) {
+            TextField("Artist and album", text: $adding)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($typing)
+                .onSubmit(add)
+                .deluneField(focused: typing, height: 46)
+            Button(action: add) {
+                Group {
+                    if working { ProgressView().tint(.onBrand) } else { Image(systemName: "plus") }
+                }
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .tint(.brand)
+            .controlSize(.large)
+            .disabled(working || adding.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityLabel("Add to the wishlist")
+        }
+    }
+
+    private func add() {
+        let query = adding.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, !working else { return }
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do {
+                try await model.add(query: query)
+                adding = ""
+                typing = false
+            } catch {
+                problem = APIError.from(error).localizedDescription
+            }
+        }
+    }
+}
+
+private struct WishlistRow: View {
+    let item: WishlistItem
+
+    var body: some View {
+        HStack(spacing: 14) {
+            CoverArt.folder(artist: nil, album: item.query, size: CoverSize.small)
+                .saturation(item.paused ? 0 : 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.track ?? item.query)
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                if item.track != nil {
+                    Text(item.query)
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                }
+                Text(status)
+                    .font(.plex(.footnote))
+                    .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
+            }
+            Spacer(minLength: Spacing.xs)
+            if item.minQuality != .any {
+                QualityMark(label: item.minQuality.shortLabel, tier: item.minQuality == .hiRes ? .hiRes : .lossless)
+            }
+        }
+        .padding(.vertical, 8)
+        .opacity(item.paused ? 0.55 : 1)
+    }
+
+    private var status: String {
+        if item.downloadId != nil { return "Found, downloading" }
+        if item.paused { return "Paused" }
+        guard let searched = item.lastSearched else { return "Looking soon" }
+        if item.lastMatches > 0 {
+            return "\(Format.plural(item.lastMatches, "copy", "copies")), none good enough yet"
+        }
+        return "Looked \(When.short(searched))"
+    }
+}

@@ -15,8 +15,10 @@ final class AppModel {
     }
 
     private(set) var phase: Phase
-    private(set) var client: APIClient? = nil
+    private(set) var client: (any DeluneAPI)? = nil
     private(set) var me: Me? = nil
+    /// Soulseek's connection, for the avatar's status dot. nil until the server answers.
+    private(set) var soulseek: SoulseekStatus? = nil
     /// Shown on the pairing screen after a session ended.
     var pairingNotice: String? = nil
     /// The pairing screen was opened from a working setup, so it can be left again.
@@ -32,7 +34,12 @@ final class AppModel {
     @ObservationIgnored private var pollTask: Task<Void, Never>? = nil
 
     private init() {
-        if let server = Store.server {
+        if DemoMode.isOn {
+            // Fixtures, no network, and nothing saved: a real pairing on this phone stays untouched.
+            client = DemoAPI()
+            me = DemoFixtures.me
+            phase = DemoMode.screen?.startPhase ?? .ready
+        } else if let server = Store.server {
             client = APIClient(base: server, token: Store.token)
             phase = .ready
         } else {
@@ -42,6 +49,8 @@ final class AppModel {
     }
 
     var permissions: Permissions? { me?.permissions }
+    /// The Soulseek tab and other admin screens.
+    var canManage: Bool { me?.permissions.manage ?? false }
     var canDownload: Bool { me?.permissions.download ?? true }
     /// "Get best copy" needs both searching and downloading (the server checks the same).
     var canHunt: Bool { (me?.permissions.search ?? true) && canDownload }
@@ -166,6 +175,7 @@ final class AppModel {
 
     /// Sign out here only; the server stays paired.
     func signOut() async {
+        if DemoMode.isOn { return }
         await PushManager.shared.unregisterFromServer()
         if let client { try? await client.signOut() }
         Store.token = nil
@@ -179,6 +189,7 @@ final class AppModel {
 
     /// Forget the server entirely and go back to pairing.
     func disconnect() async {
+        if DemoMode.isOn { return }
         await PushManager.shared.unregisterFromServer()
         if let client, client.token != nil { try? await client.signOut() }
         Store.forget()
@@ -192,6 +203,7 @@ final class AppModel {
         pollTask?.cancel()
         resumable = false
         me = nil
+        soulseek = nil
         downloads.reset()
         inbox.reset()
         wishlist.reset()
@@ -201,7 +213,7 @@ final class AppModel {
     // MARK: Calling the server
 
     /// Runs `op` against the server, signing in again silently (once) if the token was refused.
-    func api<T: Sendable>(_ op: @Sendable (APIClient) async throws -> T) async throws -> T {
+    func api<T: Sendable>(_ op: @Sendable (any DeluneAPI) async throws -> T) async throws -> T {
         guard let client else { throw APIError.unauthorized }
         do {
             return try await op(client)
@@ -263,6 +275,7 @@ final class AppModel {
         case "notifications": Task { await inbox.refresh() }
         case "wishlist": Task { await wishlist.refresh() }
         case "hunts": Task { await hunts.refresh() }
+        case "soulseek": Task { await refreshSoulseek() }
         case "session":
             Task { if let me = try? await api({ try await $0.currentSession() }) { self.me = me } }
         case "all": refreshAll()
@@ -275,6 +288,11 @@ final class AppModel {
         Task { await inbox.refresh() }
         Task { await wishlist.refresh() }
         Task { await hunts.refresh() }
+        Task { await refreshSoulseek() }
+    }
+
+    func refreshSoulseek() async {
+        if let status = try? await api({ try await $0.soulseekStatus() }) { soulseek = status }
     }
 
     /// Polling, for when the events stream isn't up (or quietly died): fast while something

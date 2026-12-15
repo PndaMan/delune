@@ -32,6 +32,20 @@ enum Format {
         return date.formatted(.relative(presentation: .named))
     }
 
+    /// "1997 - OK Computer [FLAC 24-96]" → "OK Computer": a Soulseek folder's album, without the
+    /// year in front or the tags behind.
+    static func albumName(_ folderTitle: String) -> String {
+        var name = folderTitle
+        while let tag = name.range(of: #"\s*[\[\(\{][^\]\)\}]*[\]\)\}]\s*$"#, options: .regularExpression), tag.lowerBound > name.startIndex {
+            name.removeSubrange(tag)
+        }
+        if let year = name.range(of: #"^\s*(19|20)\d{2}\s*[-–.]\s*"#, options: .regularExpression), year.upperBound < name.endIndex {
+            name.removeSubrange(year)
+        }
+        name = name.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? folderTitle : name
+    }
+
     /// "03 - Song Title.flac" → "Song Title". Folder names rarely need more than this.
     static func trackTitle(_ fileName: String) -> String {
         var name = (fileName as NSString).deletingPathExtension
@@ -42,18 +56,6 @@ enum Format {
             name = String(name[range.upperBound...])
         }
         return name.trimmingCharacters(in: .whitespaces)
-    }
-}
-
-extension QualityTier {
-    /// Colour for a quality label: hi-res gold, lossless green, lossy and unknown quiet.
-    var color: Color {
-        switch self {
-        case .hiRes: Color(red: 0.95, green: 0.76, blue: 0.36)
-        case .lossless: Color(red: 0.45, green: 0.85, blue: 0.62)
-        case .lossy: .secondary
-        case .unknown: .secondary
-        }
     }
 }
 

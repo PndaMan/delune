@@ -1,0 +1,166 @@
+import Observation
+import SwiftUI
+
+/// The Settings tab's navigation, so links and demo screenshots can push into it.
+@MainActor
+@Observable
+final class SettingsNavigation {
+    static let shared = SettingsNavigation()
+    var path: [SettingsRoute] = []
+    /// The "Pair a phone" sheet.
+    var pairing = false
+}
+
+/// The Settings tab: flat native rows on the night sky, no cards and no blurbs (spec D §1).
+/// Everyone gets their account, notifications, appearance and the server; admins also get the
+/// groups the web shows them.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var navigation = SettingsNavigation.shared
+    @State private var confirmingDisconnect = false
+    @State private var confirmingSignOut = false
+
+    private var version: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return "\(short) (\(build))"
+    }
+
+    private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
+    private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
+
+    var body: some View {
+        NavigationStack(path: $navigation.path) {
+            List {
+                PageTitle("Settings").titleRow()
+
+                if let me = app.me {
+                    NavigationLink(value: SettingsRoute.account) {
+                        HStack(spacing: Spacing.m) {
+                            AvatarView(username: me.username, version: me.avatar, size: 60)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(me.mode == .open ? "delune" : me.username.firstName)
+                                    .plexStyle(.headline)
+                                    .foregroundStyle(.ink)
+                                Text(me.mode == .open ? "Open mode" : me.admin ? "Admin" : "Member")
+                                    .font(.plex(.detail))
+                                    .foregroundStyle(.inkSecondary)
+                            }
+                        }
+                        .padding(.vertical, Spacing.s)
+                    }
+                    .flatListRow()
+                }
+
+                Section {
+                    link(.notifications, "Notifications", "bell")
+                    link(.appearance, "Appearance", "paintpalette")
+                    Button { navigation.pairing = true } label: {
+                        SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                    link(.server, "Server", "server.rack", value: serverHost)
+                    if app.me?.mode == .navidrome, app.canHunt {
+                        SettingsToggle(title: "Auto-create playlists", isOn: Binding(
+                            get: { app.autoPlaylists },
+                            set: { on in Task { await app.setAutoPlaylists(on) } }
+                        ))
+                        .flatListRow()
+                    }
+                }
+
+                if app.canManage {
+                    Section {
+                        link(.health, "Health", "heart.text.square")
+                        link(.people, "People", "person.2")
+                        link(.transfers, "Downloads", "arrow.down.to.line")
+                        link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
+                        link(.automation, "Automation", "gearshape.2")
+                        link(.library, "Library and imports", "books.vertical")
+                        link(.connections, "Connections", "powerplug")
+                        link(.sources, "Other sources", "globe")
+                    } header: {
+                        SettingsHeader("Admin")
+                    }
+                }
+
+                Section {
+                    SettingsValue(title: "Version", value: version).flatListRow()
+                    if canSignOut {
+                        Button { confirmingSignOut = true } label: {
+                            SettingsLabel(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                        .buttonStyle(.plain)
+                        .flatListRow()
+                    }
+                    Button { confirmingDisconnect = true } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "xmark.circle").frame(width: 26)
+                            Text("Disconnect from this server")
+                        }
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.danger)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                } header: {
+                    SettingsHeader("This iPhone")
+                }
+
+                Color.clear.frame(height: Spacing.xxl).titleRow()
+            }
+            .listStyle(.plain)
+            .listSectionSeparator(.hidden)
+            .nightSky()
+            .deluneTopBar("Settings")
+            .navigationDestination(for: SettingsRoute.self) { route in
+                destination(route)
+            }
+            .confirmationDialog("Disconnect from \(serverHost)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
+                Button("Disconnect", role: .destructive) {
+                    Haptics.light()
+                    Task { await app.disconnect() }
+                }
+            }
+            .confirmationDialog("Sign out?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { Task { await app.signOut() } }
+            }
+        }
+        .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
+    }
+
+    private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String? = nil) -> some View {
+        NavigationLink(value: route) {
+            SettingsLabel(title: title, systemImage: systemImage, value: value)
+        }
+        .flatListRow()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: SettingsRoute) -> some View {
+        switch route {
+        case .account: AccountSettings()
+        case .notifications: NotificationSettings()
+        case .appearance: AppearanceSettings()
+        case .server: ServerSettings()
+        case .health: HealthSettings()
+        case .people: PeopleSettings()
+        case .person(let username): PersonSettings(username: username)
+        case .transfers: TransferSettings()
+        case .sharing: SharingSettings()
+        case .automation: AutomationSettingsView()
+        case .library: LibrarySettings()
+        case .connections: ConnectionSettings()
+        case .sources: SourcesSettings()
+        }
+    }
+}
+
+#Preview {
+    SettingsView()
+        .environment(AppModel.shared)
+        .environment(Router.shared)
+}

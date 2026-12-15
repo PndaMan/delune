@@ -1,0 +1,540 @@
+import Observation
+import SwiftUI
+
+/// Screens pushed inside the Downloads tab.
+enum DownloadsRoute: Hashable, Sendable {
+    case requests
+}
+
+/// The Downloads tab's navigation, so links (and demo screenshots) can push into it.
+@MainActor
+@Observable
+final class DownloadsNavigation {
+    static let shared = DownloadsNavigation()
+    var path: [DownloadsRoute] = []
+}
+
+/// Requests, best copies and every download on the way: covers first, progress as a ring over
+/// the cover, speed and place in line as plain words (web: downloads page, spec B §1).
+struct DownloadsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+    @State private var navigation = DownloadsNavigation.shared
+    @State private var confirmingRemove: DownloadJob?
+    @State private var openHunt: Hunt?
+    @State private var openJob: DownloadJob?
+    @State private var declining: MusicRequest?
+
+    private var model: DownloadsModel { app.downloads }
+    private var hunts: [Hunt] { app.hunts.active }
+    private var requests: RequestsModel { RequestsModel.shared }
+    private var jobs: [DownloadJob] { model.active }
+
+    var body: some View {
+        NavigationStack(path: $navigation.path) {
+            list
+                .nightSky()
+                .deluneTopBar("Downloads")
+                .navigationDestination(for: DownloadsRoute.self) { route in
+                    switch route {
+                    case .requests: RequestsView()
+                    }
+                }
+        }
+        .confirmationDialog(
+            confirmingRemove?.isRunning == true
+                ? "Cancel this download and delete what has arrived?" : "Remove this download and delete its files?",
+            isPresented: Binding(get: { confirmingRemove != nil }, set: { if !$0 { confirmingRemove = nil } }),
+            titleVisibility: .visible,
+            presenting: confirmingRemove
+        ) { job in
+            Button(job.isRunning ? "Cancel and delete" : "Remove", role: .destructive) {
+                Haptics.light()
+                Task { await model.remove(job) }
+            }
+            Button("Keep it", role: .cancel) {}
+        }
+        .glassSheet(item: $openHunt, detents: [.medium, .large]) { hunt in
+            HuntDetailView(huntID: hunt.id, fallback: hunt)
+        }
+        .glassSheet(item: $openJob, detents: [.medium, .large]) { job in
+            JobSheet(jobID: job.id, fallback: job) { confirmingRemove = $0 }
+        }
+        .modifier(DeclineReasonAlert(request: $declining))
+        .task { await requests.refresh() }
+        .onChange(of: model.jobs.count) { Task { await requests.refresh() } }
+    }
+
+    private var isEmpty: Bool { jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            List {
+                PageTitle("Downloads") { titleButtons }.titleRow()
+
+                if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
+                    Group {
+                        if let error = model.error {
+                            ErrorState(error) { Task { await model.refresh() } }
+                        } else {
+                            LoadingState()
+                        }
+                    }
+                    .titleRow()
+                } else if isEmpty {
+                    EmptyState("Nothing downloading", illumination: 0.25, actionTitle: "Find an album") {
+                        router.go(.tab(.search))
+                    }
+                    .titleRow()
+                }
+
+                if !requests.current.isEmpty {
+                    Section {
+                        ForEach(requests.current) { request in
+                            RequestRow(request: request) { declining = $0 }
+                                .modifier(RequestActions(request: request) { declining = $0 })
+                                .flatListRow()
+                        }
+                    } header: {
+                        SectionHeader(app.canManage ? "Requests" : "Your requests", actionTitle: "All") {
+                            navigation.path.append(.requests)
+                        }
+                    }
+                }
+
+                if !hunts.isEmpty {
+                    Section {
+                        ForEach(hunts) { hunt in
+                            Button {
+                                Haptics.light()
+                                openHunt = hunt
+                            } label: {
+                                HuntRow(hunt: hunt)
+                            }
+                            .buttonStyle(.plain)
+                            .id(hunt.id)
+                            .flatListRow()
+                            .contextMenu { huntMenu(hunt) }
+                        }
+                    } header: {
+                        SectionHeader("Best copies")
+                    }
+                }
+
+                if !jobs.isEmpty {
+                    Section {
+                        ForEach(jobs) { job in
+                            Button {
+                                openJob = job
+                            } label: {
+                                DownloadRow(job: job, speed: model.speeds[job.id])
+                            }
+                            .buttonStyle(.plain)
+                            .flatListRow()
+                            .modifier(JobActions(job: job, confirmRemove: { confirmingRemove = $0 }))
+                        }
+                    } header: {
+                        if !hunts.isEmpty || !requests.current.isEmpty { SectionHeader("On the way") }
+                    }
+                }
+
+                if requests.current.isEmpty, !requests.requests.isEmpty {
+                    Button { navigation.path.append(.requests) } label: {
+                        HStack {
+                            Text("Requests")
+                            Spacer()
+                            Text("\(requests.requests.count)").monospacedDigit().foregroundStyle(.inkSecondary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.inkTertiary)
+                        }
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                    .padding(.top, Spacing.xs)
+                }
+
+                Color.clear.frame(height: Spacing.xxl).titleRow()
+            }
+            .listStyle(.plain)
+            .listSectionSeparator(.hidden)
+            .refreshable {
+                Haptics.light()
+                await model.refresh()
+                await app.hunts.refresh()
+                await app.wishlist.refresh()
+                await requests.refresh()
+            }
+            .onChange(of: router.huntsFocus) {
+                guard let first = hunts.first else { return }
+                withAnimation { proxy.scrollTo(first.id, anchor: .top) }
+            }
+        }
+    }
+
+    /// History and the wishlist (with a dot while it's still looking for something).
+    private var titleButtons: some View {
+        HStack(spacing: Spacing.xs) {
+            Button { router.present(.history) } label: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .accessibilityLabel("History")
+            if app.canDownload {
+                Button { router.showingWishlist = true } label: {
+                    Image(systemName: "list.star")
+                        .overlay(alignment: .topTrailing) {
+                            if app.wishlist.waiting > 0 { UnreadDot(size: 7).offset(x: 5, y: -4) }
+                        }
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .accessibilityLabel("Wishlist")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func huntMenu(_ hunt: Hunt) -> some View {
+        if hunt.canRetry {
+            Button { Task { try? await app.hunts.retry(hunt) } } label: {
+                Label("Search again", systemImage: "arrow.clockwise")
+            }
+        }
+        Button(role: .destructive) { Task { try? await app.hunts.stop(hunt) } } label: {
+            Label("Stop getting it", systemImage: "xmark")
+        }
+    }
+}
+
+/// Swipes and the long-press menu on a download.
+struct JobActions: ViewModifier {
+    let job: DownloadJob
+    var confirmRemove: (DownloadJob) -> Void
+
+    @Environment(AppModel.self) private var app
+    private var model: DownloadsModel { app.downloads }
+
+    /// The files came from the server itself (no Soulseek folder), so there's no one else to ask.
+    private var fetched: Bool { job.folder.isEmpty }
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { confirmRemove(job) } label: {
+                    Label(job.isRunning ? "Cancel" : "Remove", systemImage: "trash")
+                }
+                if job.isRunning {
+                    Button {
+                        Haptics.light()
+                        Task { await model.stop(job) }
+                    } label: {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                    .tint(.statusWait)
+                } else if job.isStopped, !fetched {
+                    Button {
+                        Haptics.light()
+                        Task { await model.resume(job) }
+                    } label: {
+                        Label("Resume", systemImage: "play.fill")
+                    }
+                    .tint(.brand)
+                }
+            }
+            .swipeActions(edge: .leading) {
+                if job.status == .ready {
+                    Button { Router.shared.go(.tab(.review)) } label: { Label("Review", systemImage: "tray") }
+                        .tint(.brand)
+                } else if !fetched {
+                    Button { Task { await model.anotherSource(job) } } label: {
+                        Label("Someone else", systemImage: "person.crop.circle.badge.questionmark")
+                    }
+                    .tint(.wash)
+                }
+            }
+            .contextMenu { JobMenu(job: job, confirmRemove: confirmRemove) }
+    }
+}
+
+/// Everything you can do to a download, for menus.
+struct JobMenu: View {
+    let job: DownloadJob
+    var confirmRemove: (DownloadJob) -> Void
+    @Environment(AppModel.self) private var app
+    private var model: DownloadsModel { app.downloads }
+    private var fetched: Bool { job.folder.isEmpty }
+
+    var body: some View {
+        if job.status == .ready {
+            Button { Router.shared.go(.tab(.review)) } label: { Label("Review", systemImage: "tray") }
+        }
+        if job.isRunning {
+            Button { Task { await model.stop(job) } } label: {
+                Label("Pause, keeping what's arrived", systemImage: "pause")
+            }
+            if let place = job.waitingForSlot, place > 1 {
+                Button { Task { await model.prioritise(job) } } label: {
+                    Label("Start next", systemImage: "arrow.up.to.line")
+                }
+            }
+        } else if job.isStopped, !fetched {
+            Button { Task { await model.resume(job) } } label: { Label("Resume", systemImage: "play") }
+            Button { Task { await model.anotherSource(job) } } label: {
+                Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
+            }
+        }
+        if job.isStopped {
+            Button { Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
+                Label("Find another copy", systemImage: "magnifyingglass")
+            }
+        }
+        Divider()
+        Button(role: .destructive) { confirmRemove(job) } label: {
+            Label(job.isRunning ? "Cancel download" : "Remove download", systemImage: "trash")
+        }
+    }
+}
+
+/// One download: the cover (with a ring filling as files arrive), album, artist, and where it's at.
+struct DownloadRow: View {
+    let job: DownloadJob
+    let speed: Double?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            CoverArt.folder(artist: job.parent, album: job.title, size: 64, progress: job.isRunning ? job.progress : nil)
+                .opacity(job.isStopped ? 0.55 : 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Format.albumName(job.title))
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Text(detail)
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                StatusLine(text: JobDescription.describe(job), systemImage: tone.icon, color: tone.color)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: Spacing.xs)
+            trailing
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if job.status == .ready {
+            Button("Review") { Router.shared.go(.tab(.review)) }
+                .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.small)
+        } else if job.isRunning {
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(Int((job.progress * 100).rounded()))%")
+                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(job.status == .downloading ? Color.ink : .inkSecondary)
+                if job.status == .downloading, let speed, speed >= 1 {
+                    Text(Format.speed(speed))
+                        .font(.plex(.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                }
+            }
+        }
+    }
+
+    private var detail: String {
+        var parts = [job.parent ?? job.username]
+        if let by = job.requestedBy, by != app.me?.username { parts.append("for \(by.firstName)") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var tone: (icon: String?, color: Color) {
+        switch job.status {
+        case .ready: ("checkmark.circle", .statusGood)
+        case .failed: ("exclamationmark.circle", .danger)
+        case .cancelled: ("pause.circle", .inkSecondary)
+        default: (nil, .inkSecondary)
+        }
+    }
+}
+
+/// One download up close: its files one by one, and every action as a button.
+struct JobSheet: View {
+    let jobID: String
+    let fallback: DownloadJob
+    var confirmRemove: (DownloadJob) -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
+    private var model: DownloadsModel { app.downloads }
+    private var fetched: Bool { job.folder.isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                header.titleRow()
+                actions.titleRow()
+                Section {
+                    ForEach(Array(job.files.enumerated()), id: \.element.path) { index, file in
+                        fileRow(file, number: index + 1).flatListRow()
+                    }
+                } header: {
+                    SectionHeader(Format.plural(job.files.count, "file"))
+                }
+            }
+            .listStyle(.plain)
+            .listSectionSeparator(.hidden)
+            .nightSky()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: Spacing.m) {
+            CoverArt.folder(artist: job.parent, album: job.title, size: 104, progress: job.isRunning ? job.progress : nil)
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Format.albumName(job.title))
+                    .plexStyle(.headline)
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                Text(job.parent ?? job.username)
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                Text(JobDescription.describe(job))
+                    .font(.plex(.footnote))
+                    .foregroundStyle(job.status == .failed ? Color.danger : job.status == .ready ? .statusGood : .inkSecondary)
+                    .lineLimit(3)
+                    .padding(.top, 2)
+                if job.totalBytes > 0 {
+                    Text("\(Format.bytes(job.bytes)) of \(Format.bytes(job.totalBytes))")
+                        .font(.plex(.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkTertiary)
+                }
+            }
+        }
+        .padding(.top, Spacing.l)
+    }
+
+    private var actions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: Spacing.xs) {
+                HStack(spacing: Spacing.xs) {
+                    if job.status == .ready {
+                        action("Review", "tray", prominent: true) {
+                            dismiss()
+                            Router.shared.go(.tab(.review))
+                        }
+                    }
+                    if job.isRunning {
+                        action("Pause", "pause.fill") { Task { await model.stop(job) } }
+                        if let place = job.waitingForSlot, place > 1 {
+                            action("Start next", "arrow.up.to.line") { Task { await model.prioritise(job) } }
+                        }
+                    } else if job.isStopped, !fetched {
+                        action("Resume", "play.fill", prominent: true) { Task { await model.resume(job) } }
+                        action("Someone else", "person.crop.circle.badge.questionmark") {
+                            Task { await model.anotherSource(job) }
+                        }
+                    }
+                    if job.isStopped {
+                        action("Find another", "magnifyingglass") {
+                            dismiss()
+                            Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))")
+                        }
+                    }
+                    action(job.isRunning ? "Cancel" : "Remove", "trash") {
+                        dismiss()
+                        confirmRemove(job)
+                    }
+                }
+            }
+            .padding(.vertical, Spacing.xxs)
+        }
+        .scrollClipDisabled()
+    }
+
+    @ViewBuilder
+    private func action(_ title: String, _ systemImage: String, prominent: Bool = false, _ run: @escaping () -> Void) -> some View {
+        if prominent {
+            Button {
+                Haptics.light()
+                run()
+            } label: {
+                Label(title, systemImage: systemImage)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.brand)
+            .font(.plex(.bodyMedium))
+        } else {
+            Button {
+                Haptics.light()
+                run()
+            } label: {
+                Label(title, systemImage: systemImage)
+            }
+            .buttonStyle(.glass)
+            .font(.plex(.bodyMedium))
+        }
+    }
+
+    private func fileRow(_ file: JobFile, number: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Text("\(number)")
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(.inkTertiary)
+                .frame(width: 24, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Format.trackTitle(file.name))
+                    .font(.plex(.body))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                if let error = file.error {
+                    Text(error).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(2)
+                }
+            }
+            Spacer(minLength: Spacing.xs)
+            Text(fileStatus(file))
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(file.status == .done ? Color.statusGood : file.status == .failed ? .danger : .inkSecondary)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func fileStatus(_ file: JobFile) -> String {
+        switch file.status {
+        case .transferring: file.size > 0 ? "\(Int(Double(file.bytes) / Double(file.size) * 100))%" : "Downloading"
+        case .waiting: "Waiting"
+        case .connecting: "Connecting"
+        case .queued: file.placeInQueue.map { "In queue, #\($0)" } ?? "In queue"
+        case .starting: "Starting"
+        case .done: "Done"
+        case .failed: "Failed"
+        case .cancelled: "Stopped"
+        case .unknown: ""
+        }
+    }
+}

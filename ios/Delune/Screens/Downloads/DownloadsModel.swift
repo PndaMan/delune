@@ -1,0 +1,193 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class DownloadsModel {
+    private(set) var jobs: [DownloadJob] = []
+    private(set) var loaded = false
+    /// Bytes per second per job, from the last two refreshes.
+    private(set) var speeds: [String: Double] = [:]
+    var error: String? = nil
+
+    @ObservationIgnored private var lastBytes: [String: (bytes: Int64, at: Date)] = [:]
+    @ObservationIgnored private var refreshing = false
+
+    private var app: AppModel { AppModel.shared }
+
+    /// Everything still in flight or waiting, newest first.
+    var active: [DownloadJob] {
+        jobs.filter { $0.status != .imported }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Ready for review, oldest first (first come, first reviewed).
+    var readyForReview: [DownloadJob] {
+        jobs.filter { $0.status == .ready }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    func reset() {
+        jobs = []
+        loaded = false
+        speeds = [:]
+        lastBytes = [:]
+    }
+
+    func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            let fresh = try await app.api { try await $0.downloads() }
+            // The server measures speed when it can (newer servers); otherwise estimate it here.
+            if let measured = try? await app.api({ try await $0.downloadSpeeds() }) {
+                speeds = measured
+            } else {
+                measure(fresh)
+            }
+            jobs = fresh
+            loaded = true
+            error = nil
+        } catch {
+            if !loaded { self.error = APIError.from(error).localizedDescription }
+        }
+    }
+
+    private func measure(_ fresh: [DownloadJob]) {
+        let now = Date()
+        var next: [String: Double] = [:]
+        for job in fresh where job.status == .downloading {
+            if let last = lastBytes[job.id] {
+                let seconds = now.timeIntervalSince(last.at)
+                if seconds > 0.5 {
+                    let rate = Double(job.bytes - last.bytes) / seconds
+                    // Smooth a little so the number doesn't jump about.
+                    let previous = speeds[job.id] ?? rate
+                    next[job.id] = max(0, previous * 0.4 + rate * 0.6)
+                } else {
+                    next[job.id] = speeds[job.id]
+                }
+            }
+            if lastBytes[job.id] == nil || now.timeIntervalSince(lastBytes[job.id]!.at) > 0.5 {
+                lastBytes[job.id] = (job.bytes, now)
+            }
+        }
+        speeds = next
+    }
+
+    /// The job for exactly this folder from this person, if one is going (cancelled ones don't count).
+    func job(for candidate: Candidate) -> DownloadJob? {
+        jobs.first { $0.username == candidate.username && $0.folder == candidate.folder && $0.status != .cancelled }
+    }
+
+    func job(id: String) -> DownloadJob? { jobs.first { $0.id == id } }
+
+    // MARK: Actions
+
+    @discardableResult
+    func start(_ candidate: Candidate, files: [CandidateFile]? = nil) async throws -> DownloadJob {
+        let request = DownloadJobRequest(candidate: candidate, files: files)
+        do {
+            let job = try await app.api { try await $0.startDownload(request) }
+            upsert(job)
+            Haptics.success()
+            Task { await PushManager.shared.askAfterFirstDownload() }
+            return job
+        } catch {
+            Haptics.error()
+            throw error
+        }
+    }
+
+    func stop(_ job: DownloadJob) async {
+        await act { try await $0.stop(job.id) }
+    }
+
+    func resume(_ job: DownloadJob) async {
+        await act { try await $0.resume(job.id) }
+    }
+
+    func prioritise(_ job: DownloadJob) async {
+        await act { try await $0.prioritise(job.id) }
+    }
+
+    func remove(_ job: DownloadJob) async {
+        jobs.removeAll { $0.id == job.id }
+        await act { try await $0.removeDownload(job.id) }
+    }
+
+    func anotherSource(_ job: DownloadJob) async {
+        do {
+            let next = try await app.api { try await $0.anotherSource(job.id) }
+            upsert(next)
+            Haptics.success()
+        } catch {
+            Haptics.error()
+            self.error = APIError.from(error).localizedDescription
+        }
+        await refresh()
+    }
+
+    private func act(_ op: @Sendable (any DeluneAPI) async throws -> Void) async {
+        do {
+            try await app.api(op)
+        } catch {
+            Haptics.error()
+            self.error = APIError.from(error).localizedDescription
+        }
+        await refresh()
+    }
+
+    private func upsert(_ job: DownloadJob) {
+        if let index = jobs.firstIndex(where: { $0.id == job.id }) {
+            jobs[index] = job
+        } else {
+            jobs.insert(job, at: 0)
+        }
+    }
+}
+
+/// One sentence on where a job is, as the web UI says it (web/src/lib/downloads.ts describeJob).
+enum JobDescription {
+    private static let audioExtensions: Set<String> = [
+        "flac", "alac", "wav", "aif", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "oga", "wv", "ape", "dsf",
+    ]
+
+    static func isAudio(_ name: String) -> Bool {
+        audioExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    static func describe(_ job: DownloadJob) -> String {
+        let tracks = job.files.filter { isAudio($0.name) }
+        let done = tracks.filter { $0.status == .done }.count
+        let active = job.files.first { ![.waiting, .done, .failed, .cancelled].contains($0.status) }
+        switch job.status {
+        case .ready:
+            return job.review == .checking || job.review == .waiting ? "Checking the files" : "Ready for review"
+        case .cancelled:
+            return "Stopped"
+        case .imported:
+            return "In your library"
+        case .failed:
+            if let error = job.error { return error }
+            let failed = job.files.filter { $0.status == .failed }
+            let count = failed.count == 1 ? "1 file" : "\(failed.count) files"
+            if let reason = failed.first?.error { return "\(count) couldn't be downloaded: \(reason)" }
+            return "\(count) couldn't be downloaded"
+        case .downloading:
+            return "Track \(min(done + 1, max(tracks.count, 1))) of \(max(tracks.count, 1)) from \(job.username)"
+        case .queued:
+            if let place = job.waitingForSlot {
+                return place == 1 ? "Next up" : "Number \(place) in line"
+            }
+            guard let file = active, file.status != .connecting, file.status != .waiting else {
+                return "Connecting to \(job.username)"
+            }
+            if file.status == .queued {
+                return file.placeInQueue.map { "Number \($0) in \(job.username)'s queue" } ?? "In \(job.username)'s queue"
+            }
+            return "\(job.username) is about to start"
+        case .unknown:
+            return ""
+        }
+    }
+}
