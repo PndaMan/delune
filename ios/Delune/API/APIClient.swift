@@ -71,14 +71,14 @@ struct APIClient: Sendable {
         self.session = session
     }
 
-    // Configured once, then only read: safe to share.
-    nonisolated(unsafe) static let decoder: JSONDecoder = {
+    // Configured once, then only read.
+    static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return decoder
     }()
 
-    nonisolated(unsafe) static let encoder: JSONEncoder = {
+    static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         return encoder
