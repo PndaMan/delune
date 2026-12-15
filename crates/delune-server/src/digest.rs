@@ -225,6 +225,7 @@ mod tests {
         assert!(digests.holds("sam", Some(NotificationKind::Imported)));
         assert!(digests.holds("sam", Some(NotificationKind::NewRelease)));
         assert!(!digests.holds("sam", Some(NotificationKind::ReviewReady)), "needs you: straight away");
+        assert!(!digests.holds("sam", Some(NotificationKind::ServerProblem)), "outages: straight away");
         assert!(!digests.holds("sam", None), "tests always go");
         assert!(!digests.holds("alex", Some(NotificationKind::Imported)));
     }

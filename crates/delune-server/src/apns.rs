@@ -56,6 +56,7 @@ pub fn worth_pushing(kind: Option<NotificationKind>) -> bool {
                 | NotificationKind::RequestNew
                 | NotificationKind::PickACopy
                 | NotificationKind::PlaylistDone
+                | NotificationKind::ServerProblem
         ),
     }
 }
@@ -525,6 +526,7 @@ mod tests {
     fn only_important_kinds_push_and_payloads_link_inside_delune() {
         assert!(worth_pushing(Some(NotificationKind::ReviewReady)));
         assert!(worth_pushing(Some(NotificationKind::DownloadFailed)));
+        assert!(worth_pushing(Some(NotificationKind::ServerProblem)), "an outage can't wait for the digest");
         assert!(!worth_pushing(Some(NotificationKind::Imported)));
         assert!(!worth_pushing(Some(NotificationKind::NewRelease)));
 
