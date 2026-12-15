@@ -208,6 +208,12 @@ final class SoulseekModel {
         path.append(route)
     }
 
+    /// A deep link: that part, and the thread, room or person on top of it.
+    func open(_ link: SoulseekLink) {
+        section = link.section
+        path = link.route.map { [$0] } ?? []
+    }
+
     /// `-demo-screen soulseek-...`: the part (and pushed screen) CI photographs.
     private func openDemo(_ screen: DemoScreen) {
         switch screen {
@@ -216,6 +222,9 @@ final class SoulseekModel {
             section = .messages
             path = [.conversation("vinylghost")]
         case .soulseekRooms: section = .rooms
+        case .soulseekRoom:
+            section = .rooms
+            path = [.room("flac")]
         case .soulseekUploads: section = .uploads
         case .soulseekUser: path = [.user("vinylghost")]
         default: break

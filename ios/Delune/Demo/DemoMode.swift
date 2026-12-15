@@ -27,7 +27,7 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case downloads
     case review
     case soulseek
-    case soulseekMessages = "soulseek-messages", soulseekConversation = "soulseek-conversation", soulseekRooms = "soulseek-rooms", soulseekUploads = "soulseek-uploads", soulseekUser = "soulseek-user"
+    case soulseekMessages = "soulseek-messages", soulseekConversation = "soulseek-conversation", soulseekRooms = "soulseek-rooms", soulseekRoom = "soulseek-room", soulseekUploads = "soulseek-uploads", soulseekUser = "soulseek-user"
     case settings
     case inbox
     case wishlist

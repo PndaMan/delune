@@ -428,7 +428,7 @@ private struct RequestAction: View {
                     .font(.plex(.body))
                     .padding(.horizontal, Spacing.m)
                     .padding(.vertical, 12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: Radius.xl))
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Radius.xl))
                 StickyActionButton(title: "Request this album", systemImage: "text.bubble", isWorking: sending, action: ask)
                 if let problem {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
@@ -486,7 +486,9 @@ struct JobProgressCard: View {
                 Router.shared.go(.tab(job.status == .ready || job.status == .imported ? .review : .downloads))
             }
             .font(.plex(.bodyMedium))
-            .buttonStyle(.glass)
+            // Already on glass: no second layer of it.
+            .buttonStyle(.borderless)
+            .foregroundStyle(.brand)
         }
         .padding(.horizontal, Spacing.m)
         .padding(.vertical, Spacing.s)

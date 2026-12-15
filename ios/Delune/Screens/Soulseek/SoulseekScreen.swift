@@ -5,6 +5,7 @@ import SwiftUI
 /// conversations, rooms and people push full screen.
 struct SoulseekScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = SoulseekModel()
     @Namespace private var zoom
@@ -38,8 +39,6 @@ struct SoulseekScreen: View {
             .nightSky()
             .refreshable { await refresh() }
             .deluneTopBar("Soulseek")
-            // Chats go full screen, like Messages: no tab bar under the compose bar.
-            .toolbarVisibility(model.path.last?.isChat == true ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: SoulseekRoute.self) { route in
                 switch route {
                 case .user(let username):
@@ -53,6 +52,15 @@ struct SoulseekScreen: View {
                         .zoomDestination(id: candidate.id, in: zoom)
                 }
             }
+        }
+        // Chats go full screen, like Messages: no tab bar under the compose bar. Set on the stack
+        // itself so it holds however the chat was reached (tap, deep link or launch).
+        .toolbarVisibility(model.path.last?.isChat == true ? .hidden : .visible, for: .tabBar)
+        .animation(.smooth, value: model.path.last?.isChat == true)
+        .onChange(of: router.pendingSoulseek, initial: true) { _, link in
+            guard let link else { return }
+            model.open(link)
+            router.pendingSoulseek = nil
         }
         .confirmationDialog(
             "Block \(model.uploads.blocking ?? "")?",

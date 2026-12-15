@@ -230,7 +230,10 @@ struct PlaylistImportView: View {
                         Spacer()
                         Button("See progress") { Router.shared.go(.tab(.downloads)) }
                             .font(.plex(.bodyMedium))
-                            .buttonStyle(.glass)
+                            // Already on glass: no second layer of it.
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.brand)
+                            .padding(.trailing, Spacing.xs)
                     }
                     .padding(.leading, Spacing.m)
                     .padding(.trailing, Spacing.xs)

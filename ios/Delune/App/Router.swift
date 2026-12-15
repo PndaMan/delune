@@ -22,6 +22,8 @@ enum Destination: Equatable, Sendable {
     case wishlist
     case inbox
     case history
+    /// A part of the Soulseek tab, or a conversation, room or person in it.
+    case soulseek(SoulseekLink)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Review, `downloads` and `requests` → Downloads, `soulseek` → Soulseek,
@@ -41,11 +43,12 @@ enum Destination: Equatable, Sendable {
             // Full URLs (a server might send its public address) count by their path.
             path = url.path + (url.query.map { "?" + $0 } ?? "")
         }
-        path = path.lowercased()
         if !path.hasPrefix("/") { path = "/" + path }
+        let original = path
+        path = path.lowercased()
         if matches(path, "/review") { return .tab(.review) }
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
-        if matches(path, "/soulseek") { return .tab(.soulseek) }
+        if matches(path, "/soulseek") { return SoulseekLink.from(path: original).map { .soulseek($0) } ?? .tab(.soulseek) }
         if matches(path, "/settings") { return .tab(.settings) }
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
@@ -57,6 +60,49 @@ enum Destination: Equatable, Sendable {
 
     private static func matches(_ path: String, _ prefix: String) -> Bool {
         path == prefix || path.hasPrefix(prefix + "/") || path.hasPrefix(prefix + "?")
+    }
+}
+
+/// Where in the Soulseek tab a web path points: `/soulseek/messages/<user>` opens that conversation,
+/// `/soulseek/rooms/<room>` that room, `/soulseek/users/<user>` their shares, and
+/// `/soulseek/messages`, `/rooms` or `/uploads` that part. Names keep their case.
+enum SoulseekLink: Equatable, Sendable {
+    case section(SoulseekSection)
+    case conversation(String)
+    case room(String)
+    case user(String)
+
+    /// nil for plain `/soulseek` (or anything it doesn't know): the tab as it was.
+    static func from(path: String) -> SoulseekLink? {
+        let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        let segments = bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+        guard segments.count >= 2, segments[0].lowercased() == "soulseek" else { return nil }
+        let name = segments.count >= 3 ? segments[2].trimmingCharacters(in: .whitespaces) : ""
+        switch segments[1].lowercased() {
+        case "messages": return name.isEmpty ? .section(.messages) : .conversation(name)
+        case "rooms": return name.isEmpty ? .section(.rooms) : .room(name)
+        case "users": return name.isEmpty ? .section(.people) : .user(name)
+        case "uploads": return .section(.uploads)
+        default: return nil
+        }
+    }
+
+    var section: SoulseekSection {
+        switch self {
+        case .section(let section): section
+        case .conversation: .messages
+        case .room: .rooms
+        case .user: .people
+        }
+    }
+
+    var route: SoulseekRoute? {
+        switch self {
+        case .section: nil
+        case .conversation(let username): .conversation(username)
+        case .room(let name): .room(name)
+        case .user(let username): .user(username)
+        }
     }
 }
 
@@ -75,6 +121,8 @@ final class Router {
     private(set) var huntsFocus = 0
     /// Bumped when the brand mark is tapped: Search goes back to its home, clearing the search.
     private(set) var searchReset = 0
+    /// A Soulseek link waiting for the Soulseek tab to open it.
+    var pendingSoulseek: SoulseekLink? = nil
     /// A `delune://connect` link opened while already paired: offer to switch.
     var pendingServer: String? = nil
 
@@ -101,6 +149,10 @@ final class Router {
             sheet = .inbox
         case .history:
             sheet = .history
+        case .soulseek(let link):
+            sheet = nil
+            tab = .soulseek
+            pendingSoulseek = link
         }
     }
 
@@ -128,7 +180,7 @@ final class Router {
         case .searchResults: search("radiohead ok computer")
         case .downloads: go(.tab(.downloads))
         case .review: go(.tab(.review))
-        case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekUploads, .soulseekUser: go(.tab(.soulseek))
+        case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser: go(.tab(.soulseek))
         case .settings: go(.tab(.settings))
         case .inbox: go(.inbox)
         case .wishlist: go(.wishlist)

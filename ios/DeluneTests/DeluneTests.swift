@@ -72,10 +72,14 @@ import Testing
         ("/settings", .tab(.settings)),
         ("/settings/health", .tab(.settings)),
         ("/soulseek", .tab(.soulseek)),
-        ("/soulseek/users/vinylghost", .tab(.soulseek)),
+        ("/soulseek/users/vinylghost", .soulseek(.user("vinylghost"))),
+        ("/soulseek/messages/VinylGhost", .soulseek(.conversation("VinylGhost"))),
+        ("/soulseek/rooms/Lossless%20Lounge", .soulseek(.room("Lossless Lounge"))),
+        ("/soulseek/uploads", .soulseek(.section(.uploads))),
+        ("delune://open/soulseek/messages/crate.digger", .soulseek(.conversation("crate.digger"))),
         ("/history", .history),
         ("/notifications", .inbox),
-        ("delune://open/soulseek/messages", .tab(.soulseek)),
+        ("delune://open/soulseek/messages", .soulseek(.section(.messages))),
         ("/reviewers", .tab(.search)),
         ("delune://open/review", .tab(.review)),
         ("delune://open/downloads", .tab(.downloads)),
@@ -102,6 +106,17 @@ import Testing
         router.goHome()
         #expect(router.sheet == nil)
         #expect(router.searchReset == 1)
+    }
+
+    @MainActor @Test func soulseekLinksOpenTheThread() {
+        let router = Router()
+        router.go(.inbox)
+        router.open(link: "/soulseek/messages/vinylghost")
+        #expect(router.sheet == nil)
+        #expect(router.tab == .soulseek)
+        #expect(router.pendingSoulseek == .conversation("vinylghost"))
+        #expect(router.pendingSoulseek?.section == .messages)
+        #expect(router.pendingSoulseek?.route == .conversation("vinylghost"))
     }
 
     @Test func missingLinkGoesHome() {
