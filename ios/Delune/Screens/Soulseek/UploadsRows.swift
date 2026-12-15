@@ -322,14 +322,14 @@ private struct Balance: View {
     }
 
     private var footnote: String {
-        var parts = ["\(Format.plural(history.filesSent, "file")) to \(Format.plural(history.people, "person", "people"))"]
+        let files = history.filesSent == 1 ? "1 file" : "\(history.filesSent.formatted()) files"
+        let people = history.people == 1 ? "1 person" : "\(history.people.formatted()) people"
+        var text = "\(files) to \(people)"
         if period != .all {
-            parts.append("all time \(Format.bytes(history.allTimeUploadedBytes)) up, \(Format.bytes(history.allTimeDownloadedBytes)) down")
+            text += ", \(Format.bytes(history.allTimeUploadedBytes)) sent all time"
         }
-        if let sharing {
-            parts.insert(sharing.settings.enabled ? "Sharing \(sharing.files.formatted()) files" : "Sharing is off", at: 0)
-        }
-        return parts.joined(separator: ", ").capitalizedFirst
+        if sharing?.settings.enabled == false { text = "Sharing is off. " + text }
+        return text
     }
 
     private func figure(_ value: String, _ label: String, systemImage: String, tint: Color) -> some View {

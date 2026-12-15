@@ -22,6 +22,13 @@ enum SoulseekRoute: Hashable, Sendable {
     case conversation(String)
     case room(String)
     case release(Candidate, context: String)
+
+    var isChat: Bool {
+        switch self {
+        case .conversation, .room: true
+        default: false
+        }
+    }
 }
 
 /// What the whole tab shares: the chat overview (for badges and lists), favourites, network

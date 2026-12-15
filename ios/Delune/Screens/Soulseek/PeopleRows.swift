@@ -41,7 +41,7 @@ struct PeopleRows: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let status, online, let port = status.listenPort {
-                    Text(status.reachable ? "Reachable on port \(port)" : "Port \(port) isn't reachable from outside")
+                    Text(status.reachable ? "Reachable on port \(String(port))" : "Port \(String(port)) isn't reachable from outside")
                         .font(.plex(.detail))
                         .foregroundStyle(status.reachable ? Color.inkSecondary : Color.statusWait)
                 }

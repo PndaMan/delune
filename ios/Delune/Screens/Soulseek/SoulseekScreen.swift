@@ -38,6 +38,8 @@ struct SoulseekScreen: View {
             .nightSky()
             .refreshable { await refresh() }
             .deluneTopBar("Soulseek")
+            // Chats go full screen, like Messages: no tab bar under the compose bar.
+            .toolbarVisibility(model.path.last?.isChat == true ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: SoulseekRoute.self) { route in
                 switch route {
                 case .user(let username):
@@ -133,9 +135,9 @@ struct SectionSwitcher: View {
                         .background(Capsule().fill(.brand))
                 }
             }
-            .font(.plex(size: 14.5, weight: selected ? .semibold : .regular, relativeTo: .subheadline))
+            .font(.plex(size: 14, weight: selected ? .semibold : .regular, relativeTo: .subheadline))
             .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 10)
             .frame(height: 36)
             .background {
                 if selected {
