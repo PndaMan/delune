@@ -1,0 +1,286 @@
+import Foundation
+import Observation
+import UIKit
+
+/// The paired server, who is signed in, and the live data every screen shares.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    enum Phase: Equatable {
+        case pairing
+        case signIn(URL)
+        case ready
+    }
+
+    private(set) var phase: Phase
+    private(set) var client: APIClient? = nil
+    private(set) var me: Me? = nil
+    /// Shown on the pairing screen after a session ended.
+    var pairingNotice: String? = nil
+    /// The pairing screen was opened from a working setup, so it can be left again.
+    private var resumable = false
+
+    let connection = ConnectionMonitor()
+    let downloads = DownloadsModel()
+    let inbox = InboxModel()
+    let wishlist = WishlistModel()
+    let hunts = HuntsModel()
+
+    @ObservationIgnored private var reauth: Task<Bool, Never>? = nil
+    @ObservationIgnored private var pollTask: Task<Void, Never>? = nil
+
+    private init() {
+        if let server = Store.server {
+            client = APIClient(base: server, token: Store.token)
+            phase = .ready
+        } else {
+            phase = .pairing
+        }
+        connection.app = self
+    }
+
+    var permissions: Permissions? { me?.permissions }
+    var canDownload: Bool { me?.permissions.download ?? true }
+    /// "Get best copy" needs both searching and downloading (the server checks the same).
+    var canHunt: Bool { (me?.permissions.search ?? true) && canDownload }
+
+    // MARK: Lifecycle
+
+    /// The app came to the foreground (or launched): check the session, reconnect, refresh.
+    func becameActive() {
+        guard phase == .ready, let client else { return }
+        connection.start()
+        startPolling()
+        Task {
+            do {
+                if let me = try await client.currentSession() {
+                    self.me = me
+                } else {
+                    // No session for this token (expired or revoked).
+                    await handleUnauthorized()
+                }
+            } catch {
+                // Offline: keep what we had; the connection monitor retries.
+            }
+        }
+        Task { await PushManager.shared.refreshServerStatus() }
+        Task { await hunts.refresh() }
+    }
+
+    func wentToBackground() {
+        connection.stop()
+        pollTask?.cancel()
+        pollTask = nil
+        PushManager.shared.scheduleFallbackIfNeeded()
+    }
+
+    // MARK: Pairing and signing in
+
+    /// Back to the pairing screen, e.g. to switch servers from a scanned link.
+    func startPairing() async {
+        connection.stop()
+        resumable = true
+        phase = .pairing
+    }
+
+    /// Leave the pairing screen without pairing, when a server is still set up.
+    var canCancelPairing: Bool { resumable && client != nil }
+
+    func cancelPairing() {
+        guard canCancelPairing else { return }
+        resumable = false
+        phase = .ready
+        becameActive()
+    }
+
+    /// A server answered at `base`. Open-mode servers are ready at once; others need signing in.
+    func paired(with base: URL) async {
+        // Same server again: the token we have may still be good.
+        let client = APIClient(base: base, token: Store.server == base ? Store.token : nil)
+        resetData()
+        pairingNotice = nil
+        if Store.server != base {
+            Store.token = nil
+            Store.password = nil
+        }
+        Store.server = base
+        self.client = client
+        if let me = try? await client.currentSession() {
+            // Open mode: the server lets everyone in as its admin.
+            self.me = me
+            phase = .ready
+            Haptics.success()
+            becameActive()
+        } else {
+            phase = .signIn(base)
+        }
+    }
+
+    /// A `delune://pair` code: the server hands back a session (or, in open mode, needs none).
+    func pair(with base: URL, code: String) async throws {
+        let device = UIDevice.current.name
+        let me = try await APIClient(base: base, token: nil).pair(code: code, device: device)
+        resetData()
+        pairingNotice = nil
+        if Store.server != base { Store.password = nil }
+        Store.server = base
+        Store.username = me.username
+        Store.token = me.token
+        Store.pairedWithCode = me.token != nil
+        client = APIClient(base: base, token: me.token)
+        self.me = me
+        phase = .ready
+        Haptics.success()
+        becameActive()
+    }
+
+    func signIn(username: String, password: String, remember: Bool) async throws {
+        guard let base = Store.server else { return }
+        let me = try await APIClient(base: base, token: nil).signIn(username: username, password: password)
+        Store.username = username
+        Store.token = me.token
+        Store.password = remember ? password : nil
+        Store.pairedWithCode = false
+        client = APIClient(base: base, token: me.token)
+        self.me = me
+        phase = .ready
+        Haptics.success()
+        becameActive()
+    }
+
+    /// Sign out here only; the server stays paired.
+    func signOut() async {
+        await PushManager.shared.unregisterFromServer()
+        if let client { try? await client.signOut() }
+        Store.token = nil
+        Store.password = nil
+        resetData()
+        if let base = Store.server {
+            client = APIClient(base: base, token: nil)
+            phase = Store.pairedWithCode ? .pairing : .signIn(base)
+        }
+    }
+
+    /// Forget the server entirely and go back to pairing.
+    func disconnect() async {
+        await PushManager.shared.unregisterFromServer()
+        if let client, client.token != nil { try? await client.signOut() }
+        Store.forget()
+        client = nil
+        resetData()
+        phase = .pairing
+    }
+
+    private func resetData() {
+        connection.stop()
+        pollTask?.cancel()
+        resumable = false
+        me = nil
+        downloads.reset()
+        inbox.reset()
+        wishlist.reset()
+        hunts.reset()
+    }
+
+    // MARK: Calling the server
+
+    /// Runs `op` against the server, signing in again silently (once) if the token was refused.
+    func api<T: Sendable>(_ op: @Sendable (APIClient) async throws -> T) async throws -> T {
+        guard let client else { throw APIError.unauthorized }
+        do {
+            return try await op(client)
+        } catch APIError.unauthorized {
+            guard await reauthenticate(), let fresh = self.client else {
+                throw APIError.unauthorized
+            }
+            return try await op(fresh)
+        }
+    }
+
+    /// The token was refused: try the saved password, else show sign-in.
+    func handleUnauthorized() async {
+        if !(await reauthenticate()), phase == .ready {
+            sessionEnded()
+        }
+    }
+
+    private func reauthenticate() async -> Bool {
+        if let reauth { return await reauth.value }
+        let task = Task { () -> Bool in
+            guard let base = Store.server, let username = Store.username, let password = Store.password else {
+                return false
+            }
+            guard let me = try? await APIClient(base: base, token: nil).signIn(username: username, password: password),
+                  let token = me.token
+            else { return false }
+            Store.token = token
+            self.client = APIClient(base: base, token: token)
+            self.me = me
+            return true
+        }
+        reauth = task
+        let ok = await task.value
+        reauth = nil
+        if !ok, phase == .ready { sessionEnded() }
+        return ok
+    }
+
+    /// The token stopped working and couldn't be renewed: pair again (code path) or sign in.
+    private func sessionEnded() {
+        Store.token = nil
+        resetData()
+        guard let base = Store.server else { phase = .pairing; return }
+        if Store.pairedWithCode {
+            pairingNotice = "Your session ended. Make a new code on your server."
+            phase = .pairing
+        } else {
+            phase = .signIn(base)
+        }
+    }
+
+    // MARK: Live updates
+
+    /// A topic from `/api/v1/events`.
+    func handle(topic: String) {
+        switch topic {
+        case "downloads", "progress": Task { await downloads.refresh() }
+        case "notifications": Task { await inbox.refresh() }
+        case "wishlist": Task { await wishlist.refresh() }
+        case "hunts": Task { await hunts.refresh() }
+        case "session":
+            Task { if let me = try? await api({ try await $0.currentSession() }) { self.me = me } }
+        case "all": refreshAll()
+        default: break
+        }
+    }
+
+    func refreshAll() {
+        Task { await downloads.refresh() }
+        Task { await inbox.refresh() }
+        Task { await wishlist.refresh() }
+        Task { await hunts.refresh() }
+    }
+
+    /// Polling, for when the events stream isn't up (or quietly died): fast while something
+    /// downloads, slow otherwise, and only a safety net while the stream is live.
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let live = connection.streamLive
+                let busy = downloads.jobs.contains(where: \.isRunning) || hunts.hunts.contains(where: \.isBusy)
+                let seconds: Double = live ? 30 : (busy ? 2 : 10)
+                try? await Task.sleep(for: .seconds(seconds))
+                if Task.isCancelled || connection.state != .online { continue }
+                await downloads.refresh()
+                if !live {
+                    await inbox.refresh()
+                    await hunts.refresh()
+                }
+            }
+        }
+    }
+}

@@ -35,6 +35,16 @@ enum Command {
         #[arg(long, env = "DELUNE_DATA_DIR")]
         data_dir: Option<std::path::PathBuf>,
     },
+    /// Run a push relay: lets delune servers without the iPhone app's APNs key send to the
+    /// app through this one. Needs the same `DELUNE_APNS_*` key settings as a server.
+    Relay {
+        /// Address to listen on. Put HTTPS in front of it.
+        #[arg(long, env = "DELUNE_RELAY_BIND", default_value = "0.0.0.0:7475")]
+        bind: SocketAddr,
+        /// Where the relay keeps the servers that registered.
+        #[arg(long, env = "DELUNE_DATA_DIR", default_value = "delune-relay")]
+        data_dir: std::path::PathBuf,
+    },
     /// Open the terminal client (the default). `delune-tui` is the same program.
     Tui(delune_tui::cli::Args),
     /// Exit 0 when the server on this machine answers, 1 when it doesn't. For
@@ -243,6 +253,10 @@ async fn main() -> Result<()> {
             delune_server::store::snapshot(&data_dir, &dest).map_err(anyhow::Error::msg)?;
         }
         Command::Setup { data_dir } => setup::run(data_dir)?,
+        Command::Relay { bind, data_dir } => {
+            init_logging();
+            delune_server::relay::serve(bind, &data_dir).await?;
+        }
         Command::Tui(args) => delune_tui::cli::run(args).await?,
         Command::Healthcheck { bind } => std::process::exit(i32::from(!healthy(bind))),
     }

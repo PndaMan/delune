@@ -1,0 +1,66 @@
+# XcodeGen spec: `cd ios && xcodegen generate`. The .xcodeproj is generated, never committed.
+name: Delune
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: "1"
+    # Override per build: xcodebuild ... DELUNE_BUNDLE_ID=com.example.delune
+    DELUNE_BUNDLE_ID: com.pndaman.delune
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+  configs:
+    Debug:
+      # The aps-environment entitlement, and which APNs host the server should use for this build.
+      DELUNE_APS_ENVIRONMENT: development
+      DELUNE_APNS_SERVER_ENV: sandbox
+    Release:
+      DELUNE_APS_ENVIRONMENT: production
+      DELUNE_APNS_SERVER_ENV: production
+
+targets:
+  Delune:
+    type: application
+    platform: iOS
+    sources:
+      - path: Delune
+    settings:
+      base:
+        PRODUCT_NAME: Delune
+        PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID)
+        INFOPLIST_FILE: Support/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Support/Delune.entitlements
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_EMIT_LOC_STRINGS: NO
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    scheme:
+      testTargets:
+        - DeluneTests
+
+  DeluneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DeluneTests
+    dependencies:
+      - target: Delune
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID).tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Delune.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Delune
+        BUNDLE_LOADER: $(TEST_HOST)
+        CODE_SIGN_STYLE: Automatic

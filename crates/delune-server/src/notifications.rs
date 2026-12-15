@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -59,8 +59,26 @@ impl Notifier {
         }
     }
 
-    /// Tell `username` about something.
+    /// Tell `username` about something, here and on their other channels.
     pub fn notify(&self, username: &str, kind: NotificationKind, title: String, detail: Option<String>, link: &str) {
+        self.add(username, kind, title, detail, link, true);
+    }
+
+    /// Put something in `username`'s inbox only: for parts of something bigger that
+    /// gets its own notification (one album of a playlist).
+    pub fn record(&self, username: &str, kind: NotificationKind, title: String, detail: Option<String>, link: &str) {
+        self.add(username, kind, title, detail, link, false);
+    }
+
+    fn add(
+        &self,
+        username: &str,
+        kind: NotificationKind,
+        title: String,
+        detail: Option<String>,
+        link: &str,
+        forward: bool,
+    ) {
         let id = {
             let mut counter = self.counter.lock().unwrap_or_else(PoisonError::into_inner);
             *counter += 1;
@@ -68,7 +86,7 @@ impl Notifier {
         };
         let notification =
             Notification { id, kind, at: now(), title, detail, link: Some(link.to_owned()), read: false };
-        if let Some(alerts) = self.forward.get() {
+        if forward && let Some(alerts) = self.forward.get() {
             alerts.send(username, &notification);
         }
         let mut inboxes = self.lock();
@@ -166,13 +184,25 @@ pub fn job_changed(app: &AppState, job: &DownloadJob, before: JobStatus) {
     operation_id = "notifications_list",
     path = "/api/v1/notifications",
     tag = "notifications",
+    params(("since" = Option<u64>, Query, description = "Only notifications after this (Unix seconds); `unread` still counts them all")),
     responses(
         (status = 200, description = "OK", body = delune_core::api::Notifications),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Notifications> {
-    Json(app.notifications.inbox(&user.username))
+pub async fn list(State(app): State<AppState>, user: CurrentUser, Query(query): Query<Since>) -> Json<Notifications> {
+    let mut inbox = app.notifications.inbox(&user.username);
+    if let Some(since) = query.since {
+        inbox.items.retain(|n| n.at > since);
+    }
+    Json(inbox)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Since {
+    /// Only notifications after this, for clients that check in the background.
+    #[serde(default)]
+    since: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

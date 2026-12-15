@@ -1,0 +1,40 @@
+import SwiftUI
+
+@main
+struct DeluneApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var app = AppModel.shared
+    @State private var router = Router.shared
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(app)
+                .environment(router)
+                .tint(Color.accentColor)
+                .onOpenURL { url in handle(url) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: app.becameActive()
+            case .background: app.wentToBackground()
+            default: break
+            }
+        }
+    }
+
+    /// `delune://pair?...` and `delune://connect?...` pair; `delune://open/<path>` navigates.
+    private func handle(_ url: URL) {
+        guard PairingLink.isPairingLink(url) else {
+            router.open(link: url.absoluteString)
+            return
+        }
+        // Ready: RootView asks before switching. Pairing: the pairing screen takes it at once.
+        router.pendingServer = url.absoluteString
+        if case .signIn = app.phase {
+            Task { await app.startPairing() }
+        }
+    }
+}

@@ -1,0 +1,67 @@
+import Foundation
+import SwiftUI
+
+enum Format {
+    static func bytes(_ value: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+    }
+
+    static func speed(_ bytesPerSecond: Double) -> String {
+        guard bytesPerSecond >= 1 else { return "" }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .file) + "/s"
+    }
+
+    static func trackTime(_ seconds: Double?) -> String {
+        guard let seconds, seconds > 0 else { return "" }
+        let total = Int(seconds.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    static func runtime(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
+    }
+
+    static func plural(_ count: Int, _ one: String, _ many: String? = nil) -> String {
+        "\(count) \(count == 1 ? one : (many ?? one + "s"))"
+    }
+
+    static func relative(_ unix: Int64) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(unix))
+        if Date().timeIntervalSince(date) < 60 { return "Just now" }
+        return date.formatted(.relative(presentation: .named))
+    }
+
+    /// "03 - Song Title.flac" → "Song Title". Folder names rarely need more than this.
+    static func trackTitle(_ fileName: String) -> String {
+        var name = (fileName as NSString).deletingPathExtension
+        // Leading "01 ", "01. ", "1-03 - ", "A1 "...
+        if let range = name.range(of: #"^\s*([A-Da-d]?\d{1,3}([-.]\d{1,3})?)\s*[-._)]?\s*"#, options: .regularExpression),
+           range.upperBound < name.endIndex
+        {
+            name = String(name[range.upperBound...])
+        }
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension QualityTier {
+    /// Colour for a quality label: hi-res gold, lossless green, lossy and unknown quiet.
+    var color: Color {
+        switch self {
+        case .hiRes: Color(red: 0.95, green: 0.76, blue: 0.36)
+        case .lossless: Color(red: 0.45, green: 0.85, blue: 0.62)
+        case .lossy: .secondary
+        case .unknown: .secondary
+        }
+    }
+}
+
+extension Candidate {
+    /// "FLAC 24/96", "MP3 320": the server's label when it sends one.
+    var qualityText: String {
+        if let qualityLabel { return qualityLabel }
+        guard let quality else { return "Unknown quality" }
+        return quality.codec.rawValue.uppercased()
+    }
+}

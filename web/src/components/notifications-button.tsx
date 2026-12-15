@@ -6,6 +6,7 @@ import {
   CircleCheck,
   Inbox,
   ListChecks,
+  ListMusic,
   MessageSquarePlus,
   ServerCrash,
   Sparkles,
@@ -26,6 +27,7 @@ const ICONS: Record<NotificationKind, typeof Bell> = {
   "new-release": Sparkles,
   "pick-a-copy": ListChecks,
   "server-problem": ServerCrash,
+  "playlist-done": ListMusic,
 }
 
 function ago(at: number) {

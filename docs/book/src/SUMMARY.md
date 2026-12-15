@@ -37,6 +37,7 @@
 - [SoundCloud](use/soundcloud.md)
 - [Other sources (fetch command)](use/fetch-command.md)
 - [On your phone](use/phone.md)
+- [The iPhone app](use/iphone-app.md)
 - [Terminal client](use/terminal.md)
 
 # Reference

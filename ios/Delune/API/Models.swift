@@ -1,0 +1,636 @@
+import Foundation
+
+// Mirrors of delune-core's API types (crates/delune-core/src/api.rs, web/src/lib/api.generated.ts).
+// Keys are snake_case on the wire; the decoder converts them. Enums carry an `unknown` case so a
+// newer server never breaks decoding.
+
+// MARK: - Session
+
+struct Health: Codable, Sendable, Equatable {
+    var name: String
+    var version: String
+    var status: String
+}
+
+enum AuthMode: String, Codable, Sendable {
+    case navidrome, open, unknown
+    init(from decoder: any Decoder) throws {
+        self = AuthMode(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+struct Permissions: Codable, Sendable, Equatable {
+    var search: Bool
+    var download: Bool
+    var skipApproval: Bool
+    var manage: Bool
+    var request: Bool
+}
+
+struct Me: Codable, Sendable, Equatable {
+    var username: String
+    var admin: Bool
+    var permissions: Permissions
+    var canImport: Bool
+    var mode: AuthMode
+    var avatar: Int?
+    /// Only present when signing in with `token: true`.
+    var token: String?
+}
+
+struct LoginRequest: Encodable, Sendable {
+    var username: String
+    var password: String
+    var token: Bool = true
+}
+
+struct PairRequest: Encodable, Sendable {
+    var code: String
+    var device: String?
+}
+
+struct ServerError: Codable, Sendable, Equatable {
+    var code: String
+    var message: String
+}
+
+// MARK: - Search
+
+enum Classification: Decodable, Sendable, Equatable {
+    case empty
+    case text(query: String)
+    case link(provider: String, entity: String, id: String)
+    case shortLink(provider: String)
+    case unknown
+
+    private enum Keys: String, CodingKey { case kind, query, provider, entity, id }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        switch try c.decode(String.self, forKey: .kind) {
+        case "empty": self = .empty
+        case "text": self = .text(query: try c.decode(String.self, forKey: .query))
+        case "link":
+            self = .link(
+                provider: try c.decode(String.self, forKey: .provider),
+                entity: try c.decode(String.self, forKey: .entity),
+                id: try c.decode(String.self, forKey: .id))
+        case "short-link": self = .shortLink(provider: try c.decode(String.self, forKey: .provider))
+        default: self = .unknown
+        }
+    }
+
+    var isLink: Bool {
+        switch self {
+        case .link, .shortLink: true
+        default: false
+        }
+    }
+}
+
+enum Codec: String, Codable, Sendable {
+    case flac, alac, wav, aiff, mp3, aac, opus, vorbis, unknown
+    init(from decoder: any Decoder) throws {
+        self = Codec(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+    var isLossless: Bool { [.flac, .alac, .wav, .aiff].contains(self) }
+}
+
+struct Quality: Codable, Sendable, Equatable, Hashable {
+    var codec: Codec
+    var bitDepth: Int?
+    var sampleRate: Int?
+    var bitrateKbps: Int?
+    var vbr: Bool
+}
+
+enum QualityTier: Int, Sendable, Comparable {
+    case unknown, lossy, lossless, hiRes
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+    init(_ quality: Quality?) {
+        guard let quality else { self = .unknown; return }
+        guard quality.codec.isLossless else { self = .lossy; return }
+        self = (quality.bitDepth ?? 16) > 16 || (quality.sampleRate ?? 44_100) > 48_000 ? .hiRes : .lossless
+    }
+}
+
+struct CandidateFile: Codable, Sendable, Equatable, Hashable {
+    var path: String
+    var name: String
+    var size: Int64
+    var audio: Bool
+    var quality: Quality?
+    var qualityLabel: String?
+    var durationSecs: Double?
+}
+
+struct PeerHistory: Codable, Sendable, Equatable, Hashable {
+    var filesDone: Int
+    var filesFailed: Int
+    var bytes: Int64
+    var averageSpeed: Double
+    var lastSeen: Int64
+}
+
+struct Candidate: Codable, Sendable, Identifiable, Equatable, Hashable {
+    var id: String
+    var username: String
+    var folder: String
+    var title: String
+    var parent: String?
+    var files: [CandidateFile]
+    var audioFiles: Int
+    var totalBytes: Int64
+    var durationSecs: Double?
+    var quality: Quality?
+    var qualityLabel: String?
+    var qualityRank: Int
+    var mixedQuality: Bool
+    var hasCover: Bool
+    var freeSlot: Bool
+    var avgSpeed: Double
+    var queueLength: Int
+    var peer: PeerHistory?
+
+    var tier: QualityTier { QualityTier(quality) }
+    var audio: [CandidateFile] { files.filter(\.audio) }
+}
+
+struct ResolvedTrack: Codable, Sendable, Equatable, Hashable {
+    var title: String
+    var artist: String?
+    var album: String?
+    var durationSecs: Double?
+}
+
+struct ResolvedLink: Codable, Sendable, Equatable {
+    var provider: String
+    var kind: String
+    var title: String
+    var artist: String?
+    var album: String?
+    var year: Int?
+    var tracks: [ResolvedTrack]
+    var query: String
+
+    var isPlaylist: Bool { kind == "playlist" }
+}
+
+enum SearchEvent: Decodable, Sendable {
+    case resolved(ResolvedLink)
+    case started(query: String, timeoutSecs: Int)
+    case candidates([Candidate])
+    case finished(peers: Int, candidates: Int)
+    case failed(ServerError)
+    case unknown
+
+    private enum Keys: String, CodingKey { case type, link, query, timeoutSecs, items, peers, candidates, error }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        switch try c.decode(String.self, forKey: .type) {
+        case "resolved": self = .resolved(try c.decode(ResolvedLink.self, forKey: .link))
+        case "started":
+            self = .started(
+                query: try c.decode(String.self, forKey: .query),
+                timeoutSecs: try c.decodeIfPresent(Int.self, forKey: .timeoutSecs) ?? 20)
+        case "candidates": self = .candidates(try c.decode([Candidate].self, forKey: .items))
+        case "finished":
+            self = .finished(
+                peers: try c.decodeIfPresent(Int.self, forKey: .peers) ?? 0,
+                candidates: try c.decodeIfPresent(Int.self, forKey: .candidates) ?? 0)
+        case "failed": self = .failed(try c.decode(ServerError.self, forKey: .error))
+        default: self = .unknown
+        }
+    }
+}
+
+/// Artwork for a release (`GET /api/v1/artwork`). URLs are server-relative.
+struct Artwork: Codable, Sendable, Equatable {
+    var artist: String
+    var album: String
+    var thumb: String
+    var cover: String
+}
+
+// MARK: - Deezer catalogue (`/api/v1/music/*`)
+
+struct ArtistHit: Codable, Sendable, Equatable, Hashable {
+    var name: String
+    var picture: String?
+    var listeners: Int?
+}
+
+struct AlbumHit: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var title: String
+    var artist: String
+    var year: Int?
+    var cover: String?
+    var trackCount: Int?
+    var id: String { "\(artist)\u{1F}\(title)" }
+}
+
+struct MusicSearch: Codable, Sendable, Equatable {
+    var artists: [ArtistHit]
+    var albums: [AlbumHit]
+}
+
+struct AlbumTrack: Codable, Sendable, Equatable, Hashable {
+    var position: Int
+    var title: String
+    var artist: String?
+    var durationSecs: Double?
+}
+
+struct LibraryMatch: Codable, Sendable, Equatable {
+    var state: String
+    var qualityLabel: String?
+    var inLibrary: Bool { state == "in-library" }
+}
+
+struct AlbumInfo: Codable, Sendable, Equatable {
+    var title: String
+    var artist: String?
+    var year: Int?
+    var cover: String?
+    var tracks: [AlbumTrack]
+    var inLibrary: LibraryMatch?
+}
+
+// MARK: - Downloads
+
+enum JobStatus: String, Codable, Sendable {
+    case queued, downloading, ready, failed, cancelled, imported, unknown
+    init(from decoder: any Decoder) throws {
+        self = JobStatus(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+enum FileStatus: String, Codable, Sendable {
+    case waiting, connecting, queued, starting, transferring, done, failed, cancelled, unknown
+    init(from decoder: any Decoder) throws {
+        self = FileStatus(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+enum ReviewState: String, Codable, Sendable {
+    case waiting, checking, ready, failed, unknown
+    init(from decoder: any Decoder) throws {
+        self = ReviewState(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+struct JobFile: Codable, Sendable, Equatable, Hashable {
+    var path: String
+    var name: String
+    var size: Int64
+    var status: FileStatus
+    var bytes: Int64
+    var placeInQueue: Int?
+    var error: String?
+}
+
+struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
+    var id: String
+    var username: String
+    var folder: String
+    var title: String
+    var parent: String?
+    var createdAt: Int64
+    var status: JobStatus
+    var files: [JobFile]
+    var bytes: Int64
+    var totalBytes: Int64
+    var review: ReviewState
+    var requestedBy: String?
+    var importedTo: String?
+    var importedAt: Int64?
+    var priority: Int?
+    var waitingForSlot: Int?
+    var error: String?
+
+    var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
+    var isRunning: Bool { status == .queued || status == .downloading }
+    var isStopped: Bool { status == .failed || status == .cancelled }
+}
+
+struct RequestedFile: Codable, Sendable, Equatable {
+    var path: String
+    var size: Int64
+}
+
+struct DownloadJobRequest: Codable, Sendable, Equatable {
+    var username: String
+    var folder: String
+    var title: String
+    var parent: String?
+    var files: [RequestedFile]
+
+    init(candidate: Candidate, files: [CandidateFile]? = nil) {
+        username = candidate.username
+        folder = candidate.folder
+        title = candidate.title
+        parent = candidate.parent
+        // Audio plus artwork, cue sheets and logs: everything a review might need.
+        self.files = (files ?? candidate.files).map { RequestedFile(path: $0.path, size: $0.size) }
+    }
+}
+
+struct NewRequest: Encodable, Sendable {
+    var title: String
+    var artist: String?
+    var query: String
+    var link: String?
+    var download: DownloadJobRequest?
+    var qualityLabel: String?
+    var note: String?
+}
+
+// MARK: - Review
+
+struct ReviewTrack: Codable, Sendable, Equatable, Hashable {
+    var file: String
+    var destination: String
+    var title: String
+    var artist: String
+    var track: Int
+    var disc: Int
+    var quality: Quality?
+    var qualityLabel: String?
+    var durationSecs: Double?
+    var cutoffHz: Int?
+    var suspectTranscode: Bool
+    var problem: String?
+    var replaces: String?
+    var skipped: Bool
+}
+
+struct ReviewReport: Codable, Sendable, Equatable {
+    var albumArtist: String
+    var album: String
+    var year: Int?
+    var tracks: [ReviewTrack]
+    var cover: String?
+    var warnings: [String]
+    var conflicts: [String]
+    var libraryDir: String?
+    var blockedReason: String?
+}
+
+struct ImportResult: Codable, Sendable, Equatable {
+    var imported: Int
+    var folder: String
+    var scanStarted: Bool
+}
+
+// MARK: - Wishlist
+
+enum MinQuality: String, Codable, Sendable, CaseIterable, Identifiable {
+    case any, lossless
+    case hiRes = "hi-res"
+    var id: String { rawValue }
+    init(from decoder: any Decoder) throws {
+        self = MinQuality(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .any
+    }
+    var label: String {
+        switch self {
+        case .any: "Any quality"
+        case .lossless: "Lossless"
+        case .hiRes: "Hi-res only"
+        }
+    }
+    /// The words on the "Get best copy" quality menu.
+    var shortLabel: String {
+        switch self {
+        case .any: "Any"
+        case .lossless: "Lossless"
+        case .hiRes: "Hi-res"
+        }
+    }
+}
+
+struct WishlistRequest: Codable, Sendable, Equatable {
+    var query: String
+    var track: String?
+    var playlist: String?
+    var autoDownload: Bool = true
+    var minQuality: MinQuality = .lossless
+}
+
+struct WishlistItem: Codable, Sendable, Identifiable, Equatable {
+    var id: String
+    var query: String
+    var track: String?
+    var playlist: String?
+    var addedBy: String
+    var addedAt: Int64
+    var autoDownload: Bool
+    var minQuality: MinQuality
+    var paused: Bool
+    var lastSearched: Int64?
+    var lastMatches: Int
+    var downloadId: String?
+}
+
+struct WishlistUpdate: Encodable, Sendable {
+    var autoDownload: Bool?
+    var minQuality: MinQuality?
+    var paused: Bool?
+}
+
+struct Added: Codable, Sendable { var added: Int }
+
+// MARK: - Album hunts
+
+/// Where an album hunt has got to.
+enum HuntStatus: String, Codable, Sendable {
+    case searching, downloading, checking, review
+    case needsPick = "needs-pick"
+    case watching, done, cancelled, unknown
+    init(from decoder: any Decoder) throws {
+        self = HuntStatus(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+/// How one source in a hunt went.
+enum AttemptOutcome: String, Codable, Sendable {
+    case running, failed, stalled, faulty, ready, unknown
+    init(from decoder: any Decoder) throws {
+        self = AttemptOutcome(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+struct HuntTrack: Codable, Sendable, Equatable, Hashable {
+    var disc: Int
+    var position: Int
+    var title: String
+    var durationSecs: Int?
+}
+
+struct HuntAttempt: Codable, Sendable, Equatable, Hashable {
+    var username: String
+    var folder: String
+    var qualityLabel: String?
+    var jobId: String
+    var outcome: AttemptOutcome
+    /// What went wrong, in plain words.
+    var reason: String?
+    /// Someone chose this copy themselves. Optional: older servers leave it out.
+    var picked: Bool?
+    var startedAt: Int64
+}
+
+/// A copy someone can pick when there's no complete one, and what's wrong with it.
+struct HuntOption: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var candidate: Candidate
+    var matched: Int
+    var expected: Int
+    var problems: [String]
+    var id: String { candidate.id }
+}
+
+/// An album delune is getting the best copy of (`GET /api/v1/hunts`).
+struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
+    var id: String
+    var artist: String
+    var album: String
+    var year: Int?
+    var cover: String?
+    var tracks: [HuntTrack]
+    var requestedBy: String
+    var createdAt: Int64
+    var status: HuntStatus
+    var minQuality: MinQuality
+    var attempts: [HuntAttempt]
+    var options: [HuntOption]
+    /// The download in progress or in Review.
+    var downloadId: String?
+    var playlist: String?
+    var message: String?
+    var lastSearched: Int64?
+
+    /// Still going: everything except finished and stopped ones (web: hunts.ts isActive).
+    var isActive: Bool { status != .done && status != .cancelled }
+    /// Searching, downloading or checking: something is happening right now.
+    var isBusy: Bool { [.searching, .downloading, .checking].contains(status) }
+    /// The server takes a retry only when nothing is under way.
+    var canRetry: Bool { [.needsPick, .watching, .cancelled].contains(status) }
+
+    /// Where it is, in a few words (web: hunts.ts huntLabel).
+    var label: String {
+        let tries = attempts.filter { $0.outcome != .running }.count
+        switch status {
+        case .searching: return tries > 0 ? "Looking for another copy" : "Looking for the best copy"
+        case .downloading: return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading the best copy"
+        case .checking: return "Checking every track"
+        case .review: return "Ready to review"
+        case .needsPick: return "No perfect copy. Pick one"
+        case .watching: return "Waiting for a better copy"
+        case .done: return "In your library"
+        case .cancelled: return "Stopped"
+        case .unknown: return "Working on it"
+        }
+    }
+}
+
+/// `POST /api/v1/hunts`. Every optional field goes out as `null`, like the web UI's
+/// `huntRequest` (the server defaults them all, so leaving them out would work too).
+struct HuntRequest: Encodable, Sendable, Equatable {
+    var artist: String
+    var album: String
+    var year: Int? = nil
+    var cover: String? = nil
+    var deezerId: Int64? = nil
+    /// Empty: the server looks the tracklist up.
+    var tracks: [HuntTrack] = []
+    var minQuality: MinQuality = .any
+    var playlist: String? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case artist, album, year, cover, deezerId, tracks, minQuality, playlist
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(artist, forKey: .artist)
+        try c.encode(album, forKey: .album)
+        if let year { try c.encode(year, forKey: .year) } else { try c.encodeNil(forKey: .year) }
+        if let cover { try c.encode(cover, forKey: .cover) } else { try c.encodeNil(forKey: .cover) }
+        if let deezerId { try c.encode(deezerId, forKey: .deezerId) } else { try c.encodeNil(forKey: .deezerId) }
+        try c.encode(tracks, forKey: .tracks)
+        try c.encode(minQuality, forKey: .minQuality)
+        if let playlist { try c.encode(playlist, forKey: .playlist) } else { try c.encodeNil(forKey: .playlist) }
+    }
+}
+
+struct HuntPick: Encodable, Sendable { var candidateId: String }
+
+/// `POST /api/v1/hunts/batch`: how many started, and how many were already going.
+struct HuntBatch: Codable, Sendable, Equatable {
+    var started: Int
+    var already: Int
+}
+
+/// An album some of a playlist's songs are on.
+struct PlaylistAlbum: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var artist: String
+    var album: String
+    var year: Int?
+    var cover: String?
+    var deezerId: Int64?
+    var trackCount: Int?
+    /// The playlist's songs on it.
+    var songs: [String]
+    var inLibrary: Bool
+
+    var id: String { deezerId.map(String.init) ?? "\(artist)\n\(album)".lowercased() }
+
+    func huntRequest(playlist: String?, quality: MinQuality) -> HuntRequest {
+        HuntRequest(artist: artist, album: album, year: year, cover: cover, deezerId: deezerId,
+                    minQuality: quality, playlist: playlist)
+    }
+}
+
+/// `GET /api/v1/playlists/albums?url=`: a playlist as the albums its songs are on.
+struct PlaylistAlbums: Codable, Sendable, Equatable {
+    /// Kebab-case (`spotify`, `deezer`...). Kept as a string so new providers still decode.
+    var provider: String
+    var title: String
+    var albums: [PlaylistAlbum]
+    /// Songs whose album couldn't be found.
+    var unmatched: [ResolvedTrack]
+    var songs: Int
+}
+
+// MARK: - Notifications
+
+struct InboxItem: Codable, Sendable, Identifiable, Equatable {
+    var id: String
+    /// Kebab-case, e.g. `review-ready`. Kept as a string so new kinds still decode.
+    var kind: String
+    var at: Int64
+    var title: String
+    var detail: String?
+    /// A web-UI path such as `/review`.
+    var link: String?
+    var read: Bool
+}
+
+struct Inbox: Codable, Sendable, Equatable {
+    var unread: Int
+    var items: [InboxItem]
+}
+
+struct MarkRead: Encodable, Sendable { var ids: [String]? }
+
+struct APNsStatus: Codable, Sendable, Equatable {
+    var available: Bool
+    var topic: String?
+}
+
+struct APNsRegistration: Encodable, Sendable {
+    var token: String
+    var environment: String
+    var label: String
+}

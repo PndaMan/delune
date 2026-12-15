@@ -73,6 +73,8 @@ pub struct Alerts {
     channels: Mutex<BTreeMap<String, Channels>>,
     vapid: OnceLock<Option<Vapid>>,
     outbox: OnceLock<mpsc::UnboundedSender<Alert>>,
+    /// The delune iPhone app's devices, and the key to reach them.
+    pub(crate) apns: crate::apns::Apns,
 }
 
 fn now() -> u64 {
@@ -87,7 +89,12 @@ impl Alerts {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
         let channels = db.load("alert-channels").unwrap_or_default();
-        Self { store: Some(db.clone()), channels: Mutex::new(channels), ..Self::default() }
+        Self {
+            store: Some(db.clone()),
+            channels: Mutex::new(channels),
+            apns: crate::apns::Apns::open(db),
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Channels>> {
@@ -127,6 +134,19 @@ impl Alerts {
                 title: notification.title.clone(),
                 detail: notification.detail.clone(),
                 link: notification.link.clone(),
+            });
+        }
+    }
+
+    /// Send a weekly digest to `username`'s channels (and iPhones).
+    pub(crate) fn send_digest(&self, username: &str, title: String, detail: String) {
+        if let Some(outbox) = self.outbox.get() {
+            let _ = outbox.send(Alert {
+                username: username.to_owned(),
+                kind: None,
+                title,
+                detail: Some(detail),
+                link: Some("/".into()),
             });
         }
     }
@@ -181,11 +201,20 @@ fn absolute(origin: Option<&str>, link: Option<&str>) -> Option<String> {
 
 /// Send one alert everywhere its person wants it, and report how each went.
 async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<AlertTestResult> {
-    let Some(channels) = app.alerts.lock().get(&alert.username).cloned() else { return Vec::new() };
-    if alert.kind.is_some_and(|k| channels.muted.contains(&k)) {
+    let channels = app.alerts.lock().get(&alert.username).cloned().unwrap_or_default();
+    if alert.kind.is_some_and(|k| channels.muted.contains(&k)) || app.digests.holds(&alert.username, alert.kind) {
         return Vec::new();
     }
-    let mut results = Vec::new();
+    let mut results = crate::apns::deliver(
+        app,
+        http,
+        &alert.username,
+        alert.kind,
+        &alert.title,
+        alert.detail.as_deref(),
+        alert.link.as_deref(),
+    )
+    .await;
     let url = absolute(channels.origin.as_deref(), alert.link.as_deref());
 
     if !channels.devices.is_empty()

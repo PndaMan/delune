@@ -1,0 +1,198 @@
+# Signed iOS builds, by hand only: Actions > iOS signed > Run workflow, or on a pull request, add the
+# label `testflight` (upload to TestFlight) or `ios-adhoc` (ad hoc IPA artifact). Re-add it to run again.
+# Signed builds keep the push
+# entitlement, so APNs notifications work.
+#
+#   ad-hoc       Release IPA for the devices registered in the Apple developer account (Devices list).
+#                Install it with Apple Configurator, Xcode's Devices window, or any OTA host.
+#   development  Debug-style APNs (sandbox) IPA for registered devices; for testing pushes.
+#   testflight   Archive and upload to App Store Connect; the build shows up in TestFlight.
+#
+# Signing is automatic, driven by an App Store Connect API key (Admin or App Manager role):
+#   ASC_API_KEY_P8      the .p8 file's contents
+#   ASC_API_KEY_ID      its key id
+#   ASC_API_ISSUER_ID   the issuer id
+#   APPLE_TEAM_ID       the 10-character team id
+# The key is written to the runner only for the archive and export steps and deleted afterwards (always).
+# Automatic signing creates a throwaway development certificate on each runner; they are revoked so the
+# account's certificate limit isn't reached (see .github/scripts/revoke-ci-certs.mjs). For `development`
+# exports the IPA is signed with that certificate, so it is revoked at the start of the next run instead.
+name: iOS signed
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      method:
+        description: "ad-hoc, development or testflight"
+        default: ad-hoc
+        type: choice
+        options: [ad-hoc, development, testflight]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-signed
+  cancel-in-progress: false
+
+env:
+  XCODEGEN_VERSION: "2.46.0"
+  METHOD: ${{ inputs.method || (github.event.label.name == 'testflight' && 'testflight') || 'ad-hoc' }}
+
+jobs:
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'testflight' || github.event.label.name == 'ios-adhoc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container: swift:6.0-noble
+    env:
+      ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+      ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check secrets are set
+        run: |
+          missing=""
+          for v in ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER_ID APPLE_TEAM_ID; do
+            [ -n "$(printenv $v)" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. Add them in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Syntax-check every Swift file
+        run: find ios -name '*.swift' -print0 | xargs -0 -n 50 swiftc -parse
+
+  signed:
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      DD: ${{ github.workspace }}/ios/.dd-signed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
+      - name: Restore XcodeGen
+        id: xg
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: App icon
+        run: |
+          command -v rsvg-convert >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet librsvg || true
+          bash ios/scripts/make-icon.sh
+      - name: XcodeGen
+        run: |
+          if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/xg.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
+          fi
+          cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      # Nothing to resolve (no Swift packages), so the key goes on disk right before it's needed.
+      - name: Write App Store Connect key
+        env:
+          P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      # Development IPAs from earlier runs were signed with their runner's certificate; revoke those now,
+      # before this run makes its own.
+      - name: Revoke earlier CI development certificates
+        if: env.METHOD == 'development'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: node .github/scripts/revoke-ci-certs.mjs || echo "::warning::Couldn't revoke CI certificates"
+      - name: Archive
+        id: archive
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          # Development exports carry the sandbox aps-environment, so the app tells the server to use sandbox APNs.
+          EXTRA=()
+          if [[ "$METHOD" == development ]]; then
+            EXTRA=(DELUNE_APS_ENVIRONMENT=development DELUNE_APNS_SERVER_ENV=sandbox)
+          fi
+          xcodebuild archive -quiet -project Delune.xcodeproj -scheme Delune -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Delune.xcarchive" \
+            -derivedDataPath "$DD" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${EXTRA[@]}"
+      - name: Export
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          case "$METHOD" in
+            # Ad-hoc and development profiles only include devices registered in the developer account.
+            ad-hoc)      EXPORT_METHOD=release-testing; DEST=export ;;
+            development) EXPORT_METHOD=debugging;       DEST=export ;;
+            testflight)  EXPORT_METHOD=app-store-connect; DEST=upload ;;
+            *) echo "::error::Unknown method $METHOD"; exit 1 ;;
+          esac
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>${EXPORT_METHOD}</string>
+            <key>destination</key><string>${DEST}</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Delune.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          if [[ "$DEST" == export ]]; then
+            mkdir -p "$GITHUB_WORKSPACE/out"
+            cp "$RUNNER_TEMP"/export/*.ipa "$GITHUB_WORKSPACE/out/Delune-$METHOD.ipa"
+          fi
+      - name: Revoke this run's development certificate
+        if: always() && env.METHOD != 'development'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: node .github/scripts/revoke-ci-certs.mjs || echo "::warning::Couldn't revoke CI certificates"
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.METHOD != 'testflight'
+        with:
+          name: Delune-${{ env.METHOD }}
+          path: out/
+          if-no-files-found: error
+      - name: Save XcodeGen
+        if: always() && steps.xg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}

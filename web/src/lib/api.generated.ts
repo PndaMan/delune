@@ -782,6 +782,7 @@ export type NotificationKind =
   | "new-release"
   | "pick-a-copy"
   | "server-problem"
+  | "playlist-done"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 

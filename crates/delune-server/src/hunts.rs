@@ -38,6 +38,7 @@ use tokio::sync::Semaphore;
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
+use crate::notifications::Notifier;
 use crate::store::Database;
 
 /// People a hunt tries before it waits for the wishlist's schedule.
@@ -693,7 +694,10 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     });
     let from = app.downloads.get(job_id).map(|j| j.username).unwrap_or_default();
     let tracks = hunt.tracks.len();
-    app.notifications.notify(
+    // A playlist's albums are summed up once the whole playlist is done.
+    let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify };
+    tell(
+        &app.notifications,
         &hunt.requested_by,
         NotificationKind::ReviewReady,
         format!("{} by {} is ready for review", hunt.album, hunt.artist),
@@ -706,6 +710,9 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     );
     crate::events::changed(app, crate::events::Topic::Notifications);
     changed(app);
+    if let Some(hunt) = app.hunts.get(&hunt.id) {
+        playlist_done(app, &hunt);
+    }
     true
 }
 
@@ -734,37 +741,112 @@ pub(crate) async fn watch_once(app: &AppState, id: &str) {
     search_and_start(app, id, true).await;
 }
 
-/// A hunt stopped searching. Tell its owner about hunts that need a pick: once for a
-/// whole playlist when the last of its albums has been searched, or straight away for
-/// a single album.
+/// A hunt stopped searching. A single album tells its owner straight away when it
+/// needs a pick or every copy failed; a playlist's albums are summed up by
+/// [`playlist_done`] once the last of them settles.
 fn settled(app: &AppState, hunt: &Hunt) {
+    if hunt.playlist.is_some() {
+        if hunt.status == HuntStatus::NeedsPick {
+            app.notifications.record(
+                &hunt.requested_by,
+                NotificationKind::PickACopy,
+                format!("Nobody has all of {} at one quality", hunt.album),
+                hunt.playlist.as_ref().map(|p| format!("From {p}")),
+                "/downloads",
+            );
+        }
+        playlist_done(app, hunt);
+        return;
+    }
+    let mut notified = app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner);
+    if notified.contains(&hunt.id) {
+        return;
+    }
+    let (kind, title, detail) = match hunt.status {
+        HuntStatus::NeedsPick => (
+            NotificationKind::PickACopy,
+            format!("Nobody has all of {} at one quality", hunt.album),
+            Some("Pick the closest copy, or let delune keep looking.".to_owned()),
+        ),
+        HuntStatus::Watching if failures(hunt) >= MAX_SOURCES => (
+            NotificationKind::DownloadFailed,
+            format!("Couldn't get {} by {}", hunt.album, hunt.artist),
+            Some(format!("{MAX_SOURCES} copies didn't work out. delune keeps looking and tries again later.")),
+        ),
+        _ => return,
+    };
+    notified.insert(hunt.id.clone());
+    drop(notified);
+    app.notifications.notify(&hunt.requested_by, kind, title, detail, "/downloads");
+    crate::events::changed(app, crate::events::Topic::Notifications);
+}
+
+/// How a playlist's hunts ended up, once none of them is still busy.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PlaylistTally {
+    ready: usize,
+    pick: usize,
+    missing: usize,
+}
+
+fn tally(batch: &[&Hunt]) -> Option<PlaylistTally> {
+    let busy = |h: &&&Hunt| matches!(h.status, HuntStatus::Searching | HuntStatus::Downloading | HuntStatus::Checking);
+    if batch.is_empty() || batch.iter().any(|h| busy(&h)) {
+        return None;
+    }
+    let mut tally = PlaylistTally::default();
+    for hunt in batch {
+        match hunt.status {
+            HuntStatus::Review | HuntStatus::Done => tally.ready += 1,
+            HuntStatus::NeedsPick => tally.pick += 1,
+            HuntStatus::Watching => tally.missing += 1,
+            _ => {}
+        }
+    }
+    Some(tally)
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+/// The one notification for a playlist: sent when the last of its albums settles.
+fn playlist_done(app: &AppState, hunt: &Hunt) {
+    let Some(playlist) = hunt.playlist.as_deref() else { return };
     let items = app.hunts.snapshot();
     let batch: Vec<&Hunt> = items
         .iter()
-        .filter(|h| h.requested_by == hunt.requested_by && h.playlist.is_some() && h.playlist == hunt.playlist)
+        .filter(|h| h.requested_by == hunt.requested_by && h.playlist.as_deref() == Some(playlist))
+        .filter(|h| h.status != HuntStatus::Cancelled)
         .collect();
-    let mut notified = app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner);
-    let waiting: Vec<&Hunt> = if hunt.playlist.is_some() {
-        if batch.iter().any(|h| h.status == HuntStatus::Searching) {
+    let Some(tally) = tally(&batch) else { return };
+    // Once per batch: adding the playlist again (new hunts) makes a new one.
+    let newest = batch.iter().map(|h| h.created_at).max().unwrap_or_default();
+    let key = format!("playlist:{}:{playlist}:{newest}:{}", hunt.requested_by, batch.len());
+    {
+        let mut notified = app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner);
+        if !notified.insert(key) {
             return;
         }
-        batch.into_iter().filter(|h| h.status == HuntStatus::NeedsPick && !notified.contains(&h.id)).collect()
-    } else if hunt.status == HuntStatus::NeedsPick && !notified.contains(&hunt.id) {
-        vec![hunt]
-    } else {
-        Vec::new()
-    };
-    if waiting.is_empty() {
-        return;
     }
-    notified.extend(waiting.iter().map(|h| h.id.clone()));
-    drop(notified);
-    let title = match waiting.as_slice() {
-        [one] => format!("Nobody has all of {} at one quality", one.album),
-        many => format!("{} albums need you to pick a copy", many.len()),
-    };
-    let detail = hunt.playlist.as_ref().map(|p| format!("From {p}"));
-    app.notifications.notify(&hunt.requested_by, NotificationKind::PickACopy, title, detail, "/downloads");
+    let mut parts = Vec::new();
+    if tally.ready > 0 {
+        parts.push(format!("{} ready for review", plural(tally.ready, "album", "albums")));
+    }
+    if tally.pick > 0 {
+        parts.push(format!("{} to pick a copy for", tally.pick));
+    }
+    if tally.missing > 0 {
+        parts.push(format!("{} not found yet", tally.missing));
+    }
+    let link = if tally.ready > 0 { "/review" } else { "/downloads" };
+    app.notifications.notify(
+        &hunt.requested_by,
+        NotificationKind::PlaylistDone,
+        format!("{playlist} is done"),
+        Some(format!("{}.", parts.join(", "))),
+        link,
+    );
     crate::events::changed(app, crate::events::Topic::Notifications);
 }
 
@@ -1095,6 +1177,67 @@ mod tests {
             message: None,
             last_searched: None,
         }
+    }
+
+    #[test]
+    fn a_playlist_is_summed_up_only_when_nothing_is_busy() {
+        let with = |status| Hunt { status, playlist: Some("Road trip".into()), ..hunt(&[]) };
+        let (review, pick, gone, busy) = (
+            with(HuntStatus::Review),
+            with(HuntStatus::NeedsPick),
+            with(HuntStatus::Watching),
+            with(HuntStatus::Checking),
+        );
+        assert_eq!(tally(&[&review, &pick, &busy]), None, "still checking one");
+        assert_eq!(tally(&[]), None);
+        assert_eq!(tally(&[&review, &review, &pick, &gone]), Some(PlaylistTally { ready: 2, pick: 1, missing: 1 }));
+    }
+
+    #[test]
+    fn a_playlist_sends_one_notification_and_its_albums_stay_quiet() {
+        let app = AppState::default();
+        let mut first =
+            Hunt { id: "a".into(), status: HuntStatus::NeedsPick, playlist: Some("Road trip".into()), ..hunt(&[]) };
+        let second = Hunt { id: "b".into(), status: HuntStatus::Searching, ..first.clone() };
+        app.hunts.lock().extend([first.clone(), second]);
+
+        settled(&app, &first);
+        let inbox = app.notifications.inbox("aidan").items;
+        assert_eq!(inbox.len(), 1, "the pick is recorded");
+        assert_eq!(inbox[0].kind, NotificationKind::PickACopy);
+
+        app.hunts.update("b", |h| h.status = HuntStatus::Review);
+        first.status = HuntStatus::NeedsPick;
+        settled(&app, &first);
+        settled(&app, &first);
+        let inbox = app.notifications.inbox("aidan").items;
+        let done: Vec<_> = inbox.iter().filter(|n| n.kind == NotificationKind::PlaylistDone).collect();
+        assert_eq!(done.len(), 1, "one summary, however often it settles");
+        assert_eq!(done[0].title, "Road trip is done");
+        assert_eq!(done[0].detail.as_deref(), Some("1 album ready for review, 1 to pick a copy for."));
+        assert_eq!(done[0].link.as_deref(), Some("/review"));
+    }
+
+    #[test]
+    fn a_single_album_says_when_every_copy_failed_once() {
+        let app = AppState::default();
+        let failed = |n: usize| {
+            HuntAttempt {
+            username: format!("peer{n}"),
+            ..serde_json::from_value(serde_json::json!({
+                "username": "x", "folder": "f", "quality_label": null, "job_id": "j", "outcome": "failed", "reason": null, "picked": false, "started_at": 0
+            }))
+            .unwrap()
+        }
+        };
+        let gave_up =
+            Hunt { status: HuntStatus::Watching, attempts: (0..MAX_SOURCES).map(failed).collect(), ..hunt(&[]) };
+        settled(&app, &gave_up);
+        settled(&app, &gave_up);
+        let inbox = app.notifications.inbox("aidan").items;
+        assert_eq!(inbox.len(), 1);
+        assert_eq!(inbox[0].kind, NotificationKind::DownloadFailed);
+        assert_eq!(inbox[0].title, "Couldn't get Animals by Pink Floyd");
     }
 
     const ANIMALS: &[(&str, u32)] = &[
