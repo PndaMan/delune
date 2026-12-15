@@ -51,7 +51,18 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     exit 0
   fi
 fi
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT INT HUP TERM
+# Whatever happens, never leave delune stopped: if this script stopped it and exits
+# early, start it again on the way out.
+STOPPED=""
+# shellcheck disable=SC2329 # called by the EXIT trap
+finish() {
+  if [ -n "$STOPPED" ]; then
+    docker compose up -d delune >/dev/null 2>&1 || true
+  fi
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap finish EXIT
+trap 'exit 130' INT HUP TERM
 
 TAG=$(env_get DELUNE_IMAGE_TAG)
 IMAGE="ghcr.io/pndaman/delune:${TAG:-latest}"
@@ -61,6 +72,9 @@ DATA_DIR="${DATA_DIR:-./data}"
 case "$DATA_DIR" in /*) ;; *) DATA_DIR="$ROOT/${DATA_DIR#./}" ;; esac
 BACKUPS="$ROOT/backups"
 KEEP=5
+# The last version that passed its health check. A tag of its own keeps it from
+# becoming an untagged image when a new one takes the main tag.
+KNOWN_GOOD="delune-local:known-good"
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
 
@@ -82,10 +96,11 @@ wait_healthy() {
 
 # ------------------------------------------------------------------ fetch ----
 
-# What's running now (or, when stopped, what the tag points at) is what we'd go back to.
-running=$(docker compose ps -q delune 2>/dev/null || true)
-before=""
-[ -z "$running" ] || before=$(docker inspect --format '{{.Image}}' "$running" 2>/dev/null || true)
+# Installs from before the known-good tag: a healthy delune now is known good.
+if [ -z "$(image_id "$KNOWN_GOOD")" ] && [ -n "$(image_id "$IMAGE")" ] && wait_healthy; then
+  docker tag "$IMAGE" "$KNOWN_GOOD"
+fi
+before=$(image_id "$KNOWN_GOOD")
 [ -n "$before" ] || before=$(image_id "$IMAGE")
 revision=""
 if [ -n "${DELUNE_UPDATE_SKIP_FETCH:-}" ]; then
@@ -123,11 +138,11 @@ mkdir -p "$BACKUPS"
 stamp=$(date '+%Y%m%d-%H%M%S')
 backup="$BACKUPS/delune-data-$stamp.tar.gz"
 log "Updating delune; backing up its data first."
+STOPPED=1
 docker compose stop delune >/dev/null 2>&1 || true
 # staging/ only holds downloads waiting for review, and can be large.
 if ! tar -czf "$backup" -C "$DATA_DIR" --exclude=./staging .; then
   rm -f "$backup"
-  docker compose up -d delune >/dev/null 2>&1 || true
   die "Couldn't back up $DATA_DIR, so delune wasn't updated."
 fi
 chmod 600 "$backup"
@@ -135,13 +150,12 @@ chmod 600 "$backup"
 # shellcheck disable=SC2012 # our own timestamped names
 ls -1t "$BACKUPS"/delune-data-*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do rm -f "$old"; done
 
-# The image to go back to, if the new one doesn't come up.
-[ -z "$before" ] || docker tag "$before" delune-rollback:previous
-
 # ------------------------------------------------------------- start ---------
 
 docker compose up -d --remove-orphans >/dev/null || true
+STOPPED=""
 if wait_healthy; then
+  docker tag "$IMAGE" "$KNOWN_GOOD"
   version=$(docker compose exec -T delune delune --version 2>/dev/null | awk '{print $2}' || true)
   log "Updated delune${version:+ to $version}. Backup: $backup"
   docker image prune -f >/dev/null 2>&1 || true
@@ -152,16 +166,18 @@ fi
 
 log "The new version didn't become healthy. Its last lines:"
 docker compose logs --tail 30 delune 2>&1 | sed 's/^/    /' || true
-[ -n "$before" ] || die "There's no earlier version to go back to."
+[ -n "$(image_id "$KNOWN_GOOD")" ] || die "There's no earlier version to go back to."
 
+STOPPED=1
 docker compose stop delune >/dev/null 2>&1 || true
 # Put the data back as it was (the new version may have changed the database),
 # leaving downloads waiting for review where they are.
 find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name staging -exec rm -rf {} +
 tar -xzf "$backup" -C "$DATA_DIR" || die "Couldn't restore $backup into $DATA_DIR. Restore it by hand."
-docker tag delune-rollback:previous "$IMAGE"
+docker tag "$KNOWN_GOOD" "$IMAGE"
 [ -z "$revision" ] || git reset --quiet --hard "$revision"
 docker compose up -d delune >/dev/null || true
+STOPPED=""
 if wait_healthy; then
   die "Rolled back to the previous version, which is running again. The update will be tried next time."
 fi

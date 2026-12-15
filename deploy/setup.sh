@@ -382,6 +382,8 @@ if [ "$health" != healthy ]; then
   die "delune didn't become healthy ($health). The lines above say why; fix it and run this again."
 fi
 step "delune is running and healthy"
+# What update.sh goes back to if an update doesn't come up healthy.
+docker tag "ghcr.io/pndaman/delune:${IMAGE_TAG:-latest}" delune-local:known-good
 
 # --------------------------------------------------------------- updates ----
 
