@@ -128,7 +128,7 @@ final class Router {
         case .searchResults: search("radiohead ok computer")
         case .downloads: go(.tab(.downloads))
         case .review: go(.tab(.review))
-        case .soulseek: go(.tab(.soulseek))
+        case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekUploads, .soulseekUser: go(.tab(.soulseek))
         case .settings: go(.tab(.settings))
         case .inbox: go(.inbox)
         case .wishlist: go(.wishlist)

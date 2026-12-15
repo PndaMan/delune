@@ -140,6 +140,8 @@ struct SoulseekStats: Codable, Sendable, Equatable {
     var downloadedBytes: Int64
     var uploadedBytes: Int64
     var uploadsCompleted: Int
+    /// Clients our searches are relayed to; nil from older servers.
+    var distributedChildren: Int?
 }
 
 enum Presence: String, Codable, Sendable {
