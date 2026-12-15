@@ -1718,9 +1718,18 @@ pub struct Hunt {
     pub message: Option<String>,
     /// Unix seconds.
     pub last_searched: Option<u64>,
-    /// Copies turned up, but none lossless.
+    /// Copies turned up, but none lossless. `options` then holds the best lossy
+    /// ones, which are only ever got when someone picks one.
     #[serde(default)]
     pub no_flac: bool,
+    /// The album on Deezer, once found, so its tracklist can be asked for again when
+    /// it couldn't be read.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
+    /// `tracks` is only a guess from the copies on offer; Deezer's tracklist replaces
+    /// it once found.
+    #[serde(default)]
+    pub tracks_guessed: bool,
 }
 
 /// `POST /api/v1/hunts`: get the best complete copy of an album.

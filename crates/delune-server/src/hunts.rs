@@ -164,6 +164,13 @@ fn expected(hunt: &Hunt) -> Vec<ExpectedTrack> {
     hunt.tracks.iter().map(to_expected).collect()
 }
 
+/// The whole release a hunt's download must hold, when `job_id` is a hunt's: its
+/// tracklist, empty when none was found. `None` for other downloads.
+pub(crate) fn release_of_job(app: &AppState, job_id: &str) -> Option<Vec<ExpectedTrack>> {
+    let hunt = app.downloads.get(job_id)?.hunt_id.and_then(|id| app.hunts.get(&id))?;
+    Some(expected(&hunt))
+}
+
 /// What a folder's audio files say about themselves. Files in a disc folder ("CD2")
 /// take their disc from it.
 fn offered(candidate: &Candidate) -> Vec<OfferedTrack> {
@@ -276,6 +283,41 @@ pub fn choose<S: std::hash::BuildHasher>(
     Choice { best: None, options }
 }
 
+/// When there's no FLAC at all: the best lossy copies, for someone to get anyway.
+/// Never started on their own. Most complete first, then the highest bitrate.
+#[must_use]
+pub fn lossy_options<S: std::hash::BuildHasher>(
+    expected: &[ExpectedTrack],
+    candidates: &[Candidate],
+    tried: &HashSet<(String, String), S>,
+) -> Vec<HuntOption> {
+    let mut assessed: Vec<(&Candidate, Assessment)> = candidates
+        .iter()
+        .filter(|c| c.audio_files > 0 && !tried.contains(&(c.username.clone(), c.folder.clone())))
+        .filter(|c| c.quality.is_some_and(|q| !q.codec.is_lossless()))
+        .map(|c| (c, album_check::assess(expected, &offered(c))))
+        .filter(|(_, a)| a.matched > 0)
+        .collect();
+    assessed.sort_by(|(a, x), (b, y)| {
+        y.complete()
+            .cmp(&x.complete())
+            .then(y.closeness().cmp(&x.closeness()))
+            // Bitrate, weighed by codec (Opus 256 sounds better than MP3 320).
+            .then(b.quality_rank.cmp(&a.quality_rank))
+            .then(Candidate::compare_in(a, b, 1))
+    });
+    assessed
+        .into_iter()
+        .take(OPTIONS)
+        .map(|(c, a)| HuntOption {
+            candidate: c.clone(),
+            matched: u32::try_from(a.matched).unwrap_or(u32::MAX),
+            expected: u32::try_from(a.expected).unwrap_or(u32::MAX),
+            problems: a.describe(),
+        })
+        .collect()
+}
+
 /// Whether copies turned up but every one was lossy (Opus, MP3, AAC...).
 #[must_use]
 pub fn lossy_only(hunt: &Hunt, candidates: &[Candidate]) -> bool {
@@ -381,18 +423,29 @@ pub fn start(app: &AppState) {
     }
 }
 
-/// Look up the tracklist when the hunt has none yet.
+/// Look up the tracklist on Deezer when the hunt has none yet, or only a guess. A
+/// lookup that fails is tried again on the next search.
 async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
-    if !hunt.tracks.is_empty() {
+    if !hunt.tracks.is_empty() && !hunt.tracks_guessed {
         return hunt.clone();
     }
-    let Some((id, year, cover)) = deezer_album(app, &hunt.artist, &hunt.album).await else { return hunt.clone() };
-    let tracks = deezer_tracks(app, id).await.unwrap_or_default();
+    let (id, year, cover) = match hunt.deezer_id {
+        Some(id) => (id, None, None),
+        None => match deezer_album(app, &hunt.artist, &hunt.album).await {
+            Some(found) => found,
+            None => return hunt.clone(),
+        },
+    };
+    let tracks = deezer_tracks(app, id).await;
     app.hunts
         .update(&hunt.id, |h| {
-            h.tracks = tracks;
+            h.deezer_id = Some(id);
             h.year = h.year.or(year);
             h.cover = h.cover.clone().or(cover);
+            if let Some(tracks) = tracks {
+                h.tracks = tracks;
+                h.tracks_guessed = false;
+            }
         })
         .unwrap_or_else(|| hunt.clone())
 }
@@ -459,9 +512,10 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     if !active(hunt.status) {
         return;
     }
-    if hunt.tracks.is_empty() {
+    if hunt.tracks.is_empty() || hunt.tracks_guessed {
+        // A guess only ever grows: fewer tracks would let a partial copy pass as whole.
         let agreed = album_check::consensus(&candidates.iter().map(offered).collect::<Vec<_>>());
-        if !agreed.is_empty() {
+        if agreed.len() > hunt.tracks.len() {
             let tracks: Vec<HuntTrack> = agreed
                 .iter()
                 .map(|t| HuntTrack {
@@ -475,7 +529,8 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
                 .hunts
                 .update(id, |h| {
                     h.tracks = tracks;
-                    h.message = Some("Deezer doesn't know this album, so copies are checked against the tracklist most of them share.".into());
+                    h.tracks_guessed = true;
+                    h.message = Some("Not on Deezer, so the tracklist is a guess.".into());
                 })
                 .unwrap_or(hunt);
         }
@@ -490,9 +545,10 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     let nobody = candidates.is_empty();
     let has_options = !choice.options.is_empty();
     let no_flac = lossy_only(&hunt, &candidates);
+    let options = if no_flac { lossy_options(&expected(&hunt), &candidates, &tried(&hunt)) } else { choice.options };
     let hunt = app.hunts.update(id, |h| {
         h.last_searched = Some(now());
-        h.options = choice.options;
+        h.options = options;
         h.status = if has_options { HuntStatus::NeedsPick } else { HuntStatus::Watching };
         h.no_flac = no_flac;
         h.message = (!no_flac).then(|| {
@@ -915,6 +971,8 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
         message: None,
         last_searched: None,
         no_flac: false,
+        deezer_id: request.deezer_id,
+        tracks_guessed: false,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1219,6 +1277,8 @@ mod tests {
             message: None,
             last_searched: None,
             no_flac: false,
+            deezer_id: None,
+            tracks_guessed: false,
         }
     }
 
@@ -1381,7 +1441,8 @@ mod tests {
     fn without_a_complete_copy_the_closest_are_offered() {
         let h = hunt(ANIMALS);
         let three = folder("three", "@@a\\Animals", &WHOLE[..3], CD);
-        let four = folder("four", "@@b\\Animals", &WHOLE[..4], MP3);
+        // Lossy copies aren't options; that's "Get anyway" for hunts with no FLAC.
+        let four = folder("four", "@@b\\Animals", &WHOLE[..4], HIRES);
         let choice = choose(&h, &expected(&h), &[three, four], &HashSet::new(), PreferredQuality::Highest);
         assert!(choice.best.is_none());
         let order: Vec<_> = choice.options.iter().map(|o| o.candidate.username.as_str()).collect();
@@ -1421,6 +1482,99 @@ mod tests {
         assert!(!lossy_only(&h, &mixed) && !lossy_only(&h, &[]), "FLAC there, or nothing at all");
         assert_eq!(MinQuality::Any.at_least_lossless(), MinQuality::Lossless);
         assert_eq!(MinQuality::HiRes.at_least_lossless(), MinQuality::HiRes);
+    }
+
+    const TWELVE: &[(&str, u32)] = &[
+        ("A", 200),
+        ("B", 200),
+        ("C", 200),
+        ("D", 200),
+        ("E", 200),
+        ("F", 200),
+        ("G", 200),
+        ("H", 200),
+        ("I", 200),
+        ("J", 200),
+        ("K", 200),
+        ("L", 200),
+    ];
+
+    fn names(titles: &[&str]) -> Vec<String> {
+        titles.iter().zip(1..).map(|(t, n)| format!("{n:02} - {t}.flac")).collect()
+    }
+
+    #[test]
+    fn the_playlist_songs_alone_are_never_the_album() {
+        let h = hunt(TWELVE);
+        let two = names(&["A", "B"]);
+        let mut whole = names(&TWELVE.iter().map(|(t, _)| *t).collect::<Vec<_>>());
+        whole.push("13 - M (Demo).flac".into());
+        let (two, whole): (Vec<&str>, Vec<&str>) =
+            (two.iter().map(String::as_str).collect(), whole.iter().map(String::as_str).collect());
+        let pair = folder("pair", "@@a\\Y", &two, HIRES);
+        let mut extras = folder("whole", "@@b\\Y", &whole, CD);
+        // Lengths unknown, as many peers report them.
+        extras.files.iter_mut().for_each(|f| f.duration_secs = None);
+        let choice = choose(&h, &expected(&h), std::slice::from_ref(&pair), &HashSet::new(), PreferredQuality::Highest);
+        assert!(choice.best.is_none(), "two songs of twelve");
+        assert_eq!(choice.options[0].matched, 2);
+        let choice = choose(&h, &expected(&h), &[pair, extras], &HashSet::new(), PreferredQuality::Highest);
+        assert_eq!(choice.best.map(|c| c.username).as_deref(), Some("whole"), "12 of 12 with an extra wins");
+    }
+
+    #[tokio::test]
+    async fn a_copy_missing_tracks_never_finishes_the_hunt() {
+        let app = AppState::default();
+        let mut h = hunt(TWELVE);
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        h.attempts.push(HuntAttempt {
+            username: "u".into(),
+            folder: "f".into(),
+            quality_label: None,
+            job_id: "j".into(),
+            outcome: AttemptOutcome::Running,
+            reason: None,
+            picked: false,
+            started_at: now(),
+        });
+        app.hunts.lock().push(h);
+        let mut three = crate::review::tests::checked_with(&["A", "B", "C"]);
+        let release = expected(&app.hunts.get("h1").unwrap());
+        crate::review::apply_faults(
+            &mut three,
+            &crate::review::Album { expected: &release, had: &[], whole: true },
+            false,
+        );
+        app.downloads.insert_checked(job(JobStatus::Ready, &[FileStatus::Done], 10), Some(three));
+        assert_eq!(release_of_job(&app, "j").map(|r| r.len()), Some(12));
+
+        assert!(!checked(&app, "j").await, "not imported");
+        let after = app.hunts.get("h1").unwrap();
+        assert!(!matches!(after.status, HuntStatus::Review | HuntStatus::Done), "{:?}", after.status);
+        assert_eq!(after.attempts[0].outcome, AttemptOutcome::Faulty);
+        assert!(after.attempts[0].reason.as_deref().is_some_and(|r| r.starts_with("Missing 9 tracks")));
+        assert!(app.downloads.get("j").is_none(), "the partial copy is thrown away");
+    }
+
+    #[test]
+    fn without_flac_the_best_lossy_copies_wait_to_be_picked() {
+        let h = hunt(ANIMALS);
+        let opus = Quality::lossy(Codec::Opus, 256);
+        let found = [
+            folder("mp3-part", "@@a\\Animals", &WHOLE[..4], MP3),
+            folder("opus", "@@b\\Animals", WHOLE, opus),
+            folder("mp3", "@@c\\Animals", WHOLE, MP3),
+        ];
+        assert!(lossy_only(&h, &found));
+        let choice = choose(&h, &expected(&h), &found, &HashSet::new(), PreferredQuality::Highest);
+        assert!(choice.best.is_none(), "never started on its own");
+        let options = lossy_options(&expected(&h), &found, &HashSet::new());
+        let order: Vec<_> = options.iter().map(|o| o.candidate.username.as_str()).collect();
+        // Whole first, then how good the bitrate is for the codec: Opus 256 beats MP3 320.
+        assert_eq!(order, ["opus", "mp3", "mp3-part"]);
+        assert_eq!(options[0].candidate.quality_label.as_deref(), Some("Opus 256"));
+        assert_eq!(options[1].candidate.quality_label.as_deref(), Some("MP3 320"));
     }
 
     #[test]

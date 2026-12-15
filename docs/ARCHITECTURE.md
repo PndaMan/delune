@@ -126,8 +126,15 @@ got whole, and review skips or upgrades the tracks already there. If Navidrome
 can't be reached, the hunt goes ahead.
 
 1. **Tracklist**: the client's (a pasted album link's), Deezer's when the album is
-   found there, or failing both the tracklist most copies on Soulseek share
-   (`delune_library::album_check::consensus`).
+   found there, or failing both a guess from the copies on Soulseek
+   (`delune_library::album_check::consensus`): the biggest folder holding the most
+   songs any two folders share, never just the popular songs everyone has. A guess
+   is marked (`tracks_guessed`), only ever grows, and gives way to Deezer's
+   tracklist on a later search. Every request to Deezer is paced (~110 ms apart,
+   `music::deezer_turn`) and retried with backoff on its quota error or a network
+   failure; the hunt keeps the album's Deezer id so a failed tracklist read is
+   retried. A playlist song's single is kept only when Deezer answered that no
+   album has the song; when Deezer couldn't be asked, the song is left unmatched.
 2. **Search and choose**: Soulseek is searched (two hunts at a time); disc folders
    are joined into one candidate, each candidate is assessed against the tracklist
    (`album_check::assess`: missing, extra and wrong-length tracks, and whether every
@@ -136,10 +143,16 @@ can't be reached, the hunt goes ahead.
    ranking. Copies tried in the last day aren't tried again.
 3. **Download and watch**: a normal download job, tagged with the hunt's id. A
    failed file, 30 minutes without progress, or a stopped job ends the attempt and
-   the next copy is tried, up to five.
+   the next copy is tried, up to five. Lossy copies are never started on their
+   own: when there's no FLAC at all, the hunt says "No FLAC" and keeps the best
+   lossy copies as options (most complete, then bitrate) for "Get anyway".
 4. **Check**: once the job is checked for review, `hunts::checked` runs the same
-   album check on the files that arrived. A faulty copy is discarded and the hunt
-   moves on; a clean one waits in Review like any download (ADR 0005 still holds).
+   album check on the files that arrived, always against the whole release
+   (counting tracks the library already has when it joins the library's copy); a
+   hunt's download never gets the "a few chosen songs" exemption, and one without a
+   tracklist can't pass. A faulty copy is blocked from import, discarded, and the
+   hunt moves on; a clean one waits in Review like any download (ADR 0005 still
+   holds). Only a copy someone picked goes to Review with its faults listed.
 5. **No perfect copy**: after five sources, or when nothing complete exists, the
    hunt keeps its closest copies as options to pick from (one `pick-a-copy`
    notification per batch) and goes back to **watching**, sharing the wishlist's

@@ -242,6 +242,7 @@ fn hunt_keys(hunt: &Hunt, show_imported: bool) -> Keys {
     let mut keys: Keys = Vec::new();
     match hunt.status {
         HuntStatus::NeedsPick => keys.extend([("enter", "pick a copy"), ("r", "search again")]),
+        HuntStatus::Watching if App::pickable(hunt) => keys.extend([("enter", "get anyway"), ("r", "search again")]),
         HuntStatus::Watching => keys.push(("r", "search again")),
         HuntStatus::Review => keys.push(("enter", "review")),
         _ => {}

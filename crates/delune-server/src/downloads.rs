@@ -26,6 +26,7 @@ use axum::{
 use delune_core::api::{
     ApiError, Candidate, DownloadJob, DownloadJobRequest, FileStatus, JobFile, JobStatus, RequestedFile, ReviewState,
 };
+use delune_library::album_check;
 use delune_library::import::ReleaseContext;
 use delune_resolve::query::search_query;
 use delune_soulseek::{DownloadRequest, DownloadState};
@@ -328,6 +329,18 @@ impl Downloads {
         if let Some(change) = changed {
             let _ = self.status_changes.send(change);
         }
+    }
+
+    /// Add a job as it would be after its checks, for tests elsewhere.
+    #[cfg(test)]
+    pub(crate) fn insert_checked(&self, job: DownloadJob, checked: Option<Checked>) {
+        let review = if checked.is_some() { ReviewState::Ready } else { ReviewState::Failed };
+        self.lock().push(Entry {
+            job: DownloadJob { review, ..job },
+            cancel: watch::channel(false).0,
+            checked,
+            slot: Slot::None,
+        });
     }
 
     fn set_review(&self, id: &str, state: ReviewState, checked: Option<Checked>) {
@@ -1038,14 +1051,35 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     downloads.set_review(id, ReviewState::Checking, None);
     joining_existing(app, &mut context, &library).await;
     let joining = context.existing.is_some();
+    // What the library already has of the album counts towards it being whole.
+    let had: Vec<album_check::OfferedTrack> = context
+        .existing
+        .iter()
+        .flat_map(|e| &e.tracks)
+        .map(|t| album_check::OfferedTrack {
+            title: t.title.clone(),
+            number: t.track,
+            disc: t.disc,
+            duration_secs: None,
+            quality: None,
+        })
+        .collect();
     let result = tokio::task::spawn_blocking(move || review::check(&staging, &context, &library)).await;
     match result {
         Ok(Ok(mut checked)) => {
-            // Adding tracks to an album the library has: the rest are already there.
-            let expected =
-                if joining { Vec::new() } else { crate::hunts::expected_tracks(app, id, &checked.report).await };
+            // An album hunt promises the whole release, joining the library's copy or
+            // not. Other downloads adding tracks to an album the library has aren't
+            // checked against its tracklist: the rest are already there.
+            let release = crate::hunts::release_of_job(app, id);
+            let whole = release.is_some();
+            let expected = match release {
+                Some(release) => release,
+                None if joining => Vec::new(),
+                None => crate::hunts::expected_tracks(app, id, &checked.report).await,
+            };
             let accepted = downloads.get(id).is_some_and(|job| job.faults_accepted);
-            review::apply_faults(&mut checked, &expected, accepted);
+            let album = review::Album { expected: &expected, had: if whole { &had } else { &[] }, whole };
+            review::apply_faults(&mut checked, &album, accepted);
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));
         }

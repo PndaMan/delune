@@ -273,16 +273,20 @@ pub fn quality_mix(qualities: impl IntoIterator<Item = Quality>) -> String {
 /// that won't play or skip.
 ///
 /// A download of a few chosen songs isn't an album: when fewer than half the
-/// release's tracks are there, missing tracks aren't a fault.
+/// release's tracks are there, missing tracks aren't a fault. Unless it's `whole`:
+/// an album hunt promises every track, so there any missing track is a fault, and
+/// so is not knowing the tracklist at all.
 #[must_use]
-pub fn album_faults(expected: &[ExpectedTrack], tracks: &[OfferedTrack], damaged: usize) -> Vec<String> {
+pub fn album_faults(expected: &[ExpectedTrack], tracks: &[OfferedTrack], damaged: usize, whole: bool) -> Vec<String> {
     let mut faults = Vec::new();
     if !expected.is_empty() {
         let mut found = assess(expected, tracks);
-        if found.matched * 2 < found.expected {
+        if !whole && found.matched * 2 < found.expected {
             found.missing.clear();
         }
         faults.extend(found.describe().into_iter().filter(|f| !f.starts_with("The tracks aren't")));
+    } else if whole {
+        faults.push("The album's tracklist wasn't found, so it can't be checked whole".to_owned());
     }
     if !same_quality(tracks.iter().filter_map(|t| t.quality)) {
         faults.push(format!(
@@ -296,9 +300,16 @@ pub fn album_faults(expected: &[ExpectedTrack], tracks: &[OfferedTrack], damaged
     faults
 }
 
-/// The tracklist most copies agree on, for albums no catalogue knows: the set of
-/// song titles shared by the most folders (at least two), numbered as the first of
-/// them numbers it. Empty when no two folders agree.
+/// Copies with more tracks than this aren't taken for the album by [`consensus`]:
+/// they're a discography or a playlist folder, not a release.
+const MOST_TRACKS: usize = 60;
+
+/// A tracklist for albums no catalogue knows, from the copies on offer. It's never
+/// just the songs most folders share: those are often the album's popular songs,
+/// which everyone has, while only a few people have the whole album. So: find the
+/// most songs any two folders share, then take the biggest folder holding all of
+/// them (at most 60), numbered as it numbers them. Empty when no two
+/// folders share a song. It's a guess; callers should say so.
 #[must_use]
 pub fn consensus(folders: &[Vec<OfferedTrack>]) -> Vec<ExpectedTrack> {
     let sets: Vec<Vec<String>> = folders
@@ -310,14 +321,28 @@ pub fn consensus(folders: &[Vec<OfferedTrack>]) -> Vec<ExpectedTrack> {
             keys
         })
         .collect();
-    let best = (0..folders.len())
-        .filter(|&i| !sets[i].is_empty() && sets[i].len() == folders[i].len())
-        .map(|i| (sets.iter().filter(|s| **s == sets[i]).count(), sets[i].len(), std::cmp::Reverse(i)))
-        .max();
-    let Some((agree, _, std::cmp::Reverse(i))) = best else { return Vec::new() };
-    if agree < 2 {
+    // Folders whose every file is a different song.
+    let usable: Vec<usize> =
+        (0..folders.len()).filter(|&i| !sets[i].is_empty() && sets[i].len() == folders[i].len()).collect();
+    let mut shared: Vec<&String> = Vec::new();
+    for (n, &i) in usable.iter().enumerate() {
+        for &j in &usable[n + 1..] {
+            let common: Vec<&String> = sets[i].iter().filter(|k| sets[j].binary_search(k).is_ok()).collect();
+            if common.len() > shared.len() {
+                shared = common;
+            }
+        }
+    }
+    if shared.is_empty() {
         return Vec::new();
     }
+    let holds = |i: usize| shared.iter().all(|k| sets[i].binary_search(k).is_ok());
+    let fits = |i: usize| sets[i].len() <= MOST_TRACKS.max(shared.len());
+    let Some(i) =
+        usable.iter().copied().filter(|&i| holds(i) && fits(i)).max_by_key(|&i| (sets[i].len(), std::cmp::Reverse(i)))
+    else {
+        return Vec::new();
+    };
     let mut tracks: Vec<ExpectedTrack> = folders[i]
         .iter()
         .enumerate()
@@ -502,7 +527,7 @@ mod tests {
             tagged("Breathe (In the Air)", 2, 169, HIRES),
             tagged("Time", 4, 413, CD),
         ];
-        let faults = album_faults(&dark_side(), &tracks, 1);
+        let faults = album_faults(&dark_side(), &tracks, 1, false);
         assert_eq!(
             faults,
             vec![
@@ -522,11 +547,39 @@ mod tests {
             duration_secs: Some(413),
             quality: Some(CD),
         }];
-        assert!(album_faults(&dark_side(), &tracks, 0).is_empty());
+        assert!(album_faults(&dark_side(), &tracks, 0, false).is_empty());
+    }
+
+    fn twelve() -> Vec<ExpectedTrack> {
+        let names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+        release(&names.iter().map(|n| (*n, 200)).collect::<Vec<_>>())
+    }
+
+    fn tagged(title: &str, n: u32) -> OfferedTrack {
+        OfferedTrack {
+            title: title.into(),
+            number: Some(n),
+            disc: Some(1),
+            duration_secs: Some(200),
+            quality: Some(CD),
+        }
     }
 
     #[test]
-    fn the_tracklist_most_folders_share_wins() {
+    fn a_whole_album_is_missing_whatever_did_not_come() {
+        let three = [tagged("A", 1), tagged("B", 2), tagged("C", 3)];
+        assert!(album_faults(&twelve(), &three, 0, false).is_empty(), "a few songs, for a manual download");
+        let faults = album_faults(&twelve(), &three, 0, true);
+        assert_eq!(faults, vec!["Missing 9 tracks: D, E, F, G and 5 more".to_owned()]);
+        assert_eq!(album_faults(&[], &three, 0, true).len(), 1, "an unknown tracklist can't pass as whole");
+        assert!(album_faults(&[], &three, 0, false).is_empty());
+    }
+
+    #[test]
+    fn the_biggest_copy_holding_what_others_share_wins() {
+        // Before, the set most folders agreed on won: [A, B]. But the bonus track
+        // may be a real track only one person has, and preferring the shorter set is
+        // how a hunt ended up with a playlist's two songs instead of the album.
         let folder = |names: &[&str]| names.iter().map(|n| file(n, Some(100), CD)).collect::<Vec<_>>();
         let agreed = consensus(&[
             folder(&["01 - A.flac", "02 - B.flac"]),
@@ -534,7 +587,23 @@ mod tests {
             folder(&["1. A.flac", "2. B.flac"]),
         ]);
         let titles: Vec<_> = agreed.iter().map(|t| t.title.as_str()).collect();
-        assert_eq!(titles, ["A", "B"]);
+        assert_eq!(titles, ["A", "B", "Bonus"]);
         assert!(consensus(&[folder(&["01 - A.flac"]), folder(&["01 - C.flac"])]).is_empty());
+    }
+
+    #[test]
+    fn the_popular_songs_everyone_has_are_not_the_album() {
+        let folder = |names: &[&str]| names.iter().map(|n| file(n, Some(100), CD)).collect::<Vec<_>>();
+        let names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+        let whole: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{:02} - {n}.flac", i + 1)).collect();
+        let whole: Vec<&str> = whole.iter().map(String::as_str).collect();
+        let pair = ["01 - A.flac", "02 - B.flac"];
+        let agreed = consensus(&[folder(&pair), folder(&pair), folder(&whole)]);
+        assert_eq!(agreed.len(), 12, "{agreed:?}");
+        // A folder of everything the artist ever made isn't the album either.
+        let more: Vec<String> = (13..=92).map(|n| format!("{n:02} - Song {n}.flac")).collect();
+        let everything: Vec<&str> = whole.iter().copied().chain(more.iter().map(String::as_str)).collect();
+        let agreed = consensus(&[folder(&pair), folder(&whole), folder(&everything)]);
+        assert_eq!(agreed.len(), 12);
     }
 }

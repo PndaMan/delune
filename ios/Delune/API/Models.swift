@@ -516,6 +516,8 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var isActive: Bool { status != .done && status != .cancelled }
     /// Searching, downloading or checking: something is happening right now.
     var isBusy: Bool { [.searching, .downloading, .checking].contains(status) }
+    /// No FLAC anywhere, but lossy copies to get anyway (web: hunts-section.tsx).
+    var offersLossy: Bool { noFlac == true && status == .watching && !options.isEmpty }
     /// The server takes a retry only when nothing is under way.
     var canRetry: Bool { [.needsPick, .watching, .cancelled].contains(status) }
 
