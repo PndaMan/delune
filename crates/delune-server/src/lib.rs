@@ -308,6 +308,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/users/{username}/permissions", put(accounts::set_permissions))
         .route("/api/v1/users/{username}/sessions", delete(accounts::revoke_person))
         .route("/api/v1/session/devices", get(accounts::devices))
+        .route("/api/v1/session/pair-codes", post(accounts::create_pair_code))
         .route("/api/v1/session/devices/sign-out-others", post(accounts::revoke_other_devices))
         .route("/api/v1/session/devices/{id}", delete(accounts::revoke_device))
         .route("/api/v1/classify", get(classify_input))
@@ -422,6 +423,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/health", get(health))
         .route("/api/v1/openapi.json", get(openapi::document))
         .route("/api/v1/session", get(accounts::session).post(accounts::sign_in).delete(accounts::sign_out))
+        .route("/api/v1/session/pair", post(accounts::pair))
         .merge(signed_in)
         .fallback(web::serve_asset)
         .with_state(state)
@@ -714,6 +716,50 @@ mod tests {
         assert_eq!(status("/api/v1/session", Some(&token)).await, StatusCode::OK);
         assert_eq!(status("/api/v1/downloads", Some(&token)).await, StatusCode::OK);
         assert_eq!(status("/api/v1/users", Some(&token)).await, StatusCode::FORBIDDEN, "members can't manage people");
+    }
+
+    #[tokio::test]
+    async fn a_phone_pairs_once_with_a_code_made_while_signed_in() {
+        let accounts = Arc::new(accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("sam", false);
+        let app = router(AppState { accounts, ..AppState::default() });
+        let post = |uri: &'static str, token: Option<String>, body: String| {
+            let app = app.clone();
+            async move {
+                let mut request = Request::post(uri).header("content-type", "application/json");
+                if let Some(token) = token {
+                    request = request.header("authorization", format!("Bearer {token}"));
+                }
+                let response = app.oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
+                let status = response.status();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+            }
+        };
+        let server = r#"{"server":"https://music.example.com"}"#.to_owned();
+
+        let (status, _) = post("/api/v1/session/pair-codes", None, server.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "only someone signed in can make a code");
+        let (status, _) =
+            post("/api/v1/session/pair-codes", Some(token.clone()), r#"{"server":"ftp://x"}"#.into()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, made) = post("/api/v1/session/pair-codes", Some(token), server).await;
+        assert_eq!(status, StatusCode::OK);
+        let code = made["code"].as_str().unwrap().to_owned();
+        assert!(made["link"].as_str().unwrap().ends_with(&format!("&code={code}")));
+
+        let pair = format!(r#"{{"code":"{code}","device":"Sam's iPhone"}}"#);
+        let (status, me) = post("/api/v1/session/pair", None, pair.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(me["username"], "sam");
+        let phone = me["token"].as_str().unwrap().to_owned();
+        let (status, _) = post("/api/v1/session/pair-codes", Some(phone), r#"{"server":"http://a.b"}"#.into()).await;
+        assert_eq!(status, StatusCode::OK, "the phone's token is a real session");
+
+        let (status, again) = post("/api/v1/session/pair", None, pair).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "a code works once");
+        assert_eq!(again["code"], "pair-code-invalid");
     }
 
     #[tokio::test]

@@ -44,6 +44,7 @@ utoipa = "5"
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 delune-bandcamp = { version = "0.1.0-dev", path = "../delune-bandcamp" }
 delune-soundcloud = { version = "0.1.0-dev", path = "../delune-soundcloud" }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }

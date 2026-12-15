@@ -44,6 +44,9 @@ struct Channels {
     /// Where delune was opened from when these were saved, for links in messages.
     #[serde(default)]
     origin: Option<String>,
+    /// Links in ntfy messages open the delune app rather than the web UI.
+    #[serde(default)]
+    app_links: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +143,7 @@ impl Alerts {
                 .map(|d| AlertDevice { id: d.id.clone(), label: d.label.clone(), added_at: d.added_at })
                 .collect(),
             push_key: self.vapid().map(Vapid::public_key),
+            app_links: channels.app_links,
         }
     }
 }
@@ -161,6 +165,12 @@ pub fn start(app: &AppState) {
             deliver(&app, &http, &alert).await;
         }
     });
+}
+
+/// The app's deep link for a web UI path: `/review` opens `delune://open/review`.
+fn app_link(link: Option<&str>) -> String {
+    let link = link.filter(|l| l.starts_with('/')).unwrap_or("/");
+    format!("delune://open{link}")
 }
 
 fn absolute(origin: Option<&str>, link: Option<&str>) -> Option<String> {
@@ -219,7 +229,9 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
             .header("Title", alert.title.clone())
             .header("Tags", "notes")
             .body(alert.detail.clone().unwrap_or_else(|| alert.title.clone()));
-        if let Some(url) = &url {
+        if channels.app_links {
+            request = request.header("Click", app_link(alert.link.as_deref()));
+        } else if let Some(url) = &url {
             request = request.header("Click", url.clone());
         }
         results.push(outcome("ntfy", request.send().await));
@@ -327,6 +339,9 @@ pub async fn update(
         mine.ntfy = ntfy;
         mine.discord = discord;
         mine.muted = update.muted;
+        if let Some(app_links) = update.app_links {
+            mine.app_links = app_links;
+        }
         mine.origin = origin_of(&headers).or_else(|| mine.origin.clone());
         app.alerts.save(&all);
     }
@@ -429,6 +444,14 @@ pub async fn test(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Al
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_links_open_the_same_place_in_the_app() {
+        assert_eq!(app_link(Some("/review")), "delune://open/review");
+        assert_eq!(app_link(Some("/downloads/j12")), "delune://open/downloads/j12");
+        assert_eq!(app_link(None), "delune://open/");
+        assert_eq!(app_link(Some("https://elsewhere.example")), "delune://open/");
+    }
 
     #[test]
     fn only_real_webhooks_and_topics_are_accepted() {
