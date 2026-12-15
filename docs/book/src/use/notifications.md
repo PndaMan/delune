@@ -23,6 +23,10 @@ and subscribe to the same topic in the ntfy app. Anyone who knows a topic on ntf
 read it, so pick a name nobody would guess, or run your own ntfy server. People who
 manage delune may also use a plain `http://` address, for an ntfy on the local network.
 
+With the iPhone app installed, ntfy messages can open the app instead of the web UI:
+the app turns this on for you (the `app_links` setting), and a tap on a "ready for
+review" message opens Review in the app (`delune://open/review`).
+
 ## Discord
 
 In a Discord channel's settings, **Integrations → Webhooks → New Webhook → Copy Webhook

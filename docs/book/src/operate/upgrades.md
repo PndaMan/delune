@@ -6,7 +6,7 @@
 |---|---|
 | Install script | Run it again. It skips a version that's already installed and restarts your user service. |
 | NixOS | `nix flake lock --update-input delune`, then `nixos-rebuild switch` |
-| Docker Compose | `git pull && docker compose up -d --build` |
+| Docker Compose | `./deploy/update.sh` (backs up, updates, rolls back if unhealthy; [details](../install/docker.md#updates)) |
 | Arch / Homebrew | your package manager |
 | Source | `git pull`, rebuild the web app and the binaries, restart |
 

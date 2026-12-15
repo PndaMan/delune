@@ -22,6 +22,27 @@ The web app uses the `delune_session` cookie instead. `GET /api/v1/session` answ
 `null` when nobody is signed in. Sessions end after 30 days without use, or with
 `DELETE /api/v1/session`.
 
+### Pairing a device
+
+Apps can sign in without a password. Someone signed in asks for a one-time code,
+then the device trades it for its own session:
+
+```sh
+# signed in (web UI: profile picture → Pair a phone)
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"server": "https://delune.example.com"}' https://delune.example.com/api/v1/session/pair-codes
+# → { "code": "K7QF-2MXP", "expires_at": …, "link": "delune://pair?server=…&code=K7QF-2MXP", "qr_svg": "<svg…" }
+
+# on the device, no sign-in
+curl -s -X POST -H 'content-type: application/json' \
+  -d '{"code": "K7QF-2MXP", "device": "iPhone"}' https://delune.example.com/api/v1/session/pair
+# → the same answer as signing in with "token": true
+```
+
+A code lasts ten minutes and works once. A wrong or used code answers 401
+`pair-code-invalid`; after ten wrong codes in a minute, pairing pauses for a minute
+(429).
+
 ## Live updates
 
 `GET /api/v1/events` is a Server-Sent Events stream. Each event's data is the name of

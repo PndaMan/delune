@@ -209,7 +209,30 @@ it is an admin. Keep an open-mode server off the internet.
 
 ## Install
 
-The quickest way, on Linux or macOS:
+### Docker, in one command
+
+On any Linux machine with Docker:
+
+```sh
+git clone https://github.com/PndaMan/delune && cd delune && ./deploy/setup.sh
+```
+
+It asks for your music folder, whether you already run Navidrome (if not, it runs
+one alongside delune and creates its admin account), and a Soulseek account. It
+checks each answer, starts everything, and waits until delune is healthy. Then it
+offers to keep delune up to date by itself: once a week it backs up delune's data,
+updates, and puts the old version back if the new one doesn't come up healthy.
+
+After that there's nothing to look after: both containers restart with the machine,
+logs rotate, Soulseek reconnects by itself after drops (and takes the account back
+if another client signs in with it), and delune's settings, database and sessions
+live in `./data` next to the checkout. `./deploy/setup.sh` again changes answers;
+`./deploy/update.sh` updates now. To pair the iPhone app, open your profile picture
+in the web UI, choose **Pair a phone**, and scan the code.
+
+### Install script
+
+On Linux or macOS, once there's a tagged release:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/PndaMan/delune/main/install.sh | sh
@@ -287,15 +310,17 @@ services.delune.vpn.namespace = "wg";       # /run/netns/wg
 Settings → Connections shows the address Soulseek sees, so you can check it's the VPN's.
 With Docker, `compose.yaml` has the same setup with gluetun, commented out.
 
-### Docker
+### Docker by hand
 
 ```sh
-cp .env.example .env   # optional: or set everything up in the browser
+cp .env.example .env   # set MUSIC_DIR (and PUID/PGID to its owner); the rest is optional
 docker compose up -d
 ```
 
-[`compose.yaml`](compose.yaml) mounts your music folder at `/music` and keeps
-delune's own data in a volume.
+[`compose.yaml`](compose.yaml) mounts your music folder at `/music`, keeps delune's
+own data in `./data`, and has a health check, log rotation and an optional bundled
+Navidrome (`COMPOSE_PROFILES=navidrome`). A missing or unwritable folder stops
+delune at startup with a message saying what to fix.
 
 ### Arch Linux
 
