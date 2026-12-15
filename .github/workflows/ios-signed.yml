@@ -1,4 +1,5 @@
-# Signed iOS builds, by hand only: Actions > iOS signed > Run workflow, or on a pull request, add the
+# Signed iOS builds, by hand only. Quickest TestFlight upload: `gh workflow run ios-signed.yml -f method=testflight`.
+# Or Actions > iOS signed > Run workflow, or on a pull request, add the
 # label `testflight` (upload to TestFlight) or `ios-adhoc` (ad hoc IPA artifact). Re-add it to run again.
 # Signed builds keep the push
 # entitlement, so APNs notifications work.
@@ -33,29 +34,31 @@ on:
 permissions:
   contents: read
 
+# A newer run for the same branch and method replaces one still going.
 concurrency:
-  group: ios-signed
-  cancel-in-progress: false
+  group: ios-signed-${{ github.ref }}-${{ inputs.method || github.event.label.name }}
+  cancel-in-progress: true
 
 env:
   XCODEGEN_VERSION: "2.46.0"
   METHOD: ${{ inputs.method || (github.event.label.name == 'testflight' && 'testflight') || 'ad-hoc' }}
 
 jobs:
-  preflight:
+  signed:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.label.name == 'testflight' || github.event.label.name == 'ios-adhoc'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    container: swift:6.0-noble
+    runs-on: macos-26
+    timeout-minutes: 35
     env:
-      ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-      ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      DD: ${{ github.workspace }}/ios/.dd-signed
     steps:
       - name: Check secrets are set
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           missing=""
           for v in ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER_ID APPLE_TEAM_ID; do
@@ -65,19 +68,6 @@ jobs:
             echo "::error::Missing repository secrets:$missing. Add them in Settings > Secrets and variables > Actions."
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Syntax-check every Swift file
-        run: find ios -name '*.swift' -print0 | xargs -0 -n 50 swiftc -parse
-
-  signed:
-    needs: preflight
-    runs-on: macos-26
-    timeout-minutes: 35
-    env:
-      DD: ${{ github.workspace }}/ios/.dd-signed
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -93,7 +83,15 @@ jobs:
         with:
           path: ~/xcodegen
           key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      # The icon only changes with the logo, so a rendered one is reused instead of installing librsvg.
+      - name: Restore app icon
+        id: icon
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/Delune/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          key: app-icon-${{ hashFiles('docs/assets/logo.svg', 'ios/scripts/make-icon.sh') }}
       - name: App icon
+        if: steps.icon.outputs.cache-hit != 'true'
         run: |
           command -v rsvg-convert >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet librsvg || true
           bash ios/scripts/make-icon.sh
@@ -190,6 +188,12 @@ jobs:
           name: Delune-${{ env.METHOD }}
           path: out/
           if-no-files-found: error
+      - name: Save app icon
+        if: always() && steps.icon.outputs.cache-hit != 'true' && hashFiles('ios/Delune/Assets.xcassets/AppIcon.appiconset/AppIcon.png') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/Delune/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          key: app-icon-${{ hashFiles('docs/assets/logo.svg', 'ios/scripts/make-icon.sh') }}
       - name: Save XcodeGen
         if: always() && steps.xg.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
