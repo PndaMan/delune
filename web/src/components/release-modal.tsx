@@ -14,6 +14,7 @@ import {
 } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 
+import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
@@ -535,6 +536,7 @@ function DownloadAction({
           Or the whole folder, {plural(candidate.audio_files, "track")}
         </button>
       )}
+      {!picked && !track && <BestCopyOf candidate={candidate} />}
       {start.isError ? (
         <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
           {start.error.message}
@@ -546,6 +548,15 @@ function DownloadAction({
       )}
     </div>
   )
+}
+
+/** The same album, but whichever complete copy is best, from anyone sharing it. */
+function BestCopyOf({ candidate }: { candidate: Candidate }) {
+  const artwork = useArtwork(candidate.parent, candidate.title)
+  const artist = artwork.data?.artist ?? candidate.parent
+  const album = artwork.data?.album ?? candidate.title
+  if (!artist) return null
+  return <BestCopyButton album={{ artist, album, cover: artwork.data?.cover ?? null }} className="mt-2" />
 }
 
 /** Ask for this copy, for someone who manages delune to approve. */

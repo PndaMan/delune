@@ -1,6 +1,7 @@
 import { memo } from "react"
 
 import { Cover } from "@/components/cover"
+import { SharerAvatar } from "@/components/source-marks"
 import type { Candidate, DownloadJob } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { jobForAlbum, jobForCandidate, useDownloads } from "@/lib/downloads"
@@ -60,7 +61,10 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
 
       {/* Phones: an album card. One quality line for the whole folder. */}
       <span className="flex h-full items-center gap-3.5 pr-3 pl-3.5 md:hidden">
-        <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-[68px] rounded-xl" />
+        <span className="relative shrink-0">
+          <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-[68px] rounded-xl" />
+          <SharerAvatar username={c.username} className="-right-1 -bottom-1" />
+        </span>
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-[15px] leading-snug font-medium">{title}</span>
           <span className="block truncate text-[13px] text-muted-foreground">{artist ?? c.username}</span>
@@ -84,7 +88,10 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
 
       {/* Desktop: a dense row with columns. */}
       <span className="hidden h-full grid-cols-[52px_112px_minmax(0,1fr)_84px_80px_84px_118px] items-center gap-x-4 pr-5 pl-3 md:grid">
-        <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-[52px] rounded-lg shadow-[0_6px_16px_-8px_rgb(0_0_0/0.7)]" />
+        <span className="relative">
+          <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-[52px] rounded-lg shadow-[0_6px_16px_-8px_rgb(0_0_0/0.7)]" />
+          <SharerAvatar username={c.username} className="-right-1.5 -bottom-1.5" />
+        </span>
         <span className="min-w-0">
           <span className={cn("block truncate text-[14.5px] font-semibold", TIER_TEXT[tier])}>{c.quality_label ?? "Unknown"}</span>
           <span className="block truncate text-[12.5px] text-muted-foreground">

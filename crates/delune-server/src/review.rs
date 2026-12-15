@@ -271,14 +271,24 @@ pub async fn report(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     ),
     responses(
         (status = 200, description = "OK", body = delune_core::api::ReviewReport),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
 pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
-    if !app.downloads.owner(&id).is_some_and(|owner| user.can_see(owner.as_deref())) {
+    let Some(owner) = app.downloads.owner(&id).filter(|owner| user.can_see(owner.as_deref())) else {
         return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    };
+    // Accepting what's wrong is half of importing, so it takes the same permission.
+    let own = owner.as_deref() == Some(user.username.as_str());
+    if !(user.permissions.manage || (own && user.can_import)) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "needs-approval",
+            "An admin needs to approve this before it goes into the library.",
+        );
     }
     app.downloads.accept_faults(&id);
     crate::events::changed(&app, crate::events::Topic::Downloads);
@@ -697,6 +707,56 @@ mod tests {
         assert_eq!(strangers.status(), StatusCode::NOT_FOUND, "someone else's download stays private");
         let escape = get(format!("/api/v1/downloads/{id}/files/..%2F..%2Fdelune.db"), &sams, None).await.unwrap();
         assert_eq!(escape.status(), StatusCode::NOT_FOUND, "only files the download lists");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_whoever_could_import_can_accept_faults() {
+        use axum::body::Body;
+        use tower::ServiceExt as _;
+
+        let root = std::env::temp_dir().join(format!("delune-faults-{}", std::process::id()));
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        let (alexs, _) = accounts.signed_in("alex", true);
+        let app = AppState { accounts, data_dir: root.join("data"), ..AppState::default() };
+        let id = fetched_album(&app, "sam", "Member Album").await;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let router = crate::router(app.clone());
+        let accept = |token: Option<&str>| {
+            let mut request = axum::http::Request::post(format!("/api/v1/downloads/{id}/accept-faults"));
+            if let Some(token) = token {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            let router = router.clone();
+            async move { router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap().status() }
+        };
+
+        assert_eq!(accept(None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(accept(Some(&anns)).await, StatusCode::NOT_FOUND, "someone else's download stays private");
+        let approval = |on: bool| {
+            let request = axum::http::Request::put("/api/v1/users/approval")
+                .header("authorization", format!("Bearer {alexs}"))
+                .header("content-type", "application/json")
+                .body(Body::from(format!(r#"{{"require_approval":{on}}}"#)))
+                .unwrap();
+            let router = router.clone();
+            async move { assert_eq!(router.oneshot(request).await.unwrap().status(), StatusCode::OK) }
+        };
+        approval(true).await;
+        assert_eq!(accept(Some(&sams)).await, StatusCode::FORBIDDEN, "needs the right to import");
+        assert!(!app.downloads.get(&id).unwrap().faults_accepted);
+        approval(false).await;
+        assert_eq!(accept(Some(&sams)).await, StatusCode::OK);
+        assert!(app.downloads.get(&id).unwrap().faults_accepted);
 
         std::fs::remove_dir_all(root).unwrap();
     }

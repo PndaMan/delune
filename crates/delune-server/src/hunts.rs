@@ -950,6 +950,7 @@ fn owned(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<Respo
     request_body = delune_core::api::HuntPick,
     responses(
         (status = 200, description = "Downloading it", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
@@ -961,6 +962,9 @@ pub async fn pick(
     UrlPath(id): UrlPath<String>,
     Json(pick): Json<HuntPick>,
 ) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
     let hunt = match owned(&app, &user, &id) {
         Ok(hunt) => hunt,
         Err(response) => return *response,
@@ -987,12 +991,16 @@ pub async fn pick(
     params(("id" = String, Path)),
     responses(
         (status = 200, description = "Searching", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
 pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
+        return denied;
+    }
     let hunt = match owned(&app, &user, &id) {
         Ok(hunt) => hunt,
         Err(response) => return *response,
@@ -1304,5 +1312,49 @@ mod tests {
         ];
         assert_eq!(failures(&h), 2);
         assert_eq!(tried(&h).len(), 1, "the same person and folder count once; running ones don't count");
+    }
+
+    #[tokio::test]
+    async fn hunts_are_private_and_need_the_right_to_download() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        let app = AppState { accounts, ..AppState::default() };
+        let mut seeded = hunt(&[("Dogs", 1023)]);
+        seeded.requested_by = "sam".into();
+        seeded.status = HuntStatus::NeedsPick;
+        app.hunts.lock().push(seeded);
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: &str, token: Option<&str>, body: &str| {
+            let mut request =
+                Request::builder().method(method).uri(uri).header("content-type", "application/json");
+            if let Some(token) = token {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            let request = request.body(Body::from(body.to_owned())).unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap() }
+        };
+
+        assert_eq!(call("GET", "/api/v1/hunts", None, "").await.status(), StatusCode::UNAUTHORIZED);
+        for (token, count) in [(&sams, 1), (&anns, 0)] {
+            let response = call("GET", "/api/v1/hunts", Some(token), "").await;
+            let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+            assert_eq!(serde_json::from_slice::<Vec<Hunt>>(&body).unwrap().len(), count, "only your own");
+        }
+        for (method, uri, body) in [
+            ("POST", "/api/v1/hunts/h1/pick", r#"{"candidate_id":"x"}"#),
+            ("POST", "/api/v1/hunts/h1/retry", ""),
+            ("DELETE", "/api/v1/hunts/h1", ""),
+        ] {
+            assert_eq!(call(method, uri, Some(&anns), body).await.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::NeedsPick, "untouched by a stranger");
+        let empty = call("POST", "/api/v1/hunts", Some(&sams), r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#);
+        assert_eq!(empty.await.status(), StatusCode::BAD_REQUEST);
     }
 }

@@ -1,0 +1,177 @@
+import { ChevronDown, LoaderCircle, RotateCw, X } from "lucide-react"
+import { useState } from "react"
+
+import { Cover } from "@/components/cover"
+import { SharerAvatar } from "@/components/source-marks"
+import { Button } from "@/components/ui/button"
+import { useArtwork } from "@/lib/artwork"
+import { plural } from "@/lib/format"
+import {
+  type Hunt,
+  type HuntAttempt,
+  type HuntOption,
+  huntLabel,
+  isActive,
+  useHunts,
+  usePickCopy,
+  useRetryHunt,
+  useStopHunt,
+} from "@/lib/hunts"
+import { TIER_TEXT, tierOf } from "@/lib/quality"
+import { requesterLabel, useMe } from "@/lib/session"
+import { cn } from "@/lib/utils"
+
+/** Albums delune is getting the best copy of, and where each has got to. */
+export function HuntsSection() {
+  const hunts = useHunts()
+  const going = (hunts.data ?? []).filter(isActive)
+  if (!going.length) return null
+  // Ones waiting on a choice first, then newest.
+  going.sort((a, b) => Number(b.status === "needs-pick") - Number(a.status === "needs-pick") || b.created_at - a.created_at)
+
+  return (
+    <section className="mt-10">
+      <h2 className="type-title text-[24px]">Best copies</h2>
+      <ul className="mt-4 space-y-3">
+        {going.map((hunt) => (
+          <HuntRow key={hunt.id} hunt={hunt} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function HuntRow({ hunt }: { hunt: Hunt }) {
+  const artwork = useArtwork(hunt.artist, hunt.album)
+  const stop = useStopHunt()
+  const retry = useRetryHunt()
+  const me = useMe()
+  const [open, setOpen] = useState(hunt.status === "needs-pick")
+  const requester = requesterLabel(me, hunt.requested_by)
+  const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
+  const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
+  const canRetry = hunt.status === "needs-pick" || hunt.status === "watching"
+  const error = stop.error ?? retry.error
+
+  return (
+    <li className="overflow-hidden rounded-2xl border bg-card/60">
+      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
+        <Cover
+          src={hunt.cover ?? artwork.data?.thumb}
+          pending={!hunt.cover && artwork.isPending}
+          alt=""
+          className="size-14 rounded-xl sm:size-16"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[16px] font-semibold">{hunt.album}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {hunt.artist}
+            {requester && <span className="text-muted-foreground/70">, for {requester}</span>}
+          </p>
+          <p
+            className={cn(
+              "mt-1.5 flex items-center gap-2 text-[13.5px]",
+              hunt.status === "review" ? "text-q-lossless" : hunt.status === "needs-pick" ? "text-q-hires" : "text-muted-foreground",
+            )}
+          >
+            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
+            {huntLabel(hunt)}
+          </p>
+          {hunt.message && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {canRetry && (
+            <Button variant="outline" size="sm" disabled={retry.isPending} onClick={() => retry.mutate(hunt.id)}>
+              <RotateCw /> Search again
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Stop getting ${hunt.album}`}
+            disabled={stop.isPending}
+            onClick={() => stop.mutate(hunt.id)}
+          >
+            <X />
+          </Button>
+        </div>
+      </div>
+      {error && <p className="px-5 pb-3 text-sm text-destructive">{error.message}</p>}
+
+      {hunt.status === "needs-pick" && hunt.options.length > 0 && (
+        <ul className="divide-y divide-border/60 border-t">
+          {hunt.options.map((option) => (
+            <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
+          ))}
+        </ul>
+      )}
+
+      {tried.length > 0 && (
+        <div className="border-t">
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            className="flex w-full items-center gap-2 px-5 py-2.5 text-left text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {plural(tried.length, "copy", "copies")} didn't work out
+            <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />
+          </button>
+          {open && (
+            <ul className="space-y-2 px-5 pb-4">
+              {tried.map((attempt) => (
+                <AttemptRow key={`${attempt.job_id}${attempt.started_at}`} attempt={attempt} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
+  return (
+    <li className="flex items-start gap-3 text-[13.5px]">
+      <span className="relative mt-0.5 size-5 shrink-0">
+        <SharerAvatar username={attempt.username || "?"} className="inset-0 ring-0" />
+      </span>
+      <span className="min-w-0">
+        <span className="font-medium">{attempt.username || "Nobody"}</span>
+        {attempt.quality_label && <span className="text-muted-foreground">, {attempt.quality_label}</span>}
+        {attempt.reason && <span className="block text-muted-foreground">{attempt.reason}</span>}
+      </span>
+    </li>
+  )
+}
+
+function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
+  const pick = usePickCopy()
+  const c = option.candidate
+  return (
+    <li className="flex items-center gap-4 px-5 py-3">
+      <span className="relative size-5 shrink-0">
+        <SharerAvatar username={c.username} className="inset-0 ring-0" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14.5px]">
+          <span className={cn("font-semibold", TIER_TEXT[tierOf(c.quality)])}>{c.quality_label ?? "Unknown"}</span>
+          <span className="text-muted-foreground">
+            , {option.matched} of {option.expected} tracks, from {c.username}
+          </span>
+        </p>
+        {option.problems.length > 0 && (
+          <p className="text-[13px] text-muted-foreground">{option.problems.join(". ")}</p>
+        )}
+        {pick.isError && <p className="text-[13px] text-destructive">{pick.error.message}</p>}
+      </div>
+      <Button
+        size="sm"
+        disabled={pick.isPending}
+        onClick={() => pick.mutate({ id: hunt.id, candidate_id: c.id })}
+      >
+        {pick.isPending && <LoaderCircle className="animate-spin" />} Get this one
+      </Button>
+    </li>
+  )
+}

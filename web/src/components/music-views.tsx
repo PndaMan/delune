@@ -1,17 +1,16 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
-import { CircleCheck, Copy, LoaderCircle, Quote, Search, Sparkles, X } from "lucide-react"
+import { CircleCheck, Copy, Quote, Search, X } from "lucide-react"
 import { createContext, use, useMemo, useState } from "react"
 
 import { BandcampOfferLine } from "@/components/bandcamp"
+import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
-import { useMe } from "@/lib/session"
-import { useAddToWishlist } from "@/lib/wishlist"
 import { cn } from "@/lib/utils"
 
 export type AlbumRef = { artist: string | null; title: string }
@@ -113,10 +112,8 @@ export function AlbumBody({
   onClose?: () => void
   onTrack: (track: TrackRef) => void
 }) {
-  const me = useMe()
   const info = useAlbum(album?.artist, album?.title ?? null)
   const artwork = useArtwork(album?.artist ?? null, album?.title ?? null)
-  const addToWishlist = useAddToWishlist()
   const cover = info.data?.cover ?? artwork.data?.cover ?? artwork.data?.thumb
   const title = info.data?.title ?? album?.title ?? ""
   const artist = info.data?.artist ?? album?.artist ?? null
@@ -147,7 +144,7 @@ export function AlbumBody({
               runtime ? formatRuntime(runtime) : null,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           </p>
           {owned && (
             <p className="mt-2 flex items-center gap-1.5 text-[13.5px] text-q-lossless">
@@ -211,22 +208,11 @@ export function AlbumBody({
         >
           <Search /> Find on Soulseek
         </Button>
-        {me.permissions.download && !owned && (
-          <Button
-            variant="outline"
+        {artist && !owned && (
+          <BestCopyButton
+            album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
             className="flex-1"
-            disabled={addToWishlist.isPending || addToWishlist.isSuccess}
-            onClick={() => addToWishlist.mutate({ query: [artist, title].filter(Boolean).join(" ") })}
-          >
-            {addToWishlist.isPending ? (
-              <LoaderCircle className="animate-spin" />
-            ) : addToWishlist.isSuccess ? (
-              <CircleCheck />
-            ) : (
-              <Sparkles />
-            )}
-            {addToWishlist.isSuccess ? "On your wishlist" : "Keep looking for it"}
-          </Button>
+          />
         )}
       </div>
     </>

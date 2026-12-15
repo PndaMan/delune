@@ -45,6 +45,29 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
   }
 }
 
+/** Where a hunt is, in a few words. */
+export function huntLabel(hunt: Hunt): string {
+  const tries = hunt.attempts.filter((a) => a.outcome !== "running").length
+  switch (hunt.status) {
+    case "searching":
+      return tries ? "Looking for another copy" : "Looking for the best copy"
+    case "downloading":
+      return tries ? `Trying copy ${tries + 1}` : "Downloading the best copy"
+    case "checking":
+      return "Checking every track"
+    case "review":
+      return "Ready to review"
+    case "needs-pick":
+      return "No perfect copy. Pick one"
+    case "watching":
+      return "Waiting for a better copy"
+    case "done":
+      return "In your library"
+    case "cancelled":
+      return "Stopped"
+  }
+}
+
 /** Hunts still going: everything except finished and stopped ones. */
 export const isActive = (hunt: Hunt) => hunt.status !== "done" && hunt.status !== "cancelled"
 

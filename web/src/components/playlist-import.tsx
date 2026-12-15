@@ -1,152 +1,224 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Check, ListPlus, LoaderCircle } from "lucide-react"
+import { Check, ChevronDown, Gem, LoaderCircle, RotateCw } from "lucide-react"
 import { useMemo, useState } from "react"
 
-import { Choice } from "@/components/choice"
+import { Cover } from "@/components/cover"
+import { CatalogueMark } from "@/components/source-marks"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
-import { type ResolvedLink, toApiError } from "@/lib/api"
-import { formatTrackTime, plural } from "@/lib/format"
-import { MIN_QUALITY_LABELS, type MinQuality } from "@/lib/wishlist"
+import type { ResolvedLink } from "@/lib/api"
+import { plural } from "@/lib/format"
+import { type HuntBatch, type PlaylistAlbum, huntRequest, usePlaylistAlbums, useStartHunts } from "@/lib/hunts"
+import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
-type Mode = "albums" | "songs"
+/** The server takes this many albums per request. */
+const BATCH = 200
 
-/** "Hey Jude (Remastered 2015)" → "Hey Jude": folder names rarely carry edition notes. */
-const clean = (title: string) =>
-  title
-    .replace(/\s*[([][^)\]]*[)\]]/g, "")
-    .replace(/\s+-\s+.*(remaster|version|edit|mono|stereo|live).*$/i, "")
-    .trim()
+const keyOf = (album: PlaylistAlbum) => album.deezer_id?.toString() ?? `${album.artist}\n${album.album}`.toLowerCase()
 
 /**
- * A pasted playlist: choose songs and add them to the wishlist, which searches
- * Soulseek for each and downloads good copies for review.
+ * A pasted playlist, as the albums its songs are on. delune gets the best complete
+ * copy of each, the same way as "Get best copy" on one album.
  */
-export function PlaylistImport({ link }: { link: ResolvedLink }) {
-  const client = useQueryClient()
-  const [mode, setMode] = useState<Mode>("songs")
-  const [quality, setQuality] = useState<MinQuality>("lossless")
-  const [auto, setAuto] = useState(true)
-  const [skipped, setSkipped] = useState<Set<number>>(new Set())
+export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string }) {
+  const me = useMe()
+  const albums = usePlaylistAlbums(url)
+  const start = useStartHunts()
+  const [skipped, setSkipped] = useState<Set<string>>(new Set())
+  const [result, setResult] = useState<HuntBatch | null>(null)
 
-  const chosen = link.tracks.filter((_, i) => !skipped.has(i))
-  const requests = useMemo(() => {
-    const seen = new Set<string>()
-    const out: { query: string; track?: string; playlist: string; auto_download: boolean; min_quality: MinQuality }[] = []
-    for (const t of chosen) {
-      const artist = t.artist?.split(",")[0]?.trim() ?? ""
-      // Whole albums where the service says which album; the song alone otherwise.
-      if (mode === "albums" && t.album) {
-        const query = `${artist} ${clean(t.album)}`.trim()
-        if (seen.has(query.toLowerCase())) continue
-        seen.add(query.toLowerCase())
-        out.push({ query, playlist: link.title, auto_download: auto, min_quality: quality })
-      } else {
-        out.push({ query: `${artist} ${clean(t.title)}`.trim(), track: clean(t.title), playlist: link.title, auto_download: auto, min_quality: quality })
-      }
-    }
-    return out
-  }, [chosen, mode, auto, quality, link.title])
-
-  const add = useMutation({ meta: { quiet: true },
+  const wanted = useMemo(
+    () => (albums.data?.albums ?? []).filter((a) => !a.in_library && !skipped.has(keyOf(a))),
+    [albums.data, skipped],
+  )
+  const getAll = useMutation({
+    meta: { quiet: true },
     mutationFn: async () => {
-      const res = await fetch("/api/v1/wishlist/batch", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(requests),
-      })
-      if (!res.ok) throw await toApiError(res)
-      return ((await res.json()) as { added: number }).added
+      const total: HuntBatch = { started: 0, already: 0 }
+      for (let i = 0; i < wanted.length; i += BATCH) {
+        const batch = await start.mutateAsync(
+          wanted.slice(i, i + BATCH).map((a) =>
+            huntRequest({
+              artist: a.artist,
+              album: a.album,
+              year: a.year,
+              cover: a.cover,
+              deezer_id: a.deezer_id,
+              playlist: albums.data?.title ?? link.title,
+            }),
+          ),
+        )
+        total.started += batch.started
+        total.already += batch.already
+      }
+      return total
     },
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
+    onSuccess: setResult,
   })
 
-  if (link.tracks.length === 0) {
-    return <p className="py-10 text-muted-foreground">This playlist is empty, or its service didn't list the songs.</p>
+  if (albums.isPending) {
+    return (
+      <div className="pb-24">
+        <p className="flex items-center gap-2 text-[15px] text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" />
+          Finding the album for each of {plural(link.tracks.length, "song")}
+        </p>
+        <ul className="mt-5 space-y-2">
+          {[0, 1, 2, 3].map((i) => (
+            <li key={i} className="h-20 animate-pulse rounded-2xl bg-muted/40" />
+          ))}
+        </ul>
+      </div>
+    )
   }
-  const hasAlbums = link.tracks.some((t) => t.album)
+  if (albums.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 py-10">
+        <p className="text-muted-foreground">{albums.error.message}</p>
+        <Button variant="outline" onClick={() => void albums.refetch()}>
+          <RotateCw /> Try again
+        </Button>
+      </div>
+    )
+  }
+  const list = albums.data.albums
+  if (!list.length) {
+    return <p className="py-10 text-muted-foreground">None of these songs could be matched to an album.</p>
+  }
+  const owned = list.filter((a) => a.in_library).length
+  const canGet = me.permissions.search && me.permissions.download
 
   return (
-    <div className="pb-24">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border bg-card/50 px-5 py-4">
-        {hasAlbums && (
-          <div role="radiogroup" aria-label="Add as" className="flex gap-0.5 rounded-xl border bg-background/40 p-1">
-            {(["songs", "albums"] as Mode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => setMode(m)}
-                className={cn("h-8 rounded-lg px-3 text-[13.5px]", mode === m ? "bg-accent text-foreground" : "text-muted-foreground")}
-              >
-                {m === "songs" ? "Just the songs" : "Whole albums"}
-              </button>
-            ))}
-          </div>
-        )}
-        <Choice
-          value={quality}
-          onChange={setQuality}
-          options={(Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((q) => ({ value: q, label: MIN_QUALITY_LABELS[q] }))}
-          label="Least quality to accept"
-          className="h-10 rounded-xl px-3 text-[14px]"
-        />
-        <label className="flex cursor-pointer items-center gap-2 text-[14px] text-muted-foreground">
-          <Switch checked={auto} onCheckedChange={setAuto} /> Download for review when found
-        </label>
-        <div className="ml-auto flex items-center gap-3">
-          {add.isSuccess ? (
-            <p className="flex items-center gap-1.5 text-[14px] text-q-lossless">
-              <Check className="size-4" /> Added {plural(add.data, "search")}.{" "}
-              <Link to="/downloads" className="underline underline-offset-4">
-                See the wishlist
-              </Link>
-            </p>
-          ) : (
-            <Button onClick={() => add.mutate()} disabled={!requests.length || add.isPending} className="h-10 rounded-xl">
-              {add.isPending ? <LoaderCircle className="animate-spin" /> : <ListPlus />}
-              Add {plural(requests.length, mode === "albums" ? "search" : "song")} to the wishlist
-            </Button>
-          )}
-        </div>
-      </div>
-      {add.isError && <p className="mt-3 text-sm text-destructive">{add.error.message}</p>}
+    <div className="pb-28">
+      <p className="text-[15px] text-muted-foreground">
+        {plural(list.length, "album")}
+        {owned ? `, ${owned} already in your library` : ""}
+      </p>
 
-      <ol className="mt-5 overflow-hidden rounded-2xl border bg-card/40">
-        {link.tracks.map((t, i) => {
-          const on = !skipped.has(i)
+      <ul className="mt-4 space-y-1">
+        {list.map((album) => {
+          const key = keyOf(album)
+          const on = !album.in_library && !skipped.has(key)
           return (
-            <li key={`${t.title}-${i}`} className="border-b last:border-b-0">
-              <label className={cn("flex cursor-pointer items-center gap-4 px-4 py-2.5", !on && "opacity-50")}>
-                <input
-                  type="checkbox"
-                  checked={on}
-                  onChange={() =>
-                    setSkipped((current) => {
-                      const next = new Set(current)
-                      if (next.has(i)) next.delete(i)
-                      else next.add(i)
-                      return next
-                    })
-                  }
-                  className="size-4 accent-[var(--primary)]"
-                />
-                <span className="w-6 text-right text-[13px] text-muted-foreground/70">{i + 1}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px]">{t.title}</span>
-                  <span className="block truncate text-[13px] text-muted-foreground">
-                    {[t.artist, t.album].filter(Boolean).join(", ")}
-                  </span>
-                </span>
-                <span className="text-[13px] text-muted-foreground">{formatTrackTime(t.duration_secs)}</span>
-              </label>
+            <li key={key}>
+              <AlbumRow
+                album={album}
+                on={on}
+                onToggle={
+                  album.in_library || !canGet
+                    ? undefined
+                    : () =>
+                        setSkipped((current) => {
+                          const next = new Set(current)
+                          if (next.has(key)) next.delete(key)
+                          else next.add(key)
+                          return next
+                        })
+                }
+              />
             </li>
           )
         })}
-      </ol>
+      </ul>
+
+      {albums.data.unmatched.length > 0 && <Unmatched songs={albums.data.unmatched.map((s) => s.title)} />}
+
+      {canGet && (
+        <div className="sticky bottom-[calc(var(--chrome-bottom,0px)+var(--player-height,0px)+1rem)] mt-6 flex flex-wrap items-center gap-3 rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md">
+          {result ? (
+            <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-q-lossless">
+              <Check className="size-4 shrink-0" />
+              {result.started
+                ? `Getting ${plural(result.started, "album")}`
+                : "Already getting all of these"}
+              {result.already > 0 && result.started > 0 ? `, ${result.already} already going` : ""}
+            </p>
+          ) : (
+            <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error?.message}</p>
+          )}
+          {result ? (
+            <Button variant="outline" nativeButton={false} render={<Link to="/downloads" />}>
+              See progress
+            </Button>
+          ) : (
+            <Button
+              size="lg"
+              className="h-11 rounded-xl px-5 font-semibold"
+              disabled={!wanted.length || getAll.isPending}
+              onClick={() => getAll.mutate()}
+            >
+              {getAll.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />}
+              {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Nothing to get"}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; onToggle?: () => void }) {
+  const body = (
+    <>
+      <span className="relative shrink-0">
+        <Cover src={album.cover} alt="" className={cn("size-16 rounded-xl", album.in_library && "grayscale")} />
+        {album.deezer_id !== null && <CatalogueMark className="right-1 bottom-1 scale-90" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15.5px] font-semibold">{album.album}</span>
+        <span className="block truncate text-[13.5px] text-muted-foreground">
+          {album.artist}
+          {album.year ? <span className="text-muted-foreground/60"> {album.year}</span> : null}
+        </span>
+        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground/80">{album.songs.join(", ")}</span>
+      </span>
+      {album.in_library ? (
+        <span className="shrink-0 text-[13px] text-q-lossless">In your library</span>
+      ) : (
+        onToggle && (
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors",
+              on ? "border-primary bg-primary text-primary-foreground" : "border-border",
+            )}
+          >
+            {on && <Check className="size-3.5" />}
+          </span>
+        )
+      )}
+    </>
+  )
+  const row = cn("flex w-full items-center gap-4 rounded-2xl px-2 py-2 text-left", album.in_library && "opacity-55")
+  if (!onToggle) return <div className={row}>{body}</div>
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      onClick={onToggle}
+      className={cn(row, "outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring")}
+    >
+      {body}
+    </button>
+  )
+}
+
+function Unmatched({ songs }: { songs: string[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1.5 px-2 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {plural(songs.length, "song")} without an album
+        <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <p className="mt-2 px-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
     </div>
   )
 }
