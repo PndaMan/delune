@@ -60,6 +60,8 @@ struct SectionHeader: View {
         }
         .padding(.top, Spacing.xl)
         .padding(.bottom, Spacing.xxs)
+        // Line up with the page title and the rows, not the system header inset.
+        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
     }
 }
 

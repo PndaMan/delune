@@ -53,7 +53,6 @@ final class SoulseekModel {
 
     init() {
         recents = RecentPeople.load(for: AppModel.shared.me?.username)
-        if let screen = DemoMode.screen { openDemo(screen) }
     }
 
     // MARK: Derived
@@ -215,7 +214,7 @@ final class SoulseekModel {
     }
 
     /// `-demo-screen soulseek-...`: the part (and pushed screen) CI photographs.
-    private func openDemo(_ screen: DemoScreen) {
+    func openDemo(_ screen: DemoScreen) {
         switch screen {
         case .soulseekMessages: section = .messages
         case .soulseekConversation:

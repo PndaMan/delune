@@ -180,5 +180,6 @@ struct SettingsHeader: View {
             .textCase(nil)
             .padding(.top, Spacing.l)
             .accessibilityAddTraits(.isHeader)
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
     }
 }

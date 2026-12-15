@@ -9,6 +9,7 @@ struct SoulseekScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = SoulseekModel()
     @Namespace private var zoom
+    @State private var appeared = false
 
     var body: some View {
         @Bindable var model = model
@@ -53,14 +54,22 @@ struct SoulseekScreen: View {
                 }
             }
         }
-        // Chats go full screen, like Messages: no tab bar under the compose bar. Set on the stack
-        // itself so it holds however the chat was reached (tap, deep link or launch).
-        .toolbarVisibility(model.path.last?.isChat == true ? .hidden : .visible, for: .tabBar)
-        .animation(.smooth, value: model.path.last?.isChat == true)
-        .onChange(of: router.pendingSoulseek, initial: true) { _, link in
-            guard let link else { return }
+        // A link that arrives while the tab shows opens at once.
+        .onChange(of: router.pendingSoulseek) { _, link in
+            guard appeared, let link else { return }
             model.follow(link)
             router.pendingSoulseek = nil
+        }
+        // Pushes wait until the stack is on screen: a chat pushed before that keeps the tab bar
+        // under its compose bar (its `.toolbar(.hidden, for: .tabBar)` never takes).
+        .task {
+            try? await Task.sleep(for: .milliseconds(300))
+            appeared = true
+            if let screen = DemoMode.screen { model.openDemo(screen) }
+            if let link = router.pendingSoulseek {
+                model.follow(link)
+                router.pendingSoulseek = nil
+            }
         }
         .confirmationDialog(
             "Block \(model.uploads.blocking ?? "")?",
