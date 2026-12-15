@@ -10,7 +10,7 @@ struct PlaylistImportView: View {
     @Environment(AppModel.self) private var app
     @State private var phase: Phase = .loading
     @State private var skipped: Set<String> = []
-    @State private var quality: MinQuality = .any
+    @State private var quality: MinQuality = .lossless
     @State private var working = false
     @State private var started: HuntBatch?
     @State private var problem: String?
@@ -196,7 +196,7 @@ struct PlaylistImportView: View {
 
                     Menu {
                         Picker("Lowest quality", selection: $quality) {
-                            ForEach(MinQuality.allCases) { Text($0.shortLabel).tag($0) }
+                            ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.shortLabel).tag($0) }
                         }
                     } label: {
                         HStack(spacing: 5) {

@@ -80,6 +80,7 @@ fn describe_hunt(hunt: &Hunt) -> (String, Color) {
         HuntStatus::Checking => ("Checking every track".into(), OK),
         HuntStatus::Review => ("Ready for review, enter".into(), WARN),
         HuntStatus::NeedsPick => (format!("No perfect copy. Enter picks from {}", hunt.options.len()), WARN),
+        HuntStatus::Watching if hunt.no_flac => ("No FLAC".into(), WARN),
         HuntStatus::Watching => ("Waiting for a better copy to turn up".into(), MUTED),
         HuntStatus::Done => ("In your library".into(), OK),
         HuntStatus::Cancelled => ("Stopped".into(), MUTED),

@@ -509,6 +509,8 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var playlist: String?
     var message: String?
     var lastSearched: Int64?
+    /// Copies turned up, but none lossless. Older servers leave it out.
+    var noFlac: Bool? = nil
 
     /// Still going: everything except finished and stopped ones (web: hunts.ts isActive).
     var isActive: Bool { status != .done && status != .cancelled }
@@ -526,7 +528,7 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         case .checking: return "Checking every track"
         case .review: return "Ready to review"
         case .needsPick: return "No perfect copy. Pick one"
-        case .watching: return "Waiting for a better copy"
+        case .watching: return noFlac == true ? "No FLAC" : "Waiting for a better copy"
         case .done: return "In your library"
         case .cancelled: return "Stopped"
         case .unknown: return "Working on it"

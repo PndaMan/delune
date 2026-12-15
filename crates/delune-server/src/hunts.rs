@@ -249,7 +249,7 @@ pub fn choose<S: std::hash::BuildHasher>(
     let mut assessed: Vec<(&Candidate, Assessment)> = candidates
         .iter()
         .filter(|c| c.audio_files > 0 && !tried.contains(&(c.username.clone(), c.folder.clone())))
-        .filter(|c| hunt.min_quality.accepts(QualityTier::of(c.quality)))
+        .filter(|c| hunt.min_quality.at_least_lossless().accepts(QualityTier::of(c.quality)))
         .map(|c| (c, album_check::assess(expected, &offered(c))))
         .collect();
     let complete = |a: &Assessment| a.complete();
@@ -274,6 +274,14 @@ pub fn choose<S: std::hash::BuildHasher>(
         })
         .collect();
     Choice { best: None, options }
+}
+
+/// Whether copies turned up but every one was lossy (Opus, MP3, AAC...).
+#[must_use]
+pub fn lossy_only(hunt: &Hunt, candidates: &[Candidate]) -> bool {
+    let wanted = hunt.min_quality.at_least_lossless();
+    let audio = || candidates.iter().filter(|c| c.audio_files > 0);
+    audio().next().is_some() && !audio().any(|c| wanted.accepts(QualityTier::of(c.quality)))
 }
 
 /// People and folders this hunt shouldn't ask again yet.
@@ -481,16 +489,20 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     }
     let nobody = candidates.is_empty();
     let has_options = !choice.options.is_empty();
+    let no_flac = lossy_only(&hunt, &candidates);
     let hunt = app.hunts.update(id, |h| {
         h.last_searched = Some(now());
         h.options = choice.options;
         h.status = if has_options { HuntStatus::NeedsPick } else { HuntStatus::Watching };
-        h.message = Some(if nobody {
-            "Nobody is sharing it right now. delune keeps looking.".into()
-        } else if has_options {
-            "Nobody has every track at one quality. Pick the closest, or wait: delune keeps looking.".into()
-        } else {
-            "Nothing found is this album. delune keeps looking.".into()
+        h.no_flac = no_flac;
+        h.message = (!no_flac).then(|| {
+            if nobody {
+                "Nobody is sharing it right now. delune keeps looking.".into()
+            } else if has_options {
+                "Nobody has every track at one quality. Pick the closest, or wait: delune keeps looking.".into()
+            } else {
+                "Nothing found is this album. delune keeps looking.".into()
+            }
         });
     });
     tracing::info!(%id, options = hunt.as_ref().map_or(0, |h| h.options.len()), "hunt found no complete copy");
@@ -526,6 +538,7 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
             let updated = app.hunts.update(id, |h| {
                 h.attempts.push(attempt(job.id.clone(), AttemptOutcome::Running, None));
                 h.status = HuntStatus::Downloading;
+                h.no_flac = false;
                 h.download_id = Some(job.id.clone());
                 h.options.clear();
                 h.last_searched = Some(now());
@@ -894,13 +907,14 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
         requested_by: username.to_owned(),
         created_at: now(),
         status: HuntStatus::Searching,
-        min_quality: request.min_quality,
+        min_quality: request.min_quality.at_least_lossless(),
         attempts: Vec::new(),
         options: Vec::new(),
         download_id: None,
         playlist: request.playlist,
         message: None,
         last_searched: None,
+        no_flac: false,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1204,6 +1218,7 @@ mod tests {
             playlist: None,
             message: None,
             last_searched: None,
+            no_flac: false,
         }
     }
 
@@ -1388,6 +1403,24 @@ mod tests {
         );
         assert!(choice.best.is_none());
         assert!(choice.options.is_empty());
+    }
+
+    #[test]
+    fn a_hunt_never_settles_for_lossy() {
+        let h = hunt(ANIMALS);
+        assert_eq!(h.min_quality, MinQuality::Any, "even one asking for any quality");
+        let opus = Quality::lossy(delune_core::Codec::Opus, 256);
+        let lossy = [folder("o", "@@o\\Animals", WHOLE, opus), folder("m", "@@m\\Animals", WHOLE, MP3)];
+        let choice = choose(&h, &expected(&h), &lossy, &HashSet::new(), PreferredQuality::Highest);
+        assert!(choice.best.is_none() && choice.options.is_empty());
+        assert!(lossy_only(&h, &lossy), "says there's no FLAC");
+
+        let mixed = [lossy[0].clone(), folder("f", "@@f\\Animals", WHOLE, CD)];
+        let choice = choose(&h, &expected(&h), &mixed, &HashSet::new(), PreferredQuality::Highest);
+        assert_eq!(choice.best.map(|c| c.username), Some("f".into()));
+        assert!(!lossy_only(&h, &mixed) && !lossy_only(&h, &[]), "FLAC there, or nothing at all");
+        assert_eq!(MinQuality::Any.at_least_lossless(), MinQuality::Lossless);
+        assert_eq!(MinQuality::HiRes.at_least_lossless(), MinQuality::HiRes);
     }
 
     #[test]

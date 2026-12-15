@@ -604,6 +604,7 @@ mod tests {
             playlist: None,
             message: None,
             last_searched: None,
+            no_flac: false,
         }
     }
 

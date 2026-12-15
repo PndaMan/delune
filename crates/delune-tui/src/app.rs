@@ -361,7 +361,7 @@ pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntReq
         cover: None,
         deezer_id: None,
         tracks: Vec::new(),
-        min_quality: MinQuality::Any,
+        min_quality: MinQuality::Lossless,
         playlist: None,
         again: false,
     }
