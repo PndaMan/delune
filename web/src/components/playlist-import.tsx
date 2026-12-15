@@ -8,7 +8,14 @@ import { CatalogueMark } from "@/components/source-marks"
 import { Button } from "@/components/ui/button"
 import type { ResolvedLink } from "@/lib/api"
 import { plural } from "@/lib/format"
-import { type HuntBatch, type PlaylistAlbum, huntRequest, usePlaylistAlbums, useStartHunts } from "@/lib/hunts"
+import {
+  type HuntBatch,
+  type PlaylistAlbum,
+  huntRequest,
+  useNavidromePlaylist,
+  usePlaylistAlbums,
+  useStartHunts,
+} from "@/lib/hunts"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +34,9 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   const start = useStartHunts()
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
   const [result, setResult] = useState<HuntBatch | null>(null)
+  const mirror = useNavidromePlaylist()
+  // Asked after every "Get all", unless they've chosen to always have it done.
+  const [asking, setAsking] = useState(false)
 
   const wanted = useMemo(
     () => (albums.data?.albums ?? []).filter((a) => !a.in_library && !skipped.has(keyOf(a))),
@@ -57,7 +67,11 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
       }
       return total
     },
-    onSuccess: setResult,
+    onSuccess: (total) => {
+      setResult(total)
+      if (me.preferences.auto_playlists) mirror.mutate(url)
+      else setAsking(true)
+    },
   })
 
   if (albums.isPending) {
@@ -139,11 +153,34 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
             <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-q-lossless">
               <Check className="size-4 shrink-0" />
               {batchSummary(result)}
+              {mirror.isPending && <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+              {mirror.data && (
+                <span className="text-muted-foreground">
+                  {mirror.data.missing ? `Playlist made, ${mirror.data.missing} missing` : "Playlist made"}
+                </span>
+              )}
+              {mirror.isError && <span className="text-destructive">{mirror.error.message}</span>}
             </p>
           ) : (
             getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error.message}</p>
           )}
-          {result ? (
+          {asking ? (
+            <span className="flex items-center gap-2">
+              <span className="text-[15px] font-medium">Make playlist?</span>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setAsking(false)
+                  mirror.mutate(url)
+                }}
+              >
+                Yes
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+                No
+              </Button>
+            </span>
+          ) : result ? (
             <Button variant="outline" nativeButton={false} render={<Link to="/downloads" />}>
               See progress
             </Button>

@@ -344,6 +344,21 @@ struct APIClient: Sendable {
         try await send("POST", "/hunts/batch", body: hunts)
     }
 
+    /// Make a pasted playlist into a Navidrome playlist; the same link again updates the same one.
+    /// Slow for long playlists: each song is looked up in the library. 503 `no-navidrome`.
+    func makeNavidromePlaylist(url: String) async throws -> NavidromePlaylist {
+        let body = try Self.encode(NavidromePlaylistRequest(url: url))
+        var request = self.request("POST", "/playlists/navidrome", body: body)
+        request.timeoutInterval = 120
+        let slow = APIClient(base: base, token: token, session: Self.slowSession)
+        let (data, _) = try await slow.perform(request)
+        return try decode(NavidromePlaylist.self, data)
+    }
+
+    func setPreferences(_ preferences: Preferences) async throws -> Preferences {
+        try await send("PUT", "/session/preferences", body: preferences)
+    }
+
     /// Stops it; a copy downloading is thrown away, one in Review stays. Gone already is fine.
     func stopHunt(_ id: String) async throws {
         do { try await call("DELETE", "/hunts/\(id.pathEscaped)") } catch APIError.server(status: 404, code: _, message: _) {}

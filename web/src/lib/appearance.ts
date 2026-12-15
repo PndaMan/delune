@@ -5,6 +5,7 @@ import { type Me, toApiError } from "@/lib/api"
 export type Theme = "system" | "night" | "blue-hour" | "midnight" | "forest"
 export type Accent = "moon" | "aurora" | "dusk" | "ember" | "tide" | "fern"
 export type Appearance = { theme: Theme; accent: Accent }
+export type Preferences = { auto_playlists: boolean }
 
 export const THEMES: { id: Theme; label: string; description: string; swatch: [string, string] }[] = [
   { id: "system", label: "System", description: "Night or blue hour, like your device", swatch: ["#0f1226", "#e9ebf4"] },
@@ -73,6 +74,25 @@ export function useSetAppearance() {
       return appearance
     },
     onSuccess: (appearance) => client.setQueryData<Me | null>(["session"], (me) => (me ? { ...me, appearance } : me)),
+  })
+}
+
+export function useSetPreferences() {
+  const client = useQueryClient()
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (preferences: Preferences) => {
+      const res = await fetch("/api/v1/session/preferences", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(preferences),
+      })
+      if (!res.ok) throw await toApiError(res)
+      return (await res.json()) as Preferences
+    },
+    onMutate: (preferences) =>
+      client.setQueryData<Me | null>(["session"], (me) => (me ? { ...me, preferences } : me)),
+    onError: () => void client.invalidateQueries({ queryKey: ["session"] }),
   })
 }
 

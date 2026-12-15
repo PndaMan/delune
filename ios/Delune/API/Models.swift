@@ -33,9 +33,17 @@ struct Me: Codable, Sendable, Equatable {
     var permissions: Permissions
     var canImport: Bool
     var mode: AuthMode
+    /// Older servers leave it out.
+    var preferences: Preferences? = nil
     var avatar: Int?
     /// Only present when signing in with `token: true`.
     var token: String?
+}
+
+/// How delune behaves for this person, saved to their account.
+struct Preferences: Codable, Sendable, Equatable {
+    /// Make a pasted playlist into a Navidrome playlist without asking.
+    var autoPlaylists: Bool = false
 }
 
 struct LoginRequest: Encodable, Sendable {
@@ -569,6 +577,21 @@ struct HuntRequest: Encodable, Sendable, Equatable {
 }
 
 struct HuntPick: Encodable, Sendable { var candidateId: String }
+
+/// `POST /api/v1/playlists/navidrome`.
+struct NavidromePlaylistRequest: Encodable, Sendable { var url: String }
+
+/// The Navidrome playlist made from a pasted one.
+struct NavidromePlaylist: Codable, Sendable, Equatable {
+    var id: String
+    var name: String
+    var added: Int
+    /// The original's songs the library doesn't have yet.
+    var missing: Int
+
+    /// "Playlist made, 3 missing".
+    var summary: String { missing > 0 ? "Playlist made, \(missing) missing" : "Playlist made" }
+}
 
 /// `POST /api/v1/hunts/batch`: how many started, and how many were already going.
 struct HuntBatch: Codable, Sendable, Equatable {

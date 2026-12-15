@@ -10,6 +10,7 @@
 //! | "Already in library?"             | `search3`                |
 //! | Pick up imported files            | `startScan`, `getScanStatus` |
 //! | Forget files delune moved         | Navidrome's own `/api/missing` |
+//! | Mirror a pasted playlist          | `createPlaylist`, Navidrome's own `/api/playlist` |
 //!
 //! Navidrome has no upload endpoint, so delune runs on the same host and writes to
 //! the music folder directly; this client only *tells* Navidrome about it.
@@ -34,12 +35,19 @@ const NATIVE_AUTH: &str = "x-nd-authorization";
 pub enum Error {
     #[error("invalid Navidrome URL: {0}")]
     Url(#[from] url::ParseError),
+    /// Without the request's address: Subsonic puts the sign-in token in it.
     #[error("could not reach Navidrome: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
     #[error("Navidrome rejected the request ({code}): {message}")]
     Api { code: u32, message: String },
     #[error("unexpected response from server — is this really Navidrome/Subsonic?")]
     Unexpected,
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Http(error.without_url())
+    }
 }
 
 impl Error {
@@ -47,6 +55,12 @@ impl Error {
     #[must_use]
     pub const fn is_bad_credentials(&self) -> bool {
         matches!(self, Self::Api { code: 40, .. })
+    }
+
+    /// Subsonic error 70: what was asked for doesn't exist.
+    #[must_use]
+    pub const fn is_not_found(&self) -> bool {
+        matches!(self, Self::Api { code: 70, .. })
     }
 }
 
@@ -181,6 +195,66 @@ impl Client {
         body.into_result().map(|(_, b)| b.scan_status)
     }
 
+    /// A new playlist of these songs, in this order, owned by this client's user.
+    pub async fn create_playlist(&self, name: &str, song_ids: &[String]) -> Result<Playlist, Error> {
+        let mut form = vec![("name", name)];
+        form.extend(song_ids.iter().map(|id| ("songId", id.as_str())));
+        let body: Envelope<PlaylistBody> = self.post("createPlaylist", &form).await?;
+        body.into_result().map(|(_, b)| b.playlist)
+    }
+
+    /// Replace a playlist's songs with these, in this order. Needs its owner or an
+    /// admin; [`Error::is_not_found`] when it's gone.
+    pub async fn replace_playlist(&self, id: &str, song_ids: &[String]) -> Result<(), Error> {
+        let mut form = vec![("playlistId", id)];
+        form.extend(song_ids.iter().map(|id| ("songId", id.as_str())));
+        let body: Envelope<Empty> = self.post("createPlaylist", &form).await?;
+        body.into_result().map(|_| ())
+    }
+
+    /// Give a playlist to another Navidrome user, by username. Needs an admin and
+    /// Navidrome's own API.
+    pub async fn give_playlist(&self, id: &str, username: &str) -> Result<(), Error> {
+        let token = self.native_token().await?;
+        let users: Vec<NativeUser> = self
+            .http
+            .get(self.base.join("api/user")?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .query(&[("_start", "0"), ("_end", "1000")])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
+            .map_err(|_| Error::Unexpected)?;
+        let Some(owner) = users.into_iter().find(|u| u.user_name == username) else {
+            return Err(Error::Api { code: 70, message: "no such user".into() });
+        };
+        // Send the playlist back as Navidrome has it, so nothing but the owner changes.
+        let url = self.base.join(&format!("api/playlist/{id}"))?;
+        let mut playlist: serde_json::Value = self
+            .http
+            .get(url.clone())
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
+            .map_err(|_| Error::Unexpected)?;
+        let Some(fields) = playlist.as_object_mut() else { return Err(Error::Unexpected) };
+        fields.insert("ownerId".into(), owner.id.into());
+        fields.insert("ownerName".into(), owner.user_name.into());
+        self.http
+            .put(url)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .json(&playlist)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     /// A session on Navidrome's own API, which has what Subsonic lacks.
     async fn native_token(&self) -> Result<String, Error> {
         #[derive(Deserialize)]
@@ -228,6 +302,33 @@ impl Client {
             .await?
             .error_for_status()?;
         Ok(())
+    }
+
+    /// Like [`Self::get`], with the parameters in a form body: a long playlist's song
+    /// ids don't fit in a URL.
+    async fn post<T: for<'de> Deserialize<'de>>(&self, endpoint: &str, form: &[(&str, &str)]) -> Result<T, Error> {
+        let url = self.base.join(&format!("rest/{endpoint}"))?;
+        let salt = random_salt();
+        let token = auth_token(&self.creds.password, &salt);
+        let auth = [
+            ("u", self.creds.username.as_str()),
+            ("t", token.as_str()),
+            ("s", salt.as_str()),
+            ("v", API_VERSION),
+            ("c", CLIENT_NAME),
+            ("f", "json"),
+        ];
+        let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(form).finish();
+        let response = self
+            .http
+            .post(url)
+            .query(&auth)
+            .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await?
+            .error_for_status()?;
+        response.json::<T>().await.map_err(|_| Error::Unexpected)
     }
 
     async fn get<T: for<'de> Deserialize<'de>>(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<T, Error> {
@@ -420,6 +521,31 @@ pub struct Song {
     pub artist_id: Option<String>,
 }
 
+/// A playlist, without its songs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub song_count: Option<u32>,
+    #[serde(default)]
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaylistBody {
+    playlist: Playlist,
+}
+
+/// A user, as Navidrome's own API lists them.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeUser {
+    id: String,
+    user_name: String,
+}
+
 /// A track Navidrome lists as missing.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MissingFile {
@@ -499,6 +625,29 @@ mod tests {
         let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{}}}"#;
         let env: Envelope<SearchBody> = serde_json::from_str(json).unwrap();
         assert_eq!(env.into_result().unwrap().1.search_result3, SearchResult::default());
+    }
+
+    #[test]
+    fn parses_create_playlist() {
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome",
+          "playlist":{"id":"p1","name":"Road trip","songCount":2,"owner":"sam","public":false,
+          "entry":[{"id":"s1","title":"Archangel"},{"id":"s2","title":"Untrue"}]}}}"#;
+        let env: Envelope<PlaylistBody> = serde_json::from_str(json).unwrap();
+        let (_, body) = env.into_result().unwrap();
+        assert_eq!(body.playlist.id, "p1");
+        assert_eq!(body.playlist.song_count, Some(2));
+
+        let gone =
+            r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"not found"}}}"#;
+        let env: Envelope<PlaylistBody> = serde_json::from_str(gone).unwrap();
+        assert!(env.into_result().unwrap_err().is_not_found());
+    }
+
+    #[test]
+    fn parses_native_users() {
+        let json = r#"[{"id":"u1","userName":"sam","name":"Sam","isAdmin":false}]"#;
+        let users: Vec<NativeUser> = serde_json::from_str(json).unwrap();
+        assert_eq!((users[0].id.as_str(), users[0].user_name.as_str()), ("u1", "sam"));
     }
 
     #[test]

@@ -14,6 +14,9 @@ struct PlaylistImportView: View {
     @State private var working = false
     @State private var started: HuntBatch?
     @State private var problem: String?
+    /// Asked after every "Get", unless they've chosen to always have it done.
+    @State private var askingPlaylist = false
+    @State private var made: NavidromePlaylist?
 
     enum Phase: Equatable {
         case loading
@@ -96,6 +99,13 @@ struct PlaylistImportView: View {
             if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar }
         }
         .task(id: url) { await load() }
+        .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
+            Button("Yes") {
+                makePlaylist()
+                Router.shared.go(.tab(.downloads))
+            }
+            Button("No", role: .cancel) { Router.shared.go(.tab(.downloads)) }
+        }
     }
 
     /// "12 albums, 3 in your library": facts the list itself doesn't sum up.
@@ -167,6 +177,9 @@ struct PlaylistImportView: View {
             if let problem {
                 Text(problem).font(.footnote).foregroundStyle(.red)
             }
+            if let made {
+                Text(made.summary).font(.footnote).foregroundStyle(.secondary)
+            }
             if let started {
                 Button {
                     Router.shared.go(.tab(.downloads))
@@ -224,6 +237,7 @@ struct PlaylistImportView: View {
 
     private func load() async {
         phase = .loading
+        made = nil
         skipped = []
         started = nil
         problem = nil
@@ -234,6 +248,20 @@ struct PlaylistImportView: View {
         } catch {
             if Task.isCancelled { return }
             phase = .failed(APIError.from(error).localizedDescription)
+        }
+    }
+
+    /// Make it a Navidrome playlist in the background; it carries on after this screen closes.
+    private func makePlaylist() {
+        let url = url
+        let app = app
+        Task {
+            do {
+                made = try await app.api { try await $0.makeNavidromePlaylist(url: url) }
+                Haptics.success()
+            } catch {
+                problem = APIError.from(error).localizedDescription
+            }
         }
     }
 
@@ -249,7 +277,12 @@ struct PlaylistImportView: View {
                 var batch = try await app.hunts.startMany(requests)
                 batch.inLibrary = (batch.inLibrary ?? 0) + owned
                 started = batch
-                Router.shared.go(.tab(.downloads))
+                if app.autoPlaylists {
+                    makePlaylist()
+                    Router.shared.go(.tab(.downloads))
+                } else {
+                    askingPlaylist = true
+                }
             } catch {
                 problem = APIError.from(error).localizedDescription
             }

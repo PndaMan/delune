@@ -50,6 +50,14 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
+                if app.me?.mode == .navidrome, app.canHunt {
+                    Toggle("Auto-create playlists", isOn: Binding(
+                        get: { app.autoPlaylists },
+                        set: { on in Task { await app.setAutoPlaylists(on) } }
+                    ))
+                    .padding(.vertical, 4)
+                }
+
                 if push.enabled, push.authorization == .denied {
                     Button("Allow in Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) {

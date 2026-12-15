@@ -163,6 +163,16 @@ wrong and blocks the import until someone allowed to import accepts it
 (`POST /api/v1/downloads/{id}/accept-faults`). Hunts are private to whoever started
 them, and picking or retrying one needs the right to download.
 
+After "Get all" on a pasted playlist, clients ask "Make playlist?" (skipped when the
+person's "Auto-create playlists" preference is on, `PUT /api/v1/session/preferences`).
+`POST /api/v1/playlists/navidrome` (`delune_server::mirrors`) keeps a mirror of the
+original per person and link, finds each song in the library with `search3` (the
+album's copy over a single's) and replaces the Navidrome playlist's songs in the
+original's order, so pasting again updates the same playlist. delune's Navidrome
+account makes it and gives it to the person's Navidrome account; songs the library
+lacks are left out until an import of one of the playlist's hunts syncs it again,
+once Navidrome has scanned.
+
 Beside the main flow: the **wishlist** repeats searches on Soulseek's wishlist
 interval; **automation** follows artists and looks for quality upgrades; **sharing**
 indexes the library, answers searches (including from the distributed network) and
