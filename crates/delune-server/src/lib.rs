@@ -38,6 +38,7 @@ pub mod stats;
 pub mod store;
 pub mod uploads;
 pub mod users;
+pub mod watchdog;
 mod web;
 pub mod webpush;
 pub mod wishlist;
@@ -290,6 +291,7 @@ impl AppState {
         favourites::start(&state);
         bandcamp::start(&state);
         soundcloud::start(&state);
+        watchdog::start(&state);
         Ok(state)
     }
 }

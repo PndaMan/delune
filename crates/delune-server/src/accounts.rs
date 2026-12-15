@@ -347,6 +347,14 @@ impl Accounts {
         }
     }
 
+    /// Everyone who should hear about problems with delune itself.
+    pub(crate) fn admins(&self) -> Vec<String> {
+        if self.mode() == AuthMode::Open {
+            return vec![OPEN_MODE_USER.to_owned()];
+        }
+        self.lock().users.values().filter(|u| u.admin).map(|u| u.username.clone()).collect()
+    }
+
     fn is_admin(&self, username: &str) -> bool {
         self.lock().users.get(username).is_some_and(|u| u.admin)
     }
