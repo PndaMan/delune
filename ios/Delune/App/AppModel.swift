@@ -159,6 +159,20 @@ final class AppModel {
         becameActive()
     }
 
+    /// Whether a pasted playlist becomes a Navidrome playlist without asking.
+    var autoPlaylists: Bool { me?.preferences?.autoPlaylists ?? false }
+
+    func setAutoPlaylists(_ on: Bool) async {
+        var preferences = me?.preferences ?? Preferences()
+        preferences.autoPlaylists = on
+        me?.preferences = preferences
+        if let saved = try? await api({ [preferences] in try await $0.setPreferences(preferences) }) {
+            me?.preferences = saved
+        } else if let fresh = try? await api({ try await $0.currentSession() }) {
+            me = fresh
+        }
+    }
+
     /// Sign out here only; the server stays paired.
     func signOut() async {
         if DemoMode.isOn { return }

@@ -37,7 +37,7 @@ import { Moon } from "@/components/moon"
 import { Avatar } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
-import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar } from "@/lib/appearance"
+import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
 import { type AutomationSettings, useAutomation } from "@/lib/automation"
 import { plural } from "@/lib/format"
 import { useMe, useSignOut } from "@/lib/session"
@@ -71,7 +71,12 @@ const GROUPS = [
     blurb: "Who you're signed in as, and your devices.",
     icon: UserRound,
     manage: false,
-    panel: () => <Account />,
+    panel: () => (
+      <>
+        <Account />
+        <PreferencesRows />
+      </>
+    ),
   },
   {
     id: "notifications",
@@ -697,6 +702,23 @@ function Account() {
       )}
       {me.mode === "navidrome" && <Devices />}
     </div>
+  )
+}
+
+/** One flat row per preference; the switch says the rest. */
+function PreferencesRows() {
+  const me = useMe()
+  const set = useSetPreferences()
+  // Playlists are made in Navidrome, from what this person may get.
+  if (me.mode !== "navidrome" || !me.permissions.search || !me.permissions.download) return null
+  return (
+    <label className="mt-2 flex cursor-pointer items-center gap-4 px-1 py-3">
+      <span className="min-w-0 flex-1 text-[15px]">Auto-create playlists</span>
+      <Switch
+        checked={me.preferences.auto_playlists}
+        onCheckedChange={(auto_playlists) => set.mutate({ ...me.preferences, auto_playlists })}
+      />
+    </label>
   )
 }
 

@@ -503,6 +503,21 @@ export type Hunt = {
    * Unix seconds.
    */
   last_searched: number | null
+  /**
+   * Copies turned up, but none lossless. `options` then holds the best lossy
+   * ones, which are only ever got when someone picks one.
+   */
+  no_flac: boolean
+  /**
+   * The album on Deezer, once found, so its tracklist can be asked for again when
+   * it couldn't be read.
+   */
+  deezer_id: number | null
+  /**
+   * `tracks` is only a guess from the copies on offer; Deezer's tracklist replaces
+   * it once found.
+   */
+  tracks_guessed: boolean
 }
 
 export type HuntAttempt = {
@@ -557,6 +572,9 @@ export type HuntRequest = {
    * The tracklist, when the client already has it. Otherwise it's looked up.
    */
   tracks: Array<HuntTrack>
+  /**
+   * Never below lossless for a hunt.
+   */
   min_quality: MinQuality
   playlist: string | null
   /**
@@ -686,6 +704,7 @@ export type Me = {
   can_import: boolean
   mode: AuthMode
   appearance: Appearance
+  preferences: Preferences
   /**
    * Changes whenever their profile picture does; none without one.
    */
@@ -748,6 +767,29 @@ export type MusicRequest = {
   reason: string | null
   download_id: string | null
   wishlist_id: string | null
+}
+
+export type NavidromePlaylist = {
+  /**
+   * Navidrome's id for it.
+   */
+  id: string
+  name: string
+  /**
+   * Songs on it, in the original's order.
+   */
+  added: number
+  /**
+   * The original's songs the library doesn't have (yet).
+   */
+  missing: number
+}
+
+export type NavidromePlaylistRequest = {
+  /**
+   * A Spotify, Deezer or Apple Music playlist link.
+   */
+  url: string
 }
 
 export type NewRequest = {
@@ -902,6 +944,13 @@ export type PortMapping = {
 }
 
 export type PortMappingState = "off" | "mapped" | "failed"
+
+export type Preferences = {
+  /**
+   * Make a pasted playlist into a Navidrome playlist without asking.
+   */
+  auto_playlists: boolean
+}
 
 export type PreferredQuality = "highest" | "cd"
 

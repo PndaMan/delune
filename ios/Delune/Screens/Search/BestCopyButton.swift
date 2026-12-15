@@ -11,7 +11,7 @@ struct BestCopyButton: View {
     var prominent = true
 
     @Environment(AppModel.self) private var app
-    @State private var quality: MinQuality = .any
+    @State private var quality: MinQuality = .lossless
     @State private var starting = false
     @State private var problem: String?
     @Namespace private var glass
@@ -69,11 +69,11 @@ struct BestCopyButton: View {
     private var qualityMenu: some View {
         Menu {
             Picker("Lowest quality", selection: $quality) {
-                ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
+                ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
             }
         } label: {
             HStack(spacing: 5) {
-                Text(quality == .any ? "Any" : quality.shortLabel)
+                Text(quality.shortLabel)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
             }
             .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))

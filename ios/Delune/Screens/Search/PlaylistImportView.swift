@@ -10,11 +10,14 @@ struct PlaylistImportView: View {
     @Environment(AppModel.self) private var app
     @State private var phase: Phase = .loading
     @State private var skipped: Set<String> = []
-    @State private var quality: MinQuality = .any
+    @State private var quality: MinQuality = .lossless
     @State private var working = false
     @State private var started: HuntBatch?
     @State private var problem: String?
     @State private var showUnmatched = false
+    /// Asked after every "Get", unless they've chosen to always have it done.
+    @State private var askingPlaylist = false
+    @State private var made: NavidromePlaylist?
 
     enum Phase: Equatable {
         case loading
@@ -62,6 +65,10 @@ struct PlaylistImportView: View {
             if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar.bottomScrim() }
         }
         .task(id: url) { await load() }
+        .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
+            Button("Yes") { makePlaylist() }
+            Button("No", role: .cancel) {}
+        }
     }
 
     // MARK: Header
@@ -211,6 +218,9 @@ struct PlaylistImportView: View {
             if let problem {
                 Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
             }
+            if let made {
+                Text(made.summary).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+            }
             GlassEffectContainer(spacing: Spacing.xs) {
                 if let started {
                     HStack(spacing: Spacing.s) {
@@ -233,11 +243,11 @@ struct PlaylistImportView: View {
                             systemImage: "diamond", isEnabled: !wanted.isEmpty, isWorking: working, action: getAll)
                         Menu {
                             Picker("Lowest quality", selection: $quality) {
-                                ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
+                                ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
                             }
                         } label: {
                             HStack(spacing: 5) {
-                                Text(quality == .any ? "Any" : quality.shortLabel)
+                                Text(quality.shortLabel)
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
                             }
                             .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
@@ -261,6 +271,7 @@ struct PlaylistImportView: View {
 
     private func load() async {
         phase = .loading
+        made = nil
         skipped = []
         started = nil
         problem = nil
@@ -271,6 +282,21 @@ struct PlaylistImportView: View {
         } catch {
             if Task.isCancelled { return }
             phase = .failed(APIError.from(error).localizedDescription)
+        }
+    }
+
+    /// Make it a Navidrome playlist in the background; it carries on after this screen closes.
+    private func makePlaylist() {
+        let url = url
+        let app = app
+        Task {
+            do {
+                let playlist = try await app.api { try await $0.makeNavidromePlaylist(url: url) }
+                withAnimation(.smooth) { made = playlist }
+                Haptics.success()
+            } catch {
+                problem = APIError.from(error).localizedDescription
+            }
         }
     }
 
@@ -287,6 +313,7 @@ struct PlaylistImportView: View {
                 batch.inLibrary = (batch.inLibrary ?? 0) + owned
                 withAnimation(.smooth) { started = batch }
                 Haptics.success()
+                if app.autoPlaylists { makePlaylist() } else { askingPlaylist = true }
             } catch {
                 problem = APIError.from(error).localizedDescription
                 Haptics.error()

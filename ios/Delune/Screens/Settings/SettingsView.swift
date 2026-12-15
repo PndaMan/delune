@@ -61,6 +61,13 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .flatListRow()
                     link(.server, "Server", "server.rack", value: serverHost)
+                    if app.me?.mode == .navidrome, app.canHunt {
+                        SettingsToggle(title: "Auto-create playlists", isOn: Binding(
+                            get: { app.autoPlaylists },
+                            set: { on in Task { await app.setAutoPlaylists(on) } }
+                        ))
+                        .flatListRow()
+                    }
                 }
 
                 if app.canManage {

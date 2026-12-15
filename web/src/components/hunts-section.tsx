@@ -47,6 +47,8 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const retry = useRetryHunt()
   const me = useMe()
   const [open, setOpen] = useState(hunt.status === "needs-pick")
+  const [anyway, setAnyway] = useState(false)
+  const lossy = hunt.no_flac && hunt.status === "watching" && hunt.options.length > 0
   const requester = requesterLabel(me, hunt.requested_by)
   const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
   const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
@@ -81,6 +83,11 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           {hunt.message && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
         </div>
         <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
+          {lossy && (
+            <Button variant="outline" size="sm" aria-expanded={anyway} onClick={() => setAnyway((a) => !a)}>
+              Get anyway
+            </Button>
+          )}
           {canRetry && (
             <Button variant="outline" size="sm" disabled={retry.isPending} onClick={() => retry.mutate(hunt.id)}>
               <RotateCw /> Search again
@@ -99,7 +106,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
       </div>
       {error && <p className="px-5 pb-3 text-sm text-destructive">{error.message}</p>}
 
-      {hunt.status === "needs-pick" && hunt.options.length > 0 && (
+      {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
         <ul className="divide-y divide-border/60 border-t">
           {hunt.options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />

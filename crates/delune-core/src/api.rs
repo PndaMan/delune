@@ -678,6 +678,16 @@ pub struct Appearance {
     pub accent: Accent,
 }
 
+/// How delune behaves for one person, saved to their account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Preferences {
+    /// Make a pasted playlist into a Navidrome playlist without asking.
+    #[serde(default)]
+    pub auto_playlists: bool,
+}
+
 /// `GET /api/v1/session`: who is signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -692,6 +702,8 @@ pub struct Me {
     pub mode: AuthMode,
     #[serde(default)]
     pub appearance: Appearance,
+    #[serde(default)]
+    pub preferences: Preferences,
     /// Changes whenever their profile picture does; none without one.
     #[serde(default)]
     pub avatar: Option<u64>,
@@ -1466,6 +1478,15 @@ pub enum MinQuality {
 }
 
 impl MinQuality {
+    /// Album hunts get lossless or better, whatever was asked for.
+    #[must_use]
+    pub const fn at_least_lossless(self) -> Self {
+        match self {
+            Self::Any => Self::Lossless,
+            other => other,
+        }
+    }
+
     #[must_use]
     pub fn accepts(self, tier: QualityTier) -> bool {
         match self {
@@ -1709,6 +1730,18 @@ pub struct Hunt {
     pub message: Option<String>,
     /// Unix seconds.
     pub last_searched: Option<u64>,
+    /// Copies turned up, but none lossless. `options` then holds the best lossy
+    /// ones, which are only ever got when someone picks one.
+    #[serde(default)]
+    pub no_flac: bool,
+    /// The album on Deezer, once found, so its tracklist can be asked for again when
+    /// it couldn't be read.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
+    /// `tracks` is only a guess from the copies on offer; Deezer's tracklist replaces
+    /// it once found.
+    #[serde(default)]
+    pub tracks_guessed: bool,
 }
 
 /// `POST /api/v1/hunts`: get the best complete copy of an album.
@@ -1728,17 +1761,14 @@ pub struct HuntRequest {
     /// The tracklist, when the client already has it. Otherwise it's looked up.
     #[serde(default)]
     pub tracks: Vec<HuntTrack>,
-    #[serde(default = "any_quality")]
+    /// Never below lossless for a hunt.
+    #[serde(default)]
     pub min_quality: MinQuality,
     #[serde(default)]
     pub playlist: Option<String>,
     /// Get it even though the library already has every track.
     #[serde(default)]
     pub again: bool,
-}
-
-const fn any_quality() -> MinQuality {
-    MinQuality::Any
 }
 
 /// `POST /api/v1/hunts/{id}/pick`: take one of the options.
@@ -1775,6 +1805,30 @@ pub struct PlaylistAlbums {
     pub unmatched: Vec<ResolvedTrack>,
     /// Songs in the playlist.
     pub songs: u32,
+}
+
+/// `POST /api/v1/playlists/navidrome`: make a pasted playlist into a Navidrome
+/// playlist, or bring the one made from it before up to date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NavidromePlaylistRequest {
+    /// A Spotify, Deezer or Apple Music playlist link.
+    pub url: String,
+}
+
+/// The Navidrome playlist made from a pasted one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NavidromePlaylist {
+    /// Navidrome's id for it.
+    pub id: String,
+    pub name: String,
+    /// Songs on it, in the original's order.
+    pub added: u32,
+    /// The original's songs the library doesn't have (yet).
+    pub missing: u32,
 }
 
 /// An album some of a playlist's songs are on.

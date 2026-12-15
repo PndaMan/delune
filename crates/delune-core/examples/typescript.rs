@@ -83,6 +83,7 @@ fn main() {
         Theme,
         Accent,
         Appearance,
+        Preferences,
         Me,
         LoginRequest,
         Person,
@@ -172,6 +173,8 @@ fn main() {
         HuntPick,
         HuntBatch,
         PlaylistAlbums,
+        NavidromePlaylistRequest,
+        NavidromePlaylist,
         PlaylistAlbum,
     );
     println!("// Generated from delune-core's API types. Don't edit by hand; regenerate with");

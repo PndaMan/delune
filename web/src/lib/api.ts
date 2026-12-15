@@ -259,6 +259,7 @@ export type Me = {
   can_import: boolean
   mode: "navidrome" | "open"
   appearance: import("@/lib/appearance").Appearance
+  preferences: import("@/lib/appearance").Preferences
   avatar: number | null
 }
 

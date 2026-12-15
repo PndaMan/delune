@@ -147,6 +147,15 @@ pub enum CatalogItem {
 pub struct Confirm {
     pub prompt: String,
     pub action: Action,
+    /// What follows a yes.
+    pub then: Option<Then>,
+}
+
+/// After a confirmed action: another question, or more work straight away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Then {
+    Ask(Box<Confirm>),
+    Do(Action),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,6 +301,8 @@ pub enum Action {
     StopHunt(String),
     /// A playlist's albums.
     PlaylistAlbums(String),
+    /// Make a pasted playlist into a Navidrome playlist, or bring it up to date.
+    NavidromePlaylist(String),
 }
 
 /// All state the UI renders from.
@@ -361,7 +372,7 @@ pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntReq
         cover: None,
         deezer_id: None,
         tracks: Vec::new(),
-        min_quality: MinQuality::Any,
+        min_quality: MinQuality::Lossless,
         playlist: None,
         again: false,
     }
@@ -520,6 +531,14 @@ impl App {
             .collect()
     }
 
+    /// Whether a hunt has copies to pick from: the closest ones when there's no
+    /// perfect copy, or lossy ones when there's no FLAC.
+    #[must_use]
+    pub fn pickable(hunt: &Hunt) -> bool {
+        !hunt.options.is_empty()
+            && (hunt.status == HuntStatus::NeedsPick || (hunt.status == HuntStatus::Watching && hunt.no_flac))
+    }
+
     /// The hunt the pick-a-copy list is for.
     #[must_use]
     pub fn picking_hunt(&self) -> Option<&Hunt> {
@@ -588,7 +607,7 @@ impl App {
     }
 
     fn ask(&mut self, prompt: impl Into<String>, action: Action) {
-        self.confirm = Some(Confirm { prompt: prompt.into(), action });
+        self.confirm = Some(Confirm { prompt: prompt.into(), action, then: None });
     }
 
     // ----- Keys -----
@@ -600,7 +619,14 @@ impl App {
         }
         if let Some(confirm) = self.confirm.take() {
             return match code {
-                KeyCode::Char('y' | 'Y') | KeyCode::Enter => confirm.action,
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+                    match confirm.then {
+                        Some(Then::Ask(next)) => self.confirm = Some(*next),
+                        Some(Then::Do(action)) => self.effects.push(action),
+                        None => {}
+                    }
+                    confirm.action
+                }
                 _ => Action::None,
             };
         }
@@ -911,7 +937,7 @@ impl App {
     }
 
     fn on_playlist_key(&mut self, code: KeyCode) -> Action {
-        let Some(Page::Playlist { title, info, selected, skipped, .. }) = self.pages.last_mut() else {
+        let Some(Page::Playlist { url, title, info, selected, skipped }) = self.pages.last_mut() else {
             return Action::None;
         };
         let albums = match info {
@@ -940,7 +966,7 @@ impl App {
                 }
             }
             KeyCode::Char('b') => {
-                let playlist = title.clone();
+                let (playlist, url) = (title.clone(), url.clone());
                 let wanted: Vec<HuntRequest> = albums
                     .iter()
                     .enumerate()
@@ -960,6 +986,17 @@ impl App {
                     let count = wanted.len();
                     let albums = if count == 1 { "album".to_owned() } else { format!("{count} albums") };
                     self.ask(format!("Get the best copy of {albums} from “{playlist}”?"), Action::Hunts(wanted));
+                    // Then make it a Navidrome playlist: asked every time, unless they've
+                    // chosen to always have it done.
+                    let mirror = Action::NavidromePlaylist(url);
+                    let auto = self.me.as_ref().is_some_and(|me| me.preferences.auto_playlists);
+                    if let Some(confirm) = self.confirm.as_mut() {
+                        confirm.then = Some(if auto {
+                            Then::Do(mirror)
+                        } else {
+                            Then::Ask(Box::new(Confirm { prompt: "Make playlist?".into(), action: mirror, then: None }))
+                        });
+                    }
                 }
             }
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => self.close_page(),
@@ -1225,7 +1262,7 @@ impl App {
     /// Keys for a hunt's row; `None` leaves the key to the list.
     fn on_hunt_key(&mut self, code: KeyCode, hunt: &Hunt) -> Option<Action> {
         match code {
-            KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::NeedsPick && !hunt.options.is_empty() => {
+            KeyCode::Enter | KeyCode::Char('o') if Self::pickable(hunt) => {
                 self.picking = Some(Picking { hunt: hunt.id.clone(), selected: 0 });
             }
             KeyCode::Enter | KeyCode::Char('o') if hunt.status == HuntStatus::Review => {
@@ -1513,7 +1550,7 @@ impl App {
         let selected_id = self.download_rows().get(self.job_selected).map(|r| row_id(*r).to_owned());
         self.hunts = hunts;
         self.keep_download_selected(selected_id);
-        if self.picking_hunt().is_none_or(|h| h.status != HuntStatus::NeedsPick) {
+        if self.picking_hunt().is_none_or(|h| !Self::pickable(h)) {
             self.picking = None;
         }
     }

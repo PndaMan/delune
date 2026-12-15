@@ -5,7 +5,7 @@
 //! and lyrics from LRCLIB. Nothing here downloads anything; it's what people look at
 //! before deciding to.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::{
     Json,
@@ -50,17 +50,103 @@ pub struct LyricsParams {
     duration_secs: Option<u32>,
 }
 
+/// Deezer allows about 50 requests every 5 seconds from one address, and answers
+/// more with a quota error. Every request delune makes waits its turn this far apart.
+const DEEZER_GAP: Duration = Duration::from_millis(110);
+/// Times a request is tried when Deezer is over quota, busy or unreachable.
+const DEEZER_TRIES: u32 = 4;
+/// Wait before the second try, doubling after; quotas reset every five seconds.
+const DEEZER_BACKOFF: Duration = if cfg!(test) { Duration::from_millis(5) } else { Duration::from_secs(1) };
+
+/// When the next request to Deezer may go.
+static DEEZER_NEXT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// Wait for this process's next turn to ask Deezer.
+pub(crate) async fn deezer_turn() {
+    let wait = {
+        let mut next = DEEZER_NEXT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Instant::now();
+        let at = next.map_or(now, |n| n.max(now));
+        *next = Some(at + DEEZER_GAP);
+        at - now
+    };
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// Deezer couldn't be asked: over quota, busy or unreachable, however often it was tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Unreachable;
+
+/// What one answer from Deezer means.
+#[derive(Debug, PartialEq)]
+enum Answer {
+    Found(Value),
+    /// Deezer answered: there's no such thing.
+    Nothing,
+    /// Over quota, busy, or no proper answer: worth asking again.
+    TryAgain,
+}
+
+/// Deezer reports errors in a 200 response: `{"error":{"code":4,...}}` is its quota,
+/// 700 "service busy"; anything else (800, "no data") means there's nothing.
+fn answer(value: Option<Value>) -> Answer {
+    let Some(value) = value else { return Answer::TryAgain };
+    match value.get("error") {
+        None => Answer::Found(value),
+        Some(error) => match error.get("code").and_then(Value::as_u64) {
+            Some(4 | 700) => Answer::TryAgain,
+            _ => Answer::Nothing,
+        },
+    }
+}
+
+/// Ask until there's an answer, backing off between tries.
+async fn with_retries<F, Fut>(mut ask: F) -> Result<Option<Value>, Unreachable>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<Value>>,
+{
+    for attempt in 0..DEEZER_TRIES {
+        if attempt > 0 {
+            tokio::time::sleep(DEEZER_BACKOFF * 2u32.pow(attempt - 1)).await;
+        }
+        match answer(ask().await) {
+            Answer::Found(value) => return Ok(Some(value)),
+            Answer::Nothing => return Ok(None),
+            Answer::TryAgain => {}
+        }
+    }
+    Err(Unreachable)
+}
+
+/// One request to Deezer's public API, paced and retried: `Ok(None)` when Deezer
+/// says there's nothing, `Err` when it couldn't be asked.
+pub(crate) async fn deezer_checked(
+    app: &AppState,
+    path: &str,
+    query: &[(&str, &str)],
+) -> Result<Option<Value>, Unreachable> {
+    let url = format!("{DEEZER}{path}");
+    let result = with_retries(|| async {
+        deezer_turn().await;
+        let response = app.music_http.get(&url).query(query).timeout(Duration::from_secs(10)).send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        response.json::<Value>().await.ok()
+    })
+    .await;
+    if result.is_err() {
+        tracing::warn!(%path, "Deezer couldn't be asked");
+    }
+    result
+}
+
+/// [`deezer_checked`], for callers that treat "couldn't ask" as "nothing".
 pub(crate) async fn deezer(app: &AppState, path: &str, query: &[(&str, &str)]) -> Option<Value> {
-    let response = app
-        .music_http
-        .get(format!("{DEEZER}{path}"))
-        .query(query)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .ok()?;
-    let value: Value = response.json().await.ok()?;
-    if value.get("error").is_some() { None } else { Some(value) }
+    deezer_checked(app, path, query).await.ok().flatten()
 }
 
 /// The client for public music services: identified, and never left hanging.
@@ -235,6 +321,16 @@ pub(crate) async fn find_album(
     artist: Option<&str>,
     title: &str,
 ) -> Option<(Value, Option<Value>, Vec<AlbumTrack>)> {
+    find_album_checked(app, artist, title).await.ok().flatten()
+}
+
+/// [`find_album`], telling "Deezer has no such album" (`Ok(None)`) from "Deezer
+/// couldn't be asked" (`Err`).
+pub(crate) async fn find_album_checked(
+    app: &AppState,
+    artist: Option<&str>,
+    title: &str,
+) -> Result<Option<(Value, Option<Value>, Vec<AlbumTrack>)>, Unreachable> {
     // Deezer's field query finds nothing for some artists, so plain words are the fallback.
     let mut queries = Vec::new();
     if let Some(artist) = artist {
@@ -247,7 +343,7 @@ pub(crate) async fn find_album(
     let wanted_artist = artist.map(normalize);
     let mut best = None;
     for query in queries {
-        let found = deezer(app, "/search/album", &[("q", query.as_str()), ("limit", "10")]).await;
+        let found = deezer_checked(app, "/search/album", &[("q", query.as_str()), ("limit", "10")]).await?;
         best = found.as_ref().and_then(|v| v.get("data")?.as_array()).and_then(|albums| {
             // Some albums keep growing (and get listed again when they do): prefer the
             // exact title, then the edition with the most tracks.
@@ -272,7 +368,7 @@ pub(crate) async fn find_album(
             break;
         }
     }
-    let best = best?;
+    let Some(best) = best else { return Ok(None) };
     let id = best.get("id").and_then(Value::as_u64).unwrap_or(0).to_string();
     let full = deezer(app, &format!("/album/{id}"), &[]).await;
     let tracks = full
@@ -300,7 +396,7 @@ pub(crate) async fn find_album(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    Some((best, full, tracks))
+    Ok(Some((best, full, tracks)))
 }
 
 /// The album's current tracklist, for numbering tracks added to it. Empty when unknown,
@@ -463,6 +559,53 @@ pub struct Words {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deezer_quota_and_busy_answers_are_asked_again() {
+        let quota = serde_json::json!({"error": {"type": "Exception", "message": "Quota limit exceeded", "code": 4}});
+        let busy = serde_json::json!({"error": {"code": 700}});
+        let none = serde_json::json!({"error": {"type": "DataException", "message": "no data", "code": 800}});
+        assert_eq!(answer(Some(quota)), Answer::TryAgain);
+        assert_eq!(answer(Some(busy)), Answer::TryAgain);
+        assert_eq!(answer(None), Answer::TryAgain, "the network failed");
+        assert_eq!(answer(Some(none)), Answer::Nothing);
+        assert_eq!(answer(Some(serde_json::json!({"data": []}))), Answer::Found(serde_json::json!({"data": []})));
+    }
+
+    #[tokio::test]
+    async fn a_quota_error_is_retried_until_deezer_answers() {
+        let quota = serde_json::json!({"error": {"code": 4}});
+        let asked = std::cell::Cell::new(0);
+        let found = with_retries(|| {
+            asked.set(asked.get() + 1);
+            let answer = if asked.get() < 3 { quota.clone() } else { serde_json::json!({"id": 1}) };
+            async move { Some(answer) }
+        })
+        .await;
+        assert_eq!(found, Ok(Some(serde_json::json!({"id": 1}))));
+        assert_eq!(asked.get(), 3);
+
+        asked.set(0);
+        let never = with_retries(|| {
+            asked.set(asked.get() + 1);
+            let quota = quota.clone();
+            async move { Some(quota) }
+        })
+        .await;
+        assert_eq!(never, Err(Unreachable), "a lookup that never got through isn't \"nothing there\"");
+        assert_eq!(asked.get(), DEEZER_TRIES);
+        let unknown = with_retries(|| async { Some(serde_json::json!({"error": {"code": 800}})) }).await;
+        assert_eq!(unknown, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn deezer_requests_wait_their_turn() {
+        let started = Instant::now();
+        for _ in 0..4 {
+            deezer_turn().await;
+        }
+        assert!(started.elapsed() >= DEEZER_GAP * 3, "{:?}", started.elapsed());
+    }
 
     #[test]
     fn reads_deezer_shapes() {

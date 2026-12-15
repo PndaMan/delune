@@ -94,6 +94,7 @@ struct HuntDetailView: View {
     @State private var problem: String?
     @State private var confirmingStop = false
     @State private var showingTried: Bool?
+    @State private var gettingAnyway = false
 
     private var hunt: Hunt { app.hunts.hunt(id: huntID) ?? fallback }
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
@@ -129,6 +130,30 @@ struct HuntDetailView: View {
                         }
                     } header: {
                         SectionHeader("Pick a copy")
+                    }
+                }
+
+                if hunt.offersLossy {
+                    if gettingAnyway {
+                        Section {
+                            ForEach(hunt.options) { option in
+                                optionRow(option).flatListRow()
+                            }
+                        } header: {
+                            SectionHeader("Get anyway")
+                        }
+                    } else {
+                        Button {
+                            Haptics.light()
+                            withAnimation(.smooth) { gettingAnyway = true }
+                        } label: {
+                            Label("Get anyway", systemImage: "arrow.down")
+                                .font(.plex(.bodyMedium))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                        .titleRow()
                     }
                 }
 

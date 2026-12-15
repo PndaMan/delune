@@ -149,12 +149,23 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
 /// so accepting them can lift it.
 pub const FAULTS_BLOCK: &str = "This isn't the whole album at one quality";
 
-/// Check the tracks against the release's tracklist (`expected`, empty when unknown)
-/// and list what's wrong with them as an album. Unless someone accepted them, faults
-/// block importing.
-pub fn apply_faults(checked: &mut Checked, expected: &[album_check::ExpectedTrack], accepted: bool) {
+/// What a download is checked against as an album.
+#[derive(Debug, Clone, Copy)]
+pub struct Album<'a> {
+    /// The release's tracklist, empty when unknown.
+    pub expected: &'a [album_check::ExpectedTrack],
+    /// Tracks of it the library already has, which count as there.
+    pub had: &'a [album_check::OfferedTrack],
+    /// An album hunt's download, which must be the whole release: missing tracks
+    /// are always a fault, however few arrived ([`album_check::album_faults`]).
+    pub whole: bool,
+}
+
+/// Check the tracks against the release's tracklist and list what's wrong with them
+/// as an album. Unless someone accepted them, faults block importing.
+pub fn apply_faults(checked: &mut Checked, album: &Album<'_>, accepted: bool) {
     let report = &mut checked.report;
-    let tracks: Vec<album_check::OfferedTrack> = report
+    let mut tracks: Vec<album_check::OfferedTrack> = report
         .tracks
         .iter()
         .map(|t| album_check::OfferedTrack {
@@ -165,8 +176,9 @@ pub fn apply_faults(checked: &mut Checked, expected: &[album_check::ExpectedTrac
             quality: t.quality,
         })
         .collect();
+    tracks.extend_from_slice(album.had);
     let damaged = report.tracks.iter().filter(|t| t.problem.is_some() && !t.suspect_transcode).count();
-    let mut faults = album_check::album_faults(expected, &tracks, damaged);
+    let mut faults = album_check::album_faults(album.expected, &tracks, damaged, album.whole);
     let converted = report.tracks.iter().filter(|t| t.suspect_transcode).count();
     if converted > 0 {
         faults.push(if converted == 1 {
@@ -401,6 +413,12 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         .unwrap_or_default();
     app.downloads.mark_imported(id, &folder);
     crate::events::changed(app, crate::events::Topic::Downloads);
+    // A Navidrome playlist made from the playlist this hunt came from gets the new songs.
+    if let Some(hunt) = app.downloads.get(id).and_then(|job| job.hunt_id).and_then(|hunt| app.hunts.get(&hunt))
+        && let Some(playlist) = &hunt.playlist
+    {
+        crate::mirrors::after_import(app, &hunt.requested_by, playlist);
+    }
     // Requests tell their requester themselves; otherwise say who approved it.
     if let Some(owner) = owner.filter(|o| *o != actor && !crate::requests::asked_for(app, id)) {
         app.notifications.notify(
@@ -592,7 +610,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write as _;
     use std::sync::Arc;
     use std::time::Duration;
@@ -619,6 +637,105 @@ mod tests {
         header.extend_from_slice(&data.to_le_bytes());
         file.write_all(&header).unwrap();
         file.write_all(&vec![0u8; data as usize]).unwrap();
+    }
+
+    /// A checked download of these tracks of a twelve-track album, A to L.
+    pub(crate) fn checked_with(titles: &[&str]) -> Checked {
+        let quality = delune_core::Quality::lossless(delune_core::Codec::Flac, 16, 44_100);
+        let tracks = titles
+            .iter()
+            .map(|t| {
+                let n = u32::from(t.as_bytes()[0] - b'A' + 1);
+                ReviewTrack {
+                    file: format!("{t}.flac"),
+                    destination: format!("X/Y/{t}.flac"),
+                    title: (*t).into(),
+                    artist: "X".into(),
+                    track: n,
+                    disc: 1,
+                    quality: Some(quality),
+                    quality_label: Some(quality.to_string()),
+                    duration_secs: Some(200),
+                    cutoff_hz: None,
+                    suspect_transcode: false,
+                    problem: None,
+                    replaces: None,
+                    skipped: false,
+                }
+            })
+            .collect();
+        Checked {
+            report: ReviewReport {
+                album_artist: "X".into(),
+                album: "Y".into(),
+                year: None,
+                tracks,
+                cover: None,
+                warnings: Vec::new(),
+                conflicts: Vec::new(),
+                library_dir: Some("/music".into()),
+                blocked_reason: None,
+                faults: Vec::new(),
+            },
+            plan: delune_library::import::Plan {
+                tracks: Vec::new(),
+                cover: None,
+                warnings: Vec::new(),
+                renumber: Vec::new(),
+                retag: false,
+            },
+        }
+    }
+
+    pub(crate) fn twelve() -> Vec<album_check::ExpectedTrack> {
+        ('A'..='L')
+            .zip(1..)
+            .map(|(t, position)| album_check::ExpectedTrack {
+                disc: 1,
+                position,
+                title: t.to_string(),
+                duration_secs: Some(200),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hunts_download_missing_tracks_is_blocked() {
+        fn hunt<'a>(release: &'a [album_check::ExpectedTrack], had: &'a [album_check::OfferedTrack]) -> Album<'a> {
+            Album { expected: release, had, whole: true }
+        }
+        let release = twelve();
+        let mut three = checked_with(&["A", "B", "C"]);
+        apply_faults(&mut three, &hunt(&release, &[]), false);
+        assert_eq!(three.report.faults, vec!["Missing 9 tracks: D, E, F, G and 5 more".to_owned()]);
+        assert!(three.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+
+        let mut chosen = checked_with(&["A", "B", "C"]);
+        apply_faults(&mut chosen, &Album { whole: false, ..hunt(&release, &[]) }, false);
+        assert!(chosen.report.faults.is_empty(), "a manual download of a few songs is fine");
+
+        // Joining the library's copy: what it has counts, but the rest must come.
+        let library: Vec<album_check::OfferedTrack> = ["D", "E", "F", "G", "H", "I", "J", "K"]
+            .iter()
+            .map(|t| album_check::OfferedTrack {
+                title: (*t).into(),
+                number: None,
+                disc: None,
+                duration_secs: None,
+                quality: None,
+            })
+            .collect();
+        let mut joining = checked_with(&["A", "B", "C"]);
+        apply_faults(&mut joining, &hunt(&release, &library), false);
+        assert_eq!(joining.report.faults, vec!["Missing 1 track: L".to_owned()]);
+        assert!(joining.report.blocked_reason.is_some());
+        let mut whole = checked_with(&["A", "B", "C", "L"]);
+        apply_faults(&mut whole, &hunt(&release, &library), false);
+        assert!(whole.report.faults.is_empty() && whole.report.blocked_reason.is_none());
+
+        let mut no_list = checked_with(&["A", "B"]);
+        apply_faults(&mut no_list, &Album { expected: &[], had: &[], whole: true }, false);
+        assert!(no_list.report.blocked_reason.is_some(), "a hunt's download can't pass unchecked");
     }
 
     /// Fetch a one-track album for `owner` and wait until its checks are done.

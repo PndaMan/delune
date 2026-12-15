@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use delune_core::api::{
     AlbumInfo, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntBatch, ImportResult, LibraryMatch, LibraryState,
-    Me, MusicSearch, PlaylistAlbums, ReviewReport, SearchEvent, SoulseekStatus,
+    Me, MusicSearch, NavidromePlaylist, PlaylistAlbums, ReviewReport, SearchEvent, SoulseekStatus,
 };
 use futures_util::StreamExt;
 use reqwest::{Client, Method};
@@ -210,6 +210,17 @@ pub fn perform(action: Action, cx: &Context) {
             Action::StopHunt(id) => api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/hunts/{id}")), None)
                 .await
                 .map(|()| "Stopped.".into()),
+            Action::NavidromePlaylist(url) => {
+                let body = serde_json::json!({ "url": url });
+                api::call::<NavidromePlaylist>(
+                    &cx.http,
+                    Method::POST,
+                    &cx.url("/api/v1/playlists/navidrome"),
+                    Some(&body),
+                )
+                .await
+                .map(|made| playlist_notice(&made))
+            }
             Action::PlaylistAlbums(url) => {
                 let address = api::url_with(&cx.base, "/api/v1/playlists/albums", &[("url", &url)]);
                 let found = cx.settle(api::get::<PlaylistAlbums>(&cx.http, &address).await);
@@ -415,5 +426,14 @@ pub fn batch_notice(batch: &HuntBatch) -> String {
         (0, _) => "All in library.".to_owned(),
         (n, 0) => format!("Getting {n}. Press 2 to watch."),
         (n, had) => format!("Getting {n}, {had} in library. Press 2 to watch."),
+    }
+}
+
+/// What making a Navidrome playlist did: only what's missing needs saying.
+#[must_use]
+pub fn playlist_notice(made: &NavidromePlaylist) -> String {
+    match made.missing {
+        0 => "Playlist made.".to_owned(),
+        n => format!("Playlist made, {n} missing."),
     }
 }

@@ -107,6 +107,8 @@ or your Navidrome's.
   the closest ones to pick from.
 - Paste a Spotify, Apple Music or Deezer playlist to see the albums its songs are on,
   with the ones you own greyed out, and get the best copy of the rest in one press.
+  It can become a Navidrome playlist in the original's order too, filling in as the
+  albums arrive (asked each time, or always with "Auto-create playlists").
 - Albums from the Deezer catalogue carry a small mark; copies on Soulseek show who
   shares them.
 - Results ranked lossless first, complete before partial, then resolution and

@@ -5,6 +5,7 @@ import type {
   Hunt,
   HuntBatch,
   HuntRequest,
+  NavidromePlaylist,
   PlaylistAlbums,
 } from "@/lib/api.generated"
 
@@ -17,6 +18,7 @@ export type {
   HuntRequest,
   HuntStatus,
   HuntTrack,
+  NavidromePlaylist,
   PlaylistAlbum,
   PlaylistAlbums,
 } from "@/lib/api.generated"
@@ -39,7 +41,7 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
     cover: null,
     deezer_id: null,
     tracks: [],
-    min_quality: "any",
+    min_quality: "lossless",
     playlist: null,
     again: false,
     ...album,
@@ -61,7 +63,7 @@ export function huntLabel(hunt: Hunt): string {
     case "needs-pick":
       return "No perfect copy. Pick one"
     case "watching":
-      return "Waiting for a better copy"
+      return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":
       return "In your library"
     case "cancelled":
@@ -136,5 +138,13 @@ export function usePlaylistAlbums(url: string | null) {
     staleTime: 10 * 60_000,
     queryFn: ({ signal }) =>
       call<PlaylistAlbums>("GET", `/playlists/albums?url=${encodeURIComponent(url ?? "")}`, undefined, signal),
+  })
+}
+
+/** Make a pasted playlist into a Navidrome playlist; pasting it again updates the same one. */
+export function useNavidromePlaylist() {
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: (url: string) => call<NavidromePlaylist>("POST", "/playlists/navidrome", { url }),
   })
 }
