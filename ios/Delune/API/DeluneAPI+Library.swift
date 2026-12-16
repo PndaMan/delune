@@ -87,24 +87,14 @@ enum AccentChoice: String, Codable, Sendable, CaseIterable, Identifiable {
     case moon, aurora, dusk, ember, tide, fern
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
-
-    var hex: UInt32 {
-        switch self {
-        case .moon: 0xAB9DFF
-        case .aurora: 0x6FE0D6
-        case .dusk: 0xFF9EC7
-        case .ember: 0xFFBE73
-        case .tide: 0x8CBCFF
-        case .fern: 0x9EE29A
-        }
-    }
 }
 
 struct AppearanceChoice: Codable, Sendable, Equatable {
     var theme: ThemeChoice
     var accent: AccentChoice
 
-    static let standard = AppearanceChoice(theme: .night, accent: .moon)
+    /// A new account's look (the server's default): follow the phone, moon accent.
+    static let standard = AppearanceChoice(theme: .system, accent: .moon)
 
     init(theme: ThemeChoice, accent: AccentChoice) {
         self.theme = theme
@@ -113,12 +103,10 @@ struct AppearanceChoice: Codable, Sendable, Equatable {
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        theme = (try? c.decode(ThemeChoice.self, forKey: .theme)) ?? .night
+        theme = (try? c.decode(ThemeChoice.self, forKey: .theme)) ?? .system
         accent = (try? c.decode(AccentChoice.self, forKey: .accent)) ?? .moon
     }
 }
-
-private struct SessionAppearance: Decodable, Sendable { var appearance: AppearanceChoice? }
 
 /// A device signed in to this account (`GET /session/devices`).
 struct SessionDevice: Codable, Sendable, Identifiable, Equatable {
@@ -455,12 +443,6 @@ extension DeluneAPI {
     }
 
     // Account
-
-    func appearance() async throws -> AppearanceChoice {
-        let (_, data) = try await exchange("GET", "/session", query: [], body: nil, slow: false)
-        let session = try? APIClient.decoder.decode(SessionAppearance?.self, from: data)
-        return session?.appearance ?? .standard
-    }
 
     func setAppearance(_ appearance: AppearanceChoice) async throws {
         try await call("PUT", "/session/appearance", body: appearance)

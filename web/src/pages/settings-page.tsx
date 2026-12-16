@@ -504,10 +504,7 @@ function AppearancePicker() {
                 />
               </span>
             </span>
-            <span className="block px-3 py-2">
-              <span className="block text-[14px] font-medium">{t.label}</span>
-              <span className="block text-[12px] leading-snug text-muted-foreground">{t.description}</span>
-            </span>
+            <span className="block px-3 py-2 text-[14px] font-medium">{t.label}</span>
           </button>
         ))}
       </div>

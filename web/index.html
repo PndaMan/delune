@@ -18,6 +18,28 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="delune" />
+    <!-- Paint the saved theme before anything shows, so a dark sky never flashes light (or the other
+         way round). Same rules as src/lib/theme.ts; theme.test.ts checks they agree. -->
+    <script id="theme-boot">
+      ;(function () {
+        var a = {}
+        try {
+          a = JSON.parse(localStorage.getItem("delune.appearance") || "{}") || {}
+        } catch (e) {}
+        var t = a.theme
+        if (["night", "blue-hour", "midnight", "forest"].indexOf(t) < 0) t = "system"
+        var dark = t === "system" ? !matchMedia("(prefers-color-scheme: light)").matches : t !== "blue-hour"
+        var c = document.documentElement.classList
+        c.toggle("dark", dark)
+        c.toggle("midnight", dark && t === "midnight")
+        c.toggle("forest", dark && t === "forest")
+        if (["aurora", "dusk", "ember", "tide", "fern"].indexOf(a.accent) >= 0) document.documentElement.dataset.accent = a.accent
+        var bg = !dark ? "#e9ebf4" : t === "midnight" ? "#000000" : t === "forest" ? "#0b1712" : "#0f1226"
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          m.setAttribute("content", bg)
+        })
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

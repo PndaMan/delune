@@ -19,7 +19,9 @@ struct RootView: View {
         .animation(.smooth, value: app.phase)
         .font(.plex(.body))
         .foregroundStyle(.ink)
-        .preferredColorScheme(.dark)
+        .tint(.brand)
+        .preferredColorScheme(Look.shared.colorScheme)
+        .onAppear { Look.shared.updateWindows() }
     }
 }
 

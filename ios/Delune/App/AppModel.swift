@@ -16,7 +16,10 @@ final class AppModel {
 
     private(set) var phase: Phase
     private(set) var client: (any DeluneAPI)? = nil
-    private(set) var me: Me? = nil
+    private(set) var me: Me? = nil {
+        // The account's look wins over whatever this phone last used.
+        didSet { if let appearance = me?.appearance { Look.shared.apply(appearance) } }
+    }
     /// Soulseek's connection, for the avatar's status dot. nil until the server answers.
     private(set) var soulseek: SoulseekStatus? = nil
     /// Shown on the pairing screen after a session ended.
@@ -170,6 +173,21 @@ final class AppModel {
             me?.preferences = saved
         } else if let fresh = try? await api({ try await $0.currentSession() }) {
             me = fresh
+        }
+    }
+
+    /// Change the look at once, then save it to the account; put it back if that fails.
+    func setAppearance(_ next: AppearanceChoice) async throws {
+        let previous = Look.shared.choice
+        guard next != previous else { return }
+        Look.shared.apply(next)
+        me?.appearance = next
+        do {
+            try await api { try await $0.setAppearance(next) }
+        } catch {
+            Look.shared.apply(previous)
+            me?.appearance = previous
+            throw error
         }
     }
 

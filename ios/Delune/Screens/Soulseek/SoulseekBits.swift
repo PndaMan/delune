@@ -2,7 +2,7 @@ import SwiftUI
 
 extension ShapeStyle where Self == Color {
     /// Favourites' star (the web's yellow-400).
-    static var star: Color { Color(hex: 0xFACC15) }
+    static var star: Color { Tone(light: 0xA16207, dark: 0xFACC15).color }
 }
 
 extension Presence {

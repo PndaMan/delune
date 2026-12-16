@@ -90,7 +90,7 @@ impl Changes {
         let _ = self.0.send(topic);
     }
 
-    fn subscribe(&self) -> broadcast::Receiver<Topic> {
+    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Topic> {
         self.0.subscribe()
     }
 }

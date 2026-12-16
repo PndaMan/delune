@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sheets the same everywhere: Liquid Glass at partial heights (the iOS 26 default), a grabber,
-/// the night look inside, and a title-plus-close header when asked for.
+/// the app's look inside, and a title-plus-close header when asked for.
 struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier {
     @Binding var item: Item?
     var detents: (Item) -> Set<PresentationDetent>
@@ -13,7 +13,7 @@ struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier 
                 .presentationDetents(detents(item))
                 .presentationDragIndicator(.visible)
                 .presentationContentInteraction(.scrolls)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(Look.shared.colorScheme)
                 .tint(.brand)
         }
     }
@@ -46,7 +46,7 @@ extension View {
                 .presentationDetents(detents)
                 .presentationDragIndicator(.visible)
                 .presentationContentInteraction(.scrolls)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(Look.shared.colorScheme)
                 .tint(.brand)
         }
     }

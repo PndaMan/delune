@@ -611,6 +611,9 @@ pub async fn set_appearance(
     let mut state = accounts.lock();
     state.profiles.entry(user.username.clone()).or_default().appearance = appearance;
     accounts.save(&mut state);
+    drop(state);
+    // Their other devices pick the new look up straight away.
+    crate::events::changed(&app, crate::events::Topic::Session);
     Json(appearance)
 }
 

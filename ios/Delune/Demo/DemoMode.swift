@@ -11,6 +11,18 @@ enum DemoMode {
             || info.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }()
 
+    /// `-demo-appearance light` (or `dark`) forces Blue hour (or Night) so CI can photograph both;
+    /// without it the demo follows the phone.
+    static let appearance: AppearanceChoice = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-demo-appearance"), i + 1 < args.count else { return .standard }
+        switch args[i + 1] {
+        case "light": return AppearanceChoice(theme: .blueHour, accent: .moon)
+        case "dark": return AppearanceChoice(theme: .night, accent: .moon)
+        default: return ThemeChoice(rawValue: args[i + 1]).map { AppearanceChoice(theme: $0, accent: .moon) } ?? .standard
+        }
+    }()
+
     /// The screen named after `-demo-screen`, if any.
     static let screen: DemoScreen? = {
         let args = ProcessInfo.processInfo.arguments
@@ -36,4 +48,5 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", releaseSheet = "release-sheet", album, artist, radar, stats, playlistImport = "playlist-import"
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profileMenu = "profile-menu", signIn = "sign-in", pairing
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
+    case appearance
 }
