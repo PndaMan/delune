@@ -17,7 +17,6 @@ struct DeluneApp: App {
             RootView()
                 .environment(app)
                 .environment(router)
-                .tint(.brand)
                 .onOpenURL { url in handle(url) }
         }
         .onChange(of: scenePhase) { _, phase in

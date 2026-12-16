@@ -674,7 +674,9 @@ pub enum Accent {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Appearance {
+    #[serde(default)]
     pub theme: Theme,
+    #[serde(default)]
     pub accent: Accent,
 }
 

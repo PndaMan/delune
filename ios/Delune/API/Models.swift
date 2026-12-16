@@ -35,6 +35,8 @@ struct Me: Codable, Sendable, Equatable {
     var mode: AuthMode
     /// Older servers leave it out.
     var preferences: Preferences? = nil
+    /// Theme and accent saved to the account. Older servers leave it out.
+    var appearance: AppearanceChoice? = nil
     var avatar: Int?
     /// Only present when signing in with `token: true`.
     var token: String?

@@ -116,9 +116,11 @@ struct StatusLine: View {
 
 /// Paints the tab bar's badges in the brand colour. SwiftUI's `.badge` draws them system red and the
 /// appearance proxy doesn't reach iOS 26's bar, so this sets each tab item directly, again whenever
-/// `count` changes (SwiftUI may rebuild the item then).
+/// `count` or the accent changes (SwiftUI may rebuild the item then).
 struct TabBadgeTint: UIViewRepresentable {
     var count: Int
+    /// Repaints when the accent changes too.
+    var accent: AccentChoice
 
     func makeUIView(context: Context) -> TintView { TintView() }
 
@@ -142,7 +144,8 @@ struct TabBadgeTint: UIViewRepresentable {
 
         func apply() {
             guard let root = window?.rootViewController, let bar = Self.tabBarController(in: root) else { return }
-            let brand = UIColor(Color.brand), onBrand = UIColor(Color.onBrand)
+            let palette = Palette.current
+            let brand = palette.brand.uiColor, onBrand = palette.onBrand.uiColor
             let appearance = bar.tabBar.standardAppearance.copy()
             for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
                 for state in [layout.normal, layout.selected] {

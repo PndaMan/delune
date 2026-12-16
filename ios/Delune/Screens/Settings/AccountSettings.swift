@@ -350,72 +350,70 @@ struct NotificationSettings: View {
 
 struct AppearanceSettings: View {
     @Environment(AppModel.self) private var app
-    @State private var choice: AppearanceChoice?
     @State private var problem: String?
+
+    private var choice: AppearanceChoice { Look.shared.choice }
 
     var body: some View {
         SettingsPage("Appearance") {
-            if let choice {
-                Section {
-                    ForEach(ThemeChoice.allCases) { theme in
-                        Button { set(AppearanceChoice(theme: theme, accent: choice.accent)) } label: {
-                            HStack(spacing: 14) {
-                                swatch(theme)
-                                Text(theme.label).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                                Spacer()
-                                if choice.theme == theme {
-                                    Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.brand)
-                                }
+            Section {
+                ForEach(ThemeChoice.allCases) { theme in
+                    Button { set(AppearanceChoice(theme: theme, accent: choice.accent)) } label: {
+                        HStack(spacing: 14) {
+                            swatch(theme)
+                            Text(theme.label).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                            Spacer()
+                            if choice.theme == theme {
+                                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.brand)
                             }
-                            .padding(.vertical, 8)
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(choice.theme == theme ? .isSelected : [])
+                    .flatListRow()
+                }
+            } header: {
+                SettingsHeader("Theme")
+            }
+
+            Section {
+                HStack(spacing: 0) {
+                    ForEach(AccentChoice.allCases) { accent in
+                        Button { set(AppearanceChoice(theme: choice.theme, accent: accent)) } label: {
+                            VStack(spacing: 6) {
+                                Circle()
+                                    .fill(accent.tone.color)
+                                    .frame(width: 34, height: 34)
+                                    .overlay(
+                                        Circle().strokeBorder(.ink, lineWidth: choice.accent == accent ? 2.5 : 0)
+                                            .padding(-5)
+                                    )
+                                Text(accent.label)
+                                    .font(.plex(.caption))
+                                    .foregroundStyle(choice.accent == accent ? Color.ink : .inkSecondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, Spacing.s)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .flatListRow()
+                        .accessibilityLabel(accent.label)
+                        .accessibilityAddTraits(choice.accent == accent ? .isSelected : [])
                     }
-                } header: {
-                    SettingsHeader("Theme")
                 }
-
-                Section {
-                    HStack(spacing: 0) {
-                        ForEach(AccentChoice.allCases) { accent in
-                            Button { set(AppearanceChoice(theme: choice.theme, accent: accent)) } label: {
-                                VStack(spacing: 6) {
-                                    Circle()
-                                        .fill(Color(hex: accent.hex))
-                                        .frame(width: 34, height: 34)
-                                        .overlay(
-                                            Circle().strokeBorder(.ink, lineWidth: choice.accent == accent ? 2.5 : 0)
-                                                .padding(-5)
-                                        )
-                                    Text(accent.label)
-                                        .font(.plex(.caption))
-                                        .foregroundStyle(choice.accent == accent ? Color.ink : .inkSecondary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, Spacing.s)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(accent.label)
-                            .accessibilityAddTraits(choice.accent == accent ? .isSelected : [])
-                        }
-                    }
-                    .titleRow()
-                } header: {
-                    SettingsHeader("Accent")
-                }
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
-                }
-            } else {
-                LoadingState().titleRow()
+                .titleRow()
+            } header: {
+                SettingsHeader("Accent")
+            }
+            if let problem {
+                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
             }
         }
-        .task { choice = (try? await app.api { try await $0.appearance() }) ?? .standard }
     }
 
+    /// The theme's own ground and surface, whatever the app is showing now.
     private func swatch(_ theme: ThemeChoice) -> some View {
         HStack(spacing: 0) {
             Color(hex: theme.swatch.0)
@@ -423,7 +421,8 @@ struct AppearanceSettings: View {
         }
         .frame(width: 40, height: 28)
         .overlay(alignment: .bottomTrailing) {
-            Circle().fill(Color(hex: choice?.accent.hex ?? 0xAB9DFF)).frame(width: 7, height: 7).padding(4)
+            let tone = choice.accent.tone
+            Circle().fill(Color(hex: theme == .blueHour ? tone.light : tone.dark)).frame(width: 7, height: 7).padding(4)
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(.hairline))
@@ -431,14 +430,12 @@ struct AppearanceSettings: View {
 
     private func set(_ next: AppearanceChoice) {
         guard next != choice else { return }
-        let previous = choice
-        withAnimation(.smooth) { choice = next }
+        problem = nil
         Haptics.light()
         Task {
             do {
-                try await app.api { try await $0.setAppearance(next) }
+                try await app.setAppearance(next)
             } catch {
-                choice = previous
                 problem = APIError.from(error).localizedDescription
             }
         }

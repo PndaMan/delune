@@ -182,6 +182,9 @@ final class Router {
         case .review: go(.tab(.review))
         case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser: go(.tab(.soulseek))
         case .settings: go(.tab(.settings))
+        case .appearance:
+            go(.tab(.settings))
+            SettingsNavigation.shared.path = [.appearance]
         case .inbox: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)

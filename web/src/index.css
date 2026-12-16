@@ -60,14 +60,14 @@
   --muted-foreground: #5c6184;
   --accent: #dfe2f0;
   --accent-foreground: #1a1d38;
-  --destructive: #c23a4a;
+  --destructive: #b3303f;
   --border: #d3d7e8;
   --input: #c9cee2;
   --ring: #5646d0;
   --moon: #2c3060;
   --moon-glow: rgb(86 70 208 / 0.18);
-  --q-hires: #946508;
-  --q-lossless: #17785f;
+  --q-hires: #825805;
+  --q-lossless: #15705a;
   --q-lossy: #56608c;
   --q-unknown: #8a8fae;
   --sky-1: #dde2f3;
@@ -140,26 +140,27 @@
   --sky-2: #0b1712;
 }
 
-/* Accent presets. "moon" is the palette above; the rest swap the primary colour. */
+/* Accent presets. "moon" is the palette above; the rest swap the primary colour.
+   The light ones are dark enough for 4.5:1 text on the blue-hour ground (the iOS app uses the same). */
 [data-accent="aurora"] {
-  --primary: #0f8a86;
-  --ring: #0f8a86;
+  --primary: #0b7471;
+  --ring: #0b7471;
 }
 .dark[data-accent="aurora"] {
   --primary: #6fe0d6;
   --ring: #6fe0d6;
 }
 [data-accent="dusk"] {
-  --primary: #c2407a;
-  --ring: #c2407a;
+  --primary: #b13a70;
+  --ring: #b13a70;
 }
 .dark[data-accent="dusk"] {
   --primary: #ff9ec7;
   --ring: #ff9ec7;
 }
 [data-accent="ember"] {
-  --primary: #b8610b;
-  --ring: #b8610b;
+  --primary: #9c5209;
+  --ring: #9c5209;
 }
 .dark[data-accent="ember"] {
   --primary: #ffbe73;
@@ -174,8 +175,8 @@
   --ring: #8cbcff;
 }
 [data-accent="fern"] {
-  --primary: #2f7d3f;
-  --ring: #2f7d3f;
+  --primary: #2a7139;
+  --ring: #2a7139;
 }
 .dark[data-accent="fern"] {
   --primary: #9ee29a;

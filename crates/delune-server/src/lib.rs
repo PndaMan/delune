@@ -979,6 +979,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn appearance_is_saved_to_each_account() {
+        use delune_core::api::{Accent, Appearance, Me, Theme};
+        let accounts = Arc::new(accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sam, _) = accounts.signed_in("sam", false);
+        let (alex, _) = accounts.signed_in("alex", false);
+        let state = AppState { accounts, ..AppState::default() };
+        let mut changes = state.changes.subscribe();
+        let app = router(state);
+        let call = |method: &str, token: Option<&str>, body: Option<&str>| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(if method == "GET" { "/api/v1/session" } else { "/api/v1/session/appearance" })
+                .header("content-type", "application/json");
+            if let Some(token) = token {
+                request = request.header("cookie", format!("delune_session={token}"));
+            }
+            let request = request.body(body.map_or_else(Body::empty, |b| Body::from(b.to_owned()))).unwrap();
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, response.into_body().collect().await.unwrap().to_bytes())
+            }
+        };
+        let me = |token: &str| {
+            let token = token.to_owned();
+            async move { serde_json::from_slice::<Me>(&call("GET", Some(&token), None).await.1).unwrap() }
+        };
+
+        let (status, _) = call("PUT", None, Some(r#"{"theme":"blue-hour","accent":"moon"}"#)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "only someone signed in can save a look");
+        assert_eq!(me(&sam).await.appearance, Appearance::default());
+        assert_eq!(Appearance::default().theme, Theme::System, "new accounts follow the device");
+
+        let (status, _) = call("PUT", Some(&sam), Some(r#"{"theme":"blue-hour","accent":"ember"}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(changes.recv().await.unwrap(), events::Topic::Session, "sam's other devices hear about it");
+        assert_eq!(me(&sam).await.appearance, Appearance { theme: Theme::BlueHour, accent: Accent::Ember });
+        assert_eq!(me(&alex).await.appearance, Appearance::default(), "one person's look is theirs alone");
+
+        let (status, _) = call("PUT", Some(&sam), Some(r#"{"theme":"night"}"#)).await;
+        assert_eq!(status, StatusCode::OK, "a missing accent means the default one");
+        assert_eq!(me(&sam).await.appearance, Appearance { theme: Theme::Night, accent: Accent::Moon });
+        let (status, _) = call("PUT", Some(&sam), Some(r#"{"theme":"sepia","accent":"moon"}"#)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(me(&sam).await.appearance.theme, Theme::Night, "a bad request changes nothing");
+    }
+
+    #[tokio::test]
     async fn classify_links_and_text() {
         let link: Classification = get_json("/api/v1/classify?q=https%3A%2F%2Fwww.deezer.com%2Falbum%2F302127").await;
         assert_eq!(
