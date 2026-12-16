@@ -76,6 +76,9 @@ pub struct Message {
     pub link: Option<String>,
     #[serde(default)]
     pub kind: Option<String>,
+    /// The inbox notification's id, so the app can remove it once read.
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 impl Message {
@@ -93,6 +96,9 @@ impl Message {
         let kind_ok = |k: &String| k.len() <= 40 && k.chars().all(|c| c.is_ascii_lowercase() || c == '-');
         if self.kind.as_ref().is_some_and(|k| !kind_ok(k)) {
             return Err("That isn't a notification kind.");
+        }
+        if self.id.as_deref().is_some_and(|id| !apns::valid_id(id)) {
+            return Err("That isn't a notification id.");
         }
         Ok(())
     }
@@ -400,7 +406,8 @@ async fn push(State(relay): State<Shared>, headers: HeaderMap, Json(message): Js
         return error(StatusCode::TOO_MANY_REQUESTS, "too-many-pushes", "This server has sent too many this hour.");
     }
     let link = message.link.as_deref().filter(|l| l.starts_with('/'));
-    let body = apns::payload(&message.title, message.body.as_deref(), link, message.kind.as_deref());
+    let body =
+        apns::payload(message.id.as_deref(), &message.title, message.body.as_deref(), link, message.kind.as_deref());
     let token = message.token.to_ascii_lowercase();
     let outcome = apns::push(&relay.http, &relay.key, &token, message.environment, &body).await;
     {
@@ -466,6 +473,7 @@ mod tests {
             body: None,
             link: Some("/review".into()),
             kind: Some("review-ready".into()),
+            id: Some("n19a2b3c40001".into()),
         }
     }
 
@@ -476,6 +484,8 @@ mod tests {
         assert!(Message { title: " ".into(), ..message() }.check().is_err());
         assert!(Message { title: "x".repeat(MAX_TITLE + 1), ..message() }.check().is_err());
         assert!(Message { kind: Some("<script>".into()), ..message() }.check().is_err());
+        assert!(Message { id: Some("<script>".into()), ..message() }.check().is_err());
+        assert!(Message { id: None, ..message() }.check().is_ok(), "older servers send no id");
     }
 
     #[test]

@@ -107,16 +107,10 @@ pub fn start(app: &AppState) {
                     tracing::warn!(?state, "Soulseek has been offline for a while; restarting the session");
                     client.reconnect();
                 }
-                Action::TellAdmins => tell_admins(
-                    &app,
-                    "Soulseek has been offline for 40 minutes",
-                    "delune restarted the session and it still can't sign in. It keeps trying; Settings → Health says what's wrong.",
-                ),
-                Action::TellAdminsPasswordRejected => tell_admins(
-                    &app,
-                    "Soulseek stopped accepting delune's password",
-                    "The password worked earlier, so it was probably changed. Enter the new one in Settings → Connections.",
-                ),
+                Action::TellAdmins => tell_admins(&app, "Soulseek has been offline for 40 minutes", "Still trying"),
+                Action::TellAdminsPasswordRejected => {
+                    tell_admins(&app, "Soulseek stopped accepting delune's password", "Enter the new one in Settings");
+                }
             }
         }
     });

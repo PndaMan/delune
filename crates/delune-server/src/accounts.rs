@@ -1060,6 +1060,9 @@ pub async fn devices(State(app): State<AppState>, user: CurrentUser) -> Json<Vec
 }
 
 /// `DELETE /api/v1/session/devices/{id}`: sign out one of your devices.
+///
+/// Answers 200 with the devices still signed in (not 204), so a client can redraw the
+/// list without asking again. Like `DELETE /api/v1/notifications/devices/{id}`.
 #[utoipa::path(
     delete,
     operation_id = "accounts_revoke_device",
@@ -1069,7 +1072,7 @@ pub async fn devices(State(app): State<AppState>, user: CurrentUser) -> Json<Vec
         ("id" = String, Path),
     ),
     responses(
-        (status = 200, description = "OK", body = Vec<delune_core::api::SessionInfo>),
+        (status = 200, description = "Signed out; the devices still signed in", body = Vec<delune_core::api::SessionInfo>),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),

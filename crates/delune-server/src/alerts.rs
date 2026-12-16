@@ -61,6 +61,8 @@ struct Device {
 #[derive(Debug, Clone)]
 struct Alert {
     username: String,
+    /// The inbox notification this is, so a device can drop it once it's been dealt with.
+    id: Option<String>,
     kind: Option<NotificationKind>,
     title: String,
     detail: Option<String>,
@@ -130,6 +132,7 @@ impl Alerts {
         if let Some(outbox) = self.outbox.get() {
             let _ = outbox.send(Alert {
                 username: username.to_owned(),
+                id: Some(notification.id.clone()),
                 kind: Some(notification.kind),
                 title: notification.title.clone(),
                 detail: notification.detail.clone(),
@@ -143,6 +146,7 @@ impl Alerts {
         if let Some(outbox) = self.outbox.get() {
             let _ = outbox.send(Alert {
                 username: username.to_owned(),
+                id: None,
                 kind: None,
                 title,
                 detail: Some(detail),
@@ -209,10 +213,13 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
         app,
         http,
         &alert.username,
-        alert.kind,
-        &alert.title,
-        alert.detail.as_deref(),
-        alert.link.as_deref(),
+        crate::apns::Push {
+            id: alert.id.as_deref(),
+            kind: alert.kind,
+            title: &alert.title,
+            detail: alert.detail.as_deref(),
+            link: alert.link.as_deref(),
+        },
     )
     .await;
     let url = absolute(channels.origin.as_deref(), alert.link.as_deref());
@@ -221,6 +228,7 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
         && let Some(vapid) = app.alerts.vapid()
     {
         let payload = serde_json::json!({
+            "id": alert.id,
             "title": alert.title,
             "body": alert.detail,
             "url": alert.link.clone().unwrap_or_else(|| "/".into()),
@@ -420,7 +428,11 @@ pub async fn add_device(
     Json(app.alerts.settings(&user.username)).into_response()
 }
 
-/// `DELETE /api/v1/notifications/devices/{id}`
+/// `DELETE /api/v1/notifications/devices/{id}`: stop pushing to one of your browsers.
+///
+/// Answers 200 with the settings as they now are (not 204), like
+/// `DELETE /api/v1/session/devices/{id}`. Removing one that's already gone isn't an
+/// error: a browser that unsubscribes may already have been dropped by its push service.
 #[utoipa::path(
     delete,
     operation_id = "alerts_remove_device",
@@ -428,7 +440,7 @@ pub async fn add_device(
     tag = "notifications",
     params(("id" = String, Path)),
     responses(
-        (status = 200, description = "Removed", body = delune_core::api::AlertSettings),
+        (status = 200, description = "Removed; the settings as they now are", body = delune_core::api::AlertSettings),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -462,9 +474,10 @@ pub async fn test(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Al
     let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().unwrap_or_default();
     let alert = Alert {
         username: user.username.clone(),
+        id: None,
         kind: None,
         title: "delune can reach you".into(),
-        detail: Some("This is a test. Downloads ready for review and other news will arrive like this.".into()),
+        detail: None,
         link: Some("/".into()),
     };
     Json(deliver(&app, &http, &alert).await)

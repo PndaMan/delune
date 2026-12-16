@@ -483,20 +483,29 @@ pub async fn piece(
     path = "/api/v1/uploads/sessions/{id}",
     tag = "downloads",
     params(("id" = String, Path)),
-    responses((status = 204, description = "Gone")),
+    responses(
+        (status = 204, description = "Gone"),
+        (status = 404, description = "No such upload, or someone else's", body = ApiError),
+        (status = 409, description = "A piece is still arriving", body = ApiError),
+    ),
 )]
-pub async fn abandon(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> StatusCode {
+pub async fn abandon(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
     let removed = {
         let mut sessions = app.upload_sessions.lock();
         match sessions.get(&id) {
             Some(s) if s.owner == user.username && !s.busy => sessions.remove(&id),
+            Some(s) if s.owner == user.username => {
+                return error(StatusCode::CONFLICT, "busy", "A piece of this upload is still arriving.");
+            }
+            // Someone else's upload looks the same as one that doesn't exist.
             _ => None,
         }
     };
-    if let Some(session) = removed {
-        let _ = tokio::fs::remove_dir_all(session.dir).await;
-    }
-    StatusCode::NO_CONTENT
+    let Some(session) = removed else {
+        return error(StatusCode::NOT_FOUND, "no-upload", "That upload has ended.");
+    };
+    let _ = tokio::fs::remove_dir_all(session.dir).await;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// `POST /api/v1/uploads/sessions/{id}/finish`: everything has arrived. The upload
@@ -778,6 +787,16 @@ mod tests {
         // A finished session is gone.
         assert_eq!(call("POST", finish, &token, body, true).await.0, StatusCode::NOT_FOUND);
         assert!(!sessions_dir(&app.data_dir).join(&id).exists());
+
+        // Only the owner can give up on an upload; to anyone else it doesn't exist.
+        let (_, session) = call("POST", "/api/v1/uploads/sessions".into(), &token, Vec::new(), false).await;
+        let id = session["id"].as_str().unwrap().to_owned();
+        let gone = format!("/api/v1/uploads/sessions/{id}");
+        assert_eq!(call("DELETE", gone.clone(), &other, Vec::new(), false).await.0, StatusCode::NOT_FOUND);
+        assert!(app.upload_sessions.lock().contains_key(&id), "someone else's delete had no effect");
+        assert_eq!(call("DELETE", gone.clone(), &token, Vec::new(), false).await.0, StatusCode::NO_CONTENT);
+        assert!(!app.upload_sessions.lock().contains_key(&id));
+        assert_eq!(call("DELETE", gone, &token, Vec::new(), false).await.0, StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

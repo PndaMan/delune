@@ -477,7 +477,7 @@ pub async fn auto_import(app: &AppState, id: &str) {
                 &owner,
                 delune_core::api::NotificationKind::Imported,
                 format!("{} by {} is in the library", report.album, report.album_artist),
-                Some("It passed every check, so it went straight in.".into()),
+                None,
                 "/review",
                 crate::notifications::About::album(Some(&report.album_artist), &report.album),
             );

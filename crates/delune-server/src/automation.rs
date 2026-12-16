@@ -212,11 +212,7 @@ async fn check_follows(app: &AppState) {
                 &follow.added_by,
                 delune_core::api::NotificationKind::NewRelease,
                 format!("New {kind_name} from {}: {title}", follow.artist),
-                Some(if settings.auto_download {
-                    "It's on your wishlist, and will download for review when a good copy turns up.".into()
-                } else {
-                    "It's on your wishlist.".into()
-                }),
+                Some("On your wishlist".into()),
                 "/radar",
                 crate::notifications::About::album(Some(&follow.artist), title).cover(cover),
             );
