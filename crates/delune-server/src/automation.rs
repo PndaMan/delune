@@ -207,7 +207,8 @@ async fn check_follows(app: &AppState) {
                 &format!("{} (followed)", follow.artist),
             );
             let kind_name = if kind == "ep" { "EP" } else { "album" };
-            app.notifications.notify(
+            let cover = album.get("cover_xl").or_else(|| album.get("cover_medium")).and_then(Value::as_str);
+            app.notifications.notify_about(
                 &follow.added_by,
                 delune_core::api::NotificationKind::NewRelease,
                 format!("New {kind_name} from {}: {title}", follow.artist),
@@ -217,6 +218,7 @@ async fn check_follows(app: &AppState) {
                     "It's on your wishlist.".into()
                 }),
                 "/radar",
+                crate::notifications::About::album(Some(&follow.artist), title).cover(cover),
             );
             seen.push(id);
         }

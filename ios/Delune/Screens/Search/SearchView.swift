@@ -33,6 +33,11 @@ struct SearchView: View {
             path = []
             submit(query)
         }
+        .onChange(of: router.pendingRadar, initial: true) { _, pending in
+            guard pending else { return }
+            router.pendingRadar = false
+            path = [.radar]
+        }
         .onChange(of: router.searchReset) {
             path = []
             model.clear()

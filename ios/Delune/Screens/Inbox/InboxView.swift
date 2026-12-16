@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The bell's sheet: notifications by day, short and tappable. Tap to go there, swipe to dismiss.
+/// The bell's sheet, like Notification Centre or an activity feed: flat rows by when, the cover
+/// or the person first, a line and a time. Tap to go there; swipe to delete or mark read.
 struct InboxView: View {
     @Environment(AppModel.self) private var app
     @State private var confirmingClear = false
@@ -9,9 +10,24 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if model.visible.isEmpty {
-                    ScrollView {
+            content
+                .navigationTitle("Notifications")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { toolbar }
+                .confirmationDialog("Clear all notifications?", isPresented: $confirmingClear, titleVisibility: .visible) {
+                    Button("Clear all", role: .destructive) { Task { await model.clear() } }
+                }
+        }
+        .task { await model.refresh() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if model.items.isEmpty {
+            // Scrollable even when empty, so pull to refresh still works.
+            GeometryReader { proxy in
+                ScrollView {
+                    Group {
                         if model.loaded {
                             EmptyState("All quiet", illumination: 1)
                         } else if let error = model.error {
@@ -20,127 +36,224 @@ struct InboxView: View {
                             LoadingState()
                         }
                     }
-                } else {
-                    List {
-                        ForEach(model.days) { group in
-                            Section {
-                                ForEach(group.items) { item in
-                                    Button {
-                                        Haptics.light()
-                                        Task { await model.open(item) }
-                                    } label: {
-                                        InboxRow(item: item)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .flatListRow()
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            Task { await model.dismiss(item) }
-                                        } label: {
-                                            Label("Dismiss", systemImage: "xmark")
-                                        }
-                                    }
-                                    .swipeActions(edge: .leading) {
-                                        if !item.read {
-                                            Button { Task { await model.markRead(item) } } label: {
-                                                Label("Read", systemImage: "envelope.open")
-                                            }
-                                            .tint(.brand)
-                                        }
-                                    }
-                                }
-                            } header: {
-                                Text(When.day(Int64(group.day.timeIntervalSince1970)))
-                                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
-                                    .foregroundStyle(.inkSecondary)
-                                    .textCase(nil)
-                                    .padding(.top, Spacing.s)
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
-                    .listSectionSeparator(.hidden)
-                    .scrollContentBackground(.hidden)
-                    .refreshable {
-                        Haptics.light()
-                        await model.refresh()
-                    }
-                    .animation(.smooth, value: model.visible.map(\.id))
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height * 0.8)
                 }
+                .refreshable { await model.refresh() }
             }
-            .navigationTitle("Notifications")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if model.unread > 0 {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { Task { await model.markAllRead() } } label: {
-                            Label("Mark all read", systemImage: "checkmark.circle")
-                                .labelStyle(.titleAndIcon)
-                                .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+        } else {
+            List {
+                ForEach(model.sections) { section in
+                    Section {
+                        ForEach(section.items) { item in
+                            row(item)
                         }
-                    }
-                } else if !model.visible.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Clear") { confirmingClear = true }
-                            .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+                    } header: {
+                        Text(section.period.title)
+                            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                            .foregroundStyle(.ink)
+                            .textCase(nil)
+                            .padding(.top, section.id == model.sections.first?.id ? 0 : Spacing.m)
+                            .accessibilityAddTraits(.isHeader)
                     }
                 }
             }
-            .confirmationDialog("Clear every notification?", isPresented: $confirmingClear, titleVisibility: .visible) {
-                Button("Clear", role: .destructive) { Task { await model.clear() } }
+            .listStyle(.plain)
+            .listSectionSeparator(.hidden)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .scrollContentBackground(.hidden)
+            .refreshable { await model.refresh() }
+            .animation(.smooth, value: model.items)
+        }
+    }
+
+    private func row(_ item: InboxItem) -> some View {
+        Button {
+            Haptics.light()
+            model.open(item)
+        } label: {
+            InboxRow(item: item)
+        }
+        .buttonStyle(.plain)
+        .flatListRow()
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                Task { await model.delete(item) }
             }
         }
-        .task { await model.refresh() }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !item.read {
+                Button("Mark read", systemImage: "envelope.open") {
+                    Task { await model.markRead(item) }
+                }
+                .tint(.brand)
+            }
+        }
+        .accessibilityAction(named: "Delete") { Task { await model.delete(item) } }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if model.unread > 0 {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Mark all read", systemImage: "checkmark") {
+                    Task { await model.markAllRead() }
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+        if !model.items.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Clear all") { confirmingClear = true }
+                    .font(.plex(size: 15, weight: .medium, relativeTo: .body))
+                    .buttonStyle(.glass)
+            }
+        }
     }
 }
 
-private struct InboxRow: View {
+/// One notification: the person or the album, what happened, and when.
+struct InboxRow: View {
     let item: InboxItem
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 34, height: 34)
-                .background(tint.opacity(item.read ? 0.08 : 0.16), in: Circle())
+        HStack(alignment: .center, spacing: 12) {
+            InboxArtwork(item: item)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.plex(item.read ? .body : .bodyMedium))
-                    .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
-                    .lineLimit(2)
-                if let detail = item.detail {
-                    Text(detail)
-                        .font(.plex(.footnote))
+                headline
+                    .lineLimit(3)
+                if let note = InboxText.note(item) {
+                    Text(note)
+                        .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
-                Text(When.short(item.at))
-                    .font(.plex(.caption))
-                    .foregroundStyle(.inkTertiary)
-                    .padding(.top, 1)
             }
-            Spacer(minLength: Spacing.xs)
-            if !item.read {
-                UnreadDot().padding(.top, 8)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            UnreadDot()
+                .opacity(item.read ? 0 : 1)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(InboxText.spoken(item))
     }
 
-    private var tint: Color {
+    /// The line itself, the person's name in bold, then the time in grey, as one run of text.
+    private var headline: Text {
+        let parts = InboxText.parts(item)
+        let name = Text(parts.name ?? "")
+            .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+            .foregroundStyle(Color.ink)
+        let rest = Text(parts.rest)
+            .font(.plex(item.read ? .body : .bodyMedium))
+            .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
+        let time = Text(InboxText.time(item.at))
+            .font(.plex(.footnote))
+            .foregroundStyle(Color.inkTertiary)
+        return Text("\(name)\(rest)  \(time)")
+    }
+}
+
+/// What leads a row: the person's picture for things people did, else the album's cover, else
+/// a quiet symbol for the kind.
+struct InboxArtwork: View {
+    let item: InboxItem
+    var size: CGFloat = 44
+
+    var body: some View {
+        Group {
+            if let actor = item.actor {
+                AvatarView(username: actor, version: item.actorAvatar, size: size)
+            } else if let cover = item.cover {
+                CoverArt(cover, size: size, cornerRadius: Radius.md)
+            } else if let album = item.album {
+                CoverArt.folder(artist: item.artist, album: album, size: size, cornerRadius: Radius.md)
+            } else {
+                Image(systemName: InboxText.symbol(item.kind))
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(InboxText.tint(item.kind))
+                    .frame(width: size, height: size)
+                    .background(.washMuted, in: Circle())
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // Something went wrong: a small mark on the cover, so it reads at a glance.
+            if InboxText.isProblem(item.kind), item.actor != nil || item.album != nil || item.cover != nil {
+                Image(systemName: "exclamationmark")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(.onBrand)
+                    .frame(width: 18, height: 18)
+                    .background(.danger, in: Circle())
+                    .overlay(Circle().stroke(.ground, lineWidth: 2))
+                    .offset(x: 4, y: 4)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// How a notification reads. Pure, so it's tested.
+enum InboxText {
+    /// The title split so the person who did it can be bold, by first name.
+    static func parts(_ item: InboxItem) -> (name: String?, rest: String) {
+        if let actor = item.actor, item.title.hasPrefix(actor + " ") {
+            return (actor.firstName, String(item.title.dropFirst(actor.count)))
+        }
+        return (nil, item.title)
+    }
+
+    /// A second line only when it's something only the server knows and someone wrote or
+    /// counted: a request's note, a decline's reason, a playlist's tally.
+    static func note(_ item: InboxItem) -> String? {
+        guard let detail = item.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty else {
+            return nil
+        }
         switch item.kind {
+        case "request-new", "request-declined": return "\u{201C}\(detail)\u{201D}"
+        case "playlist-done": return detail.hasSuffix(".") ? String(detail.dropLast()).capitalisedFirst : detail.capitalisedFirst
+        default: return nil
+        }
+    }
+
+    /// "now", "4m", "3h", "2d", "3w", then the date.
+    static func time(_ unix: Int64, now: Date = Date()) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(unix))
+        let seconds = max(0, now.timeIntervalSince(date))
+        switch seconds {
+        case ..<60: return "now"
+        case ..<3600: return "\(Int(seconds / 60))m"
+        case ..<86_400: return "\(Int(seconds / 3600))h"
+        case ..<(7 * 86_400): return "\(Int(seconds / 86_400))d"
+        case ..<(5 * 7 * 86_400): return "\(Int(seconds / (7 * 86_400)))w"
+        default: return date.formatted(.dateTime.day().month(.abbreviated))
+        }
+    }
+
+    static func spoken(_ item: InboxItem) -> String {
+        let parts = parts(item)
+        var words = [(parts.name ?? "") + parts.rest]
+        if let note = note(item) { words.append(note) }
+        words.append(When.short(item.at))
+        if !item.read { words.insert("Unread", at: 0) }
+        return words.joined(separator: ", ")
+    }
+
+    static func isProblem(_ kind: String) -> Bool {
+        ["download-failed", "request-declined", "server-problem"].contains(kind)
+    }
+
+    static func tint(_ kind: String) -> Color {
+        switch kind {
         case "download-failed", "request-declined", "server-problem": .danger
-        case "imported": .statusGood
+        case "imported", "request-approved": .statusGood
         case "pick-a-copy": .qualityHiRes
         default: .brand
         }
     }
 
-    private var symbol: String {
-        switch item.kind {
+    static func symbol(_ kind: String) -> String {
+        switch kind {
         case "review-ready": "tray"
         case "download-failed": "exclamationmark.circle"
         case "imported": "checkmark.circle"
@@ -154,4 +267,19 @@ private struct InboxRow: View {
         default: "bell"
         }
     }
+}
+
+private extension String {
+    var capitalisedFirst: String {
+        guard let first else { return self }
+        return first.uppercased() + dropFirst()
+    }
+}
+
+#Preview {
+    Color.clear
+        .nightSky()
+        .glassSheet(isPresented: .constant(true)) { InboxView() }
+        .environment(AppModel.shared)
+        .environment(Router.shared)
 }

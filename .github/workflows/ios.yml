@@ -170,7 +170,7 @@ jobs:
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
       # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift).
-      SCREENS: search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox wishlist history components search-home search-typeahead search-running release-sheet album artist radar stats playlist-import downloads-empty review-empty requests profile-menu sign-in pairing review-detail review-deleted download-sheet appearance
+      SCREENS: search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox inbox-empty wishlist history components search-home search-typeahead search-running release-sheet album artist radar stats playlist-import downloads-empty review-empty requests profile-menu sign-in pairing review-detail review-deleted download-sheet appearance
       # The same app in Blue hour (`-demo-appearance light`), saved as <screen>-light.png.
       LIGHT_SCREENS: search-home search-results downloads review settings appearance inbox album release-sheet sign-in
     steps:

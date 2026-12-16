@@ -617,6 +617,21 @@ pub struct Notification {
     /// Where in the web UI to go, such as `/review`.
     pub link: Option<String>,
     pub read: bool,
+    /// The album it's about, so a client can show its cover.
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    /// The album's cover address, when it was known.
+    #[serde(default)]
+    pub cover: Option<String>,
+    /// Who did it (asked for, approved, added), so a client can show their picture.
+    #[serde(default)]
+    pub actor: Option<String>,
+    /// The version of `actor`'s picture (as in `Me.avatar`); none when they have none.
+    /// Filled in when the inbox is read, never stored.
+    #[serde(default)]
+    pub actor_avatar: Option<u64>,
 }
 
 /// `GET /api/v1/notifications`

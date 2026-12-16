@@ -1,6 +1,6 @@
 import Foundation
 
-/// Demo answers for the library area: downloads, review, requests, hunts, the inbox, history and
+/// Demo answers for the library area: downloads, review, requests, hunts, history and
 /// Settings. These routes come before the shared ones, so they win where both answer a path.
 /// Empty-state screenshots (`downloads-empty`, `review-empty`) get empty lists here.
 extension DemoFixtures {
@@ -44,7 +44,6 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts.filter { !DemoDeleted.shared.contains($0.id) })
             },
-            libraryRoute("GET", "/notifications") { _ in .ok(libraryInbox) },
 
             // Account
             libraryRoute("GET", "/session/devices") { _ in .ok(devices) },
@@ -184,17 +183,6 @@ extension DemoFixtures {
             options: [], message: "Only MP3 so far", lastSearched: ago(minutes: 60 * 2))
         return hunts + [watching]
     }()
-
-    // MARK: Inbox
-
-    static let libraryInbox = Inbox(unread: 3, items: inbox.items + [
-        InboxItem(id: "n6", kind: "request-approved", at: ago(minutes: 60 * 28), title: "Aidan approved Rounds",
-                  detail: nil, link: "/downloads", read: true),
-        InboxItem(id: "n7", kind: "new-release", at: ago(minutes: 60 * 24 * 3), title: "Big Thief released Double Infinity",
-                  detail: nil, link: "/radar", read: true),
-        InboxItem(id: "n8", kind: "playlist-done", at: ago(minutes: 60 * 24 * 4), title: "Late night drive is all here",
-                  detail: "4 albums", link: "/review", read: true),
-    ])
 
     // MARK: Account
 

@@ -468,6 +468,12 @@ impl Accounts {
         self.lock().users.values().filter(|u| u.admin || u.permissions.manage).map(|u| u.username.clone()).collect()
     }
 
+    /// The version of `username`'s picture, if they have one.
+    #[must_use]
+    pub fn avatar_version(&self, username: &str) -> Option<u64> {
+        self.lock().profiles.get(username).and_then(|p| p.avatar.as_ref()).map(|(_, v)| *v)
+    }
+
     fn people(&self) -> People {
         let state = self.lock();
         People {

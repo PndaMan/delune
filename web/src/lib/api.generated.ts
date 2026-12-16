@@ -816,6 +816,24 @@ export type Notification = {
    */
   link: string | null
   read: boolean
+  /**
+   * The album it's about, so a client can show its cover.
+   */
+  artist: string | null
+  album: string | null
+  /**
+   * The album's cover address, when it was known.
+   */
+  cover: string | null
+  /**
+   * Who did it (asked for, approved, added), so a client can show their picture.
+   */
+  actor: string | null
+  /**
+   * The version of `actor`'s picture (as in `Me.avatar`); none when they have none.
+   * Filled in when the inbox is read, never stored.
+   */
+  actor_avatar: number | null
 }
 
 export type NotificationKind =

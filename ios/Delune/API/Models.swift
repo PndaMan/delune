@@ -655,6 +655,13 @@ struct InboxItem: Codable, Sendable, Identifiable, Equatable {
     /// A web-UI path such as `/review`.
     var link: String?
     var read: Bool
+    /// The album it's about, for its cover.
+    var artist: String? = nil
+    var album: String? = nil
+    var cover: String? = nil
+    /// Who did it, for their picture; `actorAvatar` is its version (nil: no picture).
+    var actor: String? = nil
+    var actorAvatar: Int? = nil
 }
 
 struct Inbox: Codable, Sendable, Equatable {

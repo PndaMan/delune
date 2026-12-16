@@ -22,13 +22,15 @@ enum Destination: Equatable, Sendable {
     case wishlist
     case inbox
     case history
+    /// New releases from followed artists, in the Search tab.
+    case radar
     /// A part of the Soulseek tab, or a conversation, room or person in it.
     case soulseek(SoulseekLink)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Review, `downloads` and `requests` → Downloads, `soulseek` → Soulseek,
-    /// `settings` → Settings, `wishlist` → the wishlist, `history` → History, `notifications` →
-    /// the inbox, anything else → Search.
+    /// `settings` → Settings, `wishlist` → the wishlist, `history` → History, `radar` → new
+    /// releases, `notifications` → the inbox, anything else → Search.
     static func from(link: String?) -> Destination {
         guard var path = link?.trimmingCharacters(in: .whitespaces), !path.isEmpty else { return .tab(.search) }
         if path.lowercased().hasPrefix("delune:") {
@@ -52,6 +54,7 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/settings") { return .tab(.settings) }
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
+        if matches(path, "/radar") { return .radar }
         if matches(path, "/notifications") || matches(path, "/inbox") { return .inbox }
         // The web UI opens the wishlist as `/?wishlist=true`.
         if path.contains("wishlist=") { return .wishlist }
@@ -121,6 +124,8 @@ final class Router {
     private(set) var huntsFocus = 0
     /// Bumped when the brand mark is tapped: Search goes back to its home, clearing the search.
     private(set) var searchReset = 0
+    /// Set when something points at new releases; the Search tab opens them and clears it.
+    var pendingRadar = false
     /// A Soulseek link waiting for the Soulseek tab to open it.
     var pendingSoulseek: SoulseekLink? = nil
     /// A `delune://connect` link opened while already paired: offer to switch.
@@ -149,6 +154,10 @@ final class Router {
             sheet = .inbox
         case .history:
             sheet = .history
+        case .radar:
+            sheet = nil
+            tab = .search
+            pendingRadar = true
         case .soulseek(let link):
             sheet = nil
             tab = .soulseek
@@ -185,7 +194,7 @@ final class Router {
         case .appearance:
             go(.tab(.settings))
             SettingsNavigation.shared.path = [.appearance]
-        case .inbox: go(.inbox)
+        case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
         case .searchHome, .searchTypeahead, .searchRunning, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))

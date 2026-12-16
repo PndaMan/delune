@@ -152,6 +152,7 @@ use utoipa::OpenApi;
         crate::notifications::list,
         crate::notifications::read,
         crate::notifications::clear,
+        crate::notifications::remove,
         crate::external::settings,
         crate::external::update,
         crate::external::fetch,
