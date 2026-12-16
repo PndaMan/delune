@@ -20,8 +20,10 @@ struct WishlistView: View {
                 }
                 if model.items.isEmpty {
                     Group {
-                        if model.loaded || model.error != nil {
+                        if model.loaded {
                             EmptyState("Nothing on the wishlist", illumination: 0.15)
+                        } else if let error = model.error {
+                            ErrorState(error) { Task { await model.refresh() } }
                         } else {
                             LoadingState()
                         }
@@ -115,7 +117,7 @@ struct WishlistView: View {
                 adding = ""
                 typing = false
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }

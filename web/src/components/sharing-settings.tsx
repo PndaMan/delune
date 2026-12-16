@@ -13,6 +13,7 @@ import {
   useSharingStatus,
 } from "@/lib/sharing"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 type Draft = {
   status: SharingStatus
@@ -55,7 +56,7 @@ function useSharingDraft(): Draft | null {
     save: () => draft && save.mutate(draft),
     discard: () => setDraft(null),
     saving: save.isPending,
-    error: save.isError ? save.error.message : null,
+    error: save.isError ? errorText(save.error) : null,
   }
 }
 

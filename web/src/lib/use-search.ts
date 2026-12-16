@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from "react"
 
-import { type Candidate, type ResolvedLink, type SearchEvent, toApiError } from "@/lib/api"
+import { type Candidate, OFFLINE_LINE, type ResolvedLink, type SearchEvent, serverLine, toApiError } from "@/lib/api"
 import { readEventStream } from "@/lib/sse"
 
 export type SearchState = {
@@ -63,7 +63,12 @@ function reducer(state: SearchState, action: Action): SearchState {
             next = { ...next, status: "done", peers: event.peers }
             break
           case "failed":
-            next = { ...next, status: "failed", error: event.error.message, errorCode: event.error.code }
+            next = {
+              ...next,
+              status: "failed",
+              error: serverLine(event.error.code, event.error.message),
+              errorCode: event.error.code,
+            }
             break
         }
       }
@@ -113,7 +118,7 @@ export function useSearch(query: string | null): SearchState {
         dispatch({
           type: "error",
           code: "network",
-          message: "Lost the connection to the delune server. Check that it's still running.",
+          message: OFFLINE_LINE,
         })
         console.error(err)
       }

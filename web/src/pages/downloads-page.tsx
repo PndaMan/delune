@@ -4,6 +4,7 @@ import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
+  History,
   LoaderCircle,
   Pause,
   Play,
@@ -16,7 +17,7 @@ import { useState } from "react"
 import { UploadButton } from "@/components/upload-dialog"
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
 import { HuntsSection } from "@/components/hunts-section"
 import { RequestsSection } from "@/components/requests-section"
@@ -39,13 +40,18 @@ export function DownloadsPage() {
   const hunting = (useHunts().data ?? []).some(isActive)
 
   return (
-    <PageFrame title="Downloads" wide action={<UploadButton />}>
-      <Link
-        to="/history"
-        className="text-[14px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-      >
-        See everything you've downloaded and requested
-      </Link>
+    <PageFrame
+      title="Downloads"
+      wide
+      action={
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon" aria-label="History" nativeButton={false} render={<Link to="/history" />}>
+            <History />
+          </Button>
+          <UploadButton />
+        </div>
+      }
+    >
       <RequestsSection />
       <HuntsSection />
       {downloads.isPending ? (
@@ -54,6 +60,8 @@ export function DownloadsPage() {
             <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted/40" />
           ))}
         </div>
+      ) : downloads.isError && !downloads.data ? (
+        <ErrorState error={downloads.error} retry={() => void downloads.refetch()} />
       ) : jobs.length === 0 && hunting ? null : jobs.length === 0 ? (
         <EmptyState
           illumination={0.25}
@@ -63,10 +71,7 @@ export function DownloadsPage() {
               Find an album
             </Button>
           }
-        >
-          Open a release from search and choose Download for review. Its files arrive here and move to Review once
-          they're all in.
-        </EmptyState>
+        />
       ) : (
         <ul className="mt-6 space-y-3">
           {jobs.map((job) => (

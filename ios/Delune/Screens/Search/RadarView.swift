@@ -58,7 +58,9 @@ struct RadarView: View {
                 problem = nil
             }
         } catch {
-            problem = APIError.from(error).localizedDescription
+            // A pull-to-refresh that fails keeps what's already on screen.
+            if APIError.from(error).isCancelled || releases != nil { return }
+            problem = APIError.message(error)
         }
     }
 

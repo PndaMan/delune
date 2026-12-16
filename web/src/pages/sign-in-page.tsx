@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { moonPhase } from "@/lib/moon-phase"
 import { useSignIn } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /** Signing in with a Navidrome account. delune checks the password with Navidrome and never keeps it. */
 export function SignInPage() {
@@ -56,7 +57,7 @@ export function SignInPage() {
 
           {signIn.isError && (
             <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
-              {signIn.error.message}
+              {errorText(signIn.error)}
             </p>
           )}
 

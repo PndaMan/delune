@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { type ExternalSource, useExternalSource, useSaveExternalSource } from "@/lib/external"
+import { errorText } from "@/lib/api"
 
 const SUGGESTED: ExternalSource = {
   enabled: true,
@@ -86,7 +87,7 @@ export function ExternalSourcePanel() {
 
       {(dirty || save.isError) && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm text-destructive">{save.isError ? save.error.message : ""}</p>
+          <p className="min-w-0 flex-1 text-sm text-destructive">{save.isError ? errorText(save.error) : ""}</p>
           <Button variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>
             Discard
           </Button>

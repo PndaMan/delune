@@ -328,7 +328,7 @@ struct HuntDetailView: View {
             do {
                 try await app.hunts.pick(option, for: hunt)
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }
@@ -343,7 +343,7 @@ struct HuntDetailView: View {
                 try await app.hunts.retry(hunt)
                 Haptics.success()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }

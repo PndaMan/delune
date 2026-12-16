@@ -1,11 +1,11 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { ArrowDownToLine, Bookmark, LoaderCircle, RotateCw, Sparkles, X } from "lucide-react"
+import { ArrowDownToLine, Bookmark, LoaderCircle, Sparkles, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
 import { HomeFeed } from "@/components/home-feed"
 import { PurchasesButton, PurchasesSheet } from "@/components/bandcamp"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Moon } from "@/components/moon"
 import { PlaylistImport } from "@/components/playlist-import"
 import { ReleaseModal } from "@/components/release-modal"
@@ -24,7 +24,7 @@ import { SearchField, type SearchFieldHandle } from "@/components/search-field"
 import { WishlistSheet } from "@/components/wishlist-sheet"
 import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
-import { type Candidate, type Codec, PROVIDER_NAMES, type ResolvedLink } from "@/lib/api"
+import { type Candidate, type Codec, PROVIDER_NAMES, type ResolvedLink, errorText } from "@/lib/api"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
 import { useHiddenUsers } from "@/lib/hidden-users"
 import { useMe } from "@/lib/session"
@@ -427,21 +427,9 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
                   </Button>
                 ) : undefined
               }
-            >
-              {search.error}
-            </EmptyState>
+            />
           ) : (
-            <EmptyState
-              illumination={0}
-              title="The search didn't go through"
-              action={
-                <Button variant="outline" onClick={() => onSubmit(query)}>
-                  <RotateCw /> Try again
-                </Button>
-              }
-            >
-              {search.error}
-            </EmptyState>
+            <ErrorState message={search.error} retry={() => onSubmit(query)} />
           )
         ) : search.status === "done" && search.candidates.length === 0 && artist && (artist.listeners ?? 0) > 100_000 ? (
           // A well-known artist with nobody at all answering: Soulseek quietly drops some names.
@@ -453,20 +441,13 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
                 See {artist.name}'s albums
               </Button>
             }
-          >
-            {artist.name} has {artist.listeners?.toLocaleString()} fans on Deezer, so an empty answer usually means the
-            Soulseek network filters searches naming them, often at a rights holder's request. delune can't see that list.
-            Bandcamp, or wherever the artist sells their music, is the way to get it.
-          </EmptyState>
+          />
         ) : search.status === "done" && search.candidates.length === 0 ? (
           <EmptyState
             illumination={0.08}
             title={`Nobody is sharing “${resolved?.title ?? query}” right now`}
             action={<KeepLooking query={search.searchedFor ?? query} />}
-          >
-            Try fewer words, or just the album title. People come online throughout the day, so delune can keep looking
-            and download the first lossless copy for you to review.
-          </EmptyState>
+          />
         ) : (
           <>
             <ResultFilters
@@ -568,7 +549,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
         {fetchIt.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Fetch with{" "}
         {source.data.program}
       </Button>
-      {fetchIt.isError && <p className="mt-1.5 text-sm text-destructive">{fetchIt.error.message}</p>}
+      {fetchIt.isError && <p className="mt-1.5 text-sm text-destructive">{errorText(fetchIt.error)}</p>}
     </div>
   )
 }
@@ -670,7 +651,7 @@ function KeepLooking({ query }: { query: string }) {
       <Button onClick={() => add.mutate({ query })} disabled={add.isPending}>
         <Sparkles /> Keep looking for it
       </Button>
-      {add.isError && <p className="text-sm text-destructive">{add.error.message}</p>}
+      {add.isError && <p className="text-sm text-destructive">{errorText(add.error)}</p>}
     </div>
   )
 }

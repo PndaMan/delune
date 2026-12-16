@@ -124,7 +124,7 @@ struct SignInView: View {
                 try await app.signIn(username: username.trimmingCharacters(in: .whitespaces), password: password, remember: remember)
             } catch {
                 Haptics.error()
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }

@@ -27,7 +27,7 @@ final class WishlistModel {
             loaded = true
             error = nil
         } catch {
-            if !loaded { self.error = APIError.from(error).localizedDescription }
+            if !loaded { self.error = APIError.message(error) }
         }
     }
 
@@ -60,7 +60,7 @@ final class WishlistModel {
             let updated = try await app.api { try await $0.updateWishlist(item.id, WishlistUpdate(paused: paused)) }
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = updated }
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 

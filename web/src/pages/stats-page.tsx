@@ -1,13 +1,15 @@
 import { Link } from "@tanstack/react-router"
-import { LoaderCircle, RefreshCw } from "lucide-react"
+import { RefreshCw } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { EmptyState } from "@/components/empty-state"
+import { ErrorState, LoadingState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
+import { errorText, toApiError } from "@/lib/api"
 import { formatAgo, formatBytes, plural } from "@/lib/format"
 import { formatListeningTime, type StatShare, useLibraryStats } from "@/lib/library-stats"
 import { useMe } from "@/lib/session"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -29,7 +31,10 @@ export function StatsPage() {
     setRefreshing(true)
     try {
       const res = await fetch("/api/v1/stats?fresh=true")
-      if (res.ok) client.setQueryData(["library", "stats"], await res.json())
+      if (!res.ok) throw await toApiError(res)
+      client.setQueryData(["library", "stats"], await res.json())
+    } catch (error) {
+      toast(errorText(error), "error")
     } finally {
       setRefreshing(false)
     }
@@ -38,18 +43,14 @@ export function StatsPage() {
   if (stats.isPending) {
     return (
       <PageFrame title="Your library" wide>
-        <p className="mt-8 flex items-center gap-2 text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" /> Counting everything in your library
-        </p>
+        <LoadingState />
       </PageFrame>
     )
   }
   if (!s) {
     return (
       <PageFrame title="Your library" wide>
-        <EmptyState illumination={0.1} title="Couldn't count the library">
-          {stats.error?.message}
-        </EmptyState>
+        <ErrorState error={stats.error} retry={() => void stats.refetch()} />
       </PageFrame>
     )
   }

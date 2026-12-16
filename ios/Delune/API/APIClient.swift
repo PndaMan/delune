@@ -8,15 +8,20 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
     case transport(String)
     case decoding(String)
     case notDelune
+    /// The task was cancelled (the screen went away, or a newer request replaced it). Not a failure
+    /// to show anyone.
+    case cancelled
 
+    /// One short line a person can read. Never a Swift, HTTP or JSON description.
     var errorDescription: String? {
         switch self {
         case .unauthorized: "Sign in to continue."
-        case .server(_, _, let message): message
-        case .offline: "Can't reach your server right now."
+        case .server(let status, let code, let message): Self.line(status: status, code: code, message: message)
+        case .offline: "Can't reach your server."
         case .transport(let message): message
-        case .decoding: "The server answered with something this app doesn't understand. Update the app?"
+        case .decoding: "This needs a newer version of the app."
         case .notDelune: "That address isn't a delune server."
+        case .cancelled: "Stopped."
         }
     }
 
@@ -25,19 +30,55 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
         return nil
     }
 
+    var isCancelled: Bool { self == .cancelled }
+
+    /// What to show for any error: `APIError.message(error)`.
+    static func message(_ error: any Error) -> String {
+        from(error).localizedDescription
+    }
+
+    /// The server's own words when it sent some; otherwise a line for the status.
+    static func line(status: Int, code: String, message: String) -> String {
+        switch code {
+        // The server's text for these carries the Soulseek library's own error after a colon.
+        case "soulseek-unavailable", "soulseek-offline": return "Soulseek isn't connected."
+        case "soulseek-not-configured": return "Soulseek isn't set up."
+        case "http": break
+        default:
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        switch status {
+        case 403: return "You don't have permission for that."
+        case 404, 410: return "That isn't there any more."
+        case 408, 429: return "Your server is busy. Try again in a moment."
+        case 502, 503, 504: return "Can't reach your server."
+        case 500...: return "Something went wrong on your server."
+        default: return "That didn't work. Try again."
+        }
+    }
+
     static func from(_ error: any Error) -> APIError {
         if let error = error as? APIError { return error }
+        if error is CancellationError { return .cancelled }
         if let error = error as? URLError {
             switch error.code {
+            case .cancelled:
+                return .cancelled
             case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
                 .timedOut, .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed, .secureConnectionFailed:
                 return .offline
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                .serverCertificateHasUnknownRoot, .clientCertificateRejected, .clientCertificateRequired:
+                return .transport("Your server's certificate isn't trusted.")
+            case .appTransportSecurityRequiresSecureConnection:
+                return .transport("Use an https address for your server.")
             default:
-                return .transport(error.localizedDescription)
+                return .transport("Couldn't talk to your server. Try again.")
             }
         }
         if error is DecodingError { return .decoding(String(describing: error)) }
-        return .transport(error.localizedDescription)
+        return .transport("Something went wrong. Try again.")
     }
 }
 
@@ -120,7 +161,7 @@ struct APIClient: Sendable {
         } catch {
             throw APIError.from(error)
         }
-        guard let http = response as? HTTPURLResponse else { throw APIError.transport("No HTTP response") }
+        guard let http = response as? HTTPURLResponse else { throw APIError.transport("Couldn't talk to your server. Try again.") }
         if http.statusCode == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw Self.failure(status: http.statusCode, data: data) }
         return (data, http)
@@ -130,7 +171,7 @@ struct APIClient: Sendable {
         if let body = try? decoder.decode(ServerError.self, from: data) {
             return .server(status: status, code: body.code, message: body.message)
         }
-        return .server(status: status, code: "http", message: "The server answered \(status).")
+        return .server(status: status, code: "http", message: "")
     }
 
     /// Where delune answers for `base` (after redirects, so the bearer header isn't dropped by a
@@ -172,7 +213,7 @@ extension APIClient: DeluneAPI {
             let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
-                    guard let http = response as? HTTPURLResponse else { throw APIError.transport("No HTTP response") }
+                    guard let http = response as? HTTPURLResponse else { throw APIError.transport("Couldn't talk to your server. Try again.") }
                     if http.statusCode == 401 { throw APIError.unauthorized }
                     guard http.statusCode == 200 else {
                         var body = Data()

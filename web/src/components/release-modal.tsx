@@ -19,7 +19,7 @@ import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
-import type { Candidate, CandidateFile, PeerHistory } from "@/lib/api"
+import { errorText, type Candidate, type CandidateFile, type PeerHistory } from "@/lib/api"
 import { useAccentColour, useArtwork } from "@/lib/artwork"
 import { describeJob, jobForCandidate, useDownloads, useStartDownload } from "@/lib/downloads"
 import { coverStatus, type LibraryMatch, type Ownership, ownership, useLibraryAlbum } from "@/lib/library"
@@ -539,7 +539,7 @@ function DownloadAction({
       {!picked && !track && <BestCopyOf candidate={candidate} />}
       {start.isError ? (
         <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
-          {start.error.message}
+          {errorText(start.error)}
         </p>
       ) : (
         <p className="mt-2 hidden text-center text-[12.5px] text-muted-foreground sm:block">
@@ -643,7 +643,7 @@ function RequestAction({
       </Button>
       <p className="mt-2 text-center text-[12.5px] text-muted-foreground">
         {create.isError
-          ? create.error.message
+          ? errorText(create.error)
           : "Someone who manages delune approves requests. You'll get a notification."}
       </p>
     </form>

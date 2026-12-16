@@ -5,11 +5,10 @@ import { ChevronRight, Folder, FolderOpen, LoaderCircle, Lock, Search } from "lu
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Cover, type CoverStatus } from "@/components/cover"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
 import { ReleaseModal } from "@/components/release-modal"
-import { Button } from "@/components/ui/button"
-import { api, type Candidate, type ShareFolder, type SoulseekUser } from "@/lib/api"
+import { api, type Candidate, type ShareFolder, type SoulseekUser, errorText } from "@/lib/api"
 import { SearchContext, useArtwork } from "@/lib/artwork"
 import { useDownloads } from "@/lib/downloads"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
@@ -42,15 +41,13 @@ export function UserPage() {
 
   return (
     <div className="pb-24">
-      <Profile username={username} user={user.data} pending={user.isPending} error={user.error?.message} />
-      {user.data?.exists === false ? (
-        <EmptyState illumination={0} title={`There's nobody called ${username}`}>
-          Soulseek usernames are case-sensitive. Check the spelling, or find them through a search result.
-        </EmptyState>
+      <Profile username={username} user={user.data} pending={user.isPending} />
+      {user.isError && !user.data ? (
+        <ErrorState error={user.error} retry={() => void user.refetch()} />
+      ) : user.data?.exists === false ? (
+        <EmptyState illumination={0} title={`There's nobody called ${username}`} />
       ) : user.data?.presence === "offline" ? (
-        <EmptyState illumination={0.05} title={`${username} is offline`}>
-          Their shares can be browsed when they're back online.
-        </EmptyState>
+        <EmptyState illumination={0.05} title={`${username} is offline`} />
       ) : user.data ? (
         <Shares username={username} />
       ) : null}
@@ -58,7 +55,7 @@ export function UserPage() {
   )
 }
 
-function Profile({ username, user, pending, error }: { username: string; user?: SoulseekUser; pending: boolean; error?: string }) {
+function Profile({ username, user, pending }: { username: string; user?: SoulseekUser; pending: boolean }) {
   const picture = user?.profile?.has_picture ? `/api/v1/soulseek/users/${encodeURIComponent(username)}/picture` : null
   const speed = user ? formatSpeed(user.avg_speed) : null
   const presence = user?.presence ?? "offline"
@@ -89,11 +86,7 @@ function Profile({ username, user, pending, error }: { username: string; user?: 
           {user?.exists && <FavouriteStar username={user.username} />}
         </div>
         {pending ? (
-          <p className="mt-2 flex items-center gap-2 text-muted-foreground">
-            <LoaderCircle className="size-4 animate-spin" /> Asking the Soulseek server about them
-          </p>
-        ) : error ? (
-          <p className="mt-2 text-destructive">{error}</p>
+          <LoaderCircle aria-label="Loading" className="mt-3 size-5 animate-spin text-muted-foreground" />
         ) : user?.exists ? (
           <>
             <p className="mt-1.5 text-[16px] text-foreground/85">
@@ -185,41 +178,19 @@ function Shares({ username }: { username: string }) {
     try {
       setRelease(await api.sharedFolder(username, path))
     } catch (e) {
-      setOpenError(e instanceof Error ? e.message : "Couldn't open that folder.")
+      setOpenError(errorText(e))
     } finally {
       setLoading(null)
     }
   }
 
-  if (tree.isPending) {
-    return (
-      <div className="flex items-center gap-3 rounded-2xl border bg-card/50 px-5 py-6 text-muted-foreground">
-        <LoaderCircle className="size-5 animate-spin" />
-        Fetching everything {username} shares. Big libraries take up to a minute.
-      </div>
-    )
-  }
-  if (tree.isError) {
-    return (
-      <EmptyState
-        illumination={0}
-        title="Couldn't browse their shares"
-        action={
-          <Button variant="outline" onClick={() => void tree.refetch()}>
-            Try again
-          </Button>
-        }
-      >
-        {tree.error.message}
-      </EmptyState>
-    )
-  }
+  if (tree.isPending) return <LoadingState />
+  if (tree.isError) return <ErrorState error={tree.error} retry={() => void tree.refetch()} />
   if (!tree.data.folders.length) {
     return (
       <EmptyState illumination={0.1} title={`${username} isn't sharing anything`}>
-        {tree.data.private_folders > 0
-          ? `They share ${plural(tree.data.private_folders, "folder")} with their buddies only.`
-          : "Some people only download."}
+        {tree.data.private_folders > 0 &&
+          `${plural(tree.data.private_folders, "folder")} for their buddies only.`}
       </EmptyState>
     )
   }

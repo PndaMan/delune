@@ -52,7 +52,7 @@ struct PlaylistImportView: View {
                     ErrorState(message) { Task { await load() } }
                 case .loaded(let playlist):
                     if playlist.albums.isEmpty {
-                        EmptyState("None of these songs could be matched to an album", illumination: 0.1)
+                        EmptyState("No albums found", illumination: 0.1)
                     } else {
                         albums(playlist)
                     }
@@ -284,7 +284,7 @@ struct PlaylistImportView: View {
             withAnimation(.smooth) { phase = .loaded(playlist) }
         } catch {
             if Task.isCancelled { return }
-            phase = .failed(APIError.from(error).localizedDescription)
+            phase = .failed(APIError.message(error))
         }
     }
 
@@ -298,7 +298,7 @@ struct PlaylistImportView: View {
                 withAnimation(.smooth) { made = playlist }
                 Haptics.success()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }
@@ -318,7 +318,7 @@ struct PlaylistImportView: View {
                 Haptics.success()
                 if app.autoPlaylists { makePlaylist() } else { askingPlaylist = true }
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 Haptics.error()
             }
         }

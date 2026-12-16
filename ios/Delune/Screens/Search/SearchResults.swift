@@ -250,7 +250,7 @@ struct SearchResults: View {
     @ViewBuilder
     private var failure: some View {
         if model.errorCode == "search-excluded" {
-            ResultsEmpty(title: "Soulseek won't search for this", message: model.error) {
+            ResultsEmpty(title: "Soulseek won't search for this") {
                 if let artist = model.artist {
                     NavigationLink(value: SearchRoute.artist(artist.name)) {
                         Text("See \(artist.name)\u{2019}s albums")
@@ -259,14 +259,8 @@ struct SearchResults: View {
                 }
             }
         } else {
-            ResultsEmpty(title: "The search didn't go through", message: model.error) {
-                Button {
-                    submit(model.query ?? model.text)
-                } label: {
-                    Label("Try again", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.glass)
-            }
+            ErrorState(model.error ?? "") { submit(model.query ?? model.text) }
+                .padding(.top, Spacing.s)
         }
     }
 
@@ -274,17 +268,15 @@ struct SearchResults: View {
     private var nothingFound: some View {
         let shown = model.resolved?.title ?? model.query ?? ""
         if let artist = model.artist, (artist.listeners ?? 0) > 100_000, model.resolved == nil {
-            ResultsEmpty(
-                title: "Soulseek returned nothing for \u{201C}\(shown)\u{201D}",
-                message: "An empty answer for an artist with \(SearchFormat.count(artist.listeners ?? 0)) fans usually means the network filters searches naming them. Bandcamp, or wherever they sell their music, is the way to get it."
-            ) {
+            // A well-known artist with nobody answering: Soulseek quietly drops some names.
+            ResultsEmpty(title: "Soulseek returned nothing for \u{201C}\(shown)\u{201D}") {
                 NavigationLink(value: SearchRoute.artist(artist.name)) {
                     Text("See \(artist.name)\u{2019}s albums")
                 }
                 .buttonStyle(.glassProminent)
             }
         } else {
-            ResultsEmpty(title: "Nobody is sharing \u{201C}\(shown)\u{201D} right now", message: "Try fewer words, or just the album title.") {
+            ResultsEmpty(title: "Nobody is sharing \u{201C}\(shown)\u{201D} right now") {
                 KeepLookingButton(query: model.searchedFor ?? model.query ?? "")
             }
         }
@@ -328,34 +320,14 @@ private struct RisingMoon: View {
     }
 }
 
-/// An empty or failed search: a thin moon, a title, maybe a sentence, one action.
+/// An empty search: the shared state layout with a thin moon and the search's own action.
 private struct ResultsEmpty<Action: View>: View {
     let title: String
-    var message: String?
     @ViewBuilder var action: Action
 
     var body: some View {
-        VStack(spacing: Spacing.m) {
-            MoonView(illumination: 0.08, size: 72, glow: true)
-                .padding(.bottom, Spacing.s)
-            Text(title)
-                .plexStyle(.title)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.ink)
-            if let message, !message.isEmpty {
-                Text(message)
-                    .font(.plex(.body))
-                    .lineSpacing(4)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.inkSecondary)
-            }
-            action
-                .font(.plex(.bodyMedium))
-                .padding(.top, Spacing.s)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.xl)
-        .padding(.top, 64)
+        StateLayout(title: title, illumination: 0.08) { action }
+            .padding(.top, Spacing.s)
     }
 }
 
@@ -403,7 +375,7 @@ struct KeepLookingButton: View {
                 withAnimation(.smooth) { state = .added }
                 Haptics.success()
             } catch {
-                state = .failed(APIError.from(error).localizedDescription)
+                state = .failed(APIError.message(error))
                 Haptics.error()
             }
         }

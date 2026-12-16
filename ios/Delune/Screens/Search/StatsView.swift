@@ -43,7 +43,8 @@ struct StatsView: View {
             }
             if fresh { Haptics.success() }
         } catch {
-            problem = APIError.from(error).localizedDescription
+            if APIError.from(error).isCancelled { return }
+            problem = APIError.message(error)
         }
     }
 

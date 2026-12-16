@@ -21,9 +21,9 @@ import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
 import { useAlbum } from "@/lib/music"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
-import { api, type DownloadJob, type ReviewReport, type ReviewTrack } from "@/lib/api"
+import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads, useRemoveDownload } from "@/lib/downloads"
 import { useLibraryAlbum } from "@/lib/library"
@@ -42,7 +42,11 @@ export function ReviewPage() {
   return (
     <ReviewPlayerProvider>
     <PageFrame title="Review" wide>
-      {waiting.length === 0 ? (
+      {downloads.isPending ? (
+        <LoadingState />
+      ) : downloads.isError && !downloads.data ? (
+        <ErrorState error={downloads.error} retry={() => void downloads.refetch()} />
+      ) : waiting.length === 0 ? (
         <EmptyState
           illumination={0.5}
           title="Nothing waiting for review"
@@ -51,10 +55,7 @@ export function ReviewPage() {
               Find an album
             </Button>
           }
-        >
-          Every download stops here before it reaches your library. You'll see how each file checks out and exactly
-          where it will be saved, then approve it or throw it away.
-        </EmptyState>
+        />
       ) : (
         <ul className="mt-6 space-y-6">
           {waiting.map((job) => (
@@ -380,14 +381,14 @@ function ReviewCard({ job }: { job: DownloadJob }) {
 
       {importRelease.isError && (
         <p className="mx-6 mb-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
-          {importRelease.error.message}
+          {errorText(importRelease.error)}
         </p>
       )}
 
       {report.isError && (
         <div className="mx-5 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 sm:mx-6">
           <p className="min-w-0 flex-1 text-[14px]">
-            Couldn't load the check for this download: {report.error.message}
+            Couldn't load the check for this download: {errorText(report.error)}
           </p>
           <Button variant="outline" size="sm" onClick={() => void report.refetch()} disabled={report.isFetching}>
             Try again

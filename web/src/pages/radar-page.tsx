@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Bookmark, CalendarClock, Check, CircleCheck, LoaderCircle } from "lucide-react"
+import { Bookmark, CalendarClock, Check, CircleCheck } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
 import { type RadarRelease, useRadar } from "@/lib/alerts"
@@ -40,14 +40,10 @@ export function RadarPage() {
 
   return (
     <PageFrame title="New releases" wide>
-      <p className="mt-2 max-w-[60ch] text-[15px] text-muted-foreground">
-        From the artists you follow, over the last four months and what's announced. New albums and EPs go on the
-        wishlist by themselves.
-      </p>
       {radar.isPending ? (
-        <p className="mt-8 flex items-center gap-2 text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" /> Looking up what your artists released
-        </p>
+        <LoadingState />
+      ) : radar.isError && !radar.data ? (
+        <ErrorState error={radar.error} retry={() => void radar.refetch()} />
       ) : releases.length === 0 ? (
         <EmptyState
           illumination={0.3}
@@ -57,9 +53,7 @@ export function RadarPage() {
               Follow an artist
             </Button>
           }
-        >
-          Follow artists from their page or any album of theirs, and their new releases show up here.
-        </EmptyState>
+        />
       ) : (
         <div className="mt-8 space-y-10 pb-24">
           {GROUPS.map((title) => {

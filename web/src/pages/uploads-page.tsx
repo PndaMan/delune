@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, X } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Cover } from "@/components/cover"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatAgo, formatBytes, formatSpeed, plural } from "@/lib/format"
@@ -73,10 +73,7 @@ export function UploadsPage() {
             Set up sharing
           </Button>
         }
-      >
-        Share your library so others can download from you. Many people on Soulseek only share with those who share
-        back.
-      </EmptyState>
+      />
     )
   }
 
@@ -104,7 +101,13 @@ export function UploadsPage() {
         </div>
       </div>
 
-      {h ? <Balance history={h} period={period} /> : <div className="h-64 animate-pulse rounded-3xl bg-card/50" />}
+      {h ? (
+        <Balance history={h} period={period} />
+      ) : history.isError ? (
+        <ErrorState error={history.error} retry={() => void history.refetch()} className="py-10" />
+      ) : (
+        <div className="h-64 animate-pulse rounded-3xl bg-card/50" />
+      )}
 
       <Live running={live.running} queued={live.queued} onCancel={cancel.mutate} onBan={ban.mutate} />
 

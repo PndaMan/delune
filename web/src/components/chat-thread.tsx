@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { type ChatMessage, chatTime } from "@/lib/chat"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 type Props = {
   messages: ChatMessage[]
@@ -92,7 +93,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
       await onSend(value)
       setText("")
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send that.")
+      setError(errorText(e))
     } finally {
       setSending(false)
       box.current?.focus()
