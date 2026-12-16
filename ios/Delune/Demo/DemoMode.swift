@@ -35,4 +35,5 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case components
     case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", releaseSheet = "release-sheet", album, artist, radar, stats, playlistImport = "playlist-import"
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profileMenu = "profile-menu", signIn = "sign-in", pairing
+    case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
 }

@@ -1,13 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronLeft, FolderSearch, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
+import { ConfirmStrip } from "@/components/confirm-strip"
 import { Avatar } from "@/components/profile-menu"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
-import { chatApi, chatKeys, chatTime, useChatOverview } from "@/lib/chat"
+import { type ChatOverview, chatApi, chatKeys, chatTime, useChatOverview } from "@/lib/chat"
+import { useRemoval } from "@/lib/removal"
 import { cn } from "@/lib/utils"
 
 /** Private conversations on delune's Soulseek account. */
@@ -107,13 +109,21 @@ function Conversation({ username }: { username: string }) {
   useEffect(() => {
     if (messages.dataUpdatedAt) void client.invalidateQueries({ queryKey: chatKeys.overview })
   }, [messages.dataUpdatedAt, client])
-  const forget = useMutation({
-    mutationFn: () => chatApi.forget(username),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: chatKeys.overview })
-      void navigate({ to: "/soulseek/messages" })
-    },
+  const forget = useRemoval({
+    queryKey: chatKeys.overview,
+    remove: (who: string) => chatApi.forget(who),
+    drop: (data: ChatOverview, who: string) => ({
+      ...data,
+      conversations: data.conversations.filter((c) => c.username !== who),
+    }),
   })
+  const [confirming, setConfirming] = useState(false)
+  // Back to the list first, so the conversation never shows empty while it goes.
+  const deleteIt = () => {
+    setConfirming(false)
+    void navigate({ to: "/soulseek/messages" })
+    forget.mutate(username)
+  }
 
   return (
     <>
@@ -126,10 +136,18 @@ function Conversation({ username }: { username: string }) {
         <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/soulseek/users/$username" params={{ username }} />}>
           <FolderSearch /> <span className="hidden sm:inline">Shares</span>
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => forget.mutate()} aria-label="Delete conversation" className="text-muted-foreground">
+        <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} aria-label="Delete conversation" className="text-muted-foreground">
           <Trash2 />
         </Button>
       </header>
+      {confirming && (
+        <ConfirmStrip
+          className="shrink-0 border-b"
+          question="Delete this conversation?"
+          onCancel={() => setConfirming(false)}
+          onConfirm={deleteIt}
+        />
+      )}
       <ChatThread
         messages={messages.data ?? []}
         self={status.data?.username ?? null}

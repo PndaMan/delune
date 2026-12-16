@@ -77,3 +77,51 @@ import Testing
         _ = try await api.decideRequest(pending.id, approve: true, reason: nil)
     }
 }
+
+// MARK: - Deletes
+
+/// Every delete leaves at once, comes back with an alert if the server says no, and counts a 404
+/// as done. (Serialized: they share `Removals.shared`.)
+@MainActor
+@Suite(.serialized) struct RemovalTests {
+    @Test func aRefusedDeletePutsTheRowBackAndSaysWhy() async {
+        var rows = ["a", "b"]
+        let before = rows
+        let gone = await Removals.shared.run(
+            "Couldn't delete", id: "a",
+            take: { rows.removeAll { $0 == "a" } },
+            putBack: { rows = before }
+        ) {
+            #expect(rows == ["b"], "gone before the server answers")
+            #expect(!Removals.shared.keeps("a"), "a refresh now leaves it out")
+            throw APIError.server(status: 500, code: "boom", message: "The disk is read-only.")
+        }
+        #expect(!gone)
+        #expect(rows == before)
+        #expect(Removals.shared.keeps("a"))
+        #expect(Removals.shared.failure?.title == "Couldn't delete")
+        #expect(Removals.shared.failure?.message == "The disk is read-only.")
+        Removals.shared.failure = nil
+    }
+
+    @Test func alreadyGoneCountsAsDone() async {
+        var rows = ["a"]
+        let gone = await Removals.shared.run(
+            "Couldn't delete", id: "a",
+            take: { rows.removeAll() },
+            putBack: { rows = ["a"] }
+        ) {
+            throw APIError.server(status: 404, code: "no-such-download", message: "That download doesn't exist.")
+        }
+        #expect(gone)
+        #expect(rows.isEmpty)
+        #expect(Removals.shared.failure == nil)
+    }
+
+    @Test func demoDeletesStick() async throws {
+        let api = DemoAPI(latency: .zero)
+        let id = "job-sable"
+        try await api.removeDownload(id)
+        #expect(try await api.downloads().contains { $0.id == id } == false)
+    }
+}

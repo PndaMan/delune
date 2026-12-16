@@ -46,7 +46,8 @@ final class ReviewReports {
     }
 
     /// Import (accepting faults first when that's what stands in the way). Returns an error to show.
-    func importRelease(_ job: DownloadJob) async -> String? {
+    /// `refreshing: false` leaves the list as it is, for a detail screen to go back first.
+    func importRelease(_ job: DownloadJob, refreshing: Bool = true) async -> String? {
         let id = job.id
         do {
             if let check = checks[id], check.faulty {
@@ -59,7 +60,7 @@ final class ReviewReports {
             }
             _ = try await app.api { try await $0.importRelease(id) }
             Haptics.success()
-            await app.downloads.refresh()
+            if refreshing { await app.downloads.refresh() }
             return nil
         } catch {
             Haptics.error()
@@ -68,9 +69,26 @@ final class ReviewReports {
     }
 
     func discard(_ job: DownloadJob) async {
-        Haptics.light()
         await app.downloads.remove(job)
         forget(job.id)
+    }
+}
+
+/// The Review tab's navigation, so a delete on the detail screen (and demo screenshots) can go
+/// back to the list before the row leaves.
+@MainActor
+@Observable
+final class ReviewNavigation {
+    static let shared = ReviewNavigation()
+    var path: [String] = []
+
+    /// Back to the list, then the download goes (and its row with it, animated).
+    func discardFromDetail(_ job: DownloadJob) {
+        path.removeAll { $0 == job.id }
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            await ReviewReports.shared.discard(job)
+        }
     }
 }
 
@@ -105,7 +123,7 @@ struct ReviewListView: View {
     @State private var confirmingDiscard: DownloadJob?
     @State private var importing: Set<String> = []
     @State private var problem: String?
-    @State private var path: [String] = []
+    @State private var navigation = ReviewNavigation.shared
 
     private var reports: ReviewReports { ReviewReports.shared }
     private var ready: [DownloadJob] { app.downloads.readyForReview }
@@ -115,7 +133,7 @@ struct ReviewListView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigation.path) {
             List {
                 PageTitle("Review").titleRow()
                 if let problem {
@@ -142,16 +160,16 @@ struct ReviewListView: View {
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) { confirmingDiscard = job } label: {
-                                Label("Discard", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                         .contextMenu {
                             if canImport(job, app: app) {
                                 Button { importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
                             }
-                            Button { path.append(job.id) } label: { Label("Check every track", systemImage: "waveform") }
+                            Button { navigation.path.append(job.id) } label: { Label("Check every track", systemImage: "waveform") }
                             Button(role: .destructive) { confirmingDiscard = job } label: {
-                                Label("Discard", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                         .task(id: job.review) {
@@ -170,7 +188,7 @@ struct ReviewListView: View {
                                         Label("Find another copy", systemImage: "magnifyingglass")
                                     }
                                     Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
-                                        Label("Remove from this list", systemImage: "minus.circle")
+                                        Label("Remove", systemImage: "minus.circle")
                                     }
                                 }
                                 .swipeActions(edge: .trailing) {
@@ -194,19 +212,13 @@ struct ReviewListView: View {
             }
             .deluneTopBar("Review")
             .navigationDestination(for: String.self) { id in
-                if let job = app.downloads.job(id: id) {
-                    ReviewDetailView(jobID: id, fallback: job)
-                        .navigationTransition(.zoom(sourceID: id, in: zoom))
-                }
+                // Always a screen, even once the download is gone: an empty destination is a
+                // black page. The detail view keeps what it first saw and goes back by itself.
+                ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
+                    .navigationTransition(.zoom(sourceID: id, in: zoom))
             }
-            .confirmationDialog(
-                "Discard this download and delete its files?",
-                isPresented: Binding(get: { confirmingDiscard != nil }, set: { if !$0 { confirmingDiscard = nil } }),
-                titleVisibility: .visible,
-                presenting: confirmingDiscard
-            ) { job in
-                Button("Discard", role: .destructive) { Task { await reports.discard(job) } }
-                Button("Keep it", role: .cancel) {}
+            .confirmDeleteDownload($confirmingDiscard) { job in
+                Task { await reports.discard(job) }
             }
         }
         .background(TabBadgeTint(count: ready.count).frame(width: 0, height: 0).accessibilityHidden(true))
@@ -307,18 +319,59 @@ private struct ImportedRow: View {
     }
 }
 
-/// One download up close: every track's check, where it will be filed, then import or discard.
+/// One download up close: every track's check, where it will be filed, then import or delete.
+///
+/// It keeps the download it first saw, so it never renders empty (a black page) when the download
+/// leaves the list; if that happens while it's open (deleted on another device), it goes back.
 struct ReviewDetailView: View {
     let jobID: String
-    let fallback: DownloadJob
+    @State private var snapshot: DownloadJob?
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    init(jobID: String, initial: DownloadJob?) {
+        self.jobID = jobID
+        _snapshot = State(initialValue: initial)
+    }
+
+    private var live: DownloadJob? { app.downloads.job(id: jobID) }
+
+    var body: some View {
+        Group {
+            if let job = live ?? snapshot {
+                ReviewDetail(job: job)
+            } else {
+                Group {
+                    if app.downloads.loaded {
+                        EmptyState("Already gone", illumination: 0.1, actionTitle: "Back") { dismiss() }
+                    } else {
+                        LoadingState()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .nightSky()
+                .detailPage("")
+            }
+        }
+        .onChange(of: live) { _, job in
+            if let job { snapshot = job }
+        }
+        .onChange(of: live == nil) { _, gone in
+            if gone, app.downloads.loaded { ReviewNavigation.shared.path.removeAll { $0 == jobID } }
+        }
+    }
+}
+
+private struct ReviewDetail: View {
+    let job: DownloadJob
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var problem: String?
-    @State private var confirmingDiscard = false
+    @State private var confirmingDiscard: DownloadJob?
 
-    private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
     private var reports: ReviewReports { ReviewReports.shared }
     private var check: ReviewCheck? { reports.check(for: job) }
     private var allowed: Bool { canImport(job, app: app) }
@@ -370,14 +423,8 @@ struct ReviewDetailView: View {
         .detailPage(check?.report.album ?? Format.albumName(job.title))
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: job.review) { await reports.load(job, force: check == nil) }
-        .confirmationDialog("Discard this download and delete its files?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) {
-                Task {
-                    await reports.discard(job)
-                    dismiss()
-                }
-            }
-            Button("Keep it", role: .cancel) {}
+        .confirmDeleteDownload($confirmingDiscard) { job in
+            ReviewNavigation.shared.discardFromDetail(job)
         }
     }
 
@@ -470,7 +517,7 @@ struct ReviewDetailView: View {
     private var actionBar: some View {
         GlassEffectContainer(spacing: Spacing.s) {
             HStack(spacing: Spacing.s) {
-                Button { confirmingDiscard = true } label: {
+                Button { confirmingDiscard = job } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 18, weight: .medium))
                         .frame(width: 30, height: 30)
@@ -479,7 +526,7 @@ struct ReviewDetailView: View {
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .disabled(importing)
-                .accessibilityLabel("Discard")
+                .accessibilityLabel("Delete")
 
                 Button(action: importRelease) {
                     HStack(spacing: Spacing.xs) {
@@ -508,12 +555,15 @@ struct ReviewDetailView: View {
         importing = true
         problem = nil
         Task {
-            let error = await reports.importRelease(job)
+            let error = await reports.importRelease(job, refreshing: false)
             importing = false
             if let error {
                 withAnimation(.smooth) { problem = error }
             } else {
+                // Back to the list while the row is still there, then it moves to Imported.
                 dismiss()
+                try? await Task.sleep(for: Removals.afterTransition)
+                await app.downloads.refresh()
             }
         }
     }

@@ -21,7 +21,9 @@ final class WishlistModel {
     func refresh() async {
         guard app.me?.permissions.download ?? true else { return }
         do {
-            items = try await app.api { try await $0.wishlist() }.sorted { $0.addedAt > $1.addedAt }
+            items = try await app.api { try await $0.wishlist() }
+                .filter { Removals.shared.keeps($0.id) }
+                .sorted { $0.addedAt > $1.addedAt }
             loaded = true
             error = nil
         } catch {
@@ -63,7 +65,15 @@ final class WishlistModel {
     }
 
     func remove(_ item: WishlistItem) async {
-        items.removeAll { $0.id == item.id }
-        try? await app.api { try await $0.removeFromWishlist(item.id) }
+        let id = item.id
+        let before = items
+        await Removals.shared.run(
+            "Couldn't remove", id: id,
+            take: { items.removeAll { $0.id == id } },
+            putBack: { items = before }
+        ) {
+            try await app.api { try await $0.removeFromWishlist(id) }
+        }
+        await refresh()
     }
 }

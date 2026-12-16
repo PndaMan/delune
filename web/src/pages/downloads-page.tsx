@@ -14,6 +14,7 @@ import {
 import { useState } from "react"
 
 import { UploadButton } from "@/components/upload-dialog"
+import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { EmptyState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
@@ -26,6 +27,7 @@ import { describeJob, useAnotherSource, useDownloads, useRemoveDownload, useTogg
 import { isActive, useHunts } from "@/lib/hunts"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
+import { DELETE_DOWNLOAD } from "@/lib/removal"
 import { parseTrackName } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -210,9 +212,8 @@ export function JobCard({ job }: { job: DownloadJob }) {
             variant="ghost"
             size="icon"
             onClick={() => setConfirming(true)}
-            disabled={remove.isPending}
-            aria-label={running ? "Cancel download" : "Remove download and its files"}
-            title={running ? "Cancel download" : "Remove download and its files"}
+            aria-label="Delete"
+            title="Delete"
           >
             <Trash2 />
           </Button>
@@ -220,24 +221,15 @@ export function JobCard({ job }: { job: DownloadJob }) {
       </div>
 
       {confirming && (
-        <div className="flex flex-wrap items-center gap-3 border-t bg-destructive/8 px-4 py-3 sm:px-5">
-          <p className="min-w-0 flex-1 text-[14px]">
-            {running
-              ? "Cancel this download and delete what has arrived?"
-              : "Remove this download and delete its files?"}
-          </p>
-          <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-            Keep it
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate(job.id, { onSettled: () => setConfirming(false) })}
-          >
-            {running ? "Cancel and delete" : "Remove"}
-          </Button>
-        </div>
+        <ConfirmStrip
+          className="border-t"
+          question={DELETE_DOWNLOAD}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false)
+            remove.mutate(job.id)
+          }}
+        />
       )}
 
       <div className="h-1 bg-muted/60" aria-hidden>

@@ -382,7 +382,8 @@ pub async fn send(
     (StatusCode::CREATED, Json(app.chat.sent(&own, &username, &text))).into_response()
 }
 
-/// `DELETE /api/v1/soulseek/chat/users/{username}`: forget a conversation.
+/// `DELETE /api/v1/soulseek/chat/users/{username}`: forget a conversation. Only delune's own
+/// copy goes, so this works while Soulseek is offline too.
 #[utoipa::path(
     delete,
     operation_id = "chat_forget",
@@ -394,16 +395,26 @@ pub async fn send(
     responses(
         (status = 204, description = "Done"),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
 pub async fn forget(State(app): State<AppState>, user: CurrentUser, UrlPath(username): UrlPath<String>) -> Response {
-    if let Err(response) = guard(&app, &user) {
-        return *response;
+    if let Some(denied) = user.refuse_unless(|p| p.manage, "use chat on delune's Soulseek account") {
+        return denied;
     }
-    let mut state = app.chat.lock();
-    state.conversations.remove(&username);
-    app.chat.save(&state);
+    let removed = {
+        let mut state = app.chat.lock();
+        let removed = state.conversations.remove(&username).is_some();
+        if removed {
+            app.chat.save(&state);
+        }
+        removed
+    };
+    if !removed {
+        return error(StatusCode::NOT_FOUND, "no-such-conversation", "That conversation is already gone.");
+    }
+    crate::events::changed(&app, crate::events::Topic::Chat);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -681,5 +692,35 @@ mod tests {
         assert!(!valid_room("two  spaces"));
         assert!(!valid_room("ümlaut"));
         assert!(!valid_room(&"x".repeat(25)));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_conversation_is_for_managers_and_says_when_it_is_gone() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sam, _) = accounts.signed_in("sam", false);
+        let (ada, _) = accounts.signed_in("ada", true);
+        let app = AppState { accounts, ..AppState::default() };
+        app.chat.sent("moonlit", "alice", "hi");
+        let router = crate::router(app.clone());
+        let forget = |token: &str| {
+            let request = Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/soulseek/chat/users/alice")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+
+        assert_eq!(forget(&sam).await, StatusCode::FORBIDDEN);
+        assert_eq!(app.chat.overview().conversations.len(), 1, "untouched");
+        assert_eq!(forget(&ada).await, StatusCode::NO_CONTENT, "no Soulseek connection needed");
+        assert!(app.chat.overview().conversations.is_empty());
+        assert_eq!(forget(&ada).await, StatusCode::NOT_FOUND);
     }
 }

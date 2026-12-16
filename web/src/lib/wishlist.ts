@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type Candidate, toApiError } from "@/lib/api"
+import { useRemoval, withoutId } from "@/lib/removal"
 
 export type MinQuality = "any" | "lossless" | "hi-res"
 
@@ -58,9 +59,9 @@ export function useUpdateWishlist() {
 }
 
 export function useRemoveFromWishlist() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => call<void>("DELETE", `/${encodeURIComponent(id)}`),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
+  return useRemoval({
+    queryKey: ["wishlist"],
+    remove: (id: string) => call<void>("DELETE", `/${encodeURIComponent(id)}`),
+    drop: withoutId<WishlistItem>(),
   })
 }

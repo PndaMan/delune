@@ -133,7 +133,7 @@ struct UploadsRows: View {
                 Label("\(upload.username)'s shares", systemImage: "folder")
             }
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
-                Label("Cancel upload", systemImage: "xmark")
+                Label("Cancel", systemImage: "xmark")
             }
             Button(role: .destructive) { model.blocking = upload.username } label: {
                 Label("Block \(upload.username)", systemImage: "nosign")

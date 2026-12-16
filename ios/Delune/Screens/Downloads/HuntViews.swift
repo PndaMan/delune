@@ -12,6 +12,9 @@ extension Hunt {
 
     /// Copies that were tried and didn't work out.
     var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
+
+    /// Stopping now throws away the copy downloading for it, so that asks first.
+    var stoppingDeletesFiles: Bool { status == .downloading }
 }
 
 /// One album delune is getting the best copy of, in the Downloads list.
@@ -197,9 +200,13 @@ struct HuntDetailView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .confirmationDialog("Stop getting \(hunt.album)?", isPresented: $confirmingStop, titleVisibility: .visible) {
                 Button("Stop", role: .destructive, action: stop)
-                Button("Keep going", role: .cancel) {}
+                Button("Keep it", role: .cancel) {}
             } message: {
-                if hunt.status == .downloading { Text("The copy downloading now is thrown away.") }
+                Text("The copy downloading now goes too.")
+            }
+            .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
+                // Stopped somewhere else: nothing left to show.
+                if gone, app.hunts.loaded { dismiss() }
             }
         }
     }
@@ -215,7 +222,9 @@ struct HuntDetailView: View {
             GlassEffectContainer(spacing: Spacing.s) {
                 HStack(spacing: Spacing.s) {
                     if hunt.isActive {
-                        Button(role: .destructive) { confirmingStop = true } label: {
+                        Button(role: .destructive) {
+                            if hunt.stoppingDeletesFiles { confirmingStop = true } else { stop() }
+                        } label: {
                             Label("Stop", systemImage: "xmark")
                                 .font(.plex(.bodyMedium))
                                 .padding(.horizontal, Spacing.xs)
@@ -339,20 +348,11 @@ struct HuntDetailView: View {
         }
     }
 
+    /// Close first, then the row leaves the list behind.
     private func stop() {
-        working = true
-        problem = nil
         let hunt = hunt
-        Task {
-            defer { working = false }
-            do {
-                try await app.hunts.stop(hunt)
-                Haptics.light()
-                dismiss()
-            } catch {
-                problem = APIError.from(error).localizedDescription
-            }
-        }
+        dismiss()
+        app.hunts.stopAfterTransition(hunt)
     }
 }
 

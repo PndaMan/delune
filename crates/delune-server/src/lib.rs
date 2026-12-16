@@ -14,6 +14,8 @@ pub mod artwork;
 pub mod automation;
 pub mod bandcamp;
 pub mod chat;
+#[cfg(test)]
+mod delete_rules;
 pub mod diagnostics;
 pub mod digest;
 pub mod downloads;

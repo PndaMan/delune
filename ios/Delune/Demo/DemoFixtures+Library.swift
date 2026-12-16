@@ -16,10 +16,11 @@ extension DemoFixtures {
         [
             // Downloads, review and history
             libraryRoute("GET", "/downloads") { _ in
-                switch screen {
+                let kept = (downloads + extraHistory).filter { !DemoDeleted.shared.contains($0.id) }
+                return switch screen {
                 case .downloadsEmpty: .ok(downloads.filter { $0.status == .imported })
                 case .reviewEmpty: .ok(downloads.filter { $0.status != .ready })
-                default: .ok(downloads + extraHistory)
+                default: .ok(kept)
                 }
             },
             libraryRoute("GET", "/downloads/:id/review") { request in
@@ -29,7 +30,8 @@ extension DemoFixtures {
                 .ok(review(for: job(request.segments[1])))
             },
             libraryRoute("GET", "/requests") { _ in
-                screen == .downloadsEmpty ? .ok([MusicRequest]()) : .ok(libraryRequests)
+                screen == .downloadsEmpty
+                    ? .ok([MusicRequest]()) : .ok(libraryRequests.filter { !DemoDeleted.shared.contains($0.id) })
             },
             libraryRoute("POST", "/requests/:id/decision") { request in
                 var decided = libraryRequests.first { $0.id == request.segments[1] } ?? libraryRequests[0]
@@ -40,7 +42,7 @@ extension DemoFixtures {
                 return .ok(decided)
             },
             libraryRoute("GET", "/hunts") { _ in
-                screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts)
+                screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts.filter { !DemoDeleted.shared.contains($0.id) })
             },
             libraryRoute("GET", "/notifications") { _ in .ok(libraryInbox) },
 
@@ -259,6 +261,22 @@ extension Router {
         case .requests:
             go(.tab(.downloads))
             DownloadsNavigation.shared.path = [.requests]
+        case .reviewDetail, .reviewDeleted:
+            go(.tab(.review))
+            ReviewNavigation.shared.path = ["job-punisher"]
+            guard screen == .reviewDeleted else { return }
+            // Delete it from its detail screen as if by hand: back to the list, then the row goes.
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
+                ReviewNavigation.shared.discardFromDetail(job)
+            }
+        case .downloadSheet:
+            go(.tab(.downloads))
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                DownloadsNavigation.shared.openJob = AppModel.shared.downloads.job(id: "job-cowboy")
+            }
         default: break
         }
     }

@@ -33,7 +33,6 @@ struct WishlistView: View {
                             .flatListRow()
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
-                                    Haptics.light()
                                     Task { await model.remove(item) }
                                 } label: {
                                     Label("Remove", systemImage: "trash")
@@ -75,6 +74,8 @@ struct WishlistView: View {
             }
         }
         .task { await model.refresh() }
+        // A sheet: the tabs' alert can't show over it.
+        .removalFailureAlert()
     }
 
     private var addField: some View {

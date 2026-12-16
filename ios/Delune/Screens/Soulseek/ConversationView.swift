@@ -66,11 +66,10 @@ struct ConversationView: View {
         }
         .confirmationDialog("Delete this conversation?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                Task {
-                    await model.forgetConversation(username)
-                    dismiss()
-                }
+                dismiss()
+                model.forgetConversationAfterTransition(username)
             }
+            Button("Keep it", role: .cancel) {}
         }
         .task { await load() }
         .onChange(of: model.lastUpdate.seq) {

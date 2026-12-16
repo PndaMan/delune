@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type DownloadJobRequest, toApiError } from "@/lib/api"
+import { useRemoval, withoutId } from "@/lib/removal"
 
 export type RequestStatus = "pending" | "declined" | "searching" | "downloading" | "review" | "available" | "failed"
 
@@ -84,11 +85,12 @@ export function useDecideRequest() {
   })
 }
 
+/** Withdraw a request (or remove anyone's, for managers). A search it started stops with it. */
 export function useRemoveRequest() {
-  const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: (id: string) => call<void>("DELETE", `/requests/${encodeURIComponent(id)}`),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["requests"] }),
+  return useRemoval({
+    queryKey: ["requests"],
+    remove: (id: string) => call<void>("DELETE", `/requests/${encodeURIComponent(id)}`),
+    drop: withoutId<MusicRequest>(),
+    alsoRefresh: [["wishlist"]],
   })
 }
