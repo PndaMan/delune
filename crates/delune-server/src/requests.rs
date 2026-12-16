@@ -107,7 +107,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
             &request.requested_by,
             NotificationKind::Imported,
             format!("{} is in the library", describe(&request)),
-            Some("Your request is ready to play in Navidrome.".into()),
+            None,
             "/review",
             About::album(request.artist.as_deref(), &request.title),
         );
@@ -313,11 +313,7 @@ pub async fn decide(
 
     if request.requested_by != user.username {
         let (kind, title, detail) = if decision.approve {
-            let detail = if request.download_id.is_some() {
-                "It's downloading now."
-            } else {
-                "delune is looking for a good copy and will download it when one turns up."
-            };
+            let detail = if request.download_id.is_some() { "Downloading" } else { "Looking for a copy" };
             (
                 NotificationKind::RequestApproved,
                 format!("{} approved your request for {}", user.username, describe(&request)),

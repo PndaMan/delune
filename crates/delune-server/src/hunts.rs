@@ -836,15 +836,13 @@ fn settled(app: &AppState, hunt: &Hunt) {
         return;
     }
     let (kind, title, detail) = match hunt.status {
-        HuntStatus::NeedsPick => (
-            NotificationKind::PickACopy,
-            format!("Nobody has all of {} at one quality", hunt.album),
-            Some("Pick the closest copy, or let delune keep looking.".to_owned()),
-        ),
+        HuntStatus::NeedsPick => {
+            (NotificationKind::PickACopy, format!("Nobody has all of {} at one quality", hunt.album), None)
+        }
         HuntStatus::Watching if failures(hunt) >= MAX_SOURCES => (
             NotificationKind::DownloadFailed,
             format!("Couldn't get {} by {}", hunt.album, hunt.artist),
-            Some(format!("{MAX_SOURCES} copies didn't work out. delune keeps looking and tries again later.")),
+            Some("Still looking".to_owned()),
         ),
         _ => return,
     };
@@ -922,7 +920,7 @@ fn playlist_done(app: &AppState, hunt: &Hunt) {
         &hunt.requested_by,
         NotificationKind::PlaylistDone,
         format!("{playlist} is done"),
-        Some(format!("{}.", parts.join(", "))),
+        Some(parts.join(", ")),
         link,
     );
     crate::events::changed(app, crate::events::Topic::Notifications);
@@ -1326,7 +1324,7 @@ mod tests {
         let done: Vec<_> = inbox.iter().filter(|n| n.kind == NotificationKind::PlaylistDone).collect();
         assert_eq!(done.len(), 1, "one summary, however often it settles");
         assert_eq!(done[0].title, "Road trip is done");
-        assert_eq!(done[0].detail.as_deref(), Some("1 album ready for review, 1 to pick a copy for."));
+        assert_eq!(done[0].detail.as_deref(), Some("1 album ready for review, 1 to pick a copy for"));
         assert_eq!(done[0].link.as_deref(), Some("/review"));
     }
 

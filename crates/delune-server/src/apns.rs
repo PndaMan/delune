@@ -249,8 +249,20 @@ pub(crate) fn kind_name(kind: NotificationKind) -> String {
     serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| format!("{kind:?}"))
 }
 
-/// The body Apple delivers to the app. `link` is a web-UI path the app maps to a screen.
-pub(crate) fn payload(title: &str, detail: Option<&str>, link: Option<&str>, kind: Option<&str>) -> String {
+/// Whether `id` looks like an inbox notification's id, so it's safe to pass on.
+pub(crate) fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// The body Apple delivers to the app. `link` is a web-UI path the app maps to a screen;
+/// `id` is the inbox notification it came from, so the app can remove it when it's read.
+pub(crate) fn payload(
+    id: Option<&str>,
+    title: &str,
+    detail: Option<&str>,
+    link: Option<&str>,
+    kind: Option<&str>,
+) -> String {
     let mut alert = serde_json::json!({ "title": title });
     if let Some(detail) = detail {
         alert["body"] = detail.into();
@@ -259,12 +271,15 @@ pub(crate) fn payload(title: &str, detail: Option<&str>, link: Option<&str>, kin
     if let Some(kind) = &kind {
         aps["thread-id"] = (*kind).into();
     }
-    serde_json::json!({
+    let mut body = serde_json::json!({
         "aps": aps,
         "link": link.filter(|l| l.starts_with('/')).unwrap_or("/"),
         "kind": kind,
-    })
-    .to_string()
+    });
+    if let Some(id) = id.filter(|id| valid_id(id)) {
+        body["id"] = id.into();
+    }
+    body.to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,23 +337,31 @@ pub(crate) async fn push(
     }
 }
 
+/// One notification on its way to someone's iPhones.
+pub(crate) struct Push<'a> {
+    /// The inbox notification's id, if it came from the inbox.
+    pub id: Option<&'a str>,
+    pub kind: Option<NotificationKind>,
+    pub title: &'a str,
+    pub detail: Option<&'a str>,
+    pub link: Option<&'a str>,
+}
+
 /// Send to every iPhone `username` registered, if this kind is worth it.
 pub(crate) async fn deliver(
     app: &AppState,
     http: &reqwest::Client,
     username: &str,
-    kind: Option<NotificationKind>,
-    title: &str,
-    detail: Option<&str>,
-    link: Option<&str>,
+    note: Push<'_>,
 ) -> Vec<AlertTestResult> {
+    let Push { id, kind, title, detail, link } = note;
     let apns = &app.alerts.apns;
     if !apns.available() || !worth_pushing(kind) {
         return Vec::new();
     }
     let devices = apns.lock().get(username).cloned().unwrap_or_default();
     let kind = kind.map(kind_name);
-    let body = payload(title, detail, link, kind.as_deref());
+    let body = payload(id, title, detail, link, kind.as_deref());
     let mut gone = Vec::new();
     let mut results = Vec::new();
     for device in &devices {
@@ -352,6 +375,7 @@ pub(crate) async fn deliver(
                     body: detail.map(str::to_owned),
                     link: link.map(str::to_owned),
                     kind: kind.clone(),
+                    id: id.map(str::to_owned),
                 };
                 relay.send(http, &message).await
             }
@@ -531,6 +555,7 @@ mod tests {
         assert!(!worth_pushing(Some(NotificationKind::NewRelease)));
 
         let body: serde_json::Value = serde_json::from_str(&payload(
+            Some("n19a2b3c40001"),
             "OK Computer is ready",
             Some("All 12 files arrived."),
             Some("/review"),
@@ -541,10 +566,12 @@ mod tests {
         assert_eq!(body["aps"]["alert"]["body"], "All 12 files arrived.");
         assert_eq!(body["link"], "/review");
         assert_eq!(body["kind"], "review-ready");
+        assert_eq!(body["id"], "n19a2b3c40001", "the app can remove this one notification later");
         assert_eq!(kind_name(NotificationKind::DownloadFailed), "download-failed");
         let outside: serde_json::Value =
-            serde_json::from_str(&payload("x", None, Some("https://evil.example"), None)).unwrap();
+            serde_json::from_str(&payload(Some("<b>"), "x", None, Some("https://evil.example"), None)).unwrap();
         assert_eq!(outside["link"], "/");
+        assert!(outside.get("id").is_none(), "only id-shaped ids are passed on");
     }
 
     #[test]
