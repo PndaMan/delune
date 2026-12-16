@@ -82,6 +82,8 @@ struct SoulseekScreen: View {
         }
         .environment(model)
         .task { await model.loadAll() }
+        .onTopic(["chat"]) { await model.loadOverview() }
+        .onTopic(["favourites"]) { await model.loadFavourites() }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             await model.live()

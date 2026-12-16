@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type Candidate, toApiError } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import { useRemoval, withoutId } from "@/lib/removal"
 
 export type MinQuality = "any" | "lossless" | "hi-res"
@@ -38,7 +40,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function useWishlist() {
-  return useQuery({ queryKey: ["wishlist"], queryFn: () => call<WishlistItem[]>("GET", ""), refetchInterval: 30_000 })
+  const live = useStreamLive()
+  return useQuery({
+    queryKey: ["wishlist"],
+    queryFn: () => call<WishlistItem[]>("GET", ""),
+    refetchInterval: fallback(live, 30_000),
+  })
 }
 
 export function useAddToWishlist() {

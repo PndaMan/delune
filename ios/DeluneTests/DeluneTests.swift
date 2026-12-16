@@ -421,6 +421,15 @@ import Testing
     }
 }
 
+@Suite struct LiveTopicTests {
+    @Test func screensHearTheirTopicsAndCatchUpAfterAGap() {
+        #expect(LiveTopic.matches("people", ["people"]))
+        #expect(LiveTopic.matches("all", ["people"]), "a reconnect refreshes every screen")
+        #expect(!LiveTopic.matches("progress", ["people"]))
+        #expect(!LiveTopic.matches("chat", ["favourites"]))
+    }
+}
+
 // MARK: - Demo mode
 
 /// Every demo fixture decodes through the same typed calls the screens use.

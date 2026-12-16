@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type DownloadJobRequest, toApiError } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import { useRemoval, withoutId } from "@/lib/removal"
 
 export type RequestStatus = "pending" | "declined" | "searching" | "downloading" | "review" | "available" | "failed"
@@ -55,10 +57,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function useRequests() {
+  const live = useStreamLive()
   return useQuery({
     queryKey: ["requests"],
     queryFn: () => call<MusicRequest[]>("GET", "/requests"),
-    refetchInterval: 10_000,
+    refetchInterval: fallback(live, 10_000),
   })
 }
 

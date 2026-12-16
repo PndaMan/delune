@@ -306,6 +306,7 @@ impl AppState {
                 }
             });
         }
+        events::start(&state);
         alerts::start(&state);
         notifications::start(&state);
         digest::start(&state);

@@ -792,6 +792,8 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
     let Some(hunt) = app.hunts.by_job(&job.id) else { return };
     let status = match (hunt.status, job.status) {
         (_, JobStatus::Imported) => HuntStatus::Done,
+        // Every file is here; the review check decides whether it's the album.
+        (HuntStatus::Downloading, JobStatus::Ready) => HuntStatus::Checking,
         (HuntStatus::Review, JobStatus::Cancelled) => HuntStatus::Cancelled,
         _ => return,
     };
@@ -1236,7 +1238,7 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         items.retain(|h| h.id != id);
         app.hunts.save(&items);
     }
-    if hunt.status == HuntStatus::Downloading
+    if matches!(hunt.status, HuntStatus::Downloading | HuntStatus::Checking)
         && let Some(job) = &hunt.download_id
     {
         app.downloads.cancel(job);
@@ -1633,6 +1635,33 @@ mod tests {
             hunt_id: Some("h1".into()),
             faults_accepted: false,
         }
+    }
+
+    /// Each step a hunt takes reaches clients: downloading, checking, then Review.
+    #[tokio::test]
+    async fn every_step_of_a_hunt_is_announced() {
+        let app = AppState::default();
+        let mut heard = app.changes.subscribe();
+        let mut h = hunt(&[("A", 1)]);
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        app.hunts.lock().push(h);
+
+        job_changed(&app, &job(JobStatus::Downloading, &[FileStatus::Transferring], 5));
+        assert!(heard.try_recv().is_err(), "still downloading: nothing new");
+
+        job_changed(&app, &job(JobStatus::Ready, &[FileStatus::Done], 10));
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::Checking);
+        assert_eq!(heard.try_recv().unwrap(), crate::events::Topic::Hunts);
+
+        app.hunts.update("h1", |h| h.status = HuntStatus::Review);
+        job_changed(&app, &job(JobStatus::Ready, &[FileStatus::Done], 10));
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::Review, "a late Ready doesn't undo Review");
+        assert!(heard.try_recv().is_err());
+
+        job_changed(&app, &job(JobStatus::Imported, &[FileStatus::Done], 10));
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::Done);
+        assert_eq!(heard.try_recv().unwrap(), crate::events::Topic::Hunts);
     }
 
     #[test]

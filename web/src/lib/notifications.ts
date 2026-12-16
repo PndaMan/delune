@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 
 export type NotificationKind =
   | "request-new"
@@ -42,10 +44,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function useNotifications() {
+  const live = useStreamLive()
   return useQuery({
     queryKey: ["notifications"],
     queryFn: () => call<Notifications>("GET", "/notifications"),
-    refetchInterval: 20_000,
+    refetchInterval: fallback(live, 20_000),
   })
 }
 

@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
 import type { TransferHistory } from "@/lib/api.generated"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 
 export type { TransferHistory, TransferHour, UploadAlbum, UploadPerson, UploadRecord } from "@/lib/api.generated"
 
@@ -106,10 +108,12 @@ export function useTransferHistory(period: HistoryPeriod) {
 }
 
 export function useSharingStatus() {
+  const live = useStreamLive()
   return useQuery({
     queryKey: ["sharing"],
     queryFn: sharingApi.status,
-    refetchInterval: (query) => (query.state.data?.scanning ? 1_500 : 30_000),
+    // A scan's progress has no events; its settings do.
+    refetchInterval: (query) => (query.state.data?.scanning ? 1_500 : fallback(live, 30_000)),
   })
 }
 

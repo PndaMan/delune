@@ -2,15 +2,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, type Candidate, type CandidateFile, type DownloadJob, type JobFile, toApiError } from "@/lib/api"
 import { plural } from "@/lib/format"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import { useRemoval, withoutId } from "@/lib/removal"
 
-/** All download jobs, polled while anything is still moving. */
+/** All download jobs: refreshed by progress events, or polled while those are down. */
 export function useDownloads() {
+  const live = useStreamLive()
   return useQuery({
     queryKey: ["downloads"],
     queryFn: ({ signal }) => api.downloads(signal),
     refetchInterval: (query) =>
-      query.state.data?.some((job) => job.status === "queued" || job.status === "downloading") ? 1_000 : 5_000,
+      fallback(
+        live,
+        query.state.data?.some((job) => job.status === "queued" || job.status === "downloading") ? 1_000 : 5_000,
+      ),
   })
 }
 

@@ -154,6 +154,7 @@ struct PeopleSettings: View {
             }
         }
         .task { await load() }
+        .onTopic(["people"]) { await load() }
     }
 
     private func load() async {

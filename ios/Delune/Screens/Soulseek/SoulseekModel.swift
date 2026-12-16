@@ -98,14 +98,23 @@ final class SoulseekModel {
         if let stats = try? await app.api({ try await $0.soulseekStats() }) { self.stats = stats }
     }
 
-    /// While the tab is on screen: the chat stream (reconnecting after 3 s, giving up on 403), the
-    /// connection state every 4 s, stats every 5 s and the overview every 60 s, like the web.
+    /// While the tab is on screen: the chat stream (reconnecting after 3 s, giving up on 403) and
+    /// stats every 5 s. The connection state and the overview follow `/api/v1/events`; they're
+    /// polled only while that stream is down.
     func live() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.stream() }
-            group.addTask { await self.every(.seconds(4)) { await self.app.refreshSoulseek() } }
+            group.addTask {
+                await self.every(.seconds(4)) {
+                    if !self.app.connection.streamLive { await self.app.refreshSoulseek() }
+                }
+            }
             group.addTask { await self.every(.seconds(5)) { await self.loadStats() } }
-            group.addTask { await self.every(.seconds(60)) { await self.loadOverview() } }
+            group.addTask {
+                await self.every(.seconds(60)) {
+                    if !self.app.connection.streamLive { await self.loadOverview() }
+                }
+            }
         }
     }
 
