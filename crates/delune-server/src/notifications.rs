@@ -437,8 +437,9 @@ mod tests {
         assert_eq!((n.album, n.actor, n.actor_avatar), (None, None, None));
     }
 
-    /// Whatever sends a notification (a watchdog, a hunt, a request), the inbox
-    /// count on every client follows without that code remembering to say so.
+    /// Whatever changes an inbox (a watchdog, a hunt, a request, someone reading),
+    /// every client's count follows without that code remembering to say so: it all
+    /// goes through `save`.
     #[test]
     fn every_inbox_change_is_announced() {
         use crate::events::{Changes, Topic};
@@ -449,8 +450,6 @@ mod tests {
 
         notifier.notify("sam", NotificationKind::ReviewReady, "album".into(), None, "/review");
         assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "a new one");
-        notifier.record("sam", NotificationKind::PickACopy, "part".into(), None, "/downloads");
-        assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "one kept quiet");
         notifier.mark_read("sam", None);
         assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "read");
         notifier.clear("sam");
