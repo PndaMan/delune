@@ -764,7 +764,7 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     let from = app.downloads.get(job_id).map(|j| j.username).unwrap_or_default();
     let tracks = hunt.tracks.len();
     // A playlist's albums are summed up once the whole playlist is done.
-    let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify };
+    let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify_about };
     tell(
         &app.notifications,
         &hunt.requested_by,
@@ -776,6 +776,7 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
             format!("The copy you picked, from {from}.")
         }),
         "/review",
+        hunt_about(&hunt),
     );
     crate::events::changed(app, crate::events::Topic::Notifications);
     changed(app);
@@ -822,6 +823,7 @@ fn settled(app: &AppState, hunt: &Hunt) {
                 format!("Nobody has all of {} at one quality", hunt.album),
                 hunt.playlist.as_ref().map(|p| format!("From {p}")),
                 "/downloads",
+                hunt_about(hunt),
             );
         }
         playlist_done(app, hunt);
@@ -846,8 +848,13 @@ fn settled(app: &AppState, hunt: &Hunt) {
     };
     notified.insert(hunt.id.clone());
     drop(notified);
-    app.notifications.notify(&hunt.requested_by, kind, title, detail, "/downloads");
+    app.notifications.notify_about(&hunt.requested_by, kind, title, detail, "/downloads", hunt_about(hunt));
     crate::events::changed(app, crate::events::Topic::Notifications);
+}
+
+/// The album a hunt is for, with its cover.
+fn hunt_about(hunt: &Hunt) -> crate::notifications::About {
+    crate::notifications::About::album(Some(&hunt.artist), &hunt.album).cover(hunt.cover.as_deref())
 }
 
 /// How a playlist's hunts ended up, once none of them is still busy.

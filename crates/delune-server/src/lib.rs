@@ -439,6 +439,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/requests/{id}/decision", post(requests::decide))
         .route("/api/v1/notifications", get(notifications::list).delete(notifications::clear))
         .route("/api/v1/notifications/read", post(notifications::read))
+        .route("/api/v1/notifications/{id}", delete(notifications::remove))
         .route("/api/v1/notifications/settings", get(alerts::settings).put(alerts::update))
         .route("/api/v1/notifications/devices", post(alerts::add_device))
         .route("/api/v1/notifications/devices/{id}", delete(alerts::remove_device))

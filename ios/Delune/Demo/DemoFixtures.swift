@@ -114,12 +114,21 @@ enum DemoFixtures {
         route("PATCH", "/wishlist/:id") { request in .ok(wishlist.first { $0.id == request.segments[1] } ?? wishlist[0]) },
 
         // Notifications
-        route("GET", "/notifications") { _ in .ok(inbox) },
-        route("POST", "/notifications/read") { _ in
+        route("GET", "/notifications") { _ in
+            .ok(DemoMode.screen == .inboxEmpty ? Inbox(unread: 0, items: []) : inbox)
+        },
+        route("POST", "/notifications/read") { request in
+            let ids = (try? JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: Any])?["ids"] as? [String]
             var read = inbox
-            read.unread = 0
-            read.items = read.items.map { var item = $0; item.read = true; return item }
+            read.items = read.items.map { var item = $0; if ids?.contains(item.id) ?? true { item.read = true }; return item }
+            read.unread = read.items.filter { !$0.read }.count
             return .ok(read)
+        },
+        route("DELETE", "/notifications/:id") { request in
+            var left = inbox
+            left.items.removeAll { $0.id == request.segments[1] }
+            left.unread = left.items.filter { !$0.read }.count
+            return .ok(left)
         },
         route("GET", "/notifications/digest") { _ in .ok(["weekly": false]) },
         route("GET", "/notifications/apns") { _ in .ok(APNsStatus(available: false, topic: nil)) },
@@ -375,17 +384,29 @@ enum DemoFixtures {
 
     // MARK: Notifications
 
-    static let inbox = Inbox(unread: 3, items: [
-        InboxItem(id: "n1", kind: "review-ready", at: ago(minutes: 2), title: "Punisher is ready for review",
-                  detail: "Phoebe Bridgers, 11 tracks", link: "/review", read: false),
-        InboxItem(id: "n2", kind: "request-new", at: ago(minutes: 35), title: "Maya asked for Be the Cowboy",
-                  detail: "\u{201C}for the road trip!\u{201D}", link: "/downloads", read: false),
-        InboxItem(id: "n3", kind: "pick-a-copy", at: ago(minutes: 60 * 2), title: "Pick a copy of Desire, I Want to Turn Into You",
-                  detail: "No complete copy yet", link: "/downloads", read: false),
-        InboxItem(id: "n4", kind: "imported", at: ago(minutes: 60 * 26), title: "Untrue is in your library",
-                  detail: "Burial", link: "/history", read: true),
-        InboxItem(id: "n5", kind: "download-failed", at: ago(minutes: 60 * 30), title: "Dragon New Mountain didn't finish",
-                  detail: "polarbear went offline", link: "/downloads", read: true),
+    /// Something from each part of the week, with people, covers and the kinds that have neither.
+    static let inbox = Inbox(unread: 4, items: [
+        InboxItem(id: "n1", kind: "review-ready", at: ago(minutes: 2), title: "Punisher by Phoebe Bridgers is ready for review",
+                  detail: "All 11 files arrived from vinylghost.", link: "/review", read: false,
+                  artist: "Phoebe Bridgers", album: "Punisher", cover: DemoCatalogue.punisher.cover),
+        InboxItem(id: "n2", kind: "request-new", at: ago(minutes: 35), title: "maya asked for Be the Cowboy by Mitski",
+                  detail: "for the road trip!", link: "/downloads", read: false,
+                  artist: "Mitski", album: "Be the Cowboy", actor: "maya", actorAvatar: 1),
+        InboxItem(id: "n3", kind: "pick-a-copy", at: ago(minutes: 60 * 2), title: "Nobody has all of Desire, I Want to Turn Into You at one quality",
+                  detail: "Pick the closest copy, or let delune keep looking.", link: "/downloads", read: false,
+                  artist: "Caroline Polachek", album: "Desire, I Want to Turn Into You", cover: DemoCatalogue.desire.cover),
+        InboxItem(id: "n4", kind: "new-release", at: ago(minutes: 60 * 5), title: "New album from Bon Iver: SABLE, fABLE",
+                  detail: "It's on your wishlist.", link: "/radar", read: false,
+                  artist: "Bon Iver", album: "SABLE, fABLE", cover: DemoCatalogue.sable.cover),
+        InboxItem(id: "n5", kind: "imported", at: ago(minutes: 60 * 26), title: "sam added Untrue by Burial to the library",
+                  link: "/review", read: true, artist: "Burial", album: "Untrue", actor: "sam"),
+        InboxItem(id: "n6", kind: "playlist-done", at: ago(minutes: 60 * 28), title: "Late night drive is done",
+                  detail: "6 albums ready for review, 1 to pick a copy for.", link: "/review", read: true),
+        InboxItem(id: "n7", kind: "download-failed", at: ago(minutes: 60 * 24 * 3), title: "Couldn't get Dragon New Mountain by Big Thief",
+                  detail: "3 copies didn't work out.", link: "/downloads", read: true,
+                  artist: "Big Thief", album: "Dragon New Mountain I Believe in You", cover: DemoCatalogue.dragon.cover),
+        InboxItem(id: "n8", kind: "server-problem", at: ago(minutes: 60 * 24 * 9), title: "Soulseek stopped accepting delune's password",
+                  link: "/settings/health", read: true),
     ])
 
     // MARK: Library

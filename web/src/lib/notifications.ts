@@ -22,6 +22,11 @@ export type Notification = {
   detail: string | null
   link: string | null
   read: boolean
+  artist: string | null
+  album: string | null
+  cover: string | null
+  actor: string | null
+  actor_avatar: number | null
 }
 
 export type Notifications = { unread: number; items: Notification[] }

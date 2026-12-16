@@ -536,6 +536,11 @@ mod tests {
             detail: Some("details".into()),
             link: Some("/review".into()),
             read: false,
+            artist: None,
+            album: None,
+            cover: None,
+            actor: None,
+            actor_avatar: None,
         };
         app.alerts.send("sam", &note(NotificationKind::Imported, "muted one"));
         app.alerts.send("sam", &note(NotificationKind::ReviewReady, "USB is ready for review"));

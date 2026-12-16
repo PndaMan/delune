@@ -79,6 +79,7 @@ import Testing
         ("delune://open/soulseek/messages/crate.digger", .soulseek(.conversation("crate.digger"))),
         ("/history", .history),
         ("/notifications", .inbox),
+        ("/radar", .radar),
         ("delune://open/soulseek/messages", .soulseek(.section(.messages))),
         ("/reviewers", .tab(.search)),
         ("delune://open/review", .tab(.review)),
@@ -117,6 +118,15 @@ import Testing
         #expect(router.pendingSoulseek == .conversation("vinylghost"))
         #expect(router.pendingSoulseek?.section == .messages)
         #expect(router.pendingSoulseek?.route == .conversation("vinylghost"))
+    }
+
+    @MainActor @Test func radarLinksOpenNewReleasesOverSearch() {
+        let router = Router()
+        router.go(.inbox)
+        router.open(link: "/radar")
+        #expect(router.sheet == nil)
+        #expect(router.tab == .search)
+        #expect(router.pendingRadar)
     }
 
     @Test func missingLinkGoesHome() {
@@ -493,5 +503,76 @@ import Testing
     ])
     func stripsYearAndTags(folder: String, album: String) {
         #expect(Format.albumName(folder) == album)
+    }
+}
+
+// MARK: - Inbox
+
+@Suite struct InboxTests {
+    private func item(_ id: String, at: Int64, title: String = "t", kind: String = "imported", detail: String? = nil,
+                      read: Bool = false, actor: String? = nil) -> InboxItem {
+        InboxItem(id: id, kind: kind, at: at, title: title, detail: detail, link: nil, read: read, actor: actor)
+    }
+
+    @Test func groupsByTodayYesterdayThisWeekAndEarlier() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        // Wednesday 16 December 2026, 15:00 UTC.
+        let now = Date(timeIntervalSince1970: 1_797_433_200)
+        let t = Int64(now.timeIntervalSince1970)
+        let items = [
+            item("old", at: t - 86_400 * 20),
+            item("today", at: t - 60),
+            item("yesterday", at: t - 86_400),
+            item("week", at: t - 86_400 * 4),
+            item("today2", at: t - 3600),
+        ]
+        let sections = InboxSection.group(items, now: now, calendar: calendar)
+        #expect(sections.map(\.period) == [.today, .yesterday, .thisWeek, .earlier])
+        #expect(sections[0].items.map(\.id) == ["today", "today2"], "newest first")
+        #expect(sections.map(\.period.title) == ["Today", "Yesterday", "This week", "Earlier"])
+        #expect(InboxSection.group([], now: now, calendar: calendar).isEmpty)
+    }
+
+    @Test func compactTimes() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let t = Int64(now.timeIntervalSince1970)
+        #expect(InboxText.time(t - 10, now: now) == "now")
+        #expect(InboxText.time(t - 60 * 4, now: now) == "4m")
+        #expect(InboxText.time(t - 3600 * 3, now: now) == "3h")
+        #expect(InboxText.time(t - 86_400 * 2, now: now) == "2d")
+        #expect(InboxText.time(t - 86_400 * 15, now: now) == "2w")
+        #expect(InboxText.time(t + 30, now: now) == "now", "a server clock a little ahead")
+    }
+
+    @Test func actorsLeadByFirstName() {
+        let asked = item("a", at: 0, title: "maya asked for Be the Cowboy", actor: "maya")
+        #expect(InboxText.parts(asked).name == "Maya")
+        #expect(InboxText.parts(asked).rest == " asked for Be the Cowboy")
+        let plain = item("b", at: 0, title: "Untrue is in the library", actor: "maya")
+        #expect(InboxText.parts(plain).name == nil)
+        #expect(InboxText.parts(plain).rest == "Untrue is in the library")
+    }
+
+    @Test func onlyWrittenOrCountedDetailsShow() {
+        #expect(InboxText.note(item("a", at: 0, kind: "request-new", detail: "for the road trip!")) == "\u{201C}for the road trip!\u{201D}")
+        #expect(InboxText.note(item("b", at: 0, kind: "playlist-done", detail: "6 albums ready for review.")) == "6 albums ready for review")
+        #expect(InboxText.note(item("c", at: 0, kind: "review-ready", detail: "All 11 files arrived from u.")) == nil)
+        #expect(InboxText.note(item("d", at: 0, kind: "request-new", detail: "  ")) == nil)
+    }
+
+    @Test func decodesWhatItsAbout() throws {
+        let data = Data("""
+        {"unread":1,"items":[{"id":"n1","kind":"request-new","at":1,"title":"maya asked for Untrue","detail":null,
+          "link":"/downloads","read":false,"artist":"Burial","album":"Untrue","cover":null,"actor":"maya","actor_avatar":3}]}
+        """.utf8)
+        let inbox = try APIClient.decoder.decode(Inbox.self, from: data)
+        let first = try #require(inbox.items.first)
+        #expect(first.actor == "maya" && first.actorAvatar == 3 && first.album == "Untrue")
+        // Older servers leave the fields out.
+        let old = try APIClient.decoder.decode(Inbox.self, from: Data("""
+        {"unread":0,"items":[{"id":"n1","kind":"imported","at":1,"title":"t","detail":null,"link":null,"read":true}]}
+        """.utf8))
+        #expect(old.items.first?.actor == nil)
     }
 }

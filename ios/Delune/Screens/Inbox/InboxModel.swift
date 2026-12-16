@@ -1,76 +1,105 @@
 import Foundation
 import Observation
+import UserNotifications
 
 @MainActor
 @Observable
 final class InboxModel {
+    /// Newest first.
     private(set) var items: [InboxItem] = []
+    /// Unread, as the bell shows it. Changes the moment something's read or removed, before
+    /// the server answers.
     private(set) var unread = 0
     private(set) var loaded = false
     var error: String? = nil
-    /// Swiped away here. The server keeps notifications until they're cleared all at once, so a
-    /// dismissed one is marked read and hidden on this phone only.
-    private(set) var dismissed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: InboxModel.dismissedKey) ?? [])
 
-    private static let dismissedKey = "delune.inbox.dismissed"
+    /// Phones before the server could delete one notification hid swiped ones here. They're
+    /// deleted on the server the next time the inbox loads, then forgotten.
+    private static let legacyDismissedKey = "delune.inbox.dismissed"
     private var app: AppModel { AppModel.shared }
+    /// Bumped by every local change, so an older answer from the server can't undo a newer one.
+    private var generation = 0
 
-    /// What the inbox shows: newest first, without dismissed ones.
-    var visible: [InboxItem] { items.filter { !dismissed.contains($0.id) } }
-
-    /// Grouped by day, newest day first.
-    var days: [InboxDay] {
-        let groups = Dictionary(grouping: visible) { When.dayKey($0.at) }
-        return groups.keys.sorted(by: >).map { InboxDay(day: $0, items: (groups[$0] ?? []).sorted { $0.at > $1.at }) }
-    }
+    /// Grouped by when: today, yesterday, this week, earlier.
+    var sections: [InboxSection] { InboxSection.group(items) }
 
     func reset() {
         items = []
         unread = 0
         loaded = false
+        error = nil
+        generation += 1
     }
 
     func refresh() async {
+        let asked = generation
         do {
-            apply(try await app.api { try await $0.notifications() })
+            let inbox = try await app.api { try await $0.notifications() }
+            guard asked == generation else { return }
+            apply(inbox)
+            await forgetLegacyDismissed()
         } catch {
-            if !loaded { self.error = APIError.from(error).localizedDescription }
+            if !loaded, asked == generation { self.error = APIError.from(error).localizedDescription }
         }
     }
 
-    func open(_ item: InboxItem) async {
+    /// A tap: go where it points, and it's read.
+    func open(_ item: InboxItem) {
         Router.shared.open(link: item.link)
-        guard !item.read else { return }
-        if let next = try? await app.api({ try await $0.markRead([item.id]) }) { apply(next) }
+        Task { await markRead(item) }
     }
 
     func markRead(_ item: InboxItem) async {
-        guard !item.read else { return }
-        if let next = try? await app.api({ try await $0.markRead([item.id]) }) { apply(next) }
-    }
-
-    func dismiss(_ item: InboxItem) async {
-        dismissed.insert(item.id)
-        // Remember only ids the server still has, so the list doesn't grow forever.
-        let known = Set(items.map(\.id))
-        UserDefaults.standard.set(Array(dismissed.intersection(known)), forKey: Self.dismissedKey)
-        await markRead(item)
+        guard let index = items.firstIndex(where: { $0.id == item.id }), !items[index].read else { return }
+        change { $0.items[index].read = true }
+        await send { try await $0.markRead([item.id]) }
     }
 
     func markAllRead() async {
-        if let next = try? await app.api({ try await $0.markRead(nil) }) {
-            apply(next)
-            Haptics.success()
-        }
+        guard unread > 0 else { return }
+        change { model in model.items = model.items.map { var item = $0; item.read = true; return item } }
+        Haptics.success()
+        await send { try await $0.markRead(nil) }
+    }
+
+    /// Swiped away: gone here and on the server.
+    func delete(_ item: InboxItem) async {
+        guard items.contains(where: { $0.id == item.id }) else { return }
+        change { model in model.items.removeAll { $0.id == item.id } }
+        await send { try await $0.deleteNotification(item.id) }
     }
 
     func clear() async {
-        items = []
-        unread = 0
-        dismissed = []
-        UserDefaults.standard.removeObject(forKey: Self.dismissedKey)
+        guard !items.isEmpty else { return }
+        change { $0.items = [] }
         Haptics.light()
-        try? await app.api { try await $0.clearNotifications() }
+        do {
+            try await app.api { try await $0.clearNotifications() }
+        } catch {
+            await refresh()
+        }
+    }
+
+    // MARK: -
+
+    /// A local change, shown at once; the bell's count follows it.
+    private func change(_ edit: (InboxModel) -> Void) {
+        generation += 1
+        edit(self)
+        unread = items.filter { !$0.read }.count
+        withdrawDelivered()
+    }
+
+    /// Tells the server, then takes its answer (unless something changed meanwhile). If it
+    /// refused, the server's own state comes back so nothing looks done that wasn't.
+    private func send(_ op: @escaping @Sendable (any DeluneAPI) async throws -> Inbox) async {
+        let asked = generation
+        do {
+            let inbox = try await app.api(op)
+            if asked == generation { apply(inbox) }
+        } catch {
+            await refresh()
+        }
     }
 
     private func apply(_ inbox: Inbox) {
@@ -78,14 +107,75 @@ final class InboxModel {
         unread = inbox.unread
         loaded = true
         error = nil
+        withdrawDelivered()
         // Anything seen here needn't come back as a background notification.
         BackgroundRefresh.markSeen(upTo: items.first?.at)
     }
+
+    /// Read or removed here: take it out of Notification Centre too, so the phone and the
+    /// inbox agree. Background-refresh alerts carry the notification's id; pushes don't, so
+    /// they go once nothing is unread.
+    private func withdrawDelivered() {
+        guard !DemoMode.isOn else { return }
+        let center = UNUserNotificationCenter.current()
+        guard unread > 0 else {
+            center.removeAllDeliveredNotifications()
+            return
+        }
+        let live = Set(items.filter { !$0.read }.map(\.id))
+        Task {
+            let delivered = await center.deliveredNotifications()
+            let stale = delivered.map(\.request.identifier).filter { id in
+                id.hasPrefix("n") && !live.contains(id)
+            }
+            if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+        }
+    }
+
+    private func forgetLegacyDismissed() async {
+        let defaults = UserDefaults.standard
+        guard let hidden = defaults.stringArray(forKey: Self.legacyDismissedKey) else { return }
+        defaults.removeObject(forKey: Self.legacyDismissedKey)
+        for id in hidden where items.contains(where: { $0.id == id }) {
+            await delete(InboxItem(id: id, kind: "", at: 0, title: "", read: true))
+        }
+    }
 }
 
-/// One day's notifications.
-struct InboxDay: Identifiable, Sendable {
-    var day: Date
+/// A run of notifications under one heading.
+struct InboxSection: Identifiable, Equatable, Sendable {
+    enum Period: Int, Sendable, CaseIterable {
+        case today, yesterday, thisWeek, earlier
+
+        var title: String {
+            switch self {
+            case .today: "Today"
+            case .yesterday: "Yesterday"
+            case .thisWeek: "This week"
+            case .earlier: "Earlier"
+            }
+        }
+    }
+
+    var period: Period
     var items: [InboxItem]
-    var id: Date { day }
+    var id: Int { period.rawValue }
+
+    /// Newest first, empty headings left out.
+    static func group(_ items: [InboxItem], now: Date = Date(), calendar: Calendar = .current) -> [InboxSection] {
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let week = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+        func bucket(_ item: InboxItem) -> Period {
+            let date = Date(timeIntervalSince1970: TimeInterval(item.at))
+            if date >= today { return .today }
+            if date >= yesterday { return .yesterday }
+            if date >= week { return .thisWeek }
+            return .earlier
+        }
+        let grouped = Dictionary(grouping: items.sorted { $0.at > $1.at }, by: bucket)
+        return Period.allCases.compactMap { period in
+            grouped[period].map { InboxSection(period: period, items: $0) }
+        }
+    }
 }

@@ -421,12 +421,13 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     }
     // Requests tell their requester themselves; otherwise say who approved it.
     if let Some(owner) = owner.filter(|o| *o != actor && !crate::requests::asked_for(app, id)) {
-        app.notifications.notify(
+        app.notifications.notify_about(
             owner,
             delune_core::api::NotificationKind::Imported,
             format!("{} added {} by {} to the library", actor, checked.report.album, checked.report.album_artist),
             None,
             "/review",
+            crate::notifications::About::album(Some(&checked.report.album_artist), &checked.report.album).by(actor),
         );
     }
     // Artwork, lyrics and the rescan happen in the background.
@@ -472,12 +473,13 @@ pub async fn auto_import(app: &AppState, id: &str) {
     if let Ok(result) = import_job(app, id, &owner, Some(&owner)).await {
         {
             tracing::info!(%id, folder = %result.folder, "imported automatically for an admin");
-            app.notifications.notify(
+            app.notifications.notify_about(
                 &owner,
                 delune_core::api::NotificationKind::Imported,
                 format!("{} by {} is in the library", report.album, report.album_artist),
                 Some("It passed every check, so it went straight in.".into()),
                 "/review",
+                crate::notifications::About::album(Some(&report.album_artist), &report.album),
             );
             crate::events::changed(app, crate::events::Topic::Notifications);
         }

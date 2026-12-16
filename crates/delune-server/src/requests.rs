@@ -23,6 +23,7 @@ use delune_core::api::{
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
+use crate::notifications::About;
 use crate::store::Database;
 
 /// Requests kept, pending or not.
@@ -102,12 +103,13 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         available
     });
     for request in now_available {
-        app.notifications.notify(
+        app.notifications.notify_about(
             &request.requested_by,
             NotificationKind::Imported,
             format!("{} is in the library", describe(&request)),
             Some("Your request is ready to play in Navidrome.".into()),
             "/review",
+            About::album(request.artist.as_deref(), &request.title),
         );
     }
 }
@@ -223,12 +225,13 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(new): J
     // Someone who can approve it themselves doesn't need telling.
     for manager in app.accounts.managers() {
         if manager != user.username {
-            app.notifications.notify(
+            app.notifications.notify_about(
                 &manager,
                 NotificationKind::RequestNew,
                 format!("{} asked for {}", user.username, describe(&request)),
                 request.note.clone(),
                 "/downloads",
+                About::album(request.artist.as_deref(), &request.title).by(&user.username),
             );
         }
     }
@@ -327,7 +330,8 @@ pub async fn decide(
                 reason,
             )
         };
-        app.notifications.notify(&request.requested_by, kind, title, detail, "/downloads");
+        let about = About::album(request.artist.as_deref(), &request.title).by(&user.username);
+        app.notifications.notify_about(&request.requested_by, kind, title, detail, "/downloads", about);
     }
     crate::events::changed(&app, crate::events::Topic::Requests);
     crate::events::changed(&app, crate::events::Topic::Downloads);

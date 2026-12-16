@@ -214,7 +214,20 @@ mod tests {
     use super::*;
 
     fn note(kind: NotificationKind, title: &str, at: u64) -> Notification {
-        Notification { id: "n".into(), kind, at, title: title.into(), detail: None, link: None, read: false }
+        Notification {
+            id: "n".into(),
+            kind,
+            at,
+            title: title.into(),
+            detail: None,
+            link: None,
+            read: false,
+            artist: None,
+            album: None,
+            cover: None,
+            actor: None,
+            actor_avatar: None,
+        }
     }
 
     #[test]

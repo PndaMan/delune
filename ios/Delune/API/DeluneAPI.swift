@@ -317,6 +317,11 @@ extension DeluneAPI {
 
     func clearNotifications() async throws { try await call("DELETE", "/notifications") }
 
+    /// `DELETE /api/v1/notifications/{id}`: one notification, gone; answers with what's left.
+    func deleteNotification(_ id: String) async throws -> Inbox {
+        try await send("DELETE", "/notifications/\(id.pathEscaped)")
+    }
+
     func apnsStatus() async throws -> APNsStatus { try await get("/notifications/apns") }
 
     func registerAPNs(_ registration: APNsRegistration) async throws {
