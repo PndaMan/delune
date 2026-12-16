@@ -257,9 +257,11 @@ function importedWhen(at: number | null): string {
   if (!at) return "recently"
   const when = new Date(at * 1000)
   const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-  const days = Math.floor((Date.now() - at * 1000) / 86_400_000)
-  if (days < 1 && when.getDate() === new Date().getDate()) return `today at ${time}`
-  if (days < 2) return `yesterday at ${time}`
+  // Calendar days, so 23:00 on Monday is "yesterday" on Tuesday and not on Wednesday.
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((midnight(new Date()) - midnight(when)) / 86_400_000)
+  if (days <= 0) return `today at ${time}`
+  if (days === 1) return `yesterday at ${time}`
   return when.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
 }
 
@@ -423,7 +425,7 @@ function Verdict({ job, report }: { job: DownloadJob; report: ReviewReport | nul
   if (problems > 0) {
     return (
       <p className="mt-2 flex items-center gap-2 text-[14px] text-q-hires">
-        <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} need a look before you import
+        <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} {problems === 1 ? "needs" : "need"} a look before you import
       </p>
     )
   }

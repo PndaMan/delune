@@ -81,6 +81,11 @@ final class SearchModel {
     var filtersActive: Bool { tier != nil || readyOnly || !codecs.isEmpty || sort != .quality || !filterText.isEmpty }
 
     @ObservationIgnored private var task: Task<Void, Never>? = nil
+    /// Answers waiting to be shown, so a burst re-renders a few times a second.
+    @ObservationIgnored private var pending: [Candidate] = []
+    @ObservationIgnored private var lastFlush = Date.distantPast
+    /// Shows whatever's still waiting once answers go quiet.
+    @ObservationIgnored private var trailingFlush: Task<Void, Never>? = nil
     @ObservationIgnored private var musicTask: Task<Void, Never>? = nil
     @ObservationIgnored private var suggestTask: Task<Void, Never>? = nil
 
@@ -120,6 +125,10 @@ final class SearchModel {
 
     private func cancel() {
         task?.cancel()
+        trailingFlush?.cancel()
+        trailingFlush = nil
+        pending = []
+        lastFlush = .distantPast
         musicTask?.cancel()
         suggestTask?.cancel()
         candidates = []
@@ -160,16 +169,6 @@ final class SearchModel {
         if !isLink { searchCatalogue(q) }
         guard let client = app.client else { return }
 
-        var pending: [Candidate] = []
-        var lastFlush = Date.distantPast
-        func flush() {
-            guard !pending.isEmpty else { return }
-            candidates.append(contentsOf: pending)
-            pending.removeAll()
-            resort()
-            lastFlush = Date()
-        }
-
         do {
             for try await event in client.search(q) {
                 if Task.isCancelled { return }
@@ -183,8 +182,17 @@ final class SearchModel {
                 case .candidates(let items):
                     pending.append(contentsOf: items)
                     peers += 1
-                    // A burst of answers re-renders a few times a second, not once per person.
-                    if Date().timeIntervalSince(lastFlush) > 0.25 { flush() }
+                    // A burst of answers re-renders a few times a second, not once per person,
+                    // and the last of a burst still shows when nobody else answers for a while.
+                    if Date().timeIntervalSince(lastFlush) > 0.25 {
+                        flush()
+                    } else if trailingFlush == nil {
+                        trailingFlush = Task { [weak self] in
+                            try? await Task.sleep(for: .milliseconds(300))
+                            guard !Task.isCancelled else { return }
+                            self?.flush()
+                        }
+                    }
                 case .finished(let total, _):
                     flush()
                     peers = max(peers, total)
@@ -214,6 +222,16 @@ final class SearchModel {
             errorCode = failure.code
             status = .failed
         }
+    }
+
+    private func flush() {
+        trailingFlush?.cancel()
+        trailingFlush = nil
+        guard !pending.isEmpty else { return }
+        candidates.append(contentsOf: pending)
+        pending.removeAll()
+        resort()
+        lastFlush = Date()
     }
 
     private func searchCatalogue(_ q: String) {
@@ -411,7 +429,7 @@ final class SearchModel {
     }
 
     /// Songs whose every title word is in the query, with the query's other words in the folder
-    /// path; ready ones first, then the best quality (web: search-kinds.ts).
+    /// path; the best quality first, then ready ones (web: search-kinds.ts).
     nonisolated static func trackHits(_ candidates: [Candidate], query: String) -> [SongHit] {
         let q = words(query)
         guard q.count >= 2 else { return [] }
@@ -427,9 +445,12 @@ final class SearchModel {
                 hits.append(SongHit(candidate: c, file: file))
             }
         }
+        // The best copy of the song first (its own quality, not its folder's), then
+        // whoever can send it soonest.
         return hits.sorted { a, b in
+            let (ta, tb) = (QualityTier(a.file.quality), QualityTier(b.file.quality))
+            if ta != tb { return ta > tb }
             if a.candidate.freeSlot != b.candidate.freeSlot { return a.candidate.freeSlot }
-            if a.candidate.tier != b.candidate.tier { return a.candidate.tier > b.candidate.tier }
             return a.id < b.id
         }
     }

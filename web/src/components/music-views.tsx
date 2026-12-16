@@ -249,9 +249,14 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
   const [copied, setCopied] = useState(false)
 
   const copy = () => {
-    void navigator.clipboard?.writeText(`${track.title}\n${track.artist ?? ""}\n\n${lines.join("\n")}`.trim())
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 2000)
+    // Only say "Copied" once it really was: the clipboard can be refused.
+    navigator.clipboard
+      ?.writeText(`${track.title}\n${track.artist ?? ""}\n\n${lines.join("\n")}`.trim())
+      .then(() => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2000)
+      })
+      .catch(() => setCopied(false))
   }
 
   return (

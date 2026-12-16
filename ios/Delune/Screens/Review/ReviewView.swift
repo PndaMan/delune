@@ -176,7 +176,8 @@ struct ReviewListView: View {
                             }
                         }
                         .contextMenu {
-                            if canImport(job, app: app) {
+                            // The same rule as the swipe: nothing blocked unless it's only faulty.
+                            if canImport(job, app: app), reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true {
                                 Button { importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
                             }
                             Button { navigation.path.append(job.id) } label: { Label("Check every track", systemImage: "waveform") }

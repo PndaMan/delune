@@ -200,8 +200,8 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
               ref={folderInput}
               type="file"
               multiple
-              // @ts-expect-error: not in React's types, but every current browser supports it.
-              webkitdirectory=""
+              // Newer React types know this attribute and older ones don't, so it's spread in.
+              {...{ webkitdirectory: "" }}
               className="hidden"
               onChange={(e) => {
                 add([...(e.target.files ?? [])])

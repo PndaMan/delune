@@ -156,7 +156,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           <Stat label="Size" value={formatBytes(c.total_bytes)} />
           <Stat
             label="Availability"
-            value={c.free_slot ? "Ready" : `${c.queue_length} ahead`}
+            value={c.free_slot ? "Ready" : c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
             tone={c.free_slot ? "good" : undefined}
           />
           <Stat label="Speed" value={formatSpeed(c.avg_speed) ?? "—"} />
@@ -629,6 +629,7 @@ function RequestAction({
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="Add a note (optional)"
+        aria-label="Note"
         maxLength={500}
         className="mb-2 h-11 w-full rounded-xl border bg-background/50 px-3.5 text-[14.5px] outline-none focus:border-primary/50"
       />
