@@ -48,7 +48,7 @@ final class DownloadsModel {
             loaded = true
             error = nil
         } catch {
-            if !loaded { self.error = APIError.from(error).localizedDescription }
+            if !loaded { self.error = APIError.message(error) }
         }
     }
 
@@ -139,7 +139,7 @@ final class DownloadsModel {
             Haptics.success()
         } catch {
             Haptics.error()
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
         await refresh()
     }
@@ -149,7 +149,7 @@ final class DownloadsModel {
             try await app.api(op)
         } catch {
             Haptics.error()
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
         await refresh()
     }

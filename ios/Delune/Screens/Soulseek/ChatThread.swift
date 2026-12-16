@@ -161,7 +161,7 @@ struct ChatThread: View {
                 draft = ""
                 Haptics.light()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 Haptics.error()
             }
             sending = false

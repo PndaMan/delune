@@ -98,6 +98,14 @@ struct HistoryScreen: View {
                             EmptyState("Nothing here yet", illumination: 0.2, actionTitle: "Find an album") {
                                 router.go(.tab(.search))
                             }
+                        } else if let error = app.loadFailure(app.downloads.error ?? requests.error) {
+                            ErrorState(error) {
+                                Task {
+                                    async let downloads: Void = app.downloads.refresh()
+                                    async let others: Void = requests.refresh()
+                                    _ = await (downloads, others)
+                                }
+                            }
                         } else {
                             LoadingState()
                         }

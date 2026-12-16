@@ -45,7 +45,7 @@ struct HealthSettings: View {
             diagnostics = try await app.api { try await $0.diagnostics() }
             error = nil
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -161,7 +161,7 @@ struct PeopleSettings: View {
             people = try await app.api { try await $0.people() }
             PeopleCache.shared.people = people
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -172,7 +172,7 @@ struct PeopleSettings: View {
                 people = try await app.api { try await $0.setRequireApproval(on) }
                 PeopleCache.shared.people = people
             } catch {
-                self.error = APIError.from(error).localizedDescription
+                self.error = APIError.message(error)
                 await load()
             }
         }
@@ -254,7 +254,7 @@ struct PersonSettings: View {
                         cache.people = try await app.api { try await $0.signOutPerson(username) }
                         Haptics.success()
                     } catch {
-                        problem = APIError.from(error).localizedDescription
+                        problem = APIError.message(error)
                     }
                 }
             }
@@ -291,7 +291,7 @@ struct PersonSettings: View {
                 cache.people = try await app.api { try await $0.setPermissions(name, permissions) }
             } catch {
                 Haptics.error()
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 cache.people = try? await app.api { try await $0.people() }
             }
         }
@@ -318,7 +318,7 @@ final class SharingDraft {
             draft = loaded.settings
             error = nil
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -334,7 +334,7 @@ final class SharingDraft {
             Haptics.success()
         } catch {
             Haptics.error()
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -502,7 +502,7 @@ struct AutomationSettingsView: View {
         do {
             settings = try await app.api { try await $0.automation() }
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -517,7 +517,7 @@ struct AutomationSettingsView: View {
                     settings = try await app.api { try await $0.setAutomation(toSave) }
                 } catch {
                     Haptics.error()
-                    self.error = APIError.from(error).localizedDescription
+                    self.error = APIError.message(error)
                     await load()
                 }
             }
@@ -572,7 +572,7 @@ struct LibrarySettings: View {
         do {
             options = try await app.api { try await $0.importOptions() }
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -632,7 +632,7 @@ struct ConnectionSettings: View {
             mapping = try? await app.api { try await $0.portMapping() }
             await app.refreshSoulseek()
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -754,7 +754,7 @@ struct SourcesSettings: View {
         do {
             sources = try await app.api { try await $0.sources() }
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 }

@@ -8,6 +8,7 @@ import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { chatApi, chatKeys, type RoomSummary, useChatOverview } from "@/lib/chat"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /** Chat rooms: the ones delune is in, and the busiest public ones to join. */
 export function RoomsPage() {
@@ -158,7 +159,7 @@ function Room({ name }: { name: string }) {
             </Button>
           )}
         </header>
-        {join.isError && <p className="border-b px-5 py-2 text-sm text-destructive">{join.error.message}</p>}
+        {join.isError && <p className="border-b px-5 py-2 text-sm text-destructive">{errorText(join.error)}</p>}
         {joined ? (
           <ChatThread
             messages={room.data?.messages ?? []}

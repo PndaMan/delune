@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowRight, CircleAlert, CircleCheck, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { toApiError } from "@/lib/api"
+import { toApiError, errorText } from "@/lib/api"
 import type { CheckState, DiagnosticCheck, Diagnostics } from "@/lib/api.generated"
 import { formatAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -49,7 +49,7 @@ export function DiagnosticsPanel() {
   if (diagnostics.isError) {
     return (
       <div className="flex items-center gap-3 px-5 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{diagnostics.error.message}</p>
+        <p className="min-w-0 flex-1 text-destructive">{errorText(diagnostics.error)}</p>
         <Button variant="outline" onClick={() => void diagnostics.refetch()}>
           Try again
         </Button>

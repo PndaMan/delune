@@ -6,7 +6,8 @@ struct ArtistView: View {
 
     @Environment(AppModel.self) private var app
     @State private var info: ArtistInfo?
-    @State private var failed = false
+    /// Why the lookup failed: nil while it hasn't, `.server(404, ...)` when Deezer doesn't know them.
+    @State private var failure: APIError?
 
     private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
                            GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
@@ -15,9 +16,11 @@ struct ArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if failed {
+                if let failure, case .server(404, _, _) = failure {
                     EmptyState("Nothing found for \u{201C}\(name)\u{201D}", illumination: 0.2,
                                actionTitle: "Search Soulseek anyway") { Router.shared.search(name) }
+                } else if let failure {
+                    ErrorState(failure) { Task { await load() } }
                 } else if let info {
                     discography(info)
                 } else {
@@ -36,14 +39,19 @@ struct ArtistView: View {
         .background { AlbumGlow(cover: info?.picture) }
         .nightSky()
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            let name = name
-            do {
-                let found = try await app.api { try await $0.artist(name) }
-                withAnimation(.smooth) { info = found }
-            } catch {
-                withAnimation(.smooth) { failed = true }
-            }
+        .task { await load() }
+    }
+
+    private func load() async {
+        let name = name
+        failure = nil
+        do {
+            let found = try await app.api { try await $0.artist(name) }
+            withAnimation(.smooth) { info = found }
+        } catch {
+            let failed = APIError.from(error)
+            if failed.isCancelled { return }
+            withAnimation(.smooth) { failure = failed }
         }
     }
 
@@ -89,7 +97,7 @@ struct ArtistView: View {
 
     /// "3 in your library, 14 released, 6,120,000 fans".
     private var facts: String {
-        guard let info else { return failed ? " " : "Looking them up" }
+        guard let info else { return failure != nil ? " " : "Looking them up" }
         var parts: [String] = []
         if !info.inLibrary.isEmpty { parts.append("\(info.inLibrary.count) in your library") }
         if !info.albums.isEmpty { parts.append("\(info.albums.count) released") }

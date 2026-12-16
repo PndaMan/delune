@@ -29,6 +29,7 @@ import {
 import { useDownloads } from "@/lib/downloads"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /** Bandcamp's mark: a leaning parallelogram. */
 // `strokeWidth` is accepted so the mark can stand in for an icon; it has no strokes.
@@ -211,7 +212,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           {link.isPending ? <LoaderCircle className="animate-spin" /> : null} Link
         </Button>
       </form>
-      {link.isError && <p className="px-5 pt-2 text-[13.5px] text-destructive">{link.error.message}</p>}
+      {link.isError && <p className="px-5 pt-2 text-[13.5px] text-destructive">{errorText(link.error)}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-3 pb-4 text-[13.5px]">
         <button
           type="button"
@@ -363,7 +364,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
               </div>
             ) : purchases.isError ? (
               <div className="px-4 py-10 text-center text-[14.5px]">
-                <p className="text-destructive">{purchases.error.message}</p>
+                <p className="text-destructive">{errorText(purchases.error)}</p>
                 <Button variant="outline" className="mt-4" onClick={() => void purchases.refetch()}>
                   Try again
                 </Button>

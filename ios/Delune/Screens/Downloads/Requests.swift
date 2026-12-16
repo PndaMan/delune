@@ -37,7 +37,7 @@ final class RequestsModel {
             loaded = true
             error = nil
         } catch {
-            if !loaded { self.error = APIError.from(error).localizedDescription }
+            if !loaded { self.error = APIError.message(error) }
         }
     }
 
@@ -55,7 +55,7 @@ final class RequestsModel {
             error = nil
         } catch {
             Haptics.error()
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
         await app.downloads.refresh()
     }
@@ -261,12 +261,18 @@ struct RequestsView: View {
     var body: some View {
         List {
             PageTitle("Requests").titleRow()
-            if let error = model.error {
+            if model.loaded, let error = model.error {
                 Text(error).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
             }
             if model.sorted.isEmpty {
                 Group {
-                    if model.loaded { EmptyState("No requests", illumination: 0.3) } else { LoadingState() }
+                    if model.loaded {
+                        EmptyState("No requests", illumination: 0.3)
+                    } else if let error = model.error {
+                        ErrorState(error) { Task { await model.refresh() } }
+                    } else {
+                        LoadingState()
+                    }
                 }
                 .titleRow()
             } else {

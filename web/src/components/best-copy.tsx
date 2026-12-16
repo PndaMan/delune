@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { Gem, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ApiError } from "@/lib/api"
+import { ApiError, errorText } from "@/lib/api"
 import { type HuntRequest, huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -68,7 +68,7 @@ export function BestCopyButton({
             </button>
           </p>
         ) : (
-          <p className="mt-1.5 text-sm text-destructive">{start.error.message}</p>
+          <p className="mt-1.5 text-sm text-destructive">{errorText(start.error)}</p>
         ))}
     </div>
   )

@@ -200,6 +200,13 @@ final class Router {
         case .searchHome, .searchTypeahead, .searchRunning, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .profileMenu, .signIn, .pairing,
              .reviewDetail, .reviewDeleted, .downloadSheet: openLibraryDemoScreen(screen)
+        case .downloadsOffline: go(.tab(.downloads))
+        case .historyEmpty: go(.history)
+        case .wishlistFailed: go(.wishlist)
+        case .soulseekOffline: go(.tab(.soulseek))
+        case .searchNothing: search(DemoFixtures.demoNothingQuery)
+        case .searchFailed: search("radiohead ok computer")
+        case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))
         }
     }
 }

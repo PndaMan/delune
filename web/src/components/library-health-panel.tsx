@@ -3,7 +3,7 @@ import { CircleCheck, Copy, Disc3, FolderInput, LoaderCircle, RefreshCw, RotateC
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { toApiError } from "@/lib/api"
+import { toApiError, errorText } from "@/lib/api"
 import type { HealthFinding, HealthFixed, LibraryHealth, TrashBatch, TrashRestored } from "@/lib/api.generated"
 import { formatAgo, plural } from "@/lib/format"
 import { toast } from "@/lib/toast"
@@ -68,7 +68,7 @@ export function LibraryHealthPanel() {
   if (health.isError) {
     return (
       <div className="flex items-center gap-3 px-5 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{health.error.message}</p>
+        <p className="min-w-0 flex-1 text-destructive">{errorText(health.error)}</p>
         <Button variant="outline" onClick={() => void health.refetch()}>
           Try again
         </Button>
@@ -187,7 +187,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
       onDone()
     },
     onError: (e) => {
-      toast(e.message, "error")
+      toast(errorText(e), "error")
       onDone()
     },
   })
@@ -197,7 +197,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
       toast("Ignored. It won't come up again.")
       onDone()
     },
-    onError: (e) => toast(e.message, "error"),
+    onError: (e) => toast(errorText(e), "error"),
   })
   const words = wording(finding)
   const Icon = words.icon
@@ -284,7 +284,7 @@ function IgnoredNote({ count, onDone }: { count: number; onDone: () => void }) {
   const unignore = useMutation({
     mutationFn: () => call("DELETE", "/library/health/ignore"),
     onSuccess: onDone,
-    onError: (e) => toast(e.message, "error"),
+    onError: (e) => toast(errorText(e), "error"),
   })
   return (
     <p className="flex items-center gap-3 border-b px-5 py-3 text-[13px] text-muted-foreground">
@@ -309,7 +309,7 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
       )
       onDone()
     },
-    onError: (e) => toast(e.message, "error"),
+    onError: (e) => toast(errorText(e), "error"),
   })
   if (!batches.length) return null
   return (

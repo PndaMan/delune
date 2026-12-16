@@ -51,6 +51,7 @@ import {
   type Person,
   type SessionInfo,
   type SoulseekStatus,
+  errorText,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -375,7 +376,7 @@ function Sources() {
 
 function Connections() {
   const setup = useSetupStatus(true)
-  if (setup.isError) return <p className="text-sm text-destructive">{setup.error.message}</p>
+  if (setup.isError) return <p className="text-sm text-destructive">{errorText(setup.error)}</p>
   if (!setup.data) return <div className="h-64 animate-pulse rounded-2xl bg-muted/40" />
   return <ConnectionsForm status={setup.data} />
 }
@@ -528,7 +529,7 @@ function AppearancePicker() {
           </button>
         ))}
       </div>
-      {set.isError && <p className="text-sm text-destructive">{set.error.message}</p>}
+      {set.isError && <p className="text-sm text-destructive">{errorText(set.error)}</p>}
     </div>
   )
 }
@@ -723,7 +724,7 @@ function PreferencesRows() {
 function LoadFailed({ error, retry }: { error: Error; retry: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-4">
-      <p className="min-w-0 flex-1 text-[14px]">Couldn't load this: {error.message}</p>
+      <p className="min-w-0 flex-1 text-[14px]">{errorText(error)}</p>
       <Button variant="outline" size="sm" onClick={retry}>
         Try again
       </Button>
@@ -780,7 +781,7 @@ function Devices() {
         ))}
       </ul>
       {(one.isError || others.isError) && (
-        <p className="mt-1 text-sm text-destructive">{(one.error ?? others.error)?.message}</p>
+        <p className="mt-1 text-sm text-destructive">{errorText(one.error ?? others.error)}</p>
       )}
     </div>
   )

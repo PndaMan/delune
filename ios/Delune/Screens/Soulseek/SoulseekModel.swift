@@ -86,7 +86,7 @@ final class SoulseekModel {
             overview = fresh
             overviewError = nil
         } catch {
-            if overview == nil { overviewError = APIError.from(error).localizedDescription }
+            if overview == nil { overviewError = APIError.message(error) }
         }
     }
 

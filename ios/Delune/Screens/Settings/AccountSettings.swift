@@ -88,7 +88,7 @@ struct AccountSettings: View {
                         Haptics.success()
                     } catch {
                         Haptics.error()
-                        self.error = APIError.from(error).localizedDescription
+                        self.error = APIError.message(error)
                     }
                 }
             }
@@ -101,7 +101,7 @@ struct AccountSettings: View {
         do {
             devices = try await app.api { try await $0.devices() }
         } catch {
-            self.error = APIError.from(error).localizedDescription
+            self.error = APIError.message(error)
         }
     }
 
@@ -627,7 +627,7 @@ struct PairPhoneSheet: View {
                 Haptics.light()
             } catch {
                 Haptics.error()
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
             }
         }
     }

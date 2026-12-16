@@ -14,7 +14,6 @@ export function SetupPage({ status, onSkip }: { status: SetupStatus; onSkip: () 
           <Moon illumination={Math.max(tonight.illumination, 0.12)} waxing={tonight.waxing} size={88} glow />
           <h1 className="type-display mt-7 text-[clamp(2.2rem,8vw,3rem)]">Welcome to delune</h1>
           <p className="mt-3 max-w-[52ch] text-[15px] text-muted-foreground">
-            Connect your music folder, Navidrome and a Soulseek account. You can change any of these later in Settings.
             Until Navidrome is connected, anyone who can reach delune can use it.
           </p>
         </div>

@@ -2,12 +2,12 @@ import { Link, Outlet } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { ArrowDownToLine, Earth, Inbox, Search, SlidersHorizontal } from "lucide-react"
 
+import { ErrorState } from "@/components/empty-state"
 import { Moon } from "@/components/moon"
 import { MusicViewsProvider } from "@/components/music-views"
 import { NotificationsButton } from "@/components/notifications-button"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Toaster } from "@/components/toaster"
-import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useDownloads } from "@/lib/downloads"
 import { useLiveUpdates } from "@/lib/live"
@@ -32,12 +32,8 @@ export function AppShell() {
   if (session.isPending) return <div className="night-sky min-h-dvh" />
   if (session.isError) {
     return (
-      <main className="night-sky flex min-h-dvh flex-col items-center justify-center gap-5 px-6 text-center">
-        <Moon illumination={0} size={96} />
-        <p className="max-w-[40ch] text-muted-foreground">Can't reach the delune server. Check that it's running.</p>
-        <Button variant="outline" onClick={() => void session.refetch()}>
-          Try again
-        </Button>
+      <main className="night-sky flex min-h-dvh flex-col items-center justify-center">
+        <ErrorState error={session.error} retry={() => void session.refetch()} />
       </main>
     )
   }

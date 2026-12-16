@@ -323,26 +323,89 @@ export class ApiError extends Error {
   }
 }
 
+/** What every screen says when delune doesn't answer at all. */
+export const OFFLINE_LINE = "Can't reach delune."
+const GENERIC_LINE = "Something went wrong. Try again."
+
+/** One short line for a failed request that came without the server's own words. */
+export function statusLine(status: number): string {
+  if (status === 0) return OFFLINE_LINE
+  if (status === 403) return "You don't have permission for that."
+  if (status === 404 || status === 410) return "That isn't there any more."
+  if (status === 408 || status === 429) return "delune is busy. Try again in a moment."
+  // A reverse proxy answers these when delune itself is down.
+  if (status === 502 || status === 503 || status === 504) return OFFLINE_LINE
+  if (status >= 500) return "Something went wrong on the server."
+  return "That didn't work. Try again."
+}
+
+/**
+ * The line to show for a server error. Most codes carry words written for people; a few carry
+ * the Soulseek library's own error after a colon, which nobody needs to read.
+ */
+export function serverLine(code: string, message: string | undefined, status = 0): string {
+  if (code === "soulseek-unavailable" || code === "soulseek-offline") return "Soulseek isn't connected."
+  if (code === "soulseek-not-configured") return "Soulseek isn't set up."
+  return message?.trim() || statusLine(status)
+}
+
 /** Turn a failed response into an ApiError, using the server's message when there is one. */
 export async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 401) sessionEvents.dispatchEvent(new Event("signed-out"))
   try {
     const body = (await res.json()) as Partial<ApiErrorBody>
-    if (body.message) return new ApiError(res.status, body.code ?? "error", body.message)
+    if (body.message) return new ApiError(res.status, body.code ?? "error", serverLine(body.code ?? "", body.message, res.status))
   } catch {
-    // Not JSON; fall through.
+    // Not JSON (a proxy's error page, say); fall through.
   }
-  return new ApiError(res.status, "http", `The server answered ${res.status} ${res.statusText}.`)
+  return new ApiError(res.status, "http", statusLine(res.status))
+}
+
+/** fetch() throws a TypeError when nothing answers; browsers word it differently. */
+function isNetworkFailure(error: unknown): boolean {
+  return error instanceof TypeError && /fetch|network|load failed/i.test(error.message)
+}
+
+/**
+ * One short, human line for anything a request or action threw: never a JS, HTTP or JSON
+ * description, and never "undefined".
+ */
+export function errorText(error: unknown): string {
+  if (error instanceof ApiError) return error.message.trim() || statusLine(error.status)
+  if (isNetworkFailure(error)) return OFFLINE_LINE
+  if (error instanceof Error && error.name !== "SyntaxError" && error.name !== "TypeError") {
+    const message = error.message.trim()
+    // Our own errors are sentences; anything else (a library's, a status dump) isn't shown.
+    if (/^[A-Z].*[.!?]$/.test(message) && !/undefined|null|\{|\[object/.test(message)) return message
+  }
+  return GENERIC_LINE
+}
+
+/** Whether a query is worth trying again on its own: not when the server said no. */
+export function shouldRetry(failures: number, error: unknown): boolean {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+    return false
+  }
+  return failures < 2
+}
+
+async function request(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`/api/v1${path}`, init)
+  } catch (error) {
+    if (isNetworkFailure(error)) throw new ApiError(0, "offline", OFFLINE_LINE)
+    throw error
+  }
 }
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, { signal, headers: { accept: "application/json" } })
+  const res = await request(path, { signal, headers: { accept: "application/json" } })
   if (!res.ok) throw await toApiError(res)
   return res.json() as Promise<T>
 }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await request(path, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -354,7 +417,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   /** The signed-in person, or null when nobody is. */
   session: async (signal?: AbortSignal): Promise<Me | null> => {
-    const res = await fetch("/api/v1/session", { signal, headers: { accept: "application/json" } })
+    const res = await request("/session", { signal, headers: { accept: "application/json" } })
     if (!res.ok) throw await toApiError(res)
     return res.json() as Promise<Me | null>
   },

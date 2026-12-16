@@ -54,7 +54,7 @@ final class UploadsModel {
             if period == self.period { history = fresh }
             error = nil
         } catch {
-            if history == nil { self.error = APIError.from(error).localizedDescription }
+            if history == nil { self.error = APIError.message(error) }
         }
     }
 

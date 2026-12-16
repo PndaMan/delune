@@ -50,4 +50,54 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profileMenu = "profile-menu", signIn = "sign-in", pairing
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
     case appearance
+    // Empty, failed and offline screens (see `DemoScreen.failure`).
+    case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
+         searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",
+         statsForbidden = "stats-forbidden", radarEmpty = "radar-empty", artistFailed = "artist-failed"
+}
+
+/// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.
+enum DemoFailure: Sendable {
+    /// Nothing answers, as when the server is down or the phone has no network.
+    case offline
+    /// This path answers 502 with an HTML page, as a reverse proxy does when delune is down.
+    case broken(path: String)
+    /// This path answers 403 with the server's own words.
+    case forbidden(path: String)
+    /// Every list comes back empty.
+    case empty
+    /// Soulseek is disconnected: its status says so and searches fail.
+    case soulseekDown
+
+    /// The error to throw for a request, or nil to answer it as usual.
+    func error(method: String, path: String) -> APIError? {
+        // Signing in still works, so the app gets past pairing to the screen in question.
+        let always = ["/session", "/setup"]
+        if always.contains(path) { return nil }
+        switch self {
+        case .offline:
+            return .offline
+        case .broken(let target) where path == target:
+            return APIClient.failure(status: 502, data: Data("<html><body>502 Bad Gateway</body></html>".utf8))
+        case .forbidden(let target) where path == target:
+            let body = #"{"code":"not-allowed","message":"You don't have permission to see the library. Ask an admin."}"#
+            return APIClient.failure(status: 403, data: Data(body.utf8))
+        default:
+            return nil
+        }
+    }
+}
+
+extension DemoScreen {
+    var failure: DemoFailure? {
+        switch self {
+        case .downloadsOffline: .offline
+        case .historyEmpty, .searchNothing, .radarEmpty: .empty
+        case .wishlistFailed: .broken(path: "/wishlist")
+        case .artistFailed: .broken(path: "/music/artist")
+        case .statsForbidden: .forbidden(path: "/stats")
+        case .soulseekOffline, .searchFailed: .soulseekDown
+        default: nil
+        }
+    }
 }

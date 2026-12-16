@@ -1,12 +1,13 @@
 import { useMutation } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Check, ChevronDown, Gem, LoaderCircle, RotateCw } from "lucide-react"
+import { Check, ChevronDown, Gem, LoaderCircle } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { CatalogueMark } from "@/components/source-marks"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
-import type { ResolvedLink } from "@/lib/api"
+import { errorText, type ResolvedLink } from "@/lib/api"
 import { plural } from "@/lib/format"
 import {
   type HuntBatch,
@@ -90,18 +91,11 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
     )
   }
   if (albums.isError) {
-    return (
-      <div className="flex flex-wrap items-center gap-3 py-10">
-        <p className="text-muted-foreground">{albums.error.message}</p>
-        <Button variant="outline" onClick={() => void albums.refetch()}>
-          <RotateCw /> Try again
-        </Button>
-      </div>
-    )
+    return <ErrorState error={albums.error} retry={() => void albums.refetch()} />
   }
   const list = albums.data.albums
   if (!list.length) {
-    return <p className="py-10 text-muted-foreground">None of these songs could be matched to an album.</p>
+    return <EmptyState illumination={0.1} title="No albums found" />
   }
   const owned = list.filter((a) => a.in_library).length
   const canGet = me.permissions.search && me.permissions.download
@@ -159,10 +153,10 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
                   {mirror.data.missing ? `Playlist made, ${mirror.data.missing} missing` : "Playlist made"}
                 </span>
               )}
-              {mirror.isError && <span className="text-destructive">{mirror.error.message}</span>}
+              {mirror.isError && <span className="text-destructive">{errorText(mirror.error)}</span>}
             </p>
           ) : (
-            getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{getAll.error.message}</p>
+            getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{errorText(getAll.error)}</p>
           )}
           {asking ? (
             <span className="flex items-center gap-2">

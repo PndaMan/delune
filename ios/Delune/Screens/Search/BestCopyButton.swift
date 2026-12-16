@@ -98,7 +98,7 @@ struct BestCopyButton: View {
                 _ = try await app.hunts.start(request)
                 Haptics.success()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 Haptics.error()
             }
         }

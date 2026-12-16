@@ -5,7 +5,7 @@ import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { api, type NamingOptions } from "@/lib/api"
+import { api, type NamingOptions, errorText } from "@/lib/api"
 import { plural } from "@/lib/format"
 import { type DetectedLayout, type NamingSettings, namingApi, useNamingSettings } from "@/lib/naming"
 import { cn } from "@/lib/utils"
@@ -94,7 +94,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             <Button variant="outline" size="sm" disabled={detect.isPending} onClick={() => detect.mutate()}>
               {detect.isPending && <LoaderCircle className="animate-spin" />} Match my library
             </Button>
-            {detect.isError && <p className="w-full text-sm text-destructive">{detect.error.message}</p>}
+            {detect.isError && <p className="w-full text-sm text-destructive">{errorText(detect.error)}</p>}
             {detected && (
               <p className="w-full text-[13px] text-muted-foreground">
                 {detected.matching === detected.sampled
@@ -237,7 +237,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
         <div className="sticky bottom-[calc(var(--chrome-bottom)+1rem)] z-10 flex flex-wrap items-center gap-3 rounded-2xl border bg-card/95 px-5 py-3 shadow-lg backdrop-blur">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">
             {save.isError ? (
-              <span className="text-destructive">{save.error.message}</span>
+              <span className="text-destructive">{errorText(save.error)}</span>
             ) : (
               "Albums waiting in Review are re-planned when you save."
             )}

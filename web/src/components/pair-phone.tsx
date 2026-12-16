@@ -4,7 +4,7 @@ import { Check, Copy, RotateCw, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { api } from "@/lib/api"
+import { api, errorText } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 function useSecondsLeft(expiresAt: number | undefined) {
@@ -93,7 +93,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
               </p>
             </div>
           )}
-          {pair.isError && <p className="mt-4 text-center text-sm text-destructive">{pair.error.message}</p>}
+          {pair.isError && <p className="mt-4 text-center text-sm text-destructive">{errorText(pair.error)}</p>}
 
           <form
             className="mt-6 flex gap-2"

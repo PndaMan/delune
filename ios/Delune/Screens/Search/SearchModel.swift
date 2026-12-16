@@ -191,7 +191,7 @@ final class SearchModel {
                     status = .done
                 case .failed(let failure):
                     flush()
-                    error = failure.message
+                    error = APIError.line(status: 0, code: failure.code, message: failure.message)
                     errorCode = failure.code
                     status = .failed
                 case .unknown:
@@ -209,9 +209,8 @@ final class SearchModel {
                 if app.phase == .ready, !Task.isCancelled { await run(q, retry: false) }
                 return
             }
-            self.error = failure == .offline
-                ? "Lost the connection to the delune server. Check that it's still running."
-                : failure.localizedDescription
+            if failure.isCancelled { return }
+            self.error = failure.localizedDescription
             errorCode = failure.code
             status = .failed
         }

@@ -41,7 +41,7 @@ final class HuntsModel {
             loaded = true
             error = nil
         } catch {
-            if !loaded { self.error = APIError.from(error).localizedDescription }
+            if !loaded { self.error = APIError.message(error) }
         }
     }
 

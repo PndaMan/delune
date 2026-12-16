@@ -578,3 +578,48 @@ import Testing
         #expect(old.items.first?.actor == nil)
     }
 }
+
+// MARK: - Error lines
+
+@Suite struct APIErrorLineTests {
+    @Test func serverWordsAreKept() {
+        let error = APIError.server(status: 409, code: "in-library", message: "That album's already in your library.")
+        #expect(error.localizedDescription == "That album's already in your library.")
+    }
+
+    @Test func bareStatusesBecomeOneHumanLine() {
+        let gateway = APIClient.failure(status: 502, data: Data("<html>Bad Gateway</html>".utf8))
+        #expect(gateway.localizedDescription == "Can't reach your server.")
+        #expect(APIClient.failure(status: 500, data: Data()).localizedDescription == "Something went wrong on your server.")
+        #expect(APIClient.failure(status: 403, data: Data()).localizedDescription == "You don't have permission for that.")
+        #expect(APIClient.failure(status: 404, data: Data()).localizedDescription == "That isn't there any more.")
+        for status in [400, 403, 404, 500, 502] {
+            let line = APIClient.failure(status: status, data: Data()).localizedDescription
+            #expect(!line.contains(String(status)))
+        }
+    }
+
+    @Test func soulseekErrorsDontLeakTheLibrarysWords() {
+        let line = APIError.line(status: 0, code: "soulseek-unavailable", message: "Can't search right now: not logged in.")
+        #expect(line == "Soulseek isn't connected.")
+    }
+
+    @Test func swiftAndNetworkErrorsAreNeverShownRaw() {
+        #expect(APIError.from(CancellationError()) == .cancelled)
+        #expect(APIError.from(URLError(.cancelled)) == .cancelled)
+        #expect(APIError.from(URLError(.cannotConnectToHost)) == .offline)
+        struct Odd: Error {}
+        let line = APIError.message(Odd())
+        #expect(!line.contains("Odd"))
+        #expect(!line.contains("error 1"))
+        let decoding = APIError.message(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad")))
+        #expect(!decoding.contains("bad"))
+    }
+
+    @Test func demoFailuresReadAsTheyWouldForReal() async {
+        let broken = DemoFailure.broken(path: "/wishlist").error(method: "GET", path: "/wishlist")
+        #expect(broken?.localizedDescription == "Can't reach your server.")
+        #expect(DemoFailure.offline.error(method: "GET", path: "/session") == nil)
+        #expect(DemoFailure.forbidden(path: "/stats").error(method: "GET", path: "/radar") == nil)
+    }
+}

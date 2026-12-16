@@ -221,7 +221,7 @@ struct PairingView: View {
                 lastScan = nil
             } catch {
                 Haptics.error()
-                problem = error.localizedDescription
+                problem = APIError.message(error)
                 lastScan = nil
             }
         }

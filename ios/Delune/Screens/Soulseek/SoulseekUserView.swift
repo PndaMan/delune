@@ -339,7 +339,7 @@ struct SoulseekUserView: View {
             if found.exists { model.remember(username) }
             if found.exists, found.presence != .offline || force { await loadTree() }
         } catch {
-            userError = APIError.from(error).localizedDescription
+            userError = APIError.message(error)
             // A favourite's saved shares can still show.
             await loadTree()
         }
@@ -359,7 +359,7 @@ struct SoulseekUserView: View {
                 nodes = built
             }
         } catch {
-            if tree == nil { treeError = APIError.from(error).localizedDescription }
+            if tree == nil { treeError = APIError.message(error) }
         }
     }
 
@@ -375,7 +375,7 @@ struct SoulseekUserView: View {
             Haptics.light()
             model.open(.release(candidate, context: SoulseekPath.context(path)))
         } catch {
-            openError = APIError.from(error).localizedDescription
+            openError = APIError.message(error)
             Haptics.error()
         }
     }

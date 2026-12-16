@@ -21,6 +21,7 @@ import {
 import { TIER_TEXT, tierOf } from "@/lib/quality"
 import { requesterLabel, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /** Albums delune is getting the best copy of, and where each has got to. */
 export function HuntsSection() {
@@ -119,7 +120,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           onConfirm={stopNow}
         />
       )}
-      {error && <p className="px-5 pb-3 text-sm text-destructive">{error.message}</p>}
+      {error && <p className="px-5 pb-3 text-sm text-destructive">{errorText(error)}</p>}
 
       {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
         <ul className="divide-y divide-border/60 border-t">
@@ -186,7 +187,7 @@ function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
         {option.problems.length > 0 && (
           <p className="text-[13px] text-muted-foreground">{option.problems.join(". ")}</p>
         )}
-        {pick.isError && <p className="text-[13px] text-destructive">{pick.error.message}</p>}
+        {pick.isError && <p className="text-[13px] text-destructive">{errorText(pick.error)}</p>}
       </div>
       <Button
         size="sm"

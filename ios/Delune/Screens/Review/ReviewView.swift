@@ -31,7 +31,7 @@ final class ReviewReports {
                     return
                 }
             } catch {
-                errors[id] = APIError.from(error).localizedDescription
+                errors[id] = APIError.message(error)
                 return
             }
             try? await Task.sleep(for: .seconds(2))
@@ -64,7 +64,7 @@ final class ReviewReports {
             return nil
         } catch {
             Haptics.error()
-            return APIError.from(error).localizedDescription
+            return APIError.message(error)
         }
     }
 
@@ -139,7 +139,19 @@ struct ReviewListView: View {
                 if let problem {
                     Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
                 }
-                if ready.isEmpty {
+                if ready.isEmpty && !app.downloads.loaded {
+                    Group {
+                        if let error = app.loadFailure(app.downloads.error) {
+                            ErrorState(error) {
+                                app.connection.reconnect()
+                                Task { await app.downloads.refresh() }
+                            }
+                        } else {
+                            LoadingState()
+                        }
+                    }
+                    .titleRow()
+                } else if ready.isEmpty {
                     EmptyState("Nothing waiting for review", illumination: 0.5, actionTitle: "Find an album") {
                         router.go(.tab(.search))
                     }

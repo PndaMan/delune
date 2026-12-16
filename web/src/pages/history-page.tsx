@@ -3,7 +3,7 @@ import { useState } from "react"
 
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
 import type { DownloadJob } from "@/lib/api"
@@ -130,6 +130,14 @@ export function HistoryPage() {
 
       {downloads.isPending || requests.isPending ? (
         <div className="mt-8 h-40 animate-pulse rounded-2xl bg-muted/40" />
+      ) : entries.length === 0 && (downloads.isError || requests.isError) ? (
+        <ErrorState
+          error={downloads.error ?? requests.error}
+          retry={() => {
+            void downloads.refetch()
+            void requests.refetch()
+          }}
+        />
       ) : entries.length === 0 ? (
         <EmptyState
           illumination={0.2}
@@ -139,9 +147,7 @@ export function HistoryPage() {
               Find an album
             </Button>
           }
-        >
-          Albums you download, request and add to the library show up here.
-        </EmptyState>
+        />
       ) : (
         <ol className="mt-6 space-y-2 pb-24">
           {entries.map((entry) => (

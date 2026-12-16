@@ -13,6 +13,7 @@ import {
   setupApi,
 } from "@/lib/setup"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /**
  * The three things delune connects to: the music folder, Navidrome and Soulseek.
@@ -64,7 +65,8 @@ function useApply(onApply: (applying: boolean) => void) {
       }
     },
   })
-  const error = save.error?.message ?? check.error?.message ?? null
+  const failed = save.error ?? check.error
+  const error = failed ? errorText(failed) : null
   return { result, setResult, check, save, busy: check.isPending || save.isPending, error }
 }
 

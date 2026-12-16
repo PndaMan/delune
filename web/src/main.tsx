@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { applyAppearance } from "@/lib/appearance"
+import { errorText, shouldRetry } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import { router } from "@/router"
 import "@/index.css"
@@ -58,12 +59,13 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 }
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+  // A 4xx won't change by asking again, so it shows at once instead of after three retries.
+  defaultOptions: { queries: { refetchOnWindowFocus: false, retry: shouldRetry } },
   // Any action that fails says so, unless the screen already shows the error itself.
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {
       if (mutation.meta?.quiet) return
-      toast(error instanceof Error ? error.message : "That didn't work. Try again.", "error")
+      toast(errorText(error), "error")
     },
   }),
 })

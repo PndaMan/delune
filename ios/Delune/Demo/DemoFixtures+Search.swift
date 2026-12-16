@@ -198,6 +198,8 @@ extension DemoFixtures {
     static let demoPlaylistLink = "https://open.spotify.com/playlist/37i9dQZF1DX0late"
     /// The search the running-search screenshot waits on: nobody answers for ten seconds.
     static let demoSlowQuery = "boards of canada geogaddi"
+    /// The search the nothing-found screenshot runs (`-demo-screen search-nothing`).
+    static let demoNothingQuery = "the moonlit basement tapes"
 
     /// Streams for the screenshot cases; nil for an ordinary search.
     static func searchStream(for q: String) -> [(delay: Duration, data: String)]? {

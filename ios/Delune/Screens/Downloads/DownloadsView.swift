@@ -77,8 +77,11 @@ struct DownloadsView: View {
 
                 if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
                     Group {
-                        if let error = model.error {
-                            ErrorState(error) { Task { await model.refresh() } }
+                        if let error = app.loadFailure(model.error) {
+                            ErrorState(error) {
+                                app.connection.reconnect()
+                                Task { await model.refresh() }
+                            }
                         } else {
                             LoadingState()
                         }

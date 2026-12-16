@@ -88,7 +88,7 @@ struct ConversationView: View {
             failed = nil
             model.markRead(conversation: username)
         } catch {
-            if messages == nil { failed = APIError.from(error).localizedDescription }
+            if messages == nil { failed = APIError.message(error) }
         }
     }
 }
@@ -188,7 +188,7 @@ struct RoomChatView: View {
             failed = nil
             model.markRead(room: name)
         } catch {
-            if room == nil { failed = APIError.from(error).localizedDescription }
+            if room == nil { failed = APIError.message(error) }
         }
     }
 
@@ -206,7 +206,7 @@ struct RoomChatView: View {
             await load()
             await model.loadOverview()
         } catch {
-            joinError = APIError.from(error).localizedDescription
+            joinError = APIError.message(error)
             Haptics.error()
         }
         joining = false

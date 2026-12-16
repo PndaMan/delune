@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { BellRing, Check, LoaderCircle, Smartphone, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
+import { ErrorState, LoadingState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -19,18 +20,15 @@ import {
 import { formatAgo } from "@/lib/format"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/api"
 
 /** Where your notifications go besides delune: this phone or browser, ntfy, Discord. */
 export function AlertsPanel() {
   const settings = useAlertSettings()
   if (settings.isPending) {
-    return (
-      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Loading
-      </p>
-    )
+    return <LoadingState className="py-10" />
   }
-  if (!settings.data) return <p className="px-5 py-6 text-destructive">{settings.error?.message}</p>
+  if (!settings.data) return <ErrorState error={settings.error} retry={() => void settings.refetch()} className="py-10" />
   // Keyed so the form starts from what's saved.
   return <Form key={`${settings.data.ntfy}|${settings.data.discord}`} settings={settings.data} />
 }
@@ -66,7 +64,7 @@ function Form({ settings }: { settings: AlertSettings }) {
         setSettings(await unsubscribeDevice(here))
       }
     } catch (e) {
-      setPushError(e instanceof Error ? e.message : "Couldn't change notifications on this device.")
+      setPushError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -158,7 +156,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             autoComplete="off"
           />
         </label>
-        {save.isError && <p className="text-[13.5px] text-destructive">{save.error.message}</p>}
+        {save.isError && <p className="text-[13.5px] text-destructive">{errorText(save.error)}</p>}
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => persist({})} disabled={!dirty || save.isPending}>
             {save.isPending ? <LoaderCircle className="animate-spin" /> : null} Save

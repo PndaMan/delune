@@ -372,7 +372,7 @@ struct ReleaseView: View {
                 _ = try await app.downloads.start(candidate, files: files)
                 Haptics.success()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 Haptics.error()
             }
         }
@@ -452,7 +452,7 @@ private struct RequestAction: View {
                 withAnimation(.smooth) { sent = true }
                 Haptics.success()
             } catch {
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
                 Haptics.error()
             }
         }
