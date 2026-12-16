@@ -55,7 +55,7 @@ export function StatsPage() {
     )
   }
 
-  const lossless = s.qualities.filter((q) => q.tier !== "lossy").reduce((n, q) => n + q.count, 0)
+  const lossless = s.qualities.filter((q) => q.tier === "hires" || q.tier === "lossless").reduce((n, q) => n + q.count, 0)
   return (
     <PageFrame title="Your library" wide>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">

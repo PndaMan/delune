@@ -1,6 +1,10 @@
 import type { Candidate, CandidateFile } from "@/lib/api"
 import type { ArtistHit } from "@/lib/music"
+import { type Tier, tierOf } from "@/lib/quality"
 import { parseTrackName } from "@/lib/track-name"
+
+/** Worst to best, for ranking songs by their own quality. */
+const SONG_TIERS: Tier[] = ["unknown", "lossy", "lossless", "hires"]
 
 /** Lowercase letters and digits, accents folded: how names are compared. */
 const key = (text: string) =>
@@ -86,11 +90,13 @@ export function trackHits(query: string, candidates: Candidate[]): TrackHit[] {
       })
     }
   }
-  // Ready to start first, then the best copies.
+  // The best copy of the song first (its own quality, not its folder's), then whoever
+  // can send it soonest.
+  const tier = (hit: TrackHit) => SONG_TIERS.indexOf(tierOf(hit.file.quality))
   return hits.sort(
     (a, b) =>
+      tier(b) - tier(a) ||
       Number(b.album.free_slot) - Number(a.album.free_slot) ||
-      (b.file.quality ? 1 : 0) - (a.file.quality ? 1 : 0) ||
       b.album.quality_rank - a.album.quality_rank ||
       b.album.avg_speed - a.album.avg_speed,
   )

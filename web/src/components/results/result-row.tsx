@@ -120,7 +120,9 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
               Ready
             </span>
           ) : (
-            <span className="text-sm text-muted-foreground">{plural(c.queue_length, "person", "people")} ahead</span>
+            <span className="text-sm text-muted-foreground">
+              {c.queue_length > 0 ? `${plural(c.queue_length, "person", "people")} ahead` : "Queued"}
+            </span>
           )}
           <span className="block text-[12.5px] text-muted-foreground/70">{speed ?? "Speed unknown"}</span>
         </span>

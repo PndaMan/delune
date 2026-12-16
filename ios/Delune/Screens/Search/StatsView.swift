@@ -75,7 +75,7 @@ struct StatsView: View {
         let qualityTotal = max(1, stats.qualities.reduce(0) { $0 + $1.count })
         StatSection("Sound quality") {
             ForEach(stats.qualities, id: \.label) { share in
-                StatLine(label: share.label, value: "\(SearchFormat.count(share.count)) songs",
+                StatLine(label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "song" : "songs")",
                          detail: "\(Int((Double(share.count) / Double(qualityTotal) * 100).rounded()))%",
                          labelColor: StatsTier.color(share.tier))
             }
@@ -98,7 +98,7 @@ struct StatsView: View {
         if !stats.genres.isEmpty {
             StatSection("Genres") {
                 ForEach(Array(stats.genres.prefix(8).enumerated()), id: \.element.label) { i, share in
-                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) songs")
+                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "song" : "songs")")
                 }
             }
         }
@@ -118,7 +118,7 @@ struct StatsView: View {
         if app.canManage, let peers = stats.topPeers, !peers.isEmpty {
             StatSection("Downloaded most from") {
                 ForEach(Array(peers.prefix(6).enumerated()), id: \.element.label) { i, share in
-                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) files")
+                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "file" : "files")")
                 }
             }
         }

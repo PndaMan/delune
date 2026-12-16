@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
+import { useEffect } from "react"
 
 import { AlbumBody, SongBody, useMusicViews } from "@/components/music-views"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -39,9 +40,12 @@ export function SongPage({ artist, title, album }: { artist: string | null; titl
  */
 export function SharePage() {
   const navigate = useNavigate()
-  const params = new URLSearchParams(window.location.search)
-  const shared = [params.get("url"), params.get("text"), params.get("title")].find((value) => value?.trim())
-  const link = shared?.match(/https?:\/\/\S+/)?.[0] ?? shared?.trim() ?? ""
-  void navigate({ to: "/", search: link ? { q: link } : {}, replace: true })
+  // Once, after rendering: navigating while rendering runs twice and warns.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const shared = [params.get("url"), params.get("text"), params.get("title")].find((value) => value?.trim())
+    const link = shared?.match(/https?:\/\/\S+/)?.[0] ?? shared?.trim() ?? ""
+    void navigate({ to: "/", search: link ? { q: link } : {}, replace: true })
+  }, [navigate])
   return <PageFrame title="Opening">{null}</PageFrame>
 }

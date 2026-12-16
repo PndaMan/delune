@@ -605,7 +605,9 @@ private struct ClearFiltersButton: View {
     @Environment(SearchModel.self) private var model
 
     var body: some View {
-        if model.filtersActive || !model.hiddenHere.isEmpty {
+        // Hidden people stay hidden (the Filters menu shows them again), so this only
+        // shows when it has something to clear.
+        if model.filtersActive {
             Button("Clear filters") { model.clearFilters() }
                 .buttonStyle(.glass)
         }
