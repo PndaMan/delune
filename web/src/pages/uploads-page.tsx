@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatAgo, formatBytes, formatSpeed, plural } from "@/lib/format"
+import { useRemoval, withoutId } from "@/lib/removal"
 import { initial } from "@/lib/session"
 import {
   type HistoryPeriod,
@@ -38,8 +39,7 @@ export function UploadsPage() {
   const history = useTransferHistory(period)
   const uploads = useUploads()
   const sharing = useSharingStatus()
-  const refresh = () => void client.invalidateQueries({ queryKey: ["uploads"] })
-  const cancel = useMutation({ mutationFn: sharingApi.cancel, onSuccess: refresh })
+  const cancel = useRemoval({ queryKey: ["uploads"], remove: sharingApi.cancel, drop: withoutId<Upload>() })
   const ban = useMutation({
     mutationFn: async (username: string) => {
       const current = sharing.data?.settings

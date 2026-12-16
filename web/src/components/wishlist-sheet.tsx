@@ -353,7 +353,6 @@ function WishRow({ item }: { item: WishlistItem }) {
         size="icon"
         aria-label={`Remove ${item.query}`}
         onClick={() => remove.mutate(item.id)}
-        disabled={remove.isPending}
       >
         <Trash2 />
       </Button>

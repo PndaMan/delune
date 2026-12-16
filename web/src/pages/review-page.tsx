@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
+import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
@@ -29,6 +30,7 @@ import { useLibraryAlbum } from "@/lib/library"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatTrackTime, plural } from "@/lib/format"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
+import { DELETE_DOWNLOAD } from "@/lib/removal"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -234,10 +236,13 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
             <Button
               variant="ghost"
               className="ml-auto text-muted-foreground"
-              onClick={() => remove.mutate(job.id, { onSuccess: onClose })}
-              disabled={remove.isPending}
+              onClick={() => {
+                // Close first, so the dialog leaves before its row does.
+                onClose()
+                remove.mutate(job.id)
+              }}
             >
-              Remove from this list
+              Remove
             </Button>
           </div>
         </Dialog.Popup>
@@ -294,10 +299,10 @@ function ReviewCard({ job }: { job: DownloadJob }) {
       <Button
         variant="ghost"
         onClick={() => setConfirmDiscard(true)}
-        disabled={discard.isPending || importRelease.isPending}
+        disabled={importRelease.isPending}
         className="text-muted-foreground"
       >
-        <Trash2 /> Discard
+        <Trash2 /> Delete
       </Button>
       <Button
         size="lg"
@@ -362,15 +367,15 @@ function ReviewCard({ job }: { job: DownloadJob }) {
       </header>
 
       {confirmDiscard && (
-        <div className="mx-5 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 sm:mx-6">
-          <p className="min-w-0 flex-1 text-[14px]">Discard this download and delete its files?</p>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>
-            Keep it
-          </Button>
-          <Button variant="destructive" size="sm" disabled={discard.isPending} onClick={() => discard.mutate(job.id)}>
-            Discard
-          </Button>
-        </div>
+        <ConfirmStrip
+          className="mx-5 mb-4 rounded-xl border border-destructive/30 sm:mx-6"
+          question={DELETE_DOWNLOAD}
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={() => {
+            setConfirmDiscard(false)
+            discard.mutate(job.id)
+          }}
+        />
       )}
 
       {importRelease.isError && (

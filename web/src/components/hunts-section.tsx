@@ -1,6 +1,7 @@
 import { ChevronDown, LoaderCircle, RotateCw, X } from "lucide-react"
 import { useState } from "react"
 
+import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { SharerAvatar } from "@/components/source-marks"
 import { Button } from "@/components/ui/button"
@@ -53,7 +54,13 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
   const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
   const canRetry = hunt.status === "needs-pick" || hunt.status === "watching"
-  const error = stop.error ?? retry.error
+  const error = retry.error
+  // Stopping throws away a copy downloading now, so that asks first; otherwise it just goes.
+  const [confirmingStop, setConfirmingStop] = useState(false)
+  const stopNow = () => {
+    setConfirmingStop(false)
+    stop.mutate(hunt.id)
+  }
 
   return (
     <li className="overflow-hidden rounded-2xl border bg-card/60">
@@ -97,13 +104,21 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             variant="ghost"
             size="icon-sm"
             aria-label={`Stop getting ${hunt.album}`}
-            disabled={stop.isPending}
-            onClick={() => stop.mutate(hunt.id)}
+            onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
           >
             <X />
           </Button>
         </div>
       </div>
+      {confirmingStop && (
+        <ConfirmStrip
+          className="border-t"
+          question={`Stop getting ${hunt.album}? The copy downloading now goes too.`}
+          action="Stop"
+          onCancel={() => setConfirmingStop(false)}
+          onConfirm={stopNow}
+        />
+      )}
       {error && <p className="px-5 pb-3 text-sm text-destructive">{error.message}</p>}
 
       {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (

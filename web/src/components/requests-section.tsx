@@ -93,8 +93,8 @@ function RequestRow({ request }: { request: MusicRequest }) {
             </>
           )}
           {!canDecide && (mine || me.permissions.manage) && (
-            <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(request.id)}>
-              {request.status === "pending" ? "Withdraw" : "Remove"}
+            <Button variant="ghost" size="sm" onClick={() => remove.mutate(request.id)}>
+              Remove
             </Button>
           )}
         </div>
@@ -122,8 +122,8 @@ function RequestRow({ request }: { request: MusicRequest }) {
           </Button>
         </form>
       )}
-      {(decide.isError || remove.isError) && (
-        <p className="border-t px-5 py-2 text-sm text-destructive">{(decide.error ?? remove.error)?.message}</p>
+      {decide.isError && (
+        <p className="border-t px-5 py-2 text-sm text-destructive">{decide.error.message}</p>
       )}
     </li>
   )

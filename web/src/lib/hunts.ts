@@ -8,6 +8,7 @@ import type {
   NavidromePlaylist,
   PlaylistAlbums,
 } from "@/lib/api.generated"
+import { useRemoval, withoutId } from "@/lib/removal"
 
 export type {
   AttemptOutcome,
@@ -122,11 +123,13 @@ export function useRetryHunt() {
   })
 }
 
+/** Stop getting an album: gone from the list at once. A copy downloading for it goes too. */
 export function useStopHunt() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => call<void>("DELETE", `/hunts/${encodeURIComponent(id)}`),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  return useRemoval({
+    queryKey: ["hunts"],
+    remove: (id: string) => call<void>("DELETE", `/hunts/${encodeURIComponent(id)}`),
+    drop: withoutId<Hunt>(),
+    alsoRefresh: [["downloads"]],
   })
 }
 

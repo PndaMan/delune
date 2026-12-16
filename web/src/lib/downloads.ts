@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, type Candidate, type CandidateFile, type DownloadJob, type JobFile, toApiError } from "@/lib/api"
 import { plural } from "@/lib/format"
+import { useRemoval, withoutId } from "@/lib/removal"
 
 /** All download jobs, polled while anything is still moving. */
 export function useDownloads() {
@@ -55,11 +56,13 @@ export function useAnotherSource() {
   })
 }
 
+/** Delete a download and its files: gone from the list at once, back with a toast if it fails. */
 export function useRemoveDownload() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => api.removeDownload(id),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+  return useRemoval({
+    queryKey: ["downloads"],
+    remove: (id: string) => api.removeDownload(id),
+    drop: withoutId<DownloadJob>(),
+    alsoRefresh: [["hunts"], ["requests"]],
   })
 }
 

@@ -1,0 +1,36 @@
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+
+/**
+ * The one confirmation deletes get, and only when they can't be undone (files leave the disk, a
+ * copy downloading is thrown away). Clearing an item from a list never asks.
+ */
+export function ConfirmStrip({
+  question,
+  action = "Delete",
+  onConfirm,
+  onCancel,
+  className,
+}: {
+  question: string
+  action?: string
+  onConfirm: () => void
+  onCancel: () => void
+  className?: string
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={question}
+      className={cn("flex flex-wrap items-center gap-3 bg-destructive/8 px-4 py-3 sm:px-5", className)}
+    >
+      <p className="min-w-0 flex-1 text-[14px]">{question}</p>
+      <Button variant="ghost" size="sm" onClick={onCancel}>
+        Keep it
+      </Button>
+      <Button variant="destructive" size="sm" onClick={onConfirm} autoFocus>
+        {action}
+      </Button>
+    </div>
+  )
+}
