@@ -69,6 +69,8 @@ struct MainTabs: View {
             case .history: HistoryScreen()
             }
         }
+        // Off while a sheet is up; sheets that delete things show their own.
+        .removalFailureAlert(enabled: router.sheet == nil)
         .onChange(of: app.canManage) { _, canManage in
             // Soulseek is for admins only; a link there from anyone else lands on Search.
             if !canManage, router.tab == .soulseek { router.tab = .search }

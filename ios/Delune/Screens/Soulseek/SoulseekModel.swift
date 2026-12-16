@@ -81,7 +81,9 @@ final class SoulseekModel {
 
     func loadOverview() async {
         do {
-            overview = try await app.api { try await $0.chat() }
+            var fresh = try await app.api { try await $0.chat() }
+            fresh.conversations.removeAll { !Removals.shared.keeps("chat-\($0.username)") }
+            overview = fresh
             overviewError = nil
         } catch {
             if overview == nil { overviewError = APIError.from(error).localizedDescription }
@@ -180,14 +182,23 @@ final class SoulseekModel {
     // MARK: Conversations
 
     func forgetConversation(_ username: String) async {
-        do {
+        let before = overview
+        await Removals.shared.run(
+            "Couldn't delete", id: "chat-\(username)",
+            take: { overview?.conversations.removeAll { $0.username == username } },
+            putBack: { overview = before }
+        ) {
             try await app.api { try await $0.forgetConversation(with: username) }
-            overview?.conversations.removeAll { $0.username == username }
-            Haptics.success()
-        } catch {
-            Haptics.error()
         }
         await loadOverview()
+    }
+
+    /// From the conversation itself: back to Messages first, then its row leaves.
+    func forgetConversationAfterTransition(_ username: String) {
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            await forgetConversation(username)
+        }
     }
 
     /// Opening a thread marks it read on the server; show that straight away.

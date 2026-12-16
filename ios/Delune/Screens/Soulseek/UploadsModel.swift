@@ -41,7 +41,9 @@ final class UploadsModel {
     }
 
     func loadLive() async {
-        if let list = try? await app.api({ try await $0.uploads() }) { live = list }
+        if let list = try? await app.api({ try await $0.uploads() }) {
+            live = list.filter { Removals.shared.keeps("upload-\($0.id)") }
+        }
     }
 
     func loadHistory() async {
@@ -83,14 +85,14 @@ final class UploadsModel {
     }
 
     func cancel(_ upload: SoulseekUpload) async {
+        let id = upload.id
         let before = live
-        live.removeAll { $0.id == upload.id }
-        do {
-            try await app.api { try await $0.cancelUpload(upload.id) }
-            Haptics.light()
-        } catch {
-            live = before
-            Haptics.error()
+        await Removals.shared.run(
+            "Couldn't cancel", id: "upload-\(id)",
+            take: { live.removeAll { $0.id == id } },
+            putBack: { live = before }
+        ) {
+            try await app.api { try await $0.cancelUpload(id) }
         }
         await loadLive()
     }

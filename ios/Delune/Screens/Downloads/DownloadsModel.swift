@@ -44,7 +44,7 @@ final class DownloadsModel {
             } else {
                 measure(fresh)
             }
-            jobs = fresh
+            jobs = fresh.filter { Removals.shared.keeps($0.id) }
             loaded = true
             error = nil
         } catch {
@@ -110,9 +110,26 @@ final class DownloadsModel {
         await act { try await $0.prioritise(job.id) }
     }
 
+    /// Deletes the download and its files (or, once imported, just takes it off the list).
     func remove(_ job: DownloadJob) async {
-        jobs.removeAll { $0.id == job.id }
-        await act { try await $0.removeDownload(job.id) }
+        let id = job.id
+        let before = jobs
+        await Removals.shared.run(
+            job.status == .imported ? "Couldn't remove" : "Couldn't delete", id: id,
+            take: { jobs.removeAll { $0.id == id } },
+            putBack: { jobs = before }
+        ) {
+            try await app.api { try await $0.removeDownload(id) }
+        }
+        await refresh()
+    }
+
+    /// From a sheet or detail screen: let it leave first, so the row is seen going.
+    func removeAfterTransition(_ job: DownloadJob) {
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            await remove(job)
+        }
     }
 
     func anotherSource(_ job: DownloadJob) async {

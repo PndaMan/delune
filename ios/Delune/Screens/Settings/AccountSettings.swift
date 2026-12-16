@@ -105,16 +105,20 @@ struct AccountSettings: View {
         }
     }
 
+    /// Like any delete: the row goes at once and comes back if the server says no.
     private func signOut(_ device: SessionDevice) {
         let id = device.id
+        let before = devices
         Task {
-            do {
-                devices = try await app.api { try await $0.signOutDevice(id) }
-                Haptics.light()
-            } catch {
-                Haptics.error()
-                self.error = APIError.from(error).localizedDescription
+            var fresh: [SessionDevice]?
+            await Removals.shared.run(
+                "Couldn't sign it out", id: "device-\(id)",
+                take: { devices?.removeAll { $0.id == id } },
+                putBack: { devices = before }
+            ) {
+                fresh = try await app.api { try await $0.signOutDevice(id) }
             }
+            if let fresh { devices = fresh }
         }
     }
 

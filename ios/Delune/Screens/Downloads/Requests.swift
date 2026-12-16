@@ -33,7 +33,7 @@ final class RequestsModel {
 
     func refresh() async {
         do {
-            requests = try await app.api { try await $0.requests() }
+            requests = try await app.api { try await $0.requests() }.filter { Removals.shared.keeps($0.id) }
             loaded = true
             error = nil
         } catch {
@@ -60,17 +60,19 @@ final class RequestsModel {
         await app.downloads.refresh()
     }
 
+    /// Withdraws it (or, for managers, removes anyone's). A search it started stops with it.
     func remove(_ request: MusicRequest) async {
         let id = request.id
-        requests.removeAll { $0.id == id }
-        do {
+        let before = requests
+        await Removals.shared.run(
+            "Couldn't remove", id: id,
+            take: { requests.removeAll { $0.id == id } },
+            putBack: { requests = before }
+        ) {
             try await app.api { try await $0.removeRequest(id) }
-            Haptics.light()
-        } catch {
-            Haptics.error()
-            self.error = APIError.from(error).localizedDescription
-            await refresh()
         }
+        await refresh()
+        await app.wishlist.refresh()
     }
 
     func reset() {
@@ -203,7 +205,7 @@ struct RequestActions: ViewModifier {
                 }
                 if mine || app.canManage {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
-                        Label(request.status == .pending && mine ? "Withdraw" : "Remove", systemImage: "trash")
+                        Label("Remove", systemImage: "trash")
                     }
                 }
             }
@@ -219,7 +221,7 @@ struct RequestActions: ViewModifier {
                 }
                 if mine || app.canManage {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
-                        Label(request.status == .pending && mine ? "Withdraw" : "Remove", systemImage: "trash")
+                        Label("Remove", systemImage: "trash")
                     }
                 }
             }

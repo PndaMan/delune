@@ -20,7 +20,11 @@ extension DemoFixtures {
             soulseekRoute("DELETE", "/soulseek/favourites/:name") { request in
                 .ok(favourites.filter { $0.username != request.segments[2] })
             },
-            soulseekRoute("GET", "/soulseek/chat") { _ in .ok(chatOverview) },
+            soulseekRoute("GET", "/soulseek/chat") { _ in
+                var overview = chatOverview
+                overview.conversations.removeAll { DemoDeleted.shared.contains($0.username) }
+                return .ok(overview)
+            },
             soulseekRoute("GET", "/soulseek/chat/users/:name") { request in .ok(conversation(with: request.segments[3])) },
             soulseekRoute("POST", "/soulseek/chat/users/:name") { request in
                 let text = request.body.flatMap { try? JSONDecoder().decode([String: String].self, from: $0)["text"] } ?? ""

@@ -37,7 +37,7 @@ final class HuntsModel {
         refreshing = true
         defer { refreshing = false }
         do {
-            hunts = try await app.api { try await $0.hunts() }
+            hunts = try await app.api { try await $0.hunts() }.filter { Removals.shared.keeps($0.id) }
             loaded = true
             error = nil
         } catch {
@@ -125,16 +125,28 @@ final class HuntsModel {
         }
     }
 
-    func stop(_ hunt: Hunt) async throws {
+    /// Stops getting it. A copy downloading for it is thrown away, so ask first when there is one
+    /// (`needsConfirmToStop`).
+    func stop(_ hunt: Hunt) async {
         let id = hunt.id
-        do {
+        let before = hunts
+        await Removals.shared.run(
+            "Couldn't stop it", id: id,
+            take: { hunts.removeAll { $0.id == id } },
+            putBack: { hunts = before }
+        ) {
             try await app.api { try await $0.stopHunt(id) }
-            hunts.removeAll { $0.id == id }
-        } catch {
-            Haptics.error()
-            throw error
         }
+        await refresh()
         await app.downloads.refresh()
+    }
+
+    /// From the hunt's sheet: let it close first, so the row is seen going.
+    func stopAfterTransition(_ hunt: Hunt) {
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            await stop(hunt)
+        }
     }
 
     private func upsert(_ hunt: Hunt) {

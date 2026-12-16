@@ -43,6 +43,12 @@ enum DemoFixtures {
 
     static func respond(to request: DemoRequest) throws -> (status: Int, data: Data) {
         let response: Response
+        if request.method == "DELETE", let id = request.segments.last,
+           ["downloads", "wishlist", "requests", "hunts"].contains(request.segments.dropLast().last ?? "")
+            || request.path.hasPrefix("/soulseek/chat/users/") {
+            // Deletes from lists stick for the rest of the run, as they would on a server.
+            DemoDeleted.shared.insert(id)
+        }
         if let route = routes.first(where: { $0.matches(request) }) {
             response = route.answer(request)
         } else if request.method == "GET" {
@@ -102,7 +108,7 @@ enum DemoFixtures {
         route("GET", "/playlists/albums") { _ in .ok(playlist) },
 
         // Wishlist
-        route("GET", "/wishlist") { _ in .ok(wishlist) },
+        route("GET", "/wishlist") { _ in .ok(wishlist.filter { !DemoDeleted.shared.contains($0.id) }) },
         route("POST", "/wishlist") { _ in .ok(wishlist[0]) },
         route("POST", "/wishlist/batch") { _ in .ok(Added(added: 2)) },
         route("PATCH", "/wishlist/:id") { request in .ok(wishlist.first { $0.id == request.segments[1] } ?? wishlist[0]) },
@@ -455,4 +461,14 @@ enum DemoFixtures {
         SoulseekUpload(id: 2, username: "hiss&pop", filename: "@@music\\Radiohead\\Kid A\\01 Everything in Its Right Place.flac",
                        size: 38_000_000, bytes: 0, status: .queued, queuedAt: ago(minutes: 1), speed: 0),
     ]
+}
+
+/// What the demo has deleted this run (by the last part of the path: an id or a username).
+final class DemoDeleted: @unchecked Sendable {
+    static let shared = DemoDeleted()
+    private let lock = NSLock()
+    private var ids: Set<String> = []
+
+    func insert(_ id: String) { lock.withLock { _ = ids.insert(id) } }
+    func contains(_ id: String) -> Bool { lock.withLock { ids.contains(id) } }
 }

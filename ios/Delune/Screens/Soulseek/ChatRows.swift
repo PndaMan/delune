@@ -24,6 +24,7 @@ struct MessagesRows: View {
             Button("Delete", role: .destructive) {
                 Task { await model.forgetConversation(username) }
             }
+            Button("Keep it", role: .cancel) {}
         }
 
         if let overview = model.overview {
@@ -49,7 +50,7 @@ struct MessagesRows: View {
                         Label("Shares", systemImage: "folder")
                     }
                     Button(role: .destructive) { deleting = conversation.username } label: {
-                        Label("Delete conversation", systemImage: "trash")
+                        Label("Delete", systemImage: "trash")
                     }
                 }
             }

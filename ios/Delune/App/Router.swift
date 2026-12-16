@@ -186,7 +186,8 @@ final class Router {
         case .wishlist: go(.wishlist)
         case .history: go(.history)
         case .searchHome, .searchTypeahead, .searchRunning, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
-        case .downloadsEmpty, .reviewEmpty, .requests, .profileMenu, .signIn, .pairing: openLibraryDemoScreen(screen)
+        case .downloadsEmpty, .reviewEmpty, .requests, .profileMenu, .signIn, .pairing,
+             .reviewDetail, .reviewDeleted, .downloadSheet: openLibraryDemoScreen(screen)
         }
     }
 }
