@@ -176,7 +176,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     ),
 )]
 pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change server connections") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change server connections") {
         return denied;
     }
     let navidrome = app.navidrome_account.as_ref();
@@ -208,7 +208,7 @@ pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response 
     ),
 )]
 pub async fn check(State(app): State<AppState>, user: CurrentUser, Json(request): Json<SetupRequest>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change server connections") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change server connections") {
         return denied;
     }
     let saved = match FileConfig::load(&FileConfig::path(&app.data_dir)) {
@@ -235,7 +235,7 @@ pub async fn check(State(app): State<AppState>, user: CurrentUser, Json(request)
     ),
 )]
 pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(request): Json<SetupRequest>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change server connections") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change server connections") {
         return denied;
     }
     let path = FileConfig::path(&app.data_dir);

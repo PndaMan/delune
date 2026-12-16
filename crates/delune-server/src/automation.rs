@@ -433,7 +433,7 @@ pub async fn update(
     user: CurrentUser,
     Json(settings): Json<AutomationSettings>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change automation") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change automation") {
         return denied;
     }
     let mut state = app.automation.lock();
@@ -444,7 +444,7 @@ pub async fn update(
     Json(settings).into_response()
 }
 
-/// `GET /api/v1/follows`: yours, or everyone's if you manage delune.
+/// `GET /api/v1/follows`: yours, or everyone's if you may approve.
 #[utoipa::path(
     get,
     operation_id = "automation_follows",
@@ -540,7 +540,7 @@ pub async fn follow(State(app): State<AppState>, user: CurrentUser, Json(request
 )]
 pub async fn unfollow(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<u64>) -> StatusCode {
     let mut state = app.automation.lock();
-    state.follows.retain(|f| !(f.deezer_id == id && user.can_see(Some(&f.added_by))));
+    state.follows.retain(|f| !(f.deezer_id == id && user.can_remove(Some(&f.added_by))));
     app.automation.save(&state);
     drop(state);
     crate::events::changed(&app, crate::events::Topic::Follows);
@@ -589,7 +589,7 @@ pub async fn radar(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<R
         state
             .follows
             .iter()
-            .filter(|f| f.added_by == user.username || user.permissions.manage)
+            .filter(|f| f.added_by == user.username || user.permissions.approve)
             .filter(|f| seen.insert(f.deezer_id))
             .cloned()
             .collect()
@@ -777,7 +777,7 @@ pub(crate) async fn follow_album_for(
 )]
 pub async fn unfollow_album(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<u64>) -> StatusCode {
     let mut state = app.automation.lock();
-    state.albums.retain(|f| !(f.id == id && user.can_see(Some(&f.added_by))));
+    state.albums.retain(|f| !(f.id == id && user.can_remove(Some(&f.added_by))));
     app.automation.save(&state);
     drop(state);
     crate::events::changed(&app, crate::events::Topic::Follows);

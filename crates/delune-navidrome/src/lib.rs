@@ -11,6 +11,7 @@
 //! | Pick up imported files            | `startScan`, `getScanStatus` |
 //! | Forget files delune moved         | Navidrome's own `/api/missing` |
 //! | Mirror a pasted playlist          | `createPlaylist`, Navidrome's own `/api/playlist` |
+//! | List, invite, change, remove people | Navidrome's own `/api/user` (admin only) |
 //!
 //! Navidrome has no upload endpoint, so delune runs on the same host and writes to
 //! the music folder directly; this client only *tells* Navidrome about it.
@@ -216,17 +217,7 @@ impl Client {
     /// Navidrome's own API.
     pub async fn give_playlist(&self, id: &str, username: &str) -> Result<(), Error> {
         let token = self.native_token().await?;
-        let users: Vec<NativeUser> = self
-            .http
-            .get(self.base.join("api/user")?)
-            .header(NATIVE_AUTH, format!("Bearer {token}"))
-            .query(&[("_start", "0"), ("_end", "1000")])
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await
-            .map_err(|_| Error::Unexpected)?;
+        let users = self.users_with(&token).await?;
         let Some(owner) = users.into_iter().find(|u| u.user_name == username) else {
             return Err(Error::Api { code: 70, message: "no such user".into() });
         };
@@ -253,6 +244,104 @@ impl Client {
             .await?
             .error_for_status()?;
         Ok(())
+    }
+
+    /// Everyone with a Navidrome account. Needs an admin.
+    pub async fn users(&self) -> Result<Vec<NativeUser>, Error> {
+        let token = self.native_token().await?;
+        self.users_with(&token).await
+    }
+
+    async fn users_with(&self, token: &str) -> Result<Vec<NativeUser>, Error> {
+        let response = self
+            .http
+            .get(self.base.join("api/user")?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .query(&[("_start", "0"), ("_end", "10000")])
+            .send()
+            .await?;
+        checked(response).await?.json().await.map_err(|_| Error::Unexpected)
+    }
+
+    /// One Navidrome account, by username (case-insensitive, as Navidrome compares them).
+    /// [`Error::is_not_found`] when there's none.
+    pub async fn find_user(&self, username: &str) -> Result<NativeUser, Error> {
+        self.users()
+            .await?
+            .into_iter()
+            .find(|u| u.user_name.eq_ignore_ascii_case(username))
+            .ok_or_else(|| Error::Api { code: 70, message: "no such user".into() })
+    }
+
+    /// Make a Navidrome account. Needs an admin. The password goes only to Navidrome.
+    pub async fn create_user(&self, user: &NewUser) -> Result<NativeUser, Error> {
+        let token = self.native_token().await?;
+        let body = serde_json::json!({
+            "userName": user.username,
+            "name": user.name.as_deref().unwrap_or(&user.username),
+            "email": user.email.as_deref().unwrap_or(""),
+            "password": user.password,
+            "isAdmin": user.admin,
+        });
+        let response = self
+            .http
+            .post(self.base.join("api/user")?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await?;
+        let response = checked(response).await?;
+        // Navidrome answers with the new id; read the account back for the rest.
+        let created: serde_json::Value = response.json().await.map_err(|_| Error::Unexpected)?;
+        match created.get("id").and_then(|v| v.as_str()) {
+            Some(id) => self.user_by_id(&token, id).await,
+            None => self.find_user(&user.username).await,
+        }
+    }
+
+    async fn user_by_id(&self, token: &str, id: &str) -> Result<NativeUser, Error> {
+        let response = self
+            .http
+            .get(self.base.join(&format!("api/user/{}", segment(id)))?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .send()
+            .await?;
+        checked(response).await?.json().await.map_err(|_| Error::Unexpected)
+    }
+
+    /// Change a Navidrome account, by its Navidrome id. Needs an admin. Navidrome
+    /// replaces the whole account on update, so this reads it first and sends it back
+    /// with only the asked-for fields changed.
+    pub async fn update_user(&self, id: &str, change: &UserChange) -> Result<NativeUser, Error> {
+        let token = self.native_token().await?;
+        let url = self.base.join(&format!("api/user/{}", segment(id)))?;
+        let response = self.http.get(url.clone()).header(NATIVE_AUTH, format!("Bearer {token}")).send().await?;
+        let mut account: serde_json::Value = checked(response).await?.json().await.map_err(|_| Error::Unexpected)?;
+        let Some(fields) = account.as_object_mut() else { return Err(Error::Unexpected) };
+        if let Some(admin) = change.admin {
+            fields.insert("isAdmin".into(), admin.into());
+        }
+        if let Some(name) = &change.name {
+            fields.insert("name".into(), name.clone().into());
+        }
+        if let Some(password) = &change.password {
+            fields.insert("password".into(), password.clone().into());
+        }
+        let response = self.http.put(url).header(NATIVE_AUTH, format!("Bearer {token}")).json(&account).send().await?;
+        checked(response).await?;
+        self.user_by_id(&token, id).await
+    }
+
+    /// Remove a Navidrome account, by its Navidrome id. Needs an admin.
+    pub async fn delete_user(&self, id: &str) -> Result<(), Error> {
+        let token = self.native_token().await?;
+        let response = self
+            .http
+            .delete(self.base.join(&format!("api/user/{}", segment(id)))?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .send()
+            .await?;
+        checked(response).await.map(|_| ())
     }
 
     /// A session on Navidrome's own API, which has what Subsonic lacks.
@@ -359,6 +448,41 @@ pub fn auth_token(password: &str, salt: &str) -> String {
 
 fn random_salt() -> String {
     format!("{:016x}", rand::random::<u64>())
+}
+
+/// An id as one URL path segment, so it can't reach another route.
+fn segment(id: &str) -> String {
+    url::form_urlencoded::byte_serialize(id.as_bytes()).collect()
+}
+
+/// A native-API answer, or the error it stands for: 401 is bad credentials, 404 not
+/// found, anything else Navidrome's own words. The request body is never echoed back,
+/// so a password sent in it can't end up in an error message.
+async fn checked(response: reqwest::Response) -> Result<reqwest::Response, Error> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let code = match status.as_u16() {
+        401 => 40,
+        404 => 70,
+        other => u32::from(other),
+    };
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    let message = native_message(&body).unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_owned());
+    Err(Error::Api { code, message })
+}
+
+/// What a native-API error body says: `{"error": "…"}`, or validation errors by field
+/// like `{"errors": {"userName": "ra.validation.unique"}}`.
+fn native_message(body: &serde_json::Value) -> Option<String> {
+    if let Some(text) = body.get("error").and_then(|v| v.as_str()) {
+        return Some(text.to_owned());
+    }
+    let errors = body.get("errors")?.as_object()?;
+    let parts: Vec<String> =
+        errors.iter().map(|(field, why)| format!("{field}: {}", why.as_str().unwrap_or("invalid"))).collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 // ---- Response types -------------------------------------------------------
@@ -539,11 +663,62 @@ struct PlaylistBody {
 }
 
 /// A user, as Navidrome's own API lists them.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NativeUser {
-    id: String,
-    user_name: String,
+pub struct NativeUser {
+    /// Navidrome's id, which its API addresses the account by.
+    pub id: String,
+    pub user_name: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub is_admin: bool,
+    /// When they last signed in to Navidrome (RFC 3339), if ever.
+    #[serde(default)]
+    pub last_login_at: Option<String>,
+}
+
+/// A Navidrome account to make. Its `Debug` hides the password.
+#[derive(Clone)]
+pub struct NewUser {
+    pub username: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub password: String,
+    pub admin: bool,
+}
+
+/// What to change about a Navidrome account; `None` leaves a field alone. Its `Debug`
+/// hides a new password.
+#[derive(Clone, Default)]
+pub struct UserChange {
+    pub admin: Option<bool>,
+    pub name: Option<String>,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for NewUser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewUser")
+            .field("username", &self.username)
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("password", &"<hidden>")
+            .field("admin", &self.admin)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for UserChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserChange")
+            .field("admin", &self.admin)
+            .field("name", &self.name)
+            .field("password", &self.password.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
 }
 
 /// A track Navidrome lists as missing.
@@ -645,9 +820,23 @@ mod tests {
 
     #[test]
     fn parses_native_users() {
-        let json = r#"[{"id":"u1","userName":"sam","name":"Sam","isAdmin":false}]"#;
+        let json = r#"[{"id":"u1","userName":"sam","name":"Sam","isAdmin":false},
+          {"id":"u2","userName":"ada","name":"Ada","email":"ada@example.com","isAdmin":true,
+           "lastLoginAt":"2026-12-01T10:00:00Z","createdAt":"2026-01-01T00:00:00Z","libraries":[]}]"#;
         let users: Vec<NativeUser> = serde_json::from_str(json).unwrap();
         assert_eq!((users[0].id.as_str(), users[0].user_name.as_str()), ("u1", "sam"));
+        assert!(!users[0].is_admin && users[0].last_login_at.is_none());
+        assert!(users[1].is_admin && users[1].email == "ada@example.com");
+    }
+
+    #[test]
+    fn reads_native_errors() {
+        let unique = serde_json::json!({"errors": {"userName": "ra.validation.unique"}});
+        assert_eq!(native_message(&unique).as_deref(), Some("userName: ra.validation.unique"));
+        let plain = serde_json::json!({"error": "Permission denied"});
+        assert_eq!(native_message(&plain).as_deref(), Some("Permission denied"));
+        assert_eq!(native_message(&serde_json::Value::Null), None);
+        assert_eq!(segment("a/../b"), "a%2F..%2Fb");
     }
 
     #[test]

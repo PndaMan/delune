@@ -120,7 +120,7 @@ pub fn asked_for(app: &AppState, job_id: &str) -> bool {
     app.requests.snapshot().iter().any(|r| r.download_id.as_deref() == Some(job_id))
 }
 
-/// `GET /api/v1/requests`: your requests, or everyone's if you manage delune.
+/// `GET /api/v1/requests`: your requests, or everyone's if you may approve.
 #[utoipa::path(
     get,
     operation_id = "requests_list",
@@ -264,7 +264,7 @@ pub async fn decide(
     UrlPath(id): UrlPath<String>,
     Json(decision): Json<RequestDecision>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "approve requests") {
+    if let Some(denied) = user.refuse_unless(|p| p.approve, "approve requests") {
         return denied;
     }
     let Some(request) = app.requests.snapshot().into_iter().find(|r| r.id == id) else {
@@ -336,7 +336,7 @@ pub async fn decide(
     Json(request).into_response()
 }
 
-/// `DELETE /api/v1/requests/{id}`: withdraw your own request, or remove any if you manage.
+/// `DELETE /api/v1/requests/{id}`: withdraw your own request, or remove any if you may approve.
 /// Someone else's request answers 404, as if it weren't there. An approved request that is
 /// still being looked for takes its wishlist search with it; a download it started stays in
 /// Downloads, where it has its own delete.

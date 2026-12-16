@@ -99,7 +99,7 @@ fn trash(root: &std::path::Path) -> Vec<TrashBatch> {
     ),
 )]
 pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "check the library") {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "check the library") {
         return denied;
     }
     let Some(root) = app.library.library_dir.clone() else {
@@ -143,7 +143,7 @@ pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
     ),
 )]
 pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): Json<HealthFixRequest>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "tidy the library") {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "tidy the library") {
         return denied;
     }
     let Some(root) = app.library.library_dir.clone() else {
@@ -201,7 +201,7 @@ pub async fn ignore(
     user: CurrentUser,
     Json(request): Json<HealthIgnoreRequest>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "tidy the library") {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "tidy the library") {
         return denied;
     }
     let mut keys = ignored(&app);
@@ -224,7 +224,7 @@ pub async fn ignore(
     ),
 )]
 pub async fn unignore(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "tidy the library") {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "tidy the library") {
         return denied;
     }
     app.db.save(IGNORED, &std::collections::BTreeSet::<String>::new());
@@ -244,7 +244,7 @@ pub async fn unignore(State(app): State<AppState>, user: CurrentUser) -> Respons
     ),
 )]
 pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "restore from the trash") {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "restore from the trash") {
         return denied;
     }
     let Some(root) = app.library.library_dir.clone() else {

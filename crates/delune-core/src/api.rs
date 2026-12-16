@@ -478,7 +478,12 @@ impl DownloadJob {
 }
 
 /// What someone may do in delune. Admins (Navidrome admins) can do everything.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Older clients and stored records only know `manage`, which used to cover approving,
+/// deleting, people and settings at once. It is still sent, as `settings || people`, and
+/// a record that has only `manage: true` reads as every permission (see
+/// [`PermissionsWire`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[allow(clippy::struct_excessive_bools, reason = "independent switches, shown as toggles")]
@@ -489,18 +494,296 @@ pub struct Permissions {
     pub download: bool,
     /// Import their own downloads even when imports need an admin's approval.
     pub skip_approval: bool,
-    /// See and act on everyone's downloads, and manage people and settings.
+    /// Ask for albums; someone who may approve them decides. Matters for people who
+    /// can't download themselves.
+    pub request: bool,
+    /// Approve or decline requests, import or reject other people's downloads, and see
+    /// everyone's downloads, hunts and requests.
+    pub approve: bool,
+    /// Delete or trash albums and tracks in the library, and cancel other people's
+    /// downloads, hunts and wishlist items.
+    pub delete: bool,
+    /// Change other members' permissions and quotas and sign them out.
+    pub people: bool,
+    /// Change server settings: sharing, transfers, automation, naming, import options,
+    /// connections, the external downloader and diagnostics.
+    pub settings: bool,
+    /// Use delune's Soulseek account directly: chat and the uploads view.
+    pub soulseek: bool,
+    /// Old clients' view: `settings || people`. Ignored when sent with the new fields.
     pub manage: bool,
-    /// Ask for albums; someone who manages delune approves them. Matters for people
-    /// who can't download themselves.
+}
+
+/// [`Permissions`] as they arrive, before old records are read the new way.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[allow(clippy::struct_excessive_bools, reason = "mirrors Permissions")]
+pub struct PermissionsWire {
+    #[serde(default)]
+    pub search: bool,
+    #[serde(default)]
+    pub download: bool,
+    #[serde(default)]
+    pub skip_approval: bool,
     #[serde(default = "yes")]
     pub request: bool,
+    #[serde(default)]
+    pub manage: bool,
+    #[serde(default)]
+    pub approve: Option<bool>,
+    #[serde(default)]
+    pub delete: Option<bool>,
+    #[serde(default)]
+    pub people: Option<bool>,
+    #[serde(default)]
+    pub settings: Option<bool>,
+    #[serde(default)]
+    pub soulseek: Option<bool>,
+}
+
+impl From<PermissionsWire> for Permissions {
+    fn from(w: PermissionsWire) -> Self {
+        let new_fields = [w.approve, w.delete, w.people, w.settings, w.soulseek];
+        // A record from before the split: `manage` meant all of them.
+        let old = new_fields.iter().all(Option::is_none);
+        let all = old && w.manage;
+        Self {
+            search: w.search,
+            download: w.download,
+            skip_approval: w.skip_approval,
+            request: w.request,
+            approve: all || w.approve.unwrap_or(false),
+            delete: all || w.delete.unwrap_or(false),
+            people: all || w.people.unwrap_or(false),
+            settings: all || w.settings.unwrap_or(false),
+            soulseek: all || w.soulseek.unwrap_or(false),
+            manage: false,
+        }
+        .normalised()
+    }
+}
+
+impl<'de> Deserialize<'de> for Permissions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        PermissionsWire::deserialize(deserializer).map(Self::from)
+    }
 }
 
 impl Permissions {
-    pub const ALL: Self = Self { search: true, download: true, skip_approval: true, manage: true, request: true };
-    /// What someone signing in for the first time gets.
-    pub const MEMBER: Self = Self { search: true, download: true, skip_approval: false, manage: false, request: true };
+    pub const ALL: Self = Self {
+        search: true,
+        download: true,
+        skip_approval: true,
+        request: true,
+        approve: true,
+        delete: true,
+        people: true,
+        settings: true,
+        soulseek: true,
+        manage: true,
+    };
+    pub const NONE: Self = Self {
+        search: false,
+        download: false,
+        skip_approval: false,
+        request: false,
+        approve: false,
+        delete: false,
+        people: false,
+        settings: false,
+        soulseek: false,
+        manage: false,
+    };
+    /// What someone signing in for the first time gets, unless the server's member
+    /// defaults say otherwise.
+    pub const MEMBER: Self = Self { search: true, download: true, request: true, ..Self::NONE };
+
+    /// The same permissions with `manage` worked out from the others.
+    #[must_use]
+    pub const fn normalised(mut self) -> Self {
+        self.manage = self.settings || self.people;
+        self
+    }
+
+    /// Each switch by name, in a fixed order, without `manage`.
+    #[must_use]
+    pub const fn flags(&self) -> [(&'static str, bool); 9] {
+        [
+            ("search", self.search),
+            ("download", self.download),
+            ("skip_approval", self.skip_approval),
+            ("request", self.request),
+            ("approve", self.approve),
+            ("delete", self.delete),
+            ("people", self.people),
+            ("settings", self.settings),
+            ("soulseek", self.soulseek),
+        ]
+    }
+
+    /// Whether these hold every permission `other` holds (ignoring `manage`).
+    #[must_use]
+    pub fn covers(&self, other: &Self) -> bool {
+        self.flags().iter().zip(other.flags()).all(|((_, mine), (_, theirs))| *mine || !theirs)
+    }
+}
+
+/// A named set of permissions. Picking one sets the switches; any other combination
+/// reads as [`Role::Custom`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum Role {
+    /// A Navidrome admin: everything, and only Navidrome changes it.
+    Admin,
+    /// Everything but server settings.
+    Manager,
+    /// Search, download and request.
+    Member,
+    /// Request only.
+    Listener,
+    Custom,
+}
+
+impl Role {
+    /// The permissions a preset sets. `None` for [`Role::Custom`].
+    #[must_use]
+    pub const fn permissions(self) -> Option<Permissions> {
+        match self {
+            Self::Admin => Some(Permissions::ALL),
+            Self::Manager => Some(
+                Permissions {
+                    search: true,
+                    download: true,
+                    skip_approval: true,
+                    request: true,
+                    approve: true,
+                    delete: true,
+                    people: true,
+                    settings: false,
+                    soulseek: true,
+                    manage: false,
+                }
+                .normalised(),
+            ),
+            Self::Member => Some(Permissions::MEMBER),
+            Self::Listener => Some(Permissions { request: true, ..Permissions::NONE }),
+            Self::Custom => None,
+        }
+    }
+
+    /// The role someone has, from whether they're an admin and what they may do.
+    #[must_use]
+    pub fn of(admin: bool, permissions: &Permissions) -> Self {
+        if admin {
+            return Self::Admin;
+        }
+        [Self::Manager, Self::Member, Self::Listener]
+            .into_iter()
+            .find(|role| role.permissions().is_some_and(|p| p.flags() == permissions.flags()))
+            .unwrap_or(Self::Custom)
+    }
+}
+
+/// How much one person may download. `None` means no limit; admins have none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Quota {
+    /// Albums started in any seven days.
+    #[serde(default)]
+    pub albums_per_week: Option<u32>,
+    /// Albums downloading or being looked for at once.
+    #[serde(default)]
+    pub at_once: Option<u32>,
+}
+
+/// `PUT /api/v1/users/{username}/role`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RoleUpdate {
+    pub role: Role,
+}
+
+/// `PUT /api/v1/users/{username}/quota`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct QuotaUpdate {
+    pub quota: Quota,
+}
+
+/// `GET /api/v1/users/defaults`: what someone new gets the first time delune hears of
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MemberDefaults {
+    /// Worked out from `permissions` on the way out; ignored on the way in.
+    #[serde(default = "custom_role")]
+    pub role: Role,
+    pub permissions: Permissions,
+    #[serde(default)]
+    pub quota: Quota,
+}
+
+const fn custom_role() -> Role {
+    Role::Custom
+}
+
+impl Default for MemberDefaults {
+    fn default() -> Self {
+        Self { role: Role::Member, permissions: Permissions::MEMBER, quota: Quota::default() }
+    }
+}
+
+/// `PUT /api/v1/users/defaults`. A preset `role` wins over `permissions`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MemberDefaultsUpdate {
+    #[serde(default)]
+    pub role: Option<Role>,
+    #[serde(default)]
+    pub permissions: Option<Permissions>,
+    #[serde(default)]
+    pub quota: Quota,
+}
+
+/// `POST /api/v1/users`: make a Navidrome account for someone. The password goes
+/// straight to Navidrome; delune never keeps or logs it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Invite {
+    pub username: String,
+    /// The name Navidrome shows.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// At least 8 characters.
+    pub password: String,
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+impl std::fmt::Debug for Invite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invite")
+            .field("username", &self.username)
+            .field("name", &self.name)
+            .field("password", &"<hidden>")
+            .field("email", &self.email)
+            .finish()
+    }
+}
+
+/// `PUT /api/v1/users/{username}/navidrome-admin`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NavidromeAdminUpdate {
+    pub admin: bool,
 }
 
 /// Where a request for an album has got to.
@@ -714,6 +997,16 @@ pub struct Me {
     pub admin: bool,
     /// Effective permissions (all of them for admins).
     pub permissions: Permissions,
+    pub role: Role,
+    /// Limits on what they download; none for admins.
+    #[serde(default)]
+    pub quota: Quota,
+    /// Albums started in the last seven days.
+    #[serde(default)]
+    pub albums_this_week: u32,
+    /// Albums downloading or being looked for now.
+    #[serde(default)]
+    pub active: u32,
     /// Whether this person can import their own downloads right now.
     pub can_import: bool,
     pub mode: AuthMode,
@@ -747,9 +1040,21 @@ pub struct LoginRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Person {
     pub username: String,
+    /// Their name in Navidrome, when it has one.
+    #[serde(default)]
+    pub name: Option<String>,
     pub admin: bool,
     pub permissions: Permissions,
-    /// Unix seconds.
+    pub role: Role,
+    #[serde(default)]
+    pub quota: Quota,
+    /// Albums started in the last seven days.
+    #[serde(default)]
+    pub albums_this_week: u32,
+    /// Albums downloading or being looked for now.
+    #[serde(default)]
+    pub active: u32,
+    /// Unix seconds; 0 for someone in Navidrome who hasn't signed in to delune yet.
     pub last_login: u64,
     #[serde(default)]
     pub avatar: Option<u64>,
@@ -782,6 +1087,9 @@ pub struct People {
     /// Imports wait for an admin unless the person may skip approval.
     pub require_approval: bool,
     pub people: Vec<Person>,
+    /// What someone new gets.
+    #[serde(default)]
+    pub defaults: MemberDefaults,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2473,5 +2781,48 @@ mod tests {
     fn search_events_are_tagged() {
         let json = serde_json::to_string(&SearchEvent::Finished { peers: 3, candidates: 5 }).unwrap();
         assert_eq!(json, r#"{"type":"finished","peers":3,"candidates":5}"#);
+    }
+
+    #[test]
+    fn old_manage_records_read_as_every_new_permission() {
+        let old = r#"{"search":true,"download":true,"skip_approval":false,"manage":true,"request":true}"#;
+        let read: Permissions = serde_json::from_str(old).unwrap();
+        assert!(read.approve && read.delete && read.people && read.settings && read.soulseek && read.manage);
+        assert!(!read.skip_approval, "the rest stay as they were");
+        let again: Permissions = serde_json::from_str(&serde_json::to_string(&read).unwrap()).unwrap();
+        assert_eq!(again, read, "round-trips once written the new way");
+
+        let member = r#"{"search":true,"download":true,"skip_approval":false,"manage":false}"#;
+        let read: Permissions = serde_json::from_str(member).unwrap();
+        assert_eq!(read, Permissions::MEMBER, "request defaults on, nothing new granted");
+    }
+
+    #[test]
+    fn manage_is_derived_and_ignored_alongside_new_fields() {
+        let sent =
+            r#"{"search":true,"download":true,"skip_approval":false,"request":true,"manage":true,"approve":true}"#;
+        let read: Permissions = serde_json::from_str(sent).unwrap();
+        assert!(read.approve && !read.people && !read.settings && !read.manage);
+        let value = serde_json::to_value(Permissions { people: true, ..Permissions::NONE }.normalised()).unwrap();
+        assert_eq!(value["manage"], true);
+    }
+
+    #[test]
+    fn roles_follow_the_switches() {
+        for role in [Role::Manager, Role::Member, Role::Listener] {
+            assert_eq!(Role::of(false, &role.permissions().unwrap()), role);
+        }
+        assert_eq!(Role::of(true, &Permissions::NONE), Role::Admin);
+        assert_eq!(Role::of(false, &Permissions::ALL), Role::Custom);
+        assert_eq!(Role::of(false, &Permissions { soulseek: true, ..Permissions::MEMBER }), Role::Custom);
+        assert!(!Role::Manager.permissions().unwrap().settings);
+        assert!(Permissions::ALL.covers(&Role::Manager.permissions().unwrap()));
+        assert!(!Permissions::MEMBER.covers(&Role::Manager.permissions().unwrap()));
+    }
+
+    #[test]
+    fn invites_never_print_the_password() {
+        let invite = Invite { username: "sam".into(), name: None, password: "hunter22".into(), email: None };
+        assert!(!format!("{invite:?}").contains("hunter22"));
     }
 }

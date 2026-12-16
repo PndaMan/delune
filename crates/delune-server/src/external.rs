@@ -89,7 +89,7 @@ pub struct FetchRequest {
     ),
 )]
 pub async fn settings(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change where delune fetches from") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change where delune fetches from") {
         return denied;
     }
     Json(app.external.settings()).into_response()
@@ -114,7 +114,7 @@ pub async fn update(
     user: CurrentUser,
     Json(mut settings): Json<ExternalSource>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change where delune fetches from") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change where delune fetches from") {
         return denied;
     }
     if settings.enabled
@@ -166,13 +166,13 @@ fn refuse_in_open_mode(app: &AppState) -> Option<Response> {
     responses(
         (status = 201, description = "Fetching", body = delune_core::api::DownloadJob),
         (status = 400, description = "Not a web address", body = delune_core::api::ApiError),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 409, description = "No fetch command is set up", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
 pub async fn fetch(State(app): State<AppState>, user: CurrentUser, Json(request): Json<FetchRequest>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "fetch with the command") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "fetch with the command") {
         return denied;
     }
     if let Some(refused) = refuse_in_open_mode(&app) {
@@ -193,6 +193,9 @@ pub async fn fetch(State(app): State<AppState>, user: CurrentUser, Json(request)
     let title = request.title.trim();
     if title.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no-title", "Say what this is, so it can be reviewed.");
+    }
+    if let Some(refused) = crate::quotas::refuse(&app, &user.username, true) {
+        return refused;
     }
 
     let (job, cancelled) =

@@ -6,8 +6,12 @@
 //! `HttpOnly` cookie; the TUI asks for it in the response and sends it as a bearer
 //! token. Only a SHA-256 hash of each token is stored, in `<data dir>/accounts.json`.
 //!
-//! Admins come from Navidrome and can do everything. Everyone else gets
-//! [`Permissions::MEMBER`] the first time they sign in, which an admin can change.
+//! Admins come from Navidrome and can do everything. Everyone else gets the server's
+//! member defaults ([`Permissions::MEMBER`] unless changed) the first time delune hears
+//! of them: when they sign in, or when People lists Navidrome's accounts. Someone who
+//! holds `people` can then change what they may do and their quota, within the rules in
+//! `may_edit` and `may_grant`. Only Navidrome admins can invite people, remove them
+//! or change who is an admin; those go to Navidrome's own API (see ADR 0007).
 //!
 //! Without Navidrome configured there is nobody to ask, so delune runs in open mode:
 //! whoever can reach it is treated as the admin, and the server says so at startup.
@@ -24,7 +28,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, Appearance, AuthMode, LoginRequest, Me, People, Permissions, Person, Preferences, SessionInfo,
+    ApiError, Appearance, AuthMode, Invite, LoginRequest, Me, MemberDefaults, MemberDefaultsUpdate,
+    NavidromeAdminUpdate, People, Permissions, Person, Preferences, Quota, QuotaUpdate, Role, RoleUpdate, SessionInfo,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -72,6 +77,9 @@ struct Stored {
     /// Appearance and profile pictures, by username (open mode's admin included).
     #[serde(default)]
     profiles: BTreeMap<String, Profile>,
+    /// What someone new gets.
+    #[serde(default)]
+    member_defaults: MemberDefaults,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -91,7 +99,28 @@ struct UserRecord {
     admin: bool,
     permissions: Permissions,
     created_at: u64,
+    /// 0 until they first sign in to delune.
     last_login: u64,
+    #[serde(default)]
+    quota: Quota,
+    /// Their name in Navidrome.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+impl UserRecord {
+    /// Someone delune has just heard of, with the member defaults.
+    fn new(username: &str, admin: bool, defaults: &MemberDefaults, now: u64) -> Self {
+        Self {
+            username: username.to_owned(),
+            admin,
+            permissions: defaults.permissions.normalised(),
+            created_at: now,
+            last_login: 0,
+            quota: defaults.quota,
+            name: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,10 +154,17 @@ impl CurrentUser {
     }
 
     /// Whether this person may see or act on something `owner` started. Things with
-    /// no owner (from before accounts) belong to the people who manage delune.
+    /// no owner (from before accounts) belong to the people who may approve.
     #[must_use]
     pub fn can_see(&self, owner: Option<&str>) -> bool {
-        self.permissions.manage || owner == Some(self.username.as_str())
+        self.permissions.approve || owner == Some(self.username.as_str())
+    }
+
+    /// Whether this person may cancel or remove something `owner` started: their own,
+    /// or anyone's with the delete permission.
+    #[must_use]
+    pub fn can_remove(&self, owner: Option<&str>) -> bool {
+        self.permissions.delete || owner == Some(self.username.as_str())
     }
 }
 
@@ -191,11 +227,15 @@ impl Accounts {
     /// switches sign-in on.
     #[must_use]
     pub fn open(db: &Arc<Database>, data_dir: &Path, navidrome_url: Option<String>) -> Self {
-        let state = db.load("accounts").unwrap_or_default();
+        let state: Option<Stored> = db.load("accounts");
         if navidrome_url.is_none() {
             tracing::warn!("no Navidrome configured: anyone who can reach delune can use it as an admin");
         }
-        Self {
+        // Reading permissions brings records from before the split of `manage` up to
+        // date; writing them back keeps them that way.
+        let migrate = state.is_some();
+        let state = state.unwrap_or_default();
+        let accounts = Self {
             navidrome_url,
             store: Some(db.clone()),
             avatars: Some(data_dir.join("avatars")),
@@ -203,7 +243,11 @@ impl Accounts {
             failures: Mutex::default(),
             pair_codes: Mutex::default(),
             pair_failures: Mutex::default(),
+        };
+        if migrate {
+            accounts.save(&mut accounts.lock());
         }
+        accounts
     }
 
     /// In-memory accounts for tests.
@@ -237,12 +281,12 @@ impl Accounts {
     }
 
     fn current(record: &UserRecord, require_approval: bool) -> CurrentUser {
-        let permissions = if record.admin { Permissions::ALL } else { record.permissions };
+        let permissions = if record.admin { Permissions::ALL } else { record.permissions.normalised() };
         CurrentUser {
             username: record.username.clone(),
             admin: record.admin,
             permissions,
-            can_import: permissions.manage || !require_approval || permissions.skip_approval,
+            can_import: permissions.approve || !require_approval || permissions.skip_approval,
             session: None,
         }
     }
@@ -257,6 +301,8 @@ impl Accounts {
                 permissions: Permissions::ALL,
                 created_at: 0,
                 last_login: 0,
+                quota: Quota::default(),
+                name: None,
             };
             return Some(Self::current(&admin, require_approval));
         }
@@ -291,7 +337,21 @@ impl Accounts {
     #[cfg(test)]
     pub(crate) fn set_person_permissions(&self, username: &str, permissions: Permissions) {
         if let Some(record) = self.lock().users.get_mut(username) {
-            record.permissions = permissions;
+            record.permissions = permissions.normalised();
+        }
+    }
+
+    /// Everything delune would save about accounts, for tests.
+    #[cfg(test)]
+    pub(crate) fn stored_json(&self) -> String {
+        serde_json::to_string(&*self.lock()).unwrap_or_default()
+    }
+
+    /// Change someone's quota, for tests.
+    #[cfg(test)]
+    pub(crate) fn set_person_quota(&self, username: &str, quota: Quota) {
+        if let Some(record) = self.lock().users.get_mut(username) {
+            record.quota = quota;
         }
     }
 
@@ -300,13 +360,9 @@ impl Accounts {
         let token = new_token();
         let now = now();
         let mut state = self.lock();
-        let record = state.users.entry(username.to_owned()).or_insert_with(|| UserRecord {
-            username: username.to_owned(),
-            admin,
-            permissions: Permissions::MEMBER,
-            created_at: now,
-            last_login: now,
-        });
+        let defaults = state.member_defaults;
+        let record =
+            state.users.entry(username.to_owned()).or_insert_with(|| UserRecord::new(username, admin, &defaults, now));
         // Navidrome decides who is an admin, every time.
         record.admin = admin;
         record.last_login = now;
@@ -459,13 +515,13 @@ impl Accounts {
         state.users.get(username).map(|record| Self::current(record, state.require_approval))
     }
 
-    /// Everyone who can approve requests: admins and people allowed to manage.
+    /// Everyone who can approve requests: admins and people with the approve permission.
     #[must_use]
     pub fn managers(&self) -> Vec<String> {
         if self.mode() == AuthMode::Open {
             return vec![OPEN_MODE_USER.to_owned()];
         }
-        self.lock().users.values().filter(|u| u.admin || u.permissions.manage).map(|u| u.username.clone()).collect()
+        self.lock().users.values().filter(|u| u.admin || u.permissions.approve).map(|u| u.username.clone()).collect()
     }
 
     /// The version of `username`'s picture, if they have one.
@@ -474,23 +530,139 @@ impl Accounts {
         self.lock().profiles.get(username).and_then(|p| p.avatar.as_ref()).map(|(_, v)| *v)
     }
 
-    fn people(&self) -> People {
+    /// `username`'s download limits, or `None` when they have none: admins, open mode,
+    /// and anyone delune doesn't know.
+    #[must_use]
+    pub fn quota_of(&self, username: &str) -> Option<Quota> {
+        if self.mode() == AuthMode::Open {
+            return None;
+        }
+        self.lock().users.get(username).filter(|u| !u.admin).map(|u| u.quota)
+    }
+
+    /// Everyone delune knows, with how much of their quota each has used.
+    fn people_with(&self, usage: &dyn Fn(&str) -> crate::quotas::Usage) -> People {
         let state = self.lock();
+        let mut defaults = state.member_defaults;
+        defaults.role = Role::of(false, &defaults.permissions);
         People {
             require_approval: state.require_approval,
+            defaults,
             people: state
                 .users
                 .values()
-                .map(|u| Person {
-                    username: u.username.clone(),
-                    admin: u.admin,
-                    permissions: if u.admin { Permissions::ALL } else { u.permissions },
-                    last_login: u.last_login,
-                    avatar: state.profiles.get(&u.username).and_then(|p| p.avatar.as_ref()).map(|(_, v)| *v),
-                    sessions: u32::try_from(state.sessions.values().filter(|s| s.username == u.username).count())
-                        .unwrap_or(u32::MAX),
+                .map(|u| {
+                    let permissions = if u.admin { Permissions::ALL } else { u.permissions.normalised() };
+                    let used = usage(&u.username);
+                    Person {
+                        username: u.username.clone(),
+                        name: u.name.clone(),
+                        admin: u.admin,
+                        permissions,
+                        role: Role::of(u.admin, &permissions),
+                        quota: if u.admin { Quota::default() } else { u.quota },
+                        albums_this_week: used.albums_this_week,
+                        active: used.active,
+                        last_login: u.last_login,
+                        avatar: state.profiles.get(&u.username).and_then(|p| p.avatar.as_ref()).map(|(_, v)| *v),
+                        sessions: u32::try_from(state.sessions.values().filter(|s| s.username == u.username).count())
+                            .unwrap_or(u32::MAX),
+                    }
                 })
                 .collect(),
+        }
+    }
+
+    /// Bring delune's records in line with Navidrome's accounts: everyone there gets a
+    /// record (with the member defaults, and no session until they sign in), admin rights
+    /// and names follow Navidrome, and anyone gone from Navidrome is signed out and
+    /// forgotten. Returns whether anything changed and who was removed.
+    fn sync_navidrome(&self, users: &[delune_navidrome::NativeUser]) -> (bool, Vec<String>) {
+        // Navidrome always has at least one admin; an empty list means something's wrong.
+        if users.is_empty() {
+            return (false, Vec::new());
+        }
+        let now = now();
+        let mut state = self.lock();
+        let defaults = state.member_defaults;
+        let mut changed = false;
+        for user in users {
+            let name = Some(user.name.trim().to_owned()).filter(|n| !n.is_empty());
+            if let Some(record) = state.users.get_mut(&user.user_name) {
+                if record.admin != user.is_admin || record.name != name {
+                    record.admin = user.is_admin;
+                    record.name = name;
+                    changed = true;
+                }
+            } else {
+                let mut record = UserRecord::new(&user.user_name, user.is_admin, &defaults, now);
+                record.name = name;
+                state.users.insert(user.user_name.clone(), record);
+                changed = true;
+            }
+        }
+        let gone: Vec<String> =
+            state.users.keys().filter(|known| !users.iter().any(|u| &u.user_name == *known)).cloned().collect();
+        for username in &gone {
+            Self::forget_in(&mut state, username);
+        }
+        changed |= !gone.is_empty();
+        if changed {
+            self.save(&mut state);
+        }
+        (changed, gone)
+    }
+
+    /// Give someone just made in Navidrome a record with the member defaults.
+    fn add_from_navidrome(&self, user: &delune_navidrome::NativeUser) {
+        let mut state = self.lock();
+        let defaults = state.member_defaults;
+        let mut record = UserRecord::new(&user.user_name, user.is_admin, &defaults, now());
+        record.name = Some(user.name.trim().to_owned()).filter(|n| !n.is_empty());
+        state.users.entry(user.user_name.clone()).or_insert(record);
+        self.save(&mut state);
+    }
+
+    /// Sign `username` out everywhere and drop their record and profile.
+    fn forget_in(state: &mut Stored, username: &str) {
+        state.users.remove(username);
+        state.profiles.remove(username);
+        state.sessions.retain(|_, s| s.username != username);
+    }
+
+    /// Someone Navidrome no longer has: signed out and forgotten. True if they were known.
+    fn forget(&self, username: &str) -> bool {
+        let mut state = self.lock();
+        let known = state.users.contains_key(username);
+        Self::forget_in(&mut state, username);
+        self.save(&mut state);
+        known
+    }
+}
+
+/// Everyone delune knows, with their quota usage.
+fn people_of(app: &AppState) -> People {
+    let jobs = app.downloads.list();
+    let hunts = app.hunts.snapshot();
+    let now = now();
+    app.accounts.people_with(&|username| crate::quotas::usage_at(&jobs, &hunts, username, now))
+}
+
+/// Ask Navidrome who has an account and bring the records in line. Quietly does nothing
+/// without Navidrome, or when its own API can't be reached with delune's account.
+async fn sync_from_navidrome(app: &AppState) -> bool {
+    let Some(navidrome) = &app.navidrome else { return false };
+    match navidrome.users().await {
+        Ok(users) => {
+            let (changed, gone) = app.accounts.sync_navidrome(&users);
+            for username in &gone {
+                tracing::info!(%username, "gone from Navidrome; signed out of delune");
+            }
+            changed
+        }
+        Err(e) => {
+            tracing::debug!(error = %e, "couldn't list Navidrome's accounts");
+            false
         }
     }
 }
@@ -502,8 +674,9 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 /// How often admin rights are checked against Navidrome.
 const ADMIN_SYNC_EVERY: Duration = Duration::from_secs(20);
 
-/// Keep admin rights in step with Navidrome while delune runs, so making someone an
-/// admin there (or taking it away) shows up here within seconds, not at next sign-in.
+/// Keep accounts in step with Navidrome while delune runs, so making someone an admin
+/// there (or taking it away), adding someone or removing them shows up here within
+/// seconds, not at next sign-in. Someone removed from Navidrome is signed out.
 pub fn start(app: &AppState) {
     let Some(navidrome) = app.navidrome.clone() else { return };
     let app = app.clone();
@@ -511,13 +684,30 @@ pub fn start(app: &AppState) {
         let mut every = tokio::time::interval(ADMIN_SYNC_EVERY);
         loop {
             every.tick().await;
+            // Navidrome's own API lists everyone at once; without it, ask one by one.
+            if let Ok(users) = navidrome.users().await {
+                let (changed, gone) = app.accounts.sync_navidrome(&users);
+                for username in &gone {
+                    tracing::info!(%username, "gone from Navidrome; signed out of delune");
+                }
+                if changed {
+                    crate::events::changed(&app, crate::events::Topic::Session);
+                    crate::events::changed(&app, crate::events::Topic::People);
+                }
+                continue;
+            }
             let mut changed = false;
             for username in app.accounts.usernames() {
-                if let Ok(user) = navidrome.user(&username).await
-                    && app.accounts.set_admin(&username, user.admin_role)
-                {
-                    tracing::info!(%username, admin = user.admin_role, "admin rights changed in Navidrome");
-                    changed = true;
+                match navidrome.user(&username).await {
+                    Ok(user) if app.accounts.set_admin(&username, user.admin_role) => {
+                        tracing::info!(%username, admin = user.admin_role, "admin rights changed in Navidrome");
+                        changed = true;
+                    }
+                    Err(e) if e.is_not_found() => {
+                        tracing::info!(%username, "gone from Navidrome; signed out of delune");
+                        changed |= app.accounts.forget(&username);
+                    }
+                    _ => {}
                 }
             }
             if changed {
@@ -576,12 +766,18 @@ fn session_cookie(token: &str, headers: &HeaderMap, max_age: u64) -> HeaderValue
         .unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
-fn me(accounts: &Accounts, user: &CurrentUser, token: Option<String>) -> Me {
+fn me(app: &AppState, user: &CurrentUser, token: Option<String>) -> Me {
+    let accounts = &app.accounts;
     let profile = accounts.lock().profiles.get(&user.username).cloned().unwrap_or_default();
+    let usage = crate::quotas::usage(app, &user.username);
     Me {
         username: user.username.clone(),
         admin: user.admin,
         permissions: user.permissions,
+        role: Role::of(user.admin, &user.permissions),
+        quota: accounts.quota_of(&user.username).unwrap_or_default(),
+        albums_this_week: usage.albums_this_week,
+        active: usage.active,
         can_import: user.can_import,
         mode: accounts.mode(),
         appearance: profile.appearance,
@@ -772,7 +968,7 @@ pub async fn avatar(State(app): State<AppState>, UrlPath(username): UrlPath<Stri
     ),
 )]
 pub async fn session(State(app): State<AppState>, headers: HeaderMap) -> Json<Option<Me>> {
-    Json(app.accounts.authenticate(token_from(&headers).as_deref()).map(|user| me(&app.accounts, &user, None)))
+    Json(app.accounts.authenticate(token_from(&headers).as_deref()).map(|user| me(&app, &user, None)))
 }
 
 /// `POST /api/v1/session`: sign in with a Navidrome username and password.
@@ -794,7 +990,7 @@ pub async fn sign_in(State(app): State<AppState>, headers: HeaderMap, Json(reque
     let Some(url) = accounts.navidrome_url.clone() else {
         // Open mode: nobody to check the password with, and nothing to sign in to.
         return match accounts.authenticate(None) {
-            Some(user) => Json(me(accounts, &user, None)).into_response(),
+            Some(user) => Json(me(&app, &user, None)).into_response(),
             None => error(StatusCode::INTERNAL_SERVER_ERROR, "no-session", "Couldn't start a session."),
         };
     };
@@ -841,7 +1037,7 @@ pub async fn sign_in(State(app): State<AppState>, headers: HeaderMap, Json(reque
     let (token, user) = accounts.signed_in_on(&navidrome_user.username, navidrome_user.admin_role, device);
     tracing::info!(username = %user.username, admin = user.admin, "signed in");
 
-    let body = me(accounts, &user, request.token.then(|| token.clone()));
+    let body = me(&app, &user, request.token.then(|| token.clone()));
     let mut response = Json(body).into_response();
     response.headers_mut().insert(header::SET_COOKIE, session_cookie(&token, &headers, SESSION_IDLE.as_secs()));
     response
@@ -992,7 +1188,7 @@ pub async fn pair(State(app): State<AppState>, headers: HeaderMap, Json(request)
     let accounts = &app.accounts;
     if accounts.mode() == AuthMode::Open {
         return match accounts.authenticate(None) {
-            Some(user) => Json(me(accounts, &user, None)).into_response(),
+            Some(user) => Json(me(&app, &user, None)).into_response(),
             None => error(StatusCode::INTERNAL_SERVER_ERROR, "no-session", "Couldn't start a session."),
         };
     }
@@ -1021,7 +1217,7 @@ pub async fn pair(State(app): State<AppState>, headers: HeaderMap, Json(request)
     let admin = accounts.is_admin(&username);
     let (token, user) = accounts.signed_in_on(&username, admin, device);
     tracing::info!(username = %user.username, "paired a device");
-    Json(me(accounts, &user, Some(token))).into_response()
+    Json(me(&app, &user, Some(token))).into_response()
 }
 
 /// `DELETE /api/v1/session`
@@ -1105,6 +1301,87 @@ pub async fn revoke_other_devices(State(app): State<AppState>, user: CurrentUser
     Json(app.accounts.sessions_of(&user.username, user.session.as_deref()))
 }
 
+/// Why `editor` may not change `target`'s permissions, quota or sessions, if they may
+/// not. Deny by default: you need `people`; only Navidrome admins may touch anyone with
+/// `people`, and nobody edits themselves or an admin here (admins are Navidrome's).
+#[allow(clippy::result_large_err, reason = "the error is the response to send")]
+fn may_edit(
+    editor: &CurrentUser,
+    target: &str,
+    target_admin: bool,
+    target_perms: &Permissions,
+) -> Result<(), Response> {
+    if let Some(denied) = editor.refuse_unless(|p| p.people, "change what people can do") {
+        return Err(denied);
+    }
+    if target == editor.username {
+        return Err(error(StatusCode::FORBIDDEN, "not-yourself", "You can't change your own access. Ask an admin."));
+    }
+    if target_admin {
+        return Err(if editor.admin {
+            error(StatusCode::CONFLICT, "admin", "Admins can always do everything. Change their role in Navidrome.")
+        } else {
+            error(StatusCode::FORBIDDEN, "not-allowed", "Only admins can change an admin.")
+        });
+    }
+    if !editor.admin && target_perms.people {
+        return Err(error(StatusCode::FORBIDDEN, "not-allowed", "Only admins can change someone who manages people."));
+    }
+    Ok(())
+}
+
+/// Why `editor` may not change permissions from `current` to `next`, if they may not.
+/// Admins may set anything. Anyone else may only switch on or off what they have
+/// themselves, and never `people` or `settings`.
+#[allow(clippy::result_large_err, reason = "the error is the response to send")]
+fn may_grant(editor: &CurrentUser, current: &Permissions, next: &Permissions) -> Result<(), Response> {
+    if editor.admin {
+        return Ok(());
+    }
+    for (((name, was), (_, now)), (_, held)) in
+        current.flags().into_iter().zip(next.flags()).zip(editor.permissions.flags())
+    {
+        if was == now {
+            continue;
+        }
+        if matches!(name, "people" | "settings") {
+            return Err(error(
+                StatusCode::FORBIDDEN,
+                "not-allowed",
+                "Only admins can let someone manage people or change settings.",
+            ));
+        }
+        if !held {
+            return Err(error(
+                StatusCode::FORBIDDEN,
+                "not-allowed",
+                "You can only give or take away permissions you have yourself.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The record for `username`, asking Navidrome first if delune hasn't heard of them yet.
+async fn known(app: &AppState, username: &str) -> Option<(bool, Permissions)> {
+    let found = |app: &AppState| {
+        app.accounts
+            .lock()
+            .users
+            .get(username)
+            .map(|u| (u.admin, if u.admin { Permissions::ALL } else { u.permissions }))
+    };
+    if let Some(found) = found(app) {
+        return Some(found);
+    }
+    sync_from_navidrome(app).await;
+    found(app)
+}
+
+fn no_such_person() -> Response {
+    error(StatusCode::NOT_FOUND, "no-such-person", "Nobody by that name has a Navidrome account.")
+}
+
 /// `DELETE /api/v1/users/{username}/sessions`: sign someone out everywhere.
 #[utoipa::path(
     delete,
@@ -1125,17 +1402,25 @@ pub async fn revoke_person(
     user: CurrentUser,
     UrlPath(username): UrlPath<String>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage people") {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "sign people out") {
         return denied;
+    }
+    // Admins may sign anyone out; anyone else only those they could edit.
+    if !user.admin {
+        let Some((admin, permissions)) = known(&app, &username).await else { return no_such_person() };
+        if let Err(denied) = may_edit(&user, &username, admin, &permissions) {
+            return denied;
+        }
     }
     let ended = app.accounts.revoke(&username, |_| true);
     tracing::info!(by = %user.username, %username, ended, "signed someone out everywhere");
     crate::events::changed(&app, crate::events::Topic::Session);
     crate::events::changed(&app, crate::events::Topic::People);
-    Json(app.accounts.people()).into_response()
+    Json(people_of(&app)).into_response()
 }
 
-/// `GET /api/v1/users`
+/// `GET /api/v1/users`: everyone with a Navidrome account (or who has signed in), what
+/// each may do, their quota and how much of it they've used.
 #[utoipa::path(
     get,
     operation_id = "accounts_people",
@@ -1148,15 +1433,41 @@ pub async fn revoke_person(
     ),
 )]
 pub async fn people(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage people") {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "manage people") {
         return denied;
     }
-    Json(app.accounts.people()).into_response()
+    if sync_from_navidrome(&app).await {
+        crate::events::changed(&app, crate::events::Topic::People);
+    }
+    Json(people_of(&app)).into_response()
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct PermissionsUpdate {
     permissions: Permissions,
+}
+
+/// Set `username`'s permissions to `next`, if `user` may.
+async fn change_permissions(app: &AppState, user: &CurrentUser, username: &str, next: Permissions) -> Response {
+    let Some((admin, current)) = known(app, username).await else { return no_such_person() };
+    let next = next.normalised();
+    if let Err(denied) = may_edit(user, username, admin, &current) {
+        return denied;
+    }
+    if let Err(denied) = may_grant(user, &current, &next) {
+        return denied;
+    }
+    {
+        let accounts = &app.accounts;
+        let mut state = accounts.lock();
+        let Some(record) = state.users.get_mut(username) else { return no_such_person() };
+        record.permissions = next;
+        accounts.save(&mut state);
+    }
+    tracing::info!(by = %user.username, %username, permissions = ?next, "permissions changed");
+    crate::events::changed(app, crate::events::Topic::Session);
+    crate::events::changed(app, crate::events::Topic::People);
+    Json(people_of(app)).into_response()
 }
 
 /// `PUT /api/v1/users/{username}/permissions`
@@ -1183,29 +1494,348 @@ pub async fn set_permissions(
     UrlPath(username): UrlPath<String>,
     Json(update): Json<PermissionsUpdate>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage people") {
+    change_permissions(&app, &user, &username, update.permissions).await
+}
+
+/// `PUT /api/v1/users/{username}/role`: set someone's permissions to a preset.
+#[utoipa::path(
+    put,
+    operation_id = "accounts_set_role",
+    path = "/api/v1/users/{username}/role",
+    tag = "people",
+    params(
+        ("username" = String, Path),
+    ),
+    request_body = delune_core::api::RoleUpdate,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::People),
+        (status = 400, description = "Not a preset", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Admins come from Navidrome", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_role(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(username): UrlPath<String>,
+    Json(update): Json<RoleUpdate>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "change what people can do") {
         return denied;
     }
-    let accounts = &app.accounts;
-    let mut state = accounts.lock();
-    let Some(record) = state.users.get_mut(&username) else {
-        return error(StatusCode::NOT_FOUND, "no-such-person", "Nobody by that name has signed in yet.");
-    };
-    if record.admin {
-        return error(
-            StatusCode::CONFLICT,
-            "admin",
-            "Admins can always do everything. Change their role in Navidrome.",
-        );
+    match update.role {
+        Role::Admin => error(StatusCode::CONFLICT, "admin-role", "Admins come from Navidrome. Make them one there."),
+        Role::Custom => error(StatusCode::BAD_REQUEST, "not-a-preset", "Pick a role, or set each permission."),
+        role => {
+            let permissions = role.permissions().unwrap_or(Permissions::NONE);
+            change_permissions(&app, &user, &username, permissions).await
+        }
     }
-    record.permissions = update.permissions;
-    tracing::info!(by = %user.username, %username, permissions = ?update.permissions, "permissions changed");
-    accounts.save(&mut state);
-    drop(state);
-    // Their own screens follow what they may now do.
+}
+
+/// `PUT /api/v1/users/{username}/quota`
+#[utoipa::path(
+    put,
+    operation_id = "accounts_set_quota",
+    path = "/api/v1/users/{username}/quota",
+    tag = "people",
+    params(
+        ("username" = String, Path),
+    ),
+    request_body = delune_core::api::QuotaUpdate,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::People),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Admins have no quota", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_quota(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(username): UrlPath<String>,
+    Json(update): Json<QuotaUpdate>,
+) -> Response {
+    let Some((admin, permissions)) = known(&app, &username).await else {
+        return user.refuse_unless(|p| p.people, "change quotas").unwrap_or_else(no_such_person);
+    };
+    if let Err(denied) = may_edit(&user, &username, admin, &permissions) {
+        return denied;
+    }
+    {
+        let accounts = &app.accounts;
+        let mut state = accounts.lock();
+        let Some(record) = state.users.get_mut(&username) else { return no_such_person() };
+        record.quota = update.quota;
+        accounts.save(&mut state);
+    }
+    tracing::info!(by = %user.username, %username, quota = ?update.quota, "quota changed");
     crate::events::changed(&app, crate::events::Topic::Session);
     crate::events::changed(&app, crate::events::Topic::People);
-    Json(accounts.people()).into_response()
+    Json(people_of(&app)).into_response()
+}
+
+/// `GET /api/v1/users/defaults`: what someone new gets.
+#[utoipa::path(
+    get,
+    operation_id = "accounts_member_defaults",
+    path = "/api/v1/users/defaults",
+    tag = "people",
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::MemberDefaults),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn member_defaults(State(app): State<AppState>, user: CurrentUser) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "manage people") {
+        return denied;
+    }
+    Json(people_of(&app).defaults).into_response()
+}
+
+/// `PUT /api/v1/users/defaults`: change what someone new gets. People who aren't admins
+/// may only include permissions they have, and never `people` or `settings`.
+#[utoipa::path(
+    put,
+    operation_id = "accounts_set_member_defaults",
+    path = "/api/v1/users/defaults",
+    tag = "people",
+    request_body = delune_core::api::MemberDefaultsUpdate,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::MemberDefaults),
+        (status = 400, description = "Nothing to set", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_member_defaults(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(update): Json<MemberDefaultsUpdate>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "manage people") {
+        return denied;
+    }
+    let next = match (update.role, update.permissions) {
+        (Some(Role::Admin), _) => {
+            return error(StatusCode::BAD_REQUEST, "admin-role", "New people can't start as admins.");
+        }
+        (Some(role), _) if role != Role::Custom => role.permissions().unwrap_or(Permissions::NONE),
+        (_, Some(permissions)) => permissions,
+        _ => return error(StatusCode::BAD_REQUEST, "no-permissions", "Pick a role or set each permission."),
+    }
+    .normalised();
+    let current = app.accounts.lock().member_defaults.permissions;
+    if let Err(denied) = may_grant(&user, &current, &next) {
+        return denied;
+    }
+    {
+        let accounts = &app.accounts;
+        let mut state = accounts.lock();
+        state.member_defaults = MemberDefaults { role: Role::of(false, &next), permissions: next, quota: update.quota };
+        accounts.save(&mut state);
+    }
+    tracing::info!(by = %user.username, permissions = ?next, quota = ?update.quota, "member defaults changed");
+    crate::events::changed(&app, crate::events::Topic::People);
+    Json(people_of(&app).defaults).into_response()
+}
+
+/// Navidrome, for changing its accounts: only with Navidrome set up, and only for its
+/// admins.
+#[allow(clippy::result_large_err, reason = "the error is the response to send")]
+fn navidrome_for_admin<'a>(
+    app: &'a AppState,
+    user: &CurrentUser,
+    what: &str,
+) -> Result<&'a delune_navidrome::Client, Response> {
+    if !user.admin {
+        return Err(error(StatusCode::FORBIDDEN, "not-allowed", &format!("Only admins can {what}.")));
+    }
+    app.navidrome
+        .as_ref()
+        .filter(|_| app.accounts.mode() == AuthMode::Navidrome)
+        .ok_or_else(|| error(StatusCode::CONFLICT, "no-navidrome", "delune isn't connected to Navidrome."))
+}
+
+/// A Navidrome failure as a response, in words for the person who asked.
+fn navidrome_failed(e: &delune_navidrome::Error, doing: &str) -> Response {
+    tracing::warn!(error = %e, "Navidrome refused to {doing}");
+    match e {
+        delune_navidrome::Error::Api { code: 400 | 422, message } if message.contains("unique") => {
+            error(StatusCode::CONFLICT, "taken", "Someone already has that username.")
+        }
+        delune_navidrome::Error::Api { code: 40 | 403, .. } => error(
+            StatusCode::BAD_GATEWAY,
+            "navidrome-not-admin",
+            "delune's Navidrome account isn't an admin, so it can't change accounts.",
+        ),
+        _ => error(StatusCode::BAD_GATEWAY, "navidrome-failed", &format!("Navidrome couldn't {doing}. Try again.")),
+    }
+}
+
+/// The most a username may be, in characters.
+const MAX_USERNAME: usize = 64;
+/// The least a password for someone new may be, in characters.
+const MIN_PASSWORD: usize = 8;
+
+/// `POST /api/v1/users`: make someone a Navidrome account. Admins only. The password
+/// goes straight to Navidrome; delune neither keeps nor logs it.
+#[utoipa::path(
+    post,
+    operation_id = "accounts_invite",
+    path = "/api/v1/users",
+    tag = "people",
+    request_body = delune_core::api::Invite,
+    responses(
+        (status = 201, description = "Made", body = delune_core::api::People),
+        (status = 400, description = "Bad username or password", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 409, description = "Username taken, or no Navidrome", body = delune_core::api::ApiError),
+        (status = 502, description = "Navidrome refused", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn invite(State(app): State<AppState>, user: CurrentUser, Json(invite): Json<Invite>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.people, "invite people") {
+        return denied;
+    }
+    let navidrome = match navidrome_for_admin(&app, &user, "invite people") {
+        Ok(navidrome) => navidrome,
+        Err(denied) => return denied,
+    };
+    let username = invite.username.trim();
+    if username.is_empty() || username.chars().count() > MAX_USERNAME || username.chars().any(char::is_control) {
+        return error(StatusCode::BAD_REQUEST, "bad-username", "Pick a username of up to 64 characters.");
+    }
+    if invite.password.chars().count() < MIN_PASSWORD {
+        return error(StatusCode::BAD_REQUEST, "short-password", "Use a password of at least 8 characters.");
+    }
+    let clean = |v: Option<String>| v.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let new = delune_navidrome::NewUser {
+        username: username.to_owned(),
+        name: clean(invite.name),
+        email: clean(invite.email),
+        password: invite.password,
+        admin: false,
+    };
+    let created = match navidrome.create_user(&new).await {
+        Ok(created) => created,
+        Err(e) => return navidrome_failed(&e, "make the account"),
+    };
+    drop(new);
+    app.accounts.add_from_navidrome(&created);
+    tracing::info!(by = %user.username, username = %created.user_name, "invited someone");
+    crate::events::changed(&app, crate::events::Topic::People);
+    (StatusCode::CREATED, Json(people_of(&app))).into_response()
+}
+
+/// `PUT /api/v1/users/{username}/navidrome-admin`: make someone a Navidrome admin, or
+/// stop them being one. Admins only, and not for themselves.
+#[utoipa::path(
+    put,
+    operation_id = "accounts_set_navidrome_admin",
+    path = "/api/v1/users/{username}/navidrome-admin",
+    tag = "people",
+    params(
+        ("username" = String, Path),
+    ),
+    request_body = delune_core::api::NavidromeAdminUpdate,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::People),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "No Navidrome", body = delune_core::api::ApiError),
+        (status = 502, description = "Navidrome refused", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_navidrome_admin(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(username): UrlPath<String>,
+    Json(update): Json<NavidromeAdminUpdate>,
+) -> Response {
+    let navidrome = match navidrome_for_admin(&app, &user, "change who is an admin") {
+        Ok(navidrome) => navidrome,
+        Err(denied) => return denied,
+    };
+    if username == user.username {
+        return error(StatusCode::FORBIDDEN, "not-yourself", "You can't change your own admin role.");
+    }
+    let account = match navidrome.find_user(&username).await {
+        Ok(account) => account,
+        Err(e) if e.is_not_found() => return no_such_person(),
+        Err(e) => return navidrome_failed(&e, "find the account"),
+    };
+    let change = delune_navidrome::UserChange { admin: Some(update.admin), ..Default::default() };
+    let changed = match navidrome.update_user(&account.id, &change).await {
+        Ok(changed) => changed,
+        Err(e) => return navidrome_failed(&e, "change the account"),
+    };
+    sync_from_navidrome(&app).await;
+    app.accounts.set_admin(&changed.user_name, changed.is_admin);
+    tracing::info!(by = %user.username, username = %changed.user_name, admin = changed.is_admin, "admin role changed");
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
+    Json(people_of(&app)).into_response()
+}
+
+/// `DELETE /api/v1/users/{username}`: remove someone's Navidrome account and sign them
+/// out of delune. Admins only, and not themselves.
+#[utoipa::path(
+    delete,
+    operation_id = "accounts_remove_person",
+    path = "/api/v1/users/{username}",
+    tag = "people",
+    params(
+        ("username" = String, Path),
+    ),
+    responses(
+        (status = 200, description = "Removed", body = delune_core::api::People),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "No Navidrome", body = delune_core::api::ApiError),
+        (status = 502, description = "Navidrome refused", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn remove_person(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(username): UrlPath<String>,
+) -> Response {
+    let navidrome = match navidrome_for_admin(&app, &user, "remove people") {
+        Ok(navidrome) => navidrome,
+        Err(denied) => return denied,
+    };
+    if username == user.username {
+        return error(StatusCode::FORBIDDEN, "not-yourself", "You can't remove yourself.");
+    }
+    match navidrome.find_user(&username).await {
+        Ok(account) => {
+            if let Err(e) = navidrome.delete_user(&account.id).await
+                && !e.is_not_found()
+            {
+                return navidrome_failed(&e, "remove the account");
+            }
+        }
+        // Already gone from Navidrome: make sure delune has forgotten them too.
+        Err(e) if e.is_not_found() => {
+            if !app.accounts.forget(&username) {
+                return no_such_person();
+            }
+        }
+        Err(e) => return navidrome_failed(&e, "find the account"),
+    }
+    app.accounts.forget(&username);
+    tracing::info!(by = %user.username, %username, "removed someone");
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
+    Json(people_of(&app)).into_response()
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1231,7 +1861,7 @@ pub async fn set_approval(
     user: CurrentUser,
     Json(update): Json<ApprovalUpdate>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change settings") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change settings") {
         return denied;
     }
     let accounts = &app.accounts;
@@ -1241,7 +1871,7 @@ pub async fn set_approval(
     drop(state);
     crate::events::changed(&app, crate::events::Topic::Session);
     crate::events::changed(&app, crate::events::Topic::People);
-    Json(accounts.people()).into_response()
+    Json(people_of(&app)).into_response()
 }
 
 #[cfg(test)]
@@ -1343,7 +1973,16 @@ mod tests {
         assert!(accounts.authenticate(Some(&tui)).is_none());
         assert!(accounts.authenticate(Some(&laptop)).is_some());
         assert!(accounts.authenticate(Some(&alex)).is_some());
-        assert_eq!(accounts.people().people.iter().find(|p| p.username == "sam").unwrap().sessions, 1);
+        assert_eq!(
+            accounts
+                .people_with(&|_| crate::quotas::Usage::default())
+                .people
+                .iter()
+                .find(|p| p.username == "sam")
+                .unwrap()
+                .sessions,
+            1
+        );
     }
 
     #[test]

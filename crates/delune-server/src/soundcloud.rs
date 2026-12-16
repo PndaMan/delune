@@ -402,12 +402,12 @@ pub async fn unfollow(State(app): State<AppState>, user: CurrentUser, UrlPath(ar
         let mut follows = app.soundcloud.follows();
         let artist_matches =
             |f: &SoundcloudFollow| f.id.to_string() == artist || f.permalink.eq_ignore_ascii_case(&artist);
-        // Your own follow goes; someone else's is theirs, unless you manage delune and it's
-        // the only one left for that artist.
+        // Your own follow goes; someone else's is theirs, unless you may delete other
+        // people's things and it's the only one left for that artist.
         let mine = follows.iter().any(|f| artist_matches(f) && f.added_by == user.username);
         if mine {
             follows.retain(|f| !(artist_matches(f) && f.added_by == user.username));
-        } else if user.permissions.manage {
+        } else if user.permissions.delete {
             follows.retain(|f| !artist_matches(f));
         } else if follows.iter().any(artist_matches) {
             drop(follows);

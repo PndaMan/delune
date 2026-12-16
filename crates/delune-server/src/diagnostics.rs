@@ -448,7 +448,7 @@ async fn service_checks(app: &AppState, checks: &mut Vec<Check>) {
     ),
 )]
 pub async fn diagnostics(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "see diagnostics") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "see diagnostics") {
         return denied;
     }
     let mut checks = Vec::new();

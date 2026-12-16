@@ -201,7 +201,9 @@ Everything delune keeps lives in its data directory:
 - Sign-in checks Navidrome credentials and issues delune's own session: an
   `HttpOnly` cookie for browsers, a bearer token for the TUI. See
   [ADR 0006](adr/0006-navidrome-accounts.md). Every route except health and the
-  session needs one; permissions are checked per handler.
+  session needs one; permissions (split by area, with role presets, quotas and
+  escalation rules: [ADR 0007](adr/0007-roles-and-quotas.md)) are checked per
+  handler, and quotas in `quotas.rs` on every path that starts a download.
 - `GET /api/v1/openapi.json` describes every route (OpenAPI 3.1, from `#[utoipa::path]`
   annotations on the handlers); a test fails if a registered route isn't described.
 - `web/src/lib/api.generated.ts` is generated from `delune-core::api`

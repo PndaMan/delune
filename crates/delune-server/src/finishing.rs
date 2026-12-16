@@ -365,7 +365,7 @@ pub async fn set_options(
     user: CurrentUser,
     Json(options): Json<ImportOptions>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change import settings") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change import settings") {
         return denied;
     }
     *app.finishing.options.lock().unwrap_or_else(PoisonError::into_inner) = options;
