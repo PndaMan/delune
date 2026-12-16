@@ -141,8 +141,11 @@ struct ReviewListView: View {
                 }
                 if ready.isEmpty && !app.downloads.loaded {
                     Group {
-                        if let error = app.downloads.error {
-                            ErrorState(error) { Task { await app.downloads.refresh() } }
+                        if let error = app.loadFailure(app.downloads.error) {
+                            ErrorState(error) {
+                                app.connection.reconnect()
+                                Task { await app.downloads.refresh() }
+                            }
                         } else {
                             LoadingState()
                         }

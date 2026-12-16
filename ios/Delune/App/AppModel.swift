@@ -301,6 +301,12 @@ final class AppModel {
         }
     }
 
+    /// What a screen that never loaded should say: its own failure, or that the server can't be
+    /// reached (while offline, nothing refreshes, so the screen would otherwise wait forever).
+    func loadFailure(_ error: String?) -> String? {
+        error ?? (connection.showsBanner ? APIError.offline.localizedDescription : nil)
+    }
+
     func refreshAll() {
         Task { await downloads.refresh() }
         Task { await inbox.refresh() }
