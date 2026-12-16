@@ -124,6 +124,12 @@ struct HistoryScreen: View {
             }
             .listStyle(.plain)
             .nightSky()
+            .refreshable {
+                Haptics.light()
+                async let jobs: Void = app.downloads.refresh()
+                async let asked: Void = requests.refresh()
+                _ = await (jobs, asked)
+            }
             .animation(.smooth, value: filter)
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)

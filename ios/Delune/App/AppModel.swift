@@ -22,6 +22,9 @@ final class AppModel {
     }
     /// Soulseek's connection, for the avatar's status dot. nil until the server answers.
     private(set) var soulseek: SoulseekStatus? = nil
+    /// The last topic from `/api/v1/events`, numbered so the same one twice still changes.
+    /// Screens whose data lives in their own state watch it (`.onTopic`).
+    private(set) var lastTopic: (seq: Int, name: String) = (0, "")
     /// Shown on the pairing screen after a session ended.
     var pairingNotice: String? = nil
     /// The pairing screen was opened from a working setup, so it can be left again.
@@ -288,14 +291,20 @@ final class AppModel {
 
     /// A topic from `/api/v1/events`.
     func handle(topic: String) {
+        lastTopic = (lastTopic.seq + 1, topic)
         switch topic {
-        case "downloads", "progress": Task { await downloads.refresh() }
+        case "progress": Task { await downloads.refresh() }
+        case "downloads":
+            // A download moving on moves its request and its hunt too.
+            Task { await downloads.refresh() }
+            Task { await RequestsModel.shared.refresh() }
+            Task { await hunts.refresh() }
+        case "requests": Task { await RequestsModel.shared.refresh() }
         case "notifications": Task { await inbox.refresh() }
         case "wishlist": Task { await wishlist.refresh() }
         case "hunts": Task { await hunts.refresh() }
         case "soulseek": Task { await refreshSoulseek() }
-        case "session":
-            Task { if let me = try? await api({ try await $0.currentSession() }) { self.me = me } }
+        case "session": Task { await refreshSession() }
         case "all": refreshAll()
         default: break
         }
@@ -307,35 +316,50 @@ final class AppModel {
         error ?? (connection.showsBanner ? APIError.offline.localizedDescription : nil)
     }
 
+    /// Everything shared, after a gap (back from the background, the stream back up).
     func refreshAll() {
+        lastTopic = (lastTopic.seq + 1, "all")
         Task { await downloads.refresh() }
         Task { await inbox.refresh() }
         Task { await wishlist.refresh() }
         Task { await hunts.refresh() }
         Task { await refreshSoulseek() }
+        Task { await RequestsModel.shared.refresh() }
+    }
+
+    /// Who's signed in and what they may do. A session that ended shows sign-in.
+    func refreshSession() async {
+        guard let client else { return }
+        do {
+            if let me = try await client.currentSession() {
+                self.me = me
+            } else {
+                await handleUnauthorized()
+            }
+        } catch APIError.unauthorized {
+            await handleUnauthorized()
+        } catch {
+            // Offline: keep what we had.
+        }
     }
 
     func refreshSoulseek() async {
         if let status = try? await api({ try await $0.soulseekStatus() }) { soulseek = status }
     }
 
-    /// Polling, for when the events stream isn't up (or quietly died): fast while something
-    /// downloads, slow otherwise, and only a safety net while the stream is live.
+    /// Polling, only while the events stream is down: fast while something downloads, slow
+    /// otherwise. While the stream is live, events do the refreshing. Stops in the background.
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let live = connection.streamLive
                 let busy = downloads.jobs.contains(where: \.isRunning) || hunts.hunts.contains(where: \.isBusy)
-                let seconds: Double = live ? 30 : (busy ? 2 : 10)
-                try? await Task.sleep(for: .seconds(seconds))
-                if Task.isCancelled || connection.state != .online { continue }
+                try? await Task.sleep(for: .seconds(busy ? 2 : 10))
+                if Task.isCancelled || connection.state != .online || connection.streamLive { continue }
                 await downloads.refresh()
-                if !live {
-                    await inbox.refresh()
-                    await hunts.refresh()
-                }
+                await inbox.refresh()
+                await hunts.refresh()
             }
         }
     }

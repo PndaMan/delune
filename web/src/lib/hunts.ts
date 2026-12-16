@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import type {
   Hunt,
   HuntBatch,
@@ -76,7 +78,17 @@ export function huntLabel(hunt: Hunt): string {
 export const isActive = (hunt: Hunt) => hunt.status !== "done" && hunt.status !== "cancelled"
 
 export function useHunts() {
-  return useQuery({ queryKey: ["hunts"], queryFn: ({ signal }) => call<Hunt[]>("GET", "/hunts", undefined, signal) })
+  const live = useStreamLive()
+  return useQuery({
+    queryKey: ["hunts"],
+    queryFn: ({ signal }) => call<Hunt[]>("GET", "/hunts", undefined, signal),
+    // Events move hunts along; without them, poll while one is busy.
+    refetchInterval: (query) =>
+      fallback(
+        live,
+        query.state.data?.some((h) => ["searching", "downloading", "checking"].includes(h.status)) ? 3_000 : 30_000,
+      ),
+  })
 }
 
 /** The active hunt for an album, if one is going. */

@@ -3,13 +3,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Moon } from "@/components/moon"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { api, type SoulseekStatus } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import { cn } from "@/lib/utils"
 
 export function useSoulseekStatus() {
+  const live = useStreamLive()
   return useQuery({
     queryKey: ["soulseek"],
     queryFn: ({ signal }) => api.soulseek(signal),
-    refetchInterval: 4_000,
+    refetchInterval: fallback(live, 4_000),
     retry: false,
   })
 }

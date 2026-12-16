@@ -2,7 +2,8 @@
 //! albums added to the library, and (for people who manage delune) new requests.
 //!
 //! Kept in `<data dir>/notifications.json`, newest first, at most
-//! a hundred per person. The web UI polls for them and shows an unread count.
+//! a hundred per person. Every change to an inbox is announced on `/api/v1/events`
+//! (topic `notifications`), so clients' unread counts follow at once.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -31,6 +32,8 @@ pub struct Notifier {
     counter: Mutex<u64>,
     /// Sends each notification on to push, ntfy and Discord.
     forward: std::sync::OnceLock<Arc<crate::alerts::Alerts>>,
+    /// Where inbox changes are announced to clients.
+    changes: std::sync::OnceLock<Arc<crate::events::Changes>>,
 }
 
 /// What a notification is about, beyond its words.
@@ -75,6 +78,7 @@ impl Notifier {
             inboxes: Mutex::new(inboxes),
             counter: Mutex::default(),
             forward: std::sync::OnceLock::new(),
+            changes: std::sync::OnceLock::new(),
         }
     }
 
@@ -82,10 +86,19 @@ impl Notifier {
         self.inboxes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Keep the inboxes, and tell clients they changed.
     fn save(&self, inboxes: &BTreeMap<String, Vec<Notification>>) {
         if let Some(db) = &self.store {
             db.save("notifications", inboxes);
         }
+        if let Some(changes) = self.changes.get() {
+            changes.send(crate::events::Topic::Notifications);
+        }
+    }
+
+    /// Announce every change on `changes` from now on.
+    pub(crate) fn announce_on(&self, changes: Arc<crate::events::Changes>) {
+        let _ = self.changes.set(changes);
     }
 
     /// Tell `username` about something, here and on their other channels.
@@ -203,6 +216,7 @@ impl Notifier {
 /// before jobs resume.
 pub fn start(app: &AppState) {
     let _ = app.notifications.forward.set(app.alerts.clone());
+    app.notifications.announce_on(app.changes.clone());
     let mut changes = app.downloads.status_changes();
     let app = app.clone();
     tokio::spawn(async move {
@@ -213,8 +227,8 @@ pub fn start(app: &AppState) {
                     crate::requests::job_changed(&app, &job);
                     crate::wishlist::job_changed(&app, &job);
                     crate::hunts::job_changed(&app, &job);
+                    // A notification it led to announces itself.
                     crate::events::changed(&app, crate::events::Topic::Downloads);
-                    crate::events::changed(&app, crate::events::Topic::Notifications);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
                     tracing::warn!(missed, "missed some download status changes");
@@ -421,5 +435,26 @@ mod tests {
         let old = r#"{"id":"n1","kind":"imported","at":1,"title":"Kid A","detail":null,"link":"/review","read":true}"#;
         let n: Notification = serde_json::from_str(old).unwrap();
         assert_eq!((n.album, n.actor, n.actor_avatar), (None, None, None));
+    }
+
+    /// Whatever sends a notification (a watchdog, a hunt, a request), the inbox
+    /// count on every client follows without that code remembering to say so.
+    #[test]
+    fn every_inbox_change_is_announced() {
+        use crate::events::{Changes, Topic};
+        let notifier = Notifier::default();
+        let changes = Arc::new(Changes::default());
+        let mut heard = changes.subscribe();
+        notifier.announce_on(changes);
+
+        notifier.notify("sam", NotificationKind::ReviewReady, "album".into(), None, "/review");
+        assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "a new one");
+        notifier.record("sam", NotificationKind::PickACopy, "part".into(), None, "/downloads");
+        assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "one kept quiet");
+        notifier.mark_read("sam", None);
+        assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "read");
+        notifier.clear("sam");
+        assert_eq!(heard.try_recv().unwrap(), Topic::Notifications, "cleared");
+        assert!(heard.try_recv().is_err());
     }
 }

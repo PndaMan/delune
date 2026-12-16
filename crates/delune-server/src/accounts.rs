@@ -690,6 +690,9 @@ pub async fn set_avatar(State(app): State<AppState>, user: CurrentUser, body: ax
     let mut state = accounts.lock();
     state.profiles.entry(user.username.clone()).or_default().avatar = Some((kind.to_owned(), version));
     accounts.save(&mut state);
+    drop(state);
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
     Json(serde_json::json!({ "avatar": version })).into_response()
 }
 
@@ -714,6 +717,9 @@ pub async fn remove_avatar(State(app): State<AppState>, user: CurrentUser) -> St
         profile.avatar = None;
     }
     accounts.save(&mut state);
+    drop(state);
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
     StatusCode::NO_CONTENT
 }
 
@@ -1069,10 +1075,12 @@ pub async fn devices(State(app): State<AppState>, user: CurrentUser) -> Json<Vec
     ),
 )]
 pub async fn revoke_device(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
-    match app.accounts.revoke(&user.username, |session| session == id) {
-        0 => error(StatusCode::NOT_FOUND, "no-such-session", "That device is already signed out."),
-        _ => Json(app.accounts.sessions_of(&user.username, user.session.as_deref())).into_response(),
+    if app.accounts.revoke(&user.username, |session| session == id) == 0 {
+        return error(StatusCode::NOT_FOUND, "no-such-session", "That device is already signed out.");
     }
+    // The device signed out finds out at once, rather than on its next call.
+    crate::events::changed(&app, crate::events::Topic::Session);
+    Json(app.accounts.sessions_of(&user.username, user.session.as_deref())).into_response()
 }
 
 /// `POST /api/v1/session/devices/sign-out-others`: sign out everywhere but here.
@@ -1090,6 +1098,7 @@ pub async fn revoke_other_devices(State(app): State<AppState>, user: CurrentUser
     let current = user.session.clone();
     let ended = app.accounts.revoke(&user.username, |session| Some(session) != current.as_deref());
     tracing::info!(username = %user.username, ended, "signed out other devices");
+    crate::events::changed(&app, crate::events::Topic::Session);
     Json(app.accounts.sessions_of(&user.username, user.session.as_deref()))
 }
 
@@ -1118,6 +1127,8 @@ pub async fn revoke_person(
     }
     let ended = app.accounts.revoke(&username, |_| true);
     tracing::info!(by = %user.username, %username, ended, "signed someone out everywhere");
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
     Json(app.accounts.people()).into_response()
 }
 
@@ -1186,9 +1197,11 @@ pub async fn set_permissions(
     }
     record.permissions = update.permissions;
     tracing::info!(by = %user.username, %username, permissions = ?update.permissions, "permissions changed");
-    crate::events::changed(&app, crate::events::Topic::People);
     accounts.save(&mut state);
     drop(state);
+    // Their own screens follow what they may now do.
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
     Json(accounts.people()).into_response()
 }
 
@@ -1223,12 +1236,55 @@ pub async fn set_approval(
     state.require_approval = update.require_approval;
     accounts.save(&mut state);
     drop(state);
+    crate::events::changed(&app, crate::events::Topic::Session);
+    crate::events::changed(&app, crate::events::Topic::People);
     Json(accounts.people()).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Someone whose rights change, or who is signed out elsewhere, sees it at once:
+    /// their client hears `session` and asks again who it is.
+    #[tokio::test]
+    async fn changes_to_someone_reach_their_screens() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        use crate::events::Topic;
+
+        let accounts = Arc::new(Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (boss, _) = accounts.signed_in("boss", true);
+        let (sam, _) = accounts.signed_in("sam", false);
+        let app = AppState { accounts, ..AppState::default() };
+        let mut heard = app.changes.subscribe();
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: &str, token: &str, body: &str| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body.to_owned()))
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        let mut topics = || std::iter::from_fn(|| heard.try_recv().ok()).collect::<Vec<_>>();
+        let only_search =
+            r#"{"permissions":{"search":true,"download":false,"skip_approval":false,"manage":false,"request":true}}"#;
+
+        assert_eq!(call("PUT", "/api/v1/users/sam/permissions", &sam, only_search).await, StatusCode::FORBIDDEN);
+        assert!(topics().is_empty(), "a refusal changes nothing");
+
+        assert_eq!(call("PUT", "/api/v1/users/sam/permissions", &boss, only_search).await, StatusCode::OK);
+        assert!(topics().contains(&Topic::Session), "sam's screens drop what he can't do now");
+
+        assert_eq!(call("DELETE", "/api/v1/users/sam/sessions", &boss, "").await, StatusCode::OK);
+        assert!(topics().contains(&Topic::Session), "sam's devices show sign-in now");
+    }
 
     #[test]
     fn open_mode_is_an_admin() {

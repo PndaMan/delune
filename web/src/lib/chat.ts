@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
 import { ApiError, toApiError } from "@/lib/api"
+import { useStreamLive } from "@/lib/live"
+import { fallback } from "@/lib/live-topics"
 import { readEventStream } from "@/lib/sse"
 
 export type ChatMessage = { id: number; at: number; from: string; text: string; outgoing: boolean }
@@ -53,7 +55,8 @@ export const chatKeys = {
 }
 
 export function useChatOverview() {
-  return useQuery({ queryKey: chatKeys.overview, queryFn: chatApi.overview, refetchInterval: 60_000 })
+  const live = useStreamLive()
+  return useQuery({ queryKey: chatKeys.overview, queryFn: chatApi.overview, refetchInterval: fallback(live, 60_000) })
 }
 
 /** Keep chat queries fresh while a chat page is open. Reconnects if the stream drops. */

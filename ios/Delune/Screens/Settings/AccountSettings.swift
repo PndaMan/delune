@@ -94,6 +94,8 @@ struct AccountSettings: View {
             }
         }
         .task { await load() }
+        // A device signed out from elsewhere leaves the list.
+        .onTopic(["session"]) { await load() }
     }
 
     private func load() async {

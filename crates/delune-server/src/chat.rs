@@ -187,6 +187,11 @@ impl Chat {
         let _ = self.updates.send(update);
     }
 
+    /// Every change to the history as it happens.
+    pub fn subscribe(&self) -> broadcast::Receiver<ChatUpdate> {
+        self.updates.subscribe()
+    }
+
     /// Record a private message we sent (the server doesn't echo those back).
     fn sent(&self, own_username: &str, to: &str, text: &str) -> ChatMessage {
         let line = self.message(own_username, text, true, now());
