@@ -337,6 +337,9 @@ pub async fn decide(
 }
 
 /// `DELETE /api/v1/requests/{id}`: withdraw your own request, or remove any if you manage.
+/// Someone else's request answers 404, as if it weren't there. An approved request that is
+/// still being looked for takes its wishlist search with it; a download it started stays in
+/// Downloads, where it has its own delete.
 #[utoipa::path(
     delete,
     operation_id = "requests_remove",
@@ -357,7 +360,17 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         Some(items.remove(index))
     });
     match removed {
-        Some(_) => {
+        Some(request) => {
+            if let Some(wish) = &request.wishlist_id {
+                let dropped = app.wishlist.with_items(|items| {
+                    let before = items.len();
+                    items.retain(|i| !(&i.id == wish && i.download_id.is_none()));
+                    items.len() != before
+                });
+                if dropped {
+                    crate::events::changed(&app, crate::events::Topic::Wishlist);
+                }
+            }
             crate::events::changed(&app, crate::events::Topic::Requests);
             StatusCode::NO_CONTENT.into_response()
         }
