@@ -56,7 +56,7 @@ struct MainTabs: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         // Brand purple badges on every tab, whichever tab opened first.
-        .background(TabBadgeTint(count: app.downloads.readyForReview.count, accent: Look.shared.accent).frame(width: 0, height: 0).accessibilityHidden(true))
+        .background(TabBadgeTint(count: app.downloads.readyForReview.count).frame(width: 0, height: 0).accessibilityHidden(true))
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.connection.showsBanner {
                 OfflineBanner()

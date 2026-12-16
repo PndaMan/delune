@@ -120,7 +120,7 @@ struct StatusLine: View {
 struct TabBadgeTint: UIViewRepresentable {
     var count: Int
     /// Repaints when the accent changes too.
-    var accent: AccentChoice
+    var accent: AccentChoice = Look.shared.accent
 
     func makeUIView(context: Context) -> TintView { TintView() }
 
