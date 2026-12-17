@@ -4,7 +4,7 @@ extension Hunt {
     /// Gold when it needs you, sea green when it's ready, quiet otherwise (web: hunts-section).
     var tone: Color {
         if freeOffer != nil { return .statusGood }
-        switch status {
+        return switch status {
         case .review: .statusGood
         case .needsPick: .qualityHiRes
         default: .inkSecondary
