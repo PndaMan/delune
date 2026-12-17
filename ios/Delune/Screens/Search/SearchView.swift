@@ -66,6 +66,8 @@ struct SearchView: View {
             RadarView()
         case .stats:
             StatsView()
+        case .song(let song):
+            SongView(song: song)
         }
     }
 
@@ -142,6 +144,21 @@ struct SearchView: View {
         case .stats, .statsForbidden:
             try? await Task.sleep(for: .milliseconds(300))
             path = [.stats]
+        case .song:
+            try? await Task.sleep(for: .milliseconds(300))
+            let album = DemoCatalogue.okComputer
+            path = [.song(SongRef(title: album.tracks[4], artist: album.artist, album: album.title, year: album.year, cover: album.cover,
+                                  durationSecs: Double(album.lengths[4])))]
+        case .hiddenPeople:
+            submit("radiohead ok computer")
+            for _ in 0..<40 where model.visible.count < 3 {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            for candidate in model.visible.prefix(2) { model.setHidden(candidate.username, true) }
+        case .linkBandcamp:
+            submit(DemoFixtures.demoBandcampLink)
+        case .linkSoundcloud:
+            submit(DemoFixtures.demoSoundcloudLink)
         case .artistFailed:
             try? await Task.sleep(for: .milliseconds(300))
             path = [.artist("Radiohead")]

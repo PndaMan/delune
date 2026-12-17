@@ -63,6 +63,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",
          statsForbidden = "stats-forbidden", radarEmpty = "radar-empty", artistFailed = "artist-failed"
+    // A song's words, everyone hidden from results, and pasted Bandcamp and SoundCloud links.
+    case song, hiddenPeople = "hidden-people", linkBandcamp = "link-bandcamp", linkSoundcloud = "link-soundcloud"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

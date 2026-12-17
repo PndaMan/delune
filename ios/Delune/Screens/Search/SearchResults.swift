@@ -61,6 +61,11 @@ struct SearchResults: View {
                 BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover)
                     .padding(.top, Spacing.s)
             }
+            if let link = model.resolved, !waitingForFirstAnswer {
+                ResolvedLinkActions(link: link, url: model.query ?? model.text,
+                                    nothingFound: model.status == .done && model.candidates.isEmpty)
+                    .padding(.top, Spacing.xs)
+            }
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
@@ -565,6 +570,7 @@ struct CandidateMenu: View {
 /// Sort, quality, ready-now and format in one glass menu instead of a rail of chips.
 struct ResultFilterMenu: View {
     @Environment(SearchModel.self) private var model
+    @State private var showHidden = false
 
     var body: some View {
         @Bindable var model = model
@@ -595,15 +601,14 @@ struct ResultFilterMenu: View {
                     }
                 }
             }
-            if !model.hiddenHere.isEmpty {
-                Section("Hidden") {
-                    ForEach(model.hiddenHere, id: \.self) { name in
-                        Button {
-                            model.setHidden(name, false)
-                        } label: {
-                            Label("Show \(name) again", systemImage: "eye")
-                        }
+            if !model.hidden.isEmpty {
+                Section {
+                    Button {
+                        showHidden = true
+                    } label: {
+                        Label("Hidden people \(model.hidden.count)", systemImage: "eye.slash")
                     }
+                    .menuActionDismissBehavior(.enabled)
                 }
             }
             if model.filtersActive {
@@ -616,6 +621,14 @@ struct ResultFilterMenu: View {
         }
         .menuActionDismissBehavior(.disabled)
         .accessibilityLabel("Filters")
+        .task(id: model.hidden.count) {
+            if DemoMode.screen == .hiddenPeople, !model.hidden.isEmpty { showHidden = true }
+        }
+        .sheet(isPresented: $showHidden) {
+            HiddenPeopleView()
+                .environment(model)
+                .presentationDetents([.medium, .large])
+        }
         .sensoryFeedback(.selection, trigger: model.visible.count)
     }
 }
@@ -668,7 +681,7 @@ enum ProviderName {
         case "tidal": "Tidal"
         case "deezer": "Deezer"
         case "youtube-music", "youtube": "YouTube Music"
-        case "soundcloud": "SoundCloud"
+        case "soundcloud", "sound-cloud": "SoundCloud"
         case "bandcamp": "Bandcamp"
         case "spotify": "Spotify"
         case "apple-music", "apple": "Apple Music"

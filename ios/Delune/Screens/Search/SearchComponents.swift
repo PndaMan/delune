@@ -9,6 +9,8 @@ enum SearchRoute: Hashable {
     case artist(String)
     case radar
     case stats
+    /// One song and its words.
+    case song(SongRef)
 }
 
 extension AlbumHit {
