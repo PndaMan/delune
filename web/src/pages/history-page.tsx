@@ -23,6 +23,8 @@ type Entry = {
   what: string
   tone: "good" | "bad" | "plain"
   link: "/downloads" | "/review"
+  /** The cover the server sent, when it did (requests do). */
+  cover?: string | null
 }
 
 const FILTERS = [
@@ -70,6 +72,7 @@ function fromRequest(request: MusicRequest): Entry {
           ? "bad"
           : "plain",
     link: "/downloads",
+    cover: request.cover,
   }
 }
 
@@ -176,7 +179,12 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
           aria-label={`About ${entry.title}`}
           className="flex min-w-0 flex-1 items-center gap-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 rounded-lg" />
+          <Cover
+            src={entry.cover ?? artwork.data?.thumb}
+            pending={!entry.cover && artwork.isPending}
+            alt=""
+            className="size-12 rounded-lg"
+          />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-medium">
               {artwork.data?.album ?? entry.title}

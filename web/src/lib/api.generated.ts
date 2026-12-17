@@ -828,6 +828,11 @@ export type MusicRequest = {
   reason: string | null
   download_id: string | null
   wishlist_id: string | null
+  /**
+   * Same-origin address of the album's cover. Always set in responses: the
+   * requester's Deezer cover when they had one, else one the server looks up.
+   */
+  cover: string | null
 }
 
 export type NavidromeAdminUpdate = { admin: boolean }
@@ -863,6 +868,10 @@ export type NewRequest = {
   download: DownloadJobRequest | null
   quality_label: string | null
   note: string | null
+  /**
+   * The album's cover, when the client already has it (a Deezer result).
+   */
+  cover: string | null
 }
 
 export type Notification = {
@@ -1856,6 +1865,11 @@ export type WishlistItem = {
    * The download started for this item, once one has been.
    */
   download_id: string | null
+  /**
+   * Same-origin address of the album's cover. Always set in responses: the
+   * cover it was added with, else one the server looks up from the query.
+   */
+  cover: string | null
 }
 
 export type WishlistRequest = {
@@ -1864,6 +1878,10 @@ export type WishlistRequest = {
   playlist: string | null
   auto_download: boolean
   min_quality: MinQuality
+  /**
+   * The album's cover, when the client already has it (a Deezer result).
+   */
+  cover: string | null
 }
 
 export type WishlistUpdate = { auto_download: boolean | null; min_quality: MinQuality | null; paused: boolean | null }

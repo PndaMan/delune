@@ -24,6 +24,8 @@ export type MusicRequest = {
   reason: string | null
   download_id: string | null
   wishlist_id: string | null
+  /** Same-origin address of the album's cover. The server always sets it. */
+  cover: string | null
 }
 
 export type NewRequest = {
@@ -34,6 +36,8 @@ export type NewRequest = {
   download: DownloadJobRequest | null
   quality_label: string | null
   note: string | null
+  /** The album's cover, when this side already has it. */
+  cover: string | null
 }
 
 export const REQUEST_STATUS: Record<RequestStatus, string> = {

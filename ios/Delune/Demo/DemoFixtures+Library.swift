@@ -158,11 +158,12 @@ extension DemoFixtures {
     static let libraryRequests: [MusicRequest] = requests + [
         MusicRequest(
             id: "req-jubilee", requestedBy: "sam", requestedAt: ago(minutes: 80), title: "Jubilee", artist: "Japanese Breakfast",
-            query: "Japanese Breakfast Jubilee", status: .pending),
+            query: "Japanese Breakfast Jubilee", status: .pending,
+            cover: DemoCovers.address(artist: "Japanese Breakfast", album: "Jubilee")),
         MusicRequest(
             id: "req-untrue", requestedBy: "maya", requestedAt: ago(minutes: 60 * 50), title: "Untrue", artist: "Burial",
             query: "Burial Untrue", qualityLabel: "FLAC", status: .available, decidedBy: "aidan",
-            decidedAt: ago(minutes: 60 * 49)),
+            decidedAt: ago(minutes: 60 * 49), cover: DemoCovers.address(artist: "Burial", album: "Untrue")),
     ]
 
     // MARK: Hunts

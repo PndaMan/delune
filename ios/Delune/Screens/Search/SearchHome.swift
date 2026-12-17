@@ -29,6 +29,8 @@ struct SearchHome: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        // Imports change what's recent; follows change the radar.
+        .onTopic(["downloads", "follows"]) { await load() }
     }
 
     private func load() async {
@@ -244,7 +246,7 @@ struct SearchHome: View {
                 ForEach(recent) { album in
                     let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
                     NavigationLink(value: SearchRoute.album(hit)) {
-                        AlbumTile(cover: album.cover, title: album.title, zoomID: hit.zoomID, width: 140) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: hit.zoomID, width: 140) {
                             Text([album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
                         }
                     }
@@ -323,7 +325,7 @@ struct RadarCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             NavigationLink(value: SearchRoute.album(hit)) {
-                AlbumTile(cover: release.cover, title: release.title, zoomID: hit.zoomID, width: width) {
+                AlbumTile(cover: release.cover, title: release.title, artist: release.artist, zoomID: hit.zoomID, width: width) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(release.artist), \(SearchFormat.kind(release.kind))")
                         Text(SearchFormat.releaseDay(release.releaseDate))
@@ -378,10 +380,11 @@ struct RadarCard: View {
     private func wish() {
         working = true
         let query = "\(release.artist) \(release.title)"
+        let cover = release.cover
         Task {
             defer { working = false }
             do {
-                try await app.wishlist.add(query: query)
+                try await app.wishlist.add(query: query, cover: cover)
                 withAnimation(.smooth) { wished = true }
                 Haptics.success()
             } catch {

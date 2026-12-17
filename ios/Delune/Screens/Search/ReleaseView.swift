@@ -294,9 +294,10 @@ struct ReleaseView: View {
 
     private func wish(artist: String) {
         let query = "\(artist) \(albumTitle)"
+        let cover = artwork?.cover
         Task {
             do {
-                try await app.wishlist.add(query: query)
+                try await app.wishlist.add(query: query, cover: cover)
                 wished = true
                 Haptics.success()
             } catch {
@@ -444,7 +445,8 @@ private struct RequestAction: View {
             title: Format.albumName(candidate.title), artist: candidate.parent,
             query: [candidate.parent, Format.albumName(candidate.title)].compactMap { $0 }.joined(separator: " "),
             link: nil, download: DownloadJobRequest(candidate: candidate),
-            qualityLabel: candidate.qualityLabel, note: note.isEmpty ? nil : String(note.prefix(500)))
+            qualityLabel: candidate.qualityLabel, note: note.isEmpty ? nil : String(note.prefix(500)),
+            cover: artwork?.cover)
         Task {
             defer { sending = false }
             do {

@@ -275,7 +275,7 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
           variant="outline"
           size="sm"
           disabled={add.isPending}
-          onClick={() => add.mutate({ query }, { onSuccess: onAdded })}
+          onClick={() => add.mutate({ query, cover: album.cover }, { onSuccess: onAdded })}
         >
           {add.isPending ? <LoaderCircle className="animate-spin" /> : null} Watch for it
         </Button>
@@ -308,7 +308,7 @@ function WishRow({ item }: { item: WishlistItem }) {
         aria-label={`About ${item.query}`}
         className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Cover src={undefined} alt="" className="size-11 rounded-lg" />
+        <Cover src={item.cover ?? undefined} alt="" className="size-11 rounded-lg" />
       </button>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px]">{item.query}</p>

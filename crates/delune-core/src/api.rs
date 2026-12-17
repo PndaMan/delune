@@ -833,6 +833,10 @@ pub struct MusicRequest {
     pub reason: Option<String>,
     pub download_id: Option<String>,
     pub wishlist_id: Option<String>,
+    /// Same-origin address of the album's cover. Always set in responses: the
+    /// requester's Deezer cover when they had one, else one the server looks up.
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 /// `POST /api/v1/requests`
@@ -852,6 +856,9 @@ pub struct NewRequest {
     pub quality_label: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
+    /// The album's cover, when the client already has it (a Deezer result).
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 /// `POST /api/v1/requests/{id}/decision`
@@ -1850,6 +1857,10 @@ pub struct WishlistItem {
     pub best: Option<Candidate>,
     /// The download started for this item, once one has been.
     pub download_id: Option<String>,
+    /// Same-origin address of the album's cover. Always set in responses: the
+    /// cover it was added with, else one the server looks up from the query.
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 /// `POST /api/v1/wishlist`
@@ -1866,6 +1877,9 @@ pub struct WishlistRequest {
     pub auto_download: bool,
     #[serde(default)]
     pub min_quality: MinQuality,
+    /// The album's cover, when the client already has it (a Deezer result).
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 const fn yes() -> bool {

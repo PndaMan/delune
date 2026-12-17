@@ -24,7 +24,7 @@ struct InboxView: View {
     @ViewBuilder
     private var content: some View {
         if model.items.isEmpty {
-            // Scrollable even when empty, so pull to refresh still works.
+            // A sheet: no pull to refresh (a pull down closes it). Live updates keep it current.
             GeometryReader { proxy in
                 ScrollView {
                     Group {
@@ -38,7 +38,6 @@ struct InboxView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height * 0.8)
                 }
-                .refreshable { await model.refresh() }
             }
         } else {
             List {
@@ -61,7 +60,6 @@ struct InboxView: View {
             .listSectionSeparator(.hidden)
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
-            .refreshable { await model.refresh() }
             .animation(.smooth, value: model.items)
         }
     }

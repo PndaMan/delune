@@ -84,6 +84,25 @@ struct HuntArtwork: View {
     }
 }
 
+/// A download's cover: its hunt's, when a hunt started it (that's the album's own), else the
+/// server's lookup for the album its tags name (once checked) or its folder.
+struct JobArtwork: View {
+    let job: DownloadJob
+    /// The check's report: its tags name the album better than the folder does.
+    var report: ReviewReport? = nil
+    var size: CGFloat? = nil
+    var cornerRadius: CGFloat? = nil
+    var progress: Double? = nil
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        CoverArt.album(
+            job.huntId.flatMap { app.hunts.hunt(id: $0)?.cover },
+            artist: report?.albumArtist ?? job.parent, album: report?.album ?? job.title,
+            size: size, cornerRadius: cornerRadius, progress: progress)
+    }
+}
+
 /// Everything about one hunt: where it is, the closest copies to pick from when there's no
 /// perfect one, and the copies that didn't work out.
 struct HuntDetailView: View {
@@ -208,6 +227,8 @@ struct HuntDetailView: View {
                 // Stopped somewhere else: nothing left to show.
                 if gone, app.hunts.loaded { dismiss() }
             }
+            // Fresh when it opens; live updates keep it so.
+            .task { await app.hunts.refresh() }
         }
     }
 

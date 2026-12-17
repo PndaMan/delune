@@ -64,10 +64,6 @@ struct WishlistView: View {
             .listStyle(.plain)
             .nightSky()
             .scrollDismissesKeyboard(.interactively)
-            .refreshable {
-                Haptics.light()
-                await model.refresh()
-            }
             .navigationTitle("Wishlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -128,7 +124,7 @@ private struct WishlistRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            CoverArt.folder(artist: nil, album: item.query, size: CoverSize.small)
+            CoverArt.album(item.cover, artist: nil, album: item.query, size: CoverSize.small)
                 .saturation(item.paused ? 0 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.track ?? item.query)

@@ -134,6 +134,7 @@ pub(crate) fn queue(
             last_matches: 0,
             best: None,
             download_id: None,
+            cover: None,
         };
         items.push(item);
     });

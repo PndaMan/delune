@@ -48,6 +48,7 @@ struct RadarView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
+        .onTopic(["follows"]) { await load() }
     }
 
     private func load() async {

@@ -36,6 +36,17 @@ struct CoverArt: View {
         return art
     }
 
+    /// The cover the server sent when there is one, else the server's lookup for the album.
+    static func album(
+        _ cover: String?, artist: String?, album: String, size: CGFloat? = nil, cornerRadius: CGFloat? = nil,
+        progress: Double? = nil
+    ) -> CoverArt {
+        if let cover {
+            return CoverArt(cover, size: size, cornerRadius: cornerRadius, progress: progress)
+        }
+        return .folder(artist: artist, album: album, size: size, cornerRadius: cornerRadius, progress: progress)
+    }
+
     private var radius: CGFloat {
         cornerRadius ?? ((size ?? .infinity) <= 64 ? Radius.lg : Radius.xl)
     }

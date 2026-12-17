@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Sheets the same everywhere: Liquid Glass at partial heights (the iOS 26 default), a grabber,
 /// the app's look inside, and a title-plus-close header when asked for.
+///
+/// Every sheet closes with a pull down. So nothing inside one uses pull to refresh (the two
+/// fight over the same gesture): sheets stay current from live updates (`AppModel.handle(topic:)`,
+/// `.onTopic`) and reload when they appear. Drags resize the sheet before they scroll its
+/// content, as in the system's own sheets, so a pull down from the top always closes it.
 struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier {
     @Binding var item: Item?
     var detents: (Item) -> Set<PresentationDetent>
@@ -12,7 +17,7 @@ struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier 
             sheet(item)
                 .presentationDetents(detents(item))
                 .presentationDragIndicator(.visible)
-                .presentationContentInteraction(.scrolls)
+                .presentationContentInteraction(.resizes)
                 .preferredColorScheme(Look.shared.colorScheme)
                 .tint(.brand)
         }
@@ -45,7 +50,7 @@ extension View {
             content()
                 .presentationDetents(detents)
                 .presentationDragIndicator(.visible)
-                .presentationContentInteraction(.scrolls)
+                .presentationContentInteraction(.resizes)
                 .preferredColorScheme(Look.shared.colorScheme)
                 .tint(.brand)
         }

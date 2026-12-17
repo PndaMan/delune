@@ -21,6 +21,8 @@ export type WishlistItem = {
   last_matches: number
   best: Candidate | null
   download_id: string | null
+  /** Same-origin address of the album's cover. The server always sets it. */
+  cover: string | null
 }
 
 export const MIN_QUALITY_LABELS: Record<MinQuality, string> = {
@@ -51,7 +53,8 @@ export function useWishlist() {
 export function useAddToWishlist() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (item: { query: string; auto_download?: boolean; min_quality?: MinQuality }) => call<WishlistItem>("POST", "", item),
+    mutationFn: (item: { query: string; auto_download?: boolean; min_quality?: MinQuality; cover?: string | null }) =>
+      call<WishlistItem>("POST", "", item),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
   })
 }

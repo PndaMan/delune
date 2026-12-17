@@ -622,6 +622,7 @@ function RequestAction({
           },
           quality_label: candidate.quality_label,
           note: note.trim() || null,
+          cover: artwork.data?.cover ?? null,
         })
       }}
     >

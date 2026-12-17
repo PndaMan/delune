@@ -177,7 +177,7 @@ struct SearchSuggestions: View {
             ForEach(model.suggestedAlbums) { album in
                 NavigationLink(value: SearchRoute.album(album)) {
                     FlatRow(album.title, detail: [album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")) {
-                        CoverArt(album.cover, size: 44)
+                        CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 44)
                             .searchZoomSource(album.zoomID)
                     }
                 }

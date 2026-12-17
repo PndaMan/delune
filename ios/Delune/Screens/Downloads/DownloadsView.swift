@@ -331,7 +331,7 @@ struct DownloadRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            CoverArt.folder(artist: job.parent, album: job.title, size: 64, progress: job.isRunning ? job.progress : nil)
+            JobArtwork(job: job, size: 64, progress: job.isRunning ? job.progress : nil)
                 .opacity(job.isStopped ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(Format.albumName(job.title))
@@ -450,11 +450,13 @@ struct JobSheet: View {
             // Deleted somewhere else: nothing left to show.
             if gone, app.downloads.loaded { dismiss() }
         }
+        // Fresh when it opens; live updates keep it so.
+        .task { await app.downloads.refresh() }
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: Spacing.m) {
-            CoverArt.folder(artist: job.parent, album: job.title, size: 104, progress: job.isRunning ? job.progress : nil)
+            JobArtwork(job: job, size: 104, progress: job.isRunning ? job.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             VStack(alignment: .leading, spacing: 4) {
                 Text(Format.albumName(job.title))

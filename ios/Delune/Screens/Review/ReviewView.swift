@@ -295,13 +295,9 @@ private struct ReviewRow: View {
         .padding(.vertical, 12)
     }
 
-    @ViewBuilder
+    // `report.cover` is where the folder's cover file will go, not an image address.
     private var cover: some View {
-        if let address = check?.report.cover {
-            CoverArt(address, size: 92, cornerRadius: Radius.xl)
-        } else {
-            CoverArt.folder(artist: job.parent, album: job.title, size: 92, cornerRadius: Radius.xl)
-        }
+        JobArtwork(job: job, report: check?.report, size: 92, cornerRadius: Radius.xl)
     }
 
     private var artistLine: String {
@@ -316,7 +312,7 @@ private struct ImportedRow: View {
 
     var body: some View {
         FlatRow(Format.albumName(job.title), detail: importedLine) {
-            CoverArt.folder(artist: job.parent, album: job.title, size: 44)
+            JobArtwork(job: job, size: 44)
         } trailing: {
             Image(systemName: "checkmark")
                 .font(.system(size: 14, weight: .semibold))
@@ -443,18 +439,12 @@ private struct ReviewDetail: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Group {
-                if let address = check?.report.cover {
-                    CoverArt(address, cornerRadius: Radius.xxl)
-                } else {
-                    CoverArt.folder(artist: job.parent, album: job.title, cornerRadius: Radius.xxl)
-                }
-            }
-            .frame(maxWidth: 260)
-            .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
-            .frame(maxWidth: .infinity)
-            .padding(.top, Spacing.m)
-            .padding(.bottom, Spacing.l)
+            JobArtwork(job: job, report: check?.report, cornerRadius: Radius.xxl)
+                .frame(maxWidth: 260)
+                .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Spacing.m)
+                .padding(.bottom, Spacing.l)
 
             Text(check?.report.album ?? Format.albumName(job.title))
                 .plexStyle(.title)

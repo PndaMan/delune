@@ -31,8 +31,9 @@ final class WishlistModel {
         }
     }
 
-    func add(query: String) async throws {
-        let request = WishlistRequest(query: query, autoDownload: true, minQuality: .any)
+    /// `cover`: the album's cover, when the caller has it (a Deezer result).
+    func add(query: String, cover: String? = nil) async throws {
+        let request = WishlistRequest(query: query, autoDownload: true, minQuality: .any, cover: cover)
         do {
             _ = try await app.api { try await $0.addToWishlist(request) }
             Haptics.success()
