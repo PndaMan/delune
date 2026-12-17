@@ -23,7 +23,7 @@ use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::artwork::{names_match, normalize};
 
-const DEEZER: &str = "https://api.deezer.com";
+pub(crate) const DEEZER: &str = "https://api.deezer.com";
 /// Albums asked of Deezer for one artist.
 const DISCOGRAPHY: usize = 100;
 
@@ -128,7 +128,18 @@ pub(crate) async fn deezer_checked(
     path: &str,
     query: &[(&str, &str)],
 ) -> Result<Option<Value>, Unreachable> {
-    let url = format!("{DEEZER}{path}");
+    deezer_at(app, DEEZER, path, query).await
+}
+
+/// [`deezer_checked`] against `base` instead of Deezer itself, so tests can stand
+/// a fake in for it. Paced and retried the same way.
+pub(crate) async fn deezer_at(
+    app: &AppState,
+    base: &str,
+    path: &str,
+    query: &[(&str, &str)],
+) -> Result<Option<Value>, Unreachable> {
+    let url = format!("{base}{path}");
     let result = with_retries(|| async {
         deezer_turn().await;
         let response = app.music_http.get(&url).query(query).timeout(Duration::from_secs(10)).send().await.ok()?;

@@ -55,7 +55,7 @@ impl Requests {
         result
     }
 
-    fn snapshot(&self) -> Vec<MusicRequest> {
+    pub(crate) fn snapshot(&self) -> Vec<MusicRequest> {
         self.items.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
@@ -161,15 +161,25 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(new): J
     if let Some(denied) = user.refuse_unless(|p| p.request, "request albums") {
         return denied;
     }
+    match file(&app, &user, new) {
+        Ok((true, request)) => (StatusCode::CREATED, Json(request)).into_response(),
+        Ok((false, request)) => Json(request).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// File a request for `user`, who may request, and tell the people who may approve
+/// it. `false` with the open request already asking for the same thing.
+pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Result<(bool, MusicRequest), Box<Response>> {
     let title = new.title.trim().to_owned();
     let query = new.query.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() || query.chars().count() < 3 {
-        return error(StatusCode::BAD_REQUEST, "request-too-vague", "Say which album you'd like.");
+        return Err(Box::new(error(StatusCode::BAD_REQUEST, "request-too-vague", "Say which album you'd like.")));
     }
     if let Some(download) = &new.download
         && (download.files.is_empty() || download.username.trim().is_empty())
     {
-        return error(StatusCode::BAD_REQUEST, "no-files", "Choose at least one file to request.");
+        return Err(Box::new(error(StatusCode::BAD_REQUEST, "no-files", "Choose at least one file to request.")));
     }
     let note = new.note.map(|n| n.trim().chars().take(500).collect::<String>()).filter(|n| !n.is_empty());
 
@@ -215,10 +225,10 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(new): J
         Some((true, request))
     });
     let Some((fresh, request)) = created else {
-        return error(StatusCode::CONFLICT, "too-many-requests", "There are too many open requests.");
+        return Err(Box::new(error(StatusCode::CONFLICT, "too-many-requests", "There are too many open requests.")));
     };
     if !fresh {
-        return Json(request).into_response();
+        return Ok((false, request));
     }
     tracing::info!(by = %user.username, title = %request.title, "album requested");
 
@@ -235,9 +245,9 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(new): J
             );
         }
     }
-    crate::events::changed(&app, crate::events::Topic::Requests);
-    crate::events::changed(&app, crate::events::Topic::Notifications);
-    (StatusCode::CREATED, Json(request)).into_response()
+    crate::events::changed(app, crate::events::Topic::Requests);
+    crate::events::changed(app, crate::events::Topic::Notifications);
+    Ok((true, request))
 }
 
 /// `POST /api/v1/requests/{id}/decision`: approve or decline.

@@ -150,6 +150,22 @@ impl Client {
         body.into_result().map(|(_, b)| b.search_result3.song)
     }
 
+    /// One of `getAlbumList2`'s lists (`frequent`, `recent`, `starred`, `highest`...),
+    /// a page at a time. Play counts, ratings and stars on each album are the signed-in
+    /// user's own.
+    pub async fn album_list(&self, kind: &str, offset: u32, size: u32) -> Result<Vec<Album>, Error> {
+        let (offset, size) = (offset.to_string(), size.min(500).to_string());
+        let params = [("type", kind), ("offset", offset.as_str()), ("size", size.as_str())];
+        let body: Envelope<AlbumListBody> = self.get("getAlbumList2", &params).await?;
+        body.into_result().map(|(_, b)| b.album_list2.album)
+    }
+
+    /// One artist, with their MusicBrainz id when the library knows it (`getArtist`).
+    pub async fn artist(&self, id: &str) -> Result<Artist, Error> {
+        let body: Envelope<ArtistBody> = self.get("getArtist", &[("id", id)]).await?;
+        body.into_result().map(|(_, b)| b.artist)
+    }
+
     /// The albums added to the library most recently.
     pub async fn newest_albums(&self, size: u32) -> Result<Vec<Album>, Error> {
         let size = size.min(500).to_string();
@@ -599,6 +615,35 @@ pub struct Album {
     /// When it was added, as Navidrome writes it (RFC 3339).
     #[serde(default)]
     pub created: Option<String>,
+    #[serde(default)]
+    pub artist_id: Option<String>,
+    /// Times the signed-in user played it.
+    #[serde(default)]
+    pub play_count: Option<u64>,
+    /// When the signed-in user last played it (RFC 3339, OpenSubsonic).
+    #[serde(default)]
+    pub played: Option<String>,
+    /// The signed-in user's rating, 1 to 5.
+    #[serde(default)]
+    pub user_rating: Option<u8>,
+    /// When the signed-in user starred it.
+    #[serde(default)]
+    pub starred: Option<String>,
+}
+
+/// An artist (`getArtist`), without their albums.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub music_brainz_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArtistBody {
+    artist: Artist,
 }
 
 /// `getAlbum`: the album and its songs in disc and track order.
@@ -783,6 +828,25 @@ mod tests {
         let (_, body) = env.into_result().unwrap();
         assert_eq!(body.search_result3.album[0].name, "OK Computer");
         assert_eq!(body.search_result3.song[0].bit_depth, Some(16));
+    }
+
+    #[test]
+    fn parses_play_annotations() {
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[
+          {"id":"a1","name":"Untrue","artist":"Burial","artistId":"ar1","playCount":42,"played":"2026-12-01T10:00:00Z",
+           "userRating":5,"starred":"2026-01-01T00:00:00Z","musicBrainzId":"mb1","coverArt":"al-a1"},
+          {"id":"a2","name":"Kindred","artist":"Burial"}]}}}"#;
+        let env: Envelope<AlbumListBody> = serde_json::from_str(json).unwrap();
+        let albums = env.into_result().unwrap().1.album_list2.album;
+        assert_eq!((albums[0].play_count, albums[0].user_rating), (Some(42), Some(5)));
+        assert_eq!(albums[0].artist_id.as_deref(), Some("ar1"));
+        assert!(albums[0].starred.is_some() && albums[1].starred.is_none());
+        assert_eq!(albums[1].play_count, None);
+
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artist":{"id":"ar1","name":"Burial",
+          "musicBrainzId":"9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6","album":[]}}}"#;
+        let env: Envelope<ArtistBody> = serde_json::from_str(json).unwrap();
+        assert!(env.into_result().unwrap().1.artist.music_brainz_id.is_some());
     }
 
     #[test]

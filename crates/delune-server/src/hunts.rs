@@ -932,7 +932,7 @@ fn playlist_done(app: &AppState, hunt: &Hunt) {
     crate::events::changed(app, crate::events::Topic::Notifications);
 }
 
-fn changed(app: &AppState) {
+pub(crate) fn changed(app: &AppState) {
     crate::events::changed(app, crate::events::Topic::Hunts);
 }
 
@@ -944,7 +944,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 /// Make a hunt from a request, or return the one already going for that album.
-fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(bool, Hunt), Box<Response>> {
+pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(bool, Hunt), Box<Response>> {
     let (artist, album) = (request.artist.trim().to_owned(), request.album.trim().to_owned());
     if artist.is_empty() || album.is_empty() {
         return Err(Box::new(error(StatusCode::BAD_REQUEST, "no-album", "Say which album, and by whom.")));
@@ -1000,7 +1000,7 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
 /// Whether the library already has every track of the album asked for, unless the
 /// request says to get it again. If the library can't be checked, it doesn't; if
 /// no tracklist can be found, having the album at all counts.
-async fn in_library(app: &AppState, request: &HuntRequest) -> bool {
+pub(crate) async fn in_library(app: &AppState, request: &HuntRequest) -> bool {
     if request.again || request.artist.trim().is_empty() || request.album.trim().is_empty() {
         return false;
     }
@@ -1019,7 +1019,7 @@ async fn in_library(app: &AppState, request: &HuntRequest) -> bool {
 }
 
 /// Fill in the tracklist from Deezer when the client named the album there.
-async fn with_deezer(app: &AppState, mut request: HuntRequest) -> HuntRequest {
+pub(crate) async fn with_deezer(app: &AppState, mut request: HuntRequest) -> HuntRequest {
     if request.tracks.is_empty()
         && let Some(id) = request.deezer_id
     {

@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod digest;
 pub mod downloads;
 pub mod events;
+pub mod explore;
 pub mod external;
 pub mod favourites;
 pub mod finishing;
@@ -165,6 +166,8 @@ pub struct AppState {
     pub library_health: Arc<library_health::LastScan>,
     /// Where people reach delune from anywhere, when that's been set.
     pub public_url: Option<String>,
+    /// Each person's album suggestions.
+    pub explore: Arc<explore::Explore>,
 }
 
 impl Default for AppState {
@@ -211,6 +214,7 @@ impl Default for AppState {
             upload_sessions: Arc::default(),
             library_health: Arc::default(),
             public_url: None,
+            explore: Arc::default(),
         }
     }
 }
@@ -246,6 +250,13 @@ impl AppState {
         let favourites = Arc::new(favourites::Favourites::open(&db));
         let bandcamp = Arc::new(bandcamp::Bandcamp::open(&db));
         let soundcloud = Arc::new(soundcloud::SoundCloud::open(&db));
+        let plays = config.navidrome.as_ref().and_then(|(url, credentials)| {
+            let client = delune_navidrome::Client::new(url, credentials.clone()).ok()?;
+            let source: Arc<dyn explore::PlaySource> =
+                Arc::new(explore::NavidromeAccount { client, username: credentials.username.clone() });
+            Some(source)
+        });
+        let explore = Arc::new(explore::Explore::open(&db, plays));
         let navidrome =
             config.navidrome.and_then(|(url, credentials)| match delune_navidrome::Client::new(&url, credentials) {
                 Ok(client) => Some(client),
@@ -285,6 +296,7 @@ impl AppState {
             favourites,
             bandcamp,
             soundcloud,
+            explore,
             db,
             ..Self::default()
         };
@@ -327,6 +339,7 @@ impl AppState {
         bandcamp::start(&state);
         soundcloud::start(&state);
         watchdog::start(&state);
+        explore::start(&state);
         Ok(state)
     }
 }
@@ -385,6 +398,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/hunts/{id}", delete(hunts::remove))
         .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
         .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
+        .route("/api/v1/explore", get(explore::explore))
+        .route("/api/v1/explore/refresh", post(explore::refresh))
+        .route("/api/v1/explore/picks/{id}", get(explore::pick))
+        .route("/api/v1/explore/picks/{id}/dismiss", post(explore::dismiss))
+        .route("/api/v1/explore/picks/{id}/undismiss", post(explore::undismiss))
+        .route("/api/v1/explore/picks/{id}/get", post(explore::get))
+        .route("/api/v1/explore/seeds/{key}", put(explore::set_seed))
         .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/playlists/navidrome", post(mirrors::create))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))

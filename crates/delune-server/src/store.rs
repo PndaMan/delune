@@ -75,6 +75,11 @@ CREATE TABLE IF NOT EXISTS transfer_hours (
     uploaded   INTEGER NOT NULL DEFAULT 0,
     downloaded INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS lookups (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS share_lists (
     username   TEXT PRIMARY KEY,
     list       BLOB NOT NULL,
@@ -173,6 +178,40 @@ impl Database {
             tracing::warn!(key, %error, "couldn't save to the database");
         }
         saved.is_ok()
+    }
+
+    /// An answer from an outside service saved under `key`, if it is younger than
+    /// `max_age` seconds.
+    pub fn looked_up<T: DeserializeOwned>(&self, key: &str, max_age: u64) -> Option<T> {
+        let since = now().saturating_sub(i64::try_from(max_age).unwrap_or(i64::MAX));
+        let text: Option<String> = self
+            .lock()
+            .query_row("SELECT value FROM lookups WHERE key = ?1 AND fetched_at >= ?2", params![key, since], |row| {
+                row.get(0)
+            })
+            .optional()
+            .ok()
+            .flatten();
+        serde_json::from_str(&text?).ok()
+    }
+
+    /// Keep an outside service's answer under `key`, for [`Self::looked_up`].
+    pub fn remember_lookup<T: Serialize + ?Sized>(&self, key: &str, value: &T) {
+        let Ok(text) = serde_json::to_string(value) else { return };
+        let saved = self.lock().execute(
+            "INSERT INTO lookups (key, value, fetched_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at",
+            params![key, text, now()],
+        );
+        if let Err(error) = saved {
+            tracing::debug!(key, %error, "couldn't keep a lookup");
+        }
+    }
+
+    /// Forget lookups older than `max_age` seconds.
+    pub fn forget_lookups(&self, max_age: u64) {
+        let before = now().saturating_sub(i64::try_from(max_age).unwrap_or(i64::MAX));
+        let _ = self.lock().execute("DELETE FROM lookups WHERE fetched_at < ?1", params![before]);
     }
 
     /// Bring in `<key>.json` files from before the database, once each.

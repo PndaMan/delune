@@ -1,0 +1,413 @@
+//! Explore over HTTP, against a stand-in for Navidrome, Deezer, ListenBrainz and
+//! MusicBrainz: a whole build, and that nobody can read or change someone else's.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{Path, Query};
+use axum::http::{Request, StatusCode};
+use axum::routing::get;
+use delune_core::api::{Explore as ExploreView, ExploreRowKind, ExploreStatus, Permissions, PickState};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+use super::{Endpoints, Explore, NavidromeAccount, PlaySource};
+use crate::AppState;
+use crate::accounts::Accounts;
+
+type Asked = Arc<Mutex<Vec<String>>>;
+
+fn subsonic(body: &Value) -> axum::Json<Value> {
+    let mut envelope = json!({ "status": "ok", "version": "1.16.1", "type": "navidrome", "openSubsonic": true });
+    for (k, v) in body.as_object().unwrap() {
+        envelope[k] = v.clone();
+    }
+    axum::Json(json!({ "subsonic-response": envelope }))
+}
+
+fn played(id: &str, artist: &str, artist_id: &str, name: &str, plays: u32) -> Value {
+    json!({ "id": id, "name": name, "artist": artist, "artistId": artist_id, "playCount": plays,
+            "played": "2026-12-10T10:00:00Z", "coverArt": format!("al-{id}") })
+}
+
+fn deezer_album(id: u64, title: &str, record_type: &str, fans: u64) -> Value {
+    json!({ "id": id, "title": title, "record_type": record_type, "fans": fans, "release_date": "2015-05-01",
+            "cover_xl": format!("https://cdn-images.dzcdn.net/images/cover/{id}/1000x1000.jpg") })
+}
+
+/// Everything Explore asks, in one server. Records the paths asked.
+#[allow(clippy::too_many_lines, reason = "one route per outside call, with its fixtures")]
+async fn stand_in() -> (String, Asked) {
+    let asked: Asked = Arc::default();
+    let log = asked.clone();
+    let router = axum::Router::new()
+        .route(
+            "/rest/getAlbumList2",
+            get(|Query(q): Query<Vec<(String, String)>>| async move {
+                let kind = q.iter().find(|(k, _)| k == "type").map(|(_, v)| v.as_str()).unwrap_or_default();
+                let offset = q.iter().find(|(k, _)| k == "offset").map_or("0", |(_, v)| v.as_str());
+                let plays = vec![
+                    played("nd-untrue", "Burial", "ar-burial", "Untrue", 50),
+                    played("nd-kindred", "Burial", "ar-burial", "Kindred", 30),
+                    played("nd-rounds", "Four Tet", "ar-fourtet", "Rounds", 40),
+                    played("nd-love", "Four Tet", "ar-fourtet", "There Is Love in You", 20),
+                ];
+                let album = match (kind, offset) {
+                    ("frequent", "0") => plays,
+                    ("alphabeticalByName", "0") => {
+                        let mut all = plays;
+                        all.push(json!({ "id": "nd-motf", "name": "Memories of the Future", "artist": "Kode9" }));
+                        all
+                    }
+                    _ => Vec::new(),
+                };
+                subsonic(&json!({ "albumList2": { "album": album } }))
+            }),
+        )
+        .route(
+            "/rest/getArtist",
+            get(|Query(q): Query<Vec<(String, String)>>| async move {
+                let id = q.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone()).unwrap_or_default();
+                let mbid = (id == "ar-burial").then_some("mb-burial");
+                subsonic(&json!({ "artist": { "id": id, "name": "?", "musicBrainzId": mbid } }))
+            }),
+        )
+        .route(
+            "/ws/2/artist",
+            get(|| async { axum::Json(json!({ "artists": [{ "id": "mb-fourtet", "name": "Four Tet", "score": 100 }] })) }),
+        )
+        .route(
+            "/similar-artists/json",
+            get(|Query(q): Query<Vec<(String, String)>>| async move {
+                let mbid = q.iter().find(|(k, _)| k == "artist_mbids").map(|(_, v)| v.as_str()).unwrap_or_default();
+                axum::Json(match mbid {
+                    "mb-burial" => json!([
+                        { "artist_mbid": "mb-kode9", "name": "Kode9", "score": 200 },
+                        { "artist_mbid": "mb-zomby", "name": "Zomby", "score": 100 }
+                    ]),
+                    "mb-fourtet" => json!([{ "data": [
+                        { "artist_mbid": "mb-fp", "name": "Floating Points", "score": 50 },
+                        { "artist_mbid": "mb-kode9", "name": "Kode9", "score": 40 }
+                    ] }]),
+                    _ => json!([]),
+                })
+            }),
+        )
+        .route(
+            "/search/artist",
+            get(|Query(q): Query<Vec<(String, String)>>| async move {
+                let name = q.iter().find(|(k, _)| k == "q").map(|(_, v)| v.clone()).unwrap_or_default();
+                let id = match name.as_str() {
+                    "Burial" => 1,
+                    "Four Tet" => 2,
+                    "Kode9" => 3,
+                    "Zomby" => 4,
+                    "Floating Points" => 5,
+                    "Caribou" => 6,
+                    _ => return axum::Json(json!({ "data": [] })),
+                };
+                axum::Json(json!({ "data": [{ "id": id, "name": name, "nb_fan": 1000 }] }))
+            }),
+        )
+        .route(
+            "/artist/{id}/related",
+            get(|Path(id): Path<u64>| async move {
+                let artist = |id: u64, name: &str| json!({ "id": id, "name": name, "nb_fan": 5000 });
+                axum::Json(match id {
+                    1 => json!({ "data": [artist(3, "Kode9"), artist(4, "Zomby"), artist(6, "Caribou")] }),
+                    2 => json!({ "data": [artist(5, "Floating Points"), artist(6, "Caribou")] }),
+                    _ => json!({ "data": [] }),
+                })
+            }),
+        )
+        .route(
+            "/artist/{id}/albums",
+            get(|Path(id): Path<u64>| async move {
+                axum::Json(json!({ "data": match id {
+                    1 => vec![deezer_album(101, "Untrue", "album", 900), deezer_album(102, "Rival Dealer", "ep", 800), deezer_album(103, "Burial", "album", 700)],
+                    2 => vec![deezer_album(201, "Rounds", "album", 900), deezer_album(202, "Pink", "album", 500), deezer_album(203, "New Energy", "album", 400)],
+                    3 => vec![deezer_album(301, "Memories of the Future", "album", 900), deezer_album(302, "Nothing", "album", 500), deezer_album(303, "Black Sun", "album", 400), deezer_album(304, "Live at Fabric", "album", 300)],
+                    4 => vec![deezer_album(401, "Dedication", "album", 900)],
+                    5 => vec![deezer_album(501, "Elaenia", "album", 900), deezer_album(502, "Crush", "album", 800), deezer_album(503, "Cascade", "album", 700)],
+                    6 => vec![deezer_album(601, "Swim", "album", 900)],
+                    _ => vec![],
+                } }))
+            }),
+        )
+        .route(
+            "/album/{id}",
+            get(|Path(id): Path<u64>| async move {
+                axum::Json(json!({ "id": id, "nb_tracks": 9, "duration": 2400, "record_type": "album" }))
+            }),
+        )
+        .route(
+            "/album/{id}/tracks",
+            get(|| async {
+                axum::Json(json!({ "data": [
+                    { "title": "One", "duration": 200, "track_position": 1, "disk_number": 1 },
+                    { "title": "Two", "duration": 300, "track_position": 2, "disk_number": 1 }
+                ] }))
+            }),
+        )
+        .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let log = log.clone();
+            async move {
+                log.lock().unwrap().push(request.uri().path().to_owned());
+                next.run(request).await
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (url, asked)
+}
+
+struct World {
+    app: AppState,
+    router: axum::Router,
+    /// Has plays: the Navidrome account in the config.
+    ada: String,
+    /// Signed in, but delune can't see his plays.
+    sam: String,
+    asked: Asked,
+}
+
+async fn world() -> World {
+    let (url, asked) = stand_in().await;
+    let credentials = delune_navidrome::Credentials { username: "ada".into(), password: "x".into() };
+    let navidrome = delune_navidrome::Client::new(&url, credentials).unwrap();
+    let plays: Arc<dyn PlaySource> = Arc::new(NavidromeAccount { client: navidrome.clone(), username: "ada".into() });
+    let db = Arc::new(crate::store::Database::in_memory());
+    let endpoints = Endpoints { deezer: url.clone(), listenbrainz_labs: url.clone(), musicbrainz: url.clone() };
+    let accounts = Arc::new(Accounts::in_memory(Some(url)));
+    let app = AppState {
+        explore: Arc::new(Explore::with(&db, endpoints, Some(plays))),
+        db,
+        accounts: accounts.clone(),
+        navidrome: Some(navidrome),
+        ..AppState::default()
+    };
+    let (ada, _) = accounts.signed_in("ada", false);
+    let (sam, _) = accounts.signed_in("sam", false);
+    World { router: crate::router(app.clone()), app, ada, sam, asked }
+}
+
+impl World {
+    async fn call(&self, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// `token`'s Explore once no build is going.
+    async fn built(&self, token: &str) -> ExploreView {
+        for _ in 0..600 {
+            let (status, body) = self.call("GET", "/api/v1/explore", token, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let view: ExploreView = serde_json::from_value(body).unwrap();
+            if view.status != ExploreStatus::Building {
+                return view;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the build never finished");
+    }
+
+    fn permit(&self, username: &str, permissions: Permissions) {
+        self.app.accounts.set_person_permissions(username, permissions);
+    }
+}
+
+fn all_picks(view: &ExploreView) -> Vec<&delune_core::api::Pick> {
+    view.hero.iter().chain(view.rows.iter().flat_map(|r| r.picks.iter())).collect()
+}
+
+#[tokio::test]
+async fn a_build_suggests_new_studio_albums_by_trusted_similar_artists() {
+    let w = world().await;
+    let mut changes = w.app.changes.subscribe();
+    let view = w.built(&w.ada).await;
+    assert_eq!(view.status, ExploreStatus::Ready);
+    assert!(view.generated_at > 0);
+
+    let titles: Vec<&str> = all_picks(&view).iter().map(|p| p.album.as_str()).collect();
+    for owned in ["Memories of the Future", "Untrue", "Rounds"] {
+        assert!(!titles.contains(&owned), "{owned} is in the library: {titles:?}");
+    }
+    assert!(!titles.contains(&"Live at Fabric"), "live albums are left out");
+    assert!(!titles.contains(&"Rival Dealer"), "EPs are left out");
+    assert!(!titles.contains(&"Swim"), "Caribou only came from one weak source");
+    assert!(titles.contains(&"Elaenia") && titles.contains(&"Nothing") && titles.contains(&"Dedication"), "{titles:?}");
+    let floating = all_picks(&view).iter().filter(|p| p.artist == "Floating Points").count();
+    assert_eq!(floating, 2, "two per artist at most");
+
+    let hero = view.hero.as_ref().expect("a hero");
+    assert!(hero.id.starts_with("deezer:") && hero.cover.is_some() && hero.tracks == Some(9));
+    assert!(!hero.because.is_empty());
+    let because: Vec<_> = view.rows.iter().filter(|r| r.kind == ExploreRowKind::Because).collect();
+    assert!(!because.is_empty());
+    assert!(because.iter().all(|r| r.seed.is_some() && r.picks.len() >= 2));
+    let more: Vec<&str> = view
+        .rows
+        .iter()
+        .filter(|r| r.kind == ExploreRowKind::MoreFrom)
+        .flat_map(|r| r.picks.iter().map(|p| p.album.as_str()))
+        .collect();
+    assert!(more.contains(&"Pink") && more.contains(&"Burial"), "{more:?}");
+    assert_eq!(view.seeds.len(), 4);
+    assert_eq!(view.seeds[0].album, "Untrue");
+    assert_eq!(view.seeds[0].cover.as_deref(), Some("/api/v1/library/cover/al-nd-untrue"));
+
+    let mut heard = false;
+    while let Ok(topic) = changes.try_recv() {
+        heard |= topic == crate::events::Topic::Explore;
+    }
+    assert!(heard, "clients are told");
+
+    // The second build asks nothing new of the outside services: answers are kept.
+    let outside = |asked: &Asked| asked.lock().unwrap().iter().filter(|p| !p.starts_with("/rest/")).count();
+    let before = outside(&w.asked);
+    assert_eq!(w.call("POST", "/api/v1/explore/refresh", &w.ada, None).await.0, StatusCode::ACCEPTED);
+    let again = w.built(&w.ada).await;
+    assert_eq!(outside(&w.asked), before);
+    assert_eq!(all_picks(&again).len(), all_picks(&view).len());
+    assert_eq!(
+        w.call("POST", "/api/v1/explore/refresh", &w.ada, None).await.0,
+        StatusCode::TOO_MANY_REQUESTS,
+        "once every ten minutes"
+    );
+}
+
+#[tokio::test]
+async fn nobody_can_read_or_change_someone_elses_explore() {
+    let w = world().await;
+    let ada = w.built(&w.ada).await;
+    let pick = ada.hero.clone().unwrap();
+    let seed = ada.seeds[0].key.clone();
+
+    let (status, body) = w.call("GET", "/api/v1/explore", &w.sam, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let sam: ExploreView = serde_json::from_value(body).unwrap();
+    assert_eq!(sam.status, ExploreStatus::NeedsPlays);
+    assert!(sam.hero.is_none() && sam.rows.is_empty() && sam.seeds.is_empty(), "none of ada's");
+
+    let pick_uri = format!("/api/v1/explore/picks/{}", pick.id);
+    for (method, uri, body) in [
+        ("GET", pick_uri.clone(), None),
+        ("POST", format!("{pick_uri}/dismiss"), None),
+        ("POST", format!("{pick_uri}/undismiss"), None),
+        ("POST", format!("{pick_uri}/get"), None),
+        ("PUT", format!("/api/v1/explore/seeds/{seed}"), Some(json!({ "left_out": true }))),
+    ] {
+        let (status, _) = w.call(method, &uri, &w.sam, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+    assert_eq!(w.call("POST", "/api/v1/explore/refresh", &w.sam, None).await.0, StatusCode::CONFLICT);
+    assert!(w.app.hunts.snapshot().is_empty() && w.app.requests.snapshot().is_empty(), "nothing started");
+
+    let after = w.built(&w.ada).await;
+    assert_eq!(after.hero.as_ref().map(|h| &h.id), Some(&pick.id), "ada's pick is untouched");
+    assert!(!after.seeds[0].left_out);
+    assert_eq!(w.call("GET", &pick_uri, &w.ada, None).await.0, StatusCode::OK);
+
+    // Someone who may neither search nor request can't use Explore at all.
+    w.permit("sam", Permissions::NONE);
+    assert_eq!(w.call("GET", "/api/v1/explore", &w.sam, None).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn dismissing_takes_a_pick_away_for_good_until_taken_back() {
+    let w = world().await;
+    let view = w.built(&w.ada).await;
+    let hero = view.hero.clone().unwrap();
+    let uri = format!("/api/v1/explore/picks/{}", hero.id);
+    assert_eq!(w.call("POST", &format!("{uri}/dismiss"), &w.ada, None).await.0, StatusCode::NO_CONTENT);
+    let now = w.built(&w.ada).await;
+    assert!(all_picks(&now).iter().all(|p| p.id != hero.id));
+    assert!(now.hero.is_some(), "another pick takes the hero's place");
+    assert_eq!(w.call("GET", &uri, &w.ada, None).await.0, StatusCode::NOT_FOUND);
+
+    let saved = w.app.explore.get("ada");
+    assert_eq!(saved.dismissed.len(), 1);
+    assert!(!saved.dismissed[0].seeds.is_empty(), "the seeds it came from are remembered");
+
+    super::rebuild(&w.app, "ada");
+    let rebuilt = w.built(&w.ada).await;
+    assert!(all_picks(&rebuilt).iter().all(|p| p.id != hero.id), "still gone after a rebuild");
+
+    assert_eq!(w.call("POST", &format!("{uri}/undismiss"), &w.ada, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(w.call("POST", &format!("{uri}/undismiss"), &w.ada, None).await.0, StatusCode::NOT_FOUND);
+    super::rebuild(&w.app, "ada");
+    let back = w.built(&w.ada).await;
+    assert!(all_picks(&back).iter().any(|p| p.id == hero.id), "back after the next build");
+}
+
+#[tokio::test]
+async fn leaving_a_seed_out_rebuilds_without_it() {
+    let w = world().await;
+    w.built(&w.ada).await;
+    let (status, seed) =
+        w.call("PUT", "/api/v1/explore/seeds/nd-untrue", &w.ada, Some(json!({ "left_out": true }))).await;
+    assert_eq!((status, seed["left_out"].as_bool()), (StatusCode::OK, Some(true)));
+    let view = w.built(&w.ada).await;
+    assert!(view.seeds.iter().any(|s| s.key == "nd-untrue" && s.left_out), "still listed, to put back");
+    assert!(all_picks(&view).iter().all(|p| !p.because.contains(&"Untrue".to_owned())));
+}
+
+#[tokio::test]
+async fn getting_a_pick_hunts_it_or_requests_it() {
+    let w = world().await;
+    let view = w.built(&w.ada).await;
+    let picks = all_picks(&view);
+    let (first, second) = (picks[0].clone(), picks[1].clone());
+
+    // Only allowed to ask: a request is filed.
+    w.permit("ada", Permissions { search: true, request: true, ..Permissions::NONE });
+    let (status, got) = w.call("POST", &format!("/api/v1/explore/picks/{}/get", first.id), &w.ada, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    assert!(got["hunt"].is_null());
+    assert_eq!(got["request"]["title"].as_str(), Some(first.album.as_str()));
+    assert!(w.app.hunts.snapshot().is_empty());
+
+    // Allowed to download: a hunt starts, from the Deezer album and its tracklist.
+    w.permit("ada", Permissions::MEMBER);
+    let (status, got) = w.call("POST", &format!("/api/v1/explore/picks/{}/get", second.id), &w.ada, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    assert_eq!(got["hunt"]["deezer_id"].as_u64(), second.deezer_album);
+    assert_eq!(got["hunt"]["tracks"].as_array().map(Vec::len), Some(2));
+    let (status, _) = w.call("POST", &format!("/api/v1/explore/picks/{}/get", second.id), &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK, "the same hunt, not a second");
+
+    let view = w.built(&w.ada).await;
+    let state = |id: &str| all_picks(&view).iter().find(|p| p.id == id).and_then(|p| p.state);
+    assert_eq!(state(&first.id), Some(PickState::Requested));
+    assert_eq!(state(&second.id), Some(PickState::Getting));
+
+    // At the next build both drop out.
+    super::rebuild(&w.app, "ada");
+    let next = w.built(&w.ada).await;
+    assert!(all_picks(&next).iter().all(|p| p.id != first.id && p.id != second.id));
+}
+
+#[tokio::test]
+async fn a_pick_shows_its_songs() {
+    let w = world().await;
+    let view = w.built(&w.ada).await;
+    let id = view.hero.unwrap().id;
+    let (status, detail) = w.call("GET", &format!("/api/v1/explore/picks/{id}"), &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["pick"]["id"].as_str(), Some(id.as_str()));
+    assert_eq!(
+        detail["songs"],
+        json!([{ "title": "One", "duration_secs": 200 }, { "title": "Two", "duration_secs": 300 }])
+    );
+}

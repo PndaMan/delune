@@ -173,6 +173,23 @@ account makes it and gives it to the person's Navidrome account; songs the libra
 lacks are left out until an import of one of the playlist's hunts syncs it again,
 once Navidrome has scanned.
 
+## Explore
+
+`GET /api/v1/explore` (`delune_server::explore`) suggests albums the library doesn't
+have, built per person from their own plays. A build weighs the person's albums from
+Navidrome (`getAlbumList2` frequent, recent, starred, highest) by plays, how recently
+and stars or ratings, keeps the top 25 as seeds, and asks ListenBrainz Labs and
+Deezer for artists like the seeds' artists. A similar artist counts when both
+sources agree, or one is at least 0.8 sure; their studio albums are scored by seed
+weight × similarity and spread across "Because you play …" rows, at most two per
+artist. Albums in the library, hunted, requested, wishlisted or dismissed are left
+out. Builds run nightly and on `POST /explore/refresh` (once per ten minutes), in the
+background; outside answers are kept for a week in the `lookups` table. Getting a
+pick (`POST /explore/picks/{id}/get`) starts a hunt, or files a request for someone
+who can't download. Subsonic only gives the signed-in user their own play counts and
+delune keeps no passwords, so for now only the Navidrome account in the config has
+plays (`explore::PlaySource`); everyone else sees `needs-plays`.
+
 Beside the main flow: the **wishlist** repeats searches on Soulseek's wishlist
 interval; **automation** follows artists and looks for quality upgrades; **sharing**
 indexes the library, answers searches (including from the distributed network) and
@@ -186,7 +203,8 @@ Everything delune keeps lives in its data directory:
   the server saves its state as a JSON document under its own key (`jobs`,
   `accounts`, `wishlist`, `hunts`, `requests`, `notifications`, settings…), written in one
   transaction. A `peers` table records how downloads from each Soulseek user went,
-  which breaks ties when ranking results. JSON files from before the database are
+  which breaks ties when ranking results. A `lookups` table keeps answers from outside
+  services (Explore's) for a week. JSON files from before the database are
   imported on first start and kept as `*.json.imported`.
 - `config.toml`: connections set from the web UI (library folder, Navidrome,
   Soulseek); flags and `DELUNE_*` variables override it.
