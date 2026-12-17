@@ -32,8 +32,10 @@ struct Fake {
     /// Bodies sent to change an account.
     changes: Vec<Value>,
     deleted_players: Vec<String>,
-    /// Like Navidrome before 0.65: players are made, but keys don't sign anyone in.
+    /// Like Navidrome before 0.65: it says 0.64, and keys don't sign anyone in.
     no_keys: bool,
+    /// A new enough Navidrome whose keys fail anyway, as on a bad day.
+    broken_keys: bool,
     next: u32,
 }
 
@@ -66,7 +68,7 @@ fn session_owner(headers: &HeaderMap) -> String {
 /// Whether a Subsonic request signs in with a key that works.
 fn key_works(fake: &Fake, query: &std::collections::HashMap<String, String>) -> Option<bool> {
     let key = query.get("apiKey")?;
-    Some(!fake.no_keys && fake.players.iter().any(|(_, _, k)| k == key))
+    Some(!fake.no_keys && !fake.broken_keys && fake.players.iter().any(|(_, _, k)| k == key))
 }
 
 #[allow(clippy::too_many_lines, reason = "one route per endpoint the stand-in answers")]
@@ -102,9 +104,11 @@ async fn fake_navidrome(users: &[(&str, bool)]) -> (String, Shared) {
         .route(
             "/rest/ping",
             get(|State(s): State<Shared>, Query(q): Q| async move {
-                match key_works(&s.lock().unwrap(), &q) {
+                let fake = s.lock().unwrap();
+                let version = if fake.no_keys { "0.64.0 (abc)" } else { "0.65.0 (def)" };
+                match key_works(&fake, &q) {
                     Some(false) => subsonic_error(44),
-                    _ => subsonic(&json!({})),
+                    _ => subsonic(&json!({ "serverVersion": version })),
                 }
             }),
         )
@@ -615,13 +619,54 @@ async fn a_navidrome_without_keys_leaves_no_player_behind() {
     let w = world().await;
     w.fake.lock().unwrap().no_keys = true;
     let sam = w.sign_in("sam", &crate::passwords::three_words()).await;
-    w.until(|w| w.fake.lock().unwrap().deleted_players.len() == 1).await;
-    assert!(w.fake.lock().unwrap().players.is_empty(), "the player it made is gone again");
+    w.until(|w| w.app.navidrome_keys.failure("sam").is_some()).await;
+    assert!(w.fake.lock().unwrap().players.is_empty(), "0.64 is too old: no player is made");
     assert!(!w.app.navidrome_keys.has("sam"));
     // Signing in again wouldn't help: Explore builds from the library instead.
     w.json("GET", "/api/v1/explore", &sam, None).await;
     w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
     let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
     assert_ne!(explore["status"], "needs-sign-in");
+    assert_eq!(
+        (explore["from_library"].as_bool(), explore["reason"].as_str()),
+        (Some(true), Some("navidrome-too-old"))
+    );
+}
+
+#[tokio::test]
+async fn a_key_that_fails_once_is_tried_again_at_the_next_sign_in() {
+    let w = world().await;
+    w.fake.lock().unwrap().broken_keys = true;
+    let password = crate::passwords::three_words();
+    let sam = w.sign_in("sam", &password).await;
+    w.until(|w| w.app.navidrome_keys.failure("sam").is_some()).await;
+    assert_eq!(w.app.navidrome_keys.failure("sam"), Some(delune_core::api::ExploreReason::KeyCheckFailed));
+    assert_ne!(w.app.navidrome_keys.support(), crate::navidrome_keys::Support::No, "one failure isn't for good");
+    w.json("GET", "/api/v1/explore", &sam, None).await;
+    w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
+    let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
+    assert_eq!(
+        (explore["status"].as_str(), explore["reason"].as_str()),
+        (Some("needs-sign-in"), Some("key-check-failed"))
+    );
     assert_eq!(explore["from_library"], true);
+
+    // Navidrome's better now: signing in again makes the key.
+    w.fake.lock().unwrap().broken_keys = false;
+    w.sign_in("sam", &password).await;
+    w.until(|w| w.app.navidrome_keys.has("sam")).await;
+    assert_eq!(w.app.navidrome_keys.failure("sam"), None);
+}
+
+#[tokio::test]
+async fn startup_forgets_an_old_no_when_navidrome_is_new_enough() {
+    let w = world().await;
+    // Saved while Navidrome was 0.64; it's 0.65 now.
+    w.app.navidrome_keys.set_support(crate::navidrome_keys::Support::No);
+    let (_, explore) = w.json("GET", "/api/v1/explore", &w.sam, None).await;
+    assert_ne!(explore["status"], "needs-sign-in");
+    crate::navidrome_keys::start(&w.app);
+    w.until(|w| w.app.navidrome_keys.support() != crate::navidrome_keys::Support::No).await;
+    let (_, explore) = w.json("GET", "/api/v1/explore", &w.sam, None).await;
+    assert_eq!(explore["status"], "needs-sign-in", "Sign in again shows again");
 }

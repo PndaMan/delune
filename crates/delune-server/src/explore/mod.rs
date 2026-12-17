@@ -40,8 +40,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, Explore as ExploreView, ExploreRow, ExploreRowKind, ExploreStatus, HuntRequest, HuntStatus, MinQuality,
-    NewRequest, Pick, PickDetail, PickGot, PickSong, PickState, RequestStatus, Seed, SeedUpdate,
+    ApiError, Explore as ExploreView, ExploreReason, ExploreRow, ExploreRowKind, ExploreStatus, HuntRequest,
+    HuntStatus, MinQuality, NewRequest, Pick, PickDetail, PickGot, PickSong, PickState, RequestStatus, Seed,
+    SeedUpdate,
 };
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +111,9 @@ struct Saved {
     /// Whether delune could see this person's plays at that build.
     #[serde(default)]
     served: bool,
+    /// Their plays couldn't be read at that build.
+    #[serde(default)]
+    unreadable: bool,
 }
 
 impl Saved {
@@ -198,6 +202,15 @@ impl Explore {
 
     fn serves(&self, username: &str) -> bool {
         self.plays.as_ref().is_some_and(|p| p.serves(username))
+    }
+
+    /// Why `username`'s Explore is built from the library.
+    fn reason(&self, username: &str, saved: &Saved) -> ExploreReason {
+        match &self.plays {
+            None => ExploreReason::NoNavidrome,
+            Some(_) if saved.unreadable && self.serves(username) => ExploreReason::PlaysUnreadable,
+            Some(plays) => plays.reason(username),
+        }
     }
 
     /// Whether `username` signing in again would let delune see their plays.
@@ -308,12 +321,17 @@ fn night_slot(username: &str) -> u32 {
 
 async fn build(app: &AppState, username: &str) {
     let served = app.explore.serves(username);
+    let mut unreadable = false;
     let played = match app.explore.plays.clone() {
         Some(source) if served => match source.albums_for(username).await {
             Ok(played) => played,
             Err(error) => {
                 tracing::warn!(%error, "couldn't read plays for Explore");
-                return;
+                if app.explore.get(username).status.is_some_and(|_| !app.explore.get(username).from_library) {
+                    return; // Keep the picks from plays until they can be read again.
+                }
+                unreadable = true;
+                None
             }
         },
         _ => None,
@@ -336,7 +354,7 @@ async fn build(app: &AppState, username: &str) {
         rank::library_seeds(&albums, &left_out, &penalties)
     };
     let seed_views: Vec<Seed> = seeds.iter().map(seed_view).collect();
-    let basis = Basis { from_library, served };
+    let basis = Basis { from_library, served, unreadable };
     if active(&seeds) == 0 {
         finish(app, username, basis, seed_views, Vec::new(), &HashMap::new(), &seeds);
         return;
@@ -375,6 +393,7 @@ async fn build(app: &AppState, username: &str) {
 struct Basis {
     from_library: bool,
     served: bool,
+    unreadable: bool,
 }
 
 /// The library's starred, best rated and newest albums, in that order, as delune's
@@ -579,6 +598,7 @@ fn finish(
         s.behind = behind;
         s.from_library = basis.from_library;
         s.served = basis.served;
+        s.unreadable = basis.unreadable;
     });
 }
 
@@ -627,6 +647,7 @@ fn view(app: &AppState, username: &str) -> ExploreView {
     } else {
         saved.status.unwrap_or(ExploreStatus::Building)
     };
+    let reason = saved.from_library.then(|| app.explore.reason(username, &saved));
     let mut out = ExploreView {
         status,
         generated_at: saved.generated_at,
@@ -634,6 +655,7 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         rows: saved.rows,
         seeds: saved.seeds,
         from_library: saved.from_library,
+        reason,
     };
     let mut picks: Vec<&mut Pick> =
         out.hero.iter_mut().chain(out.rows.iter_mut().flat_map(|r| r.picks.iter_mut())).collect();

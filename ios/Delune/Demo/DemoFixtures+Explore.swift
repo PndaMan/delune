@@ -114,6 +114,7 @@ extension DemoFixtures {
     static let libraryExplore: Explore = {
         var library = explore
         library.fromLibrary = true
+        library.reason = "no-key"
         library.seeds = exploreSeeds.map { var seed = $0; seed.plays = 0; return seed }
         library.rows = library.rows.map { row in
             var row = row

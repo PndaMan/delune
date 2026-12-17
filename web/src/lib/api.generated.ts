@@ -369,7 +369,21 @@ export type Explore = {
    * this person's plays can't be seen or are too few.
    */
   from_library: boolean
+  /**
+   * Why it's built from the library.
+   */
+  reason: ExploreReason | null
 }
+
+export type ExploreReason =
+  | "no-navidrome"
+  | "navidrome-too-old"
+  | "key-create-failed"
+  | "key-check-failed"
+  | "no-key"
+  | "plays-unreadable"
+  | "no-plays-yet"
+  | "own-account-no-plays"
 
 export type ExploreRow = {
   kind: ExploreRowKind

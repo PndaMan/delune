@@ -191,6 +191,7 @@ fn main() {
         NavidromePlaylist,
         PlaylistAlbum,
         ExploreStatus,
+        ExploreReason,
         ExploreRowKind,
         PickState,
         Seed,

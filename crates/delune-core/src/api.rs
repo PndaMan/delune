@@ -2813,6 +2813,30 @@ pub enum ExploreStatus {
     NotEnough,
 }
 
+/// Why someone's Explore is built from the library, for diagnosis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ExploreReason {
+    /// delune has no Navidrome connection.
+    NoNavidrome,
+    /// Navidrome is older than 0.65, which makes API keys.
+    NavidromeTooOld,
+    /// Navidrome wouldn't make them a key at their last sign-in.
+    KeyCreateFailed,
+    /// The key was made but didn't work when tried.
+    KeyCheckFailed,
+    /// No key yet: they haven't signed in with a password since keys came in.
+    NoKey,
+    /// Their plays couldn't be read just now.
+    PlaysUnreadable,
+    /// Their plays can be seen, but there are too few.
+    NoPlaysYet,
+    /// They're delune's own Navidrome account, which has too few plays.
+    OwnAccountNoPlays,
+}
+
 /// What a row of picks is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -2900,6 +2924,9 @@ pub struct Explore {
     /// this person's plays can't be seen or are too few.
     #[serde(default)]
     pub from_library: bool,
+    /// Why it's built from the library.
+    #[serde(default)]
+    pub reason: Option<ExploreReason>,
 }
 
 /// One song of a pick, from Deezer.

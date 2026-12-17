@@ -99,6 +99,9 @@ struct SettingsView: View {
 
                 Section {
                     SettingsValue(title: "Version", value: version).flatListRow()
+                    if app.me?.admin == true, let reason = ExploreModel.shared.explore?.reason {
+                        SettingsValue(title: "Explore", value: reason).flatListRow()
+                    }
                     if canSignOut {
                         Button { confirmingSignOut = true } label: {
                             SettingsLabel(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right")

@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::extract::{Path, Query};
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
-use delune_core::api::{Explore as ExploreView, ExploreRowKind, ExploreStatus, Permissions, PickState};
+use delune_core::api::{Explore as ExploreView, ExploreReason, ExploreRowKind, ExploreStatus, Permissions, PickState};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -471,6 +471,7 @@ async fn with_no_plays_the_library_seeds_the_picks() {
     let sam = w.settled(&w.sam, "sam").await;
     assert_eq!(sam.status, ExploreStatus::Ready);
     assert!(sam.from_library);
+    assert_eq!(sam.reason, Some(ExploreReason::NoKey));
     let keys: Vec<&str> = sam.seeds.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(&keys[..2], ["nd-untrue", "nd-rounds"], "starred first, then best rated: {keys:?}");
     assert!(sam.seeds.iter().all(|s| s.plays == 0));
@@ -483,7 +484,7 @@ async fn with_no_plays_the_library_seeds_the_picks() {
 
     // Someone whose plays delune sees gets picks from plays, not the library.
     let ada = w.built(&w.ada).await;
-    assert!(!ada.from_library);
+    assert!(!ada.from_library && ada.reason.is_none());
     assert_eq!(ada.seeds[0].plays, 50);
 }
 
@@ -497,4 +498,16 @@ async fn needing_to_sign_in_again_still_shows_library_picks() {
     let id = sam.hero.unwrap().id;
     assert_eq!(w.call("GET", &format!("/api/v1/explore/picks/{id}"), &w.sam, None).await.0, StatusCode::OK);
     assert_eq!(w.call("POST", "/api/v1/explore/refresh", &w.sam, None).await.0, StatusCode::ACCEPTED);
+}
+
+#[test]
+fn delunes_own_account_with_few_plays_says_so() {
+    let client = delune_navidrome::Client::new(
+        "http://127.0.0.1:9",
+        delune_navidrome::Credentials { username: "ada".into(), password: "x".into() },
+    )
+    .unwrap();
+    let account = NavidromeAccount { client, username: "ada".into() };
+    assert_eq!(account.reason("ada"), ExploreReason::OwnAccountNoPlays);
+    assert_eq!(account.reason("sam"), ExploreReason::NoKey);
 }

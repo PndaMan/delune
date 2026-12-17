@@ -98,6 +98,8 @@ struct Explore: Codable, Sendable, Equatable {
     /// Built from the library (starred, best rated, newest) because your plays can't be seen or
     /// are too few. Missing from older servers.
     var fromLibrary: Bool? = nil
+    /// Why it's built from the library, like `navidrome-too-old`. For diagnosis only.
+    var reason: String? = nil
 }
 
 struct PickSong: Codable, Sendable, Equatable, Hashable {

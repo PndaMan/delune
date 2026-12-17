@@ -210,8 +210,10 @@ import Testing
         #expect(explore.status == .needsPlays)
         #expect(explore.fromLibrary == nil, "older servers don't say")
         let library = try decode(Explore.self, """
-        {"status":"needs-sign-in","generated_at":1,"hero":null,"rows":[],"seeds":[],"from_library":true}
+        {"status":"needs-sign-in","generated_at":1,"hero":null,"rows":[],"seeds":[],"from_library":true,
+         "reason":"key-create-failed"}
         """)
+        #expect(library.reason == "key-create-failed")
         #expect(library.status == .needsSignIn)
         #expect(library.fromLibrary == true)
         let row = try decode(ExploreRow.self, """
