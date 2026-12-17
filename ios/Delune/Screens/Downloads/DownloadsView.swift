@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Screens pushed inside the Downloads tab.
 enum DownloadsRoute: Hashable, Sendable {
@@ -32,6 +33,8 @@ struct DownloadsView: View {
     @State private var confirmingRemove: DownloadJob?
     @State private var confirmingStop: Hunt?
     @State private var declining: MusicRequest?
+    @State private var picking = false
+    @State private var addMusic = AddMusicModel.shared
     @Namespace private var zoom
 
     private var model: DownloadsModel { app.downloads }
@@ -80,6 +83,9 @@ struct DownloadsView: View {
             JobSheet(jobID: job.id, fallback: job)
         }
         .modifier(DeclineReasonAlert(request: $declining))
+        .fileImporter(isPresented: $picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { addMusic.add(urls) }
+        }
         .task { await requests.refresh() }
         .onChange(of: model.jobs.count) { Task { await requests.refresh() } }
     }
@@ -100,7 +106,9 @@ struct DownloadsView: View {
         }
         router.reviewOpened()
     }
-    private var isEmpty: Bool { jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty }
+    private var isEmpty: Bool {
+        jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty && addMusic.sending == nil
+    }
 
     private var list: some View {
         ScrollViewReader { proxy in
@@ -128,6 +136,10 @@ struct DownloadsView: View {
 
                 if let problem = ReviewActions.shared.problem {
                     Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                }
+
+                if let sending = addMusic.sending {
+                    AddMusicRow(sending: sending).flatListRow()
                 }
 
                 if !ready.isEmpty {
@@ -243,10 +255,13 @@ struct DownloadsView: View {
         }
     }
 
-    /// Wishlist and History, under ⋯ in the top bar.
+    /// Add music, Wishlist and History, under ⋯ in the top bar.
     @ViewBuilder
     private var moreMenu: some View {
         if app.canDownload {
+            Button { picking = true } label: {
+                Label("Add music", systemImage: "plus")
+            }
             Button { router.showingWishlist = true } label: {
                 Label("Wishlist", systemImage: "bookmark")
             }

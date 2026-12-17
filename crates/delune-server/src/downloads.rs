@@ -1171,16 +1171,22 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
             // An album hunt promises the whole release, joining the library's copy or
             // not. Other downloads adding tracks to an album the library has aren't
             // checked against its tracklist: the rest are already there.
+            // Music someone adds themselves is held to what delune would share: the
+            // whole album, its tracklist found, lossless only.
+            let upload = downloads.get(id).is_some_and(|job| crate::uploads::is_upload(&job));
             let release = crate::hunts::release_of_job(app, id);
-            let whole = release.is_some();
+            let whole = release.is_some() || upload;
             let expected = match release {
                 Some(release) => release,
-                None if joining => Vec::new(),
+                None if joining && !upload => Vec::new(),
                 None => crate::hunts::expected_tracks(app, id, &checked.report).await,
             };
             let accepted = downloads.get(id).is_some_and(|job| job.faults_accepted);
             let album = review::Album { expected: &expected, had: if whole { &had } else { &[] }, whole };
             review::apply_faults(&mut checked, &album, accepted);
+            if upload {
+                review::apply_lossless_only(&mut checked, accepted);
+            }
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));
         }

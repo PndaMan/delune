@@ -30,6 +30,13 @@ struct DeluneApp: App {
 
     /// `delune://pair?...` and `delune://connect?...` pair; `delune://open/<path>` navigates.
     private func handle(_ url: URL) {
+        // Music shared from another app ("Open in delune"): send it to the server.
+        if url.isFileURL {
+            guard case .ready = app.phase, app.canDownload else { return }
+            router.go(.tab(.downloads))
+            AddMusicModel.shared.add([url])
+            return
+        }
         guard PairingLink.isPairingLink(url) else {
             router.open(link: url.absoluteString)
             return

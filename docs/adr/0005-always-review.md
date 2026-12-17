@@ -29,3 +29,12 @@ Navidrome library, where one person's mistake affects everyone.
   problems obvious at a glance, in both the web UI and the TUI.
 - Automation features (watchlist, followed artists, quality upgrades) produce review
   items, not imports, so they stay safe to leave running.
+
+## Amendment (2026-12-17): music people add themselves
+
+- An upload (web or iPhone) goes straight into the library when its uploader may
+  approve imports, or has "Import without approval" (`skip_approval`), and nothing
+  about it needs a look. Everyone else's waits in Review.
+- Either way it's held to what delune would share on Soulseek: the whole album, its
+  tracklist found, lossless only, plus the usual checks, naming, artwork and lyrics.
+  Anything short of that waits in Review, where someone can accept what's wrong.

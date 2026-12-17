@@ -23,6 +23,14 @@ extension DemoFixtures {
                 default: .ok(kept)
                 }
             },
+            // Adding music from the phone
+            libraryRoute("POST", "/uploads/sessions") { _ in
+                .ok(UploadSession(id: "demo-upload", maxChunk: 64 << 20))
+            },
+            libraryRoute("POST", "/uploads/sessions/:id/finish") { _ in
+                .ok(downloads.first { $0.status == .downloading } ?? downloads[0])
+            },
+            libraryRoute("DELETE", "/uploads/sessions/:id") { _ in .empty },
             libraryRoute("GET", "/downloads/:id/review") { request in
                 reviewWithFaults(job(request.segments[1]))
             },
@@ -267,6 +275,12 @@ extension Router {
                 try? await Task.sleep(for: .seconds(1.5))
                 DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: "hunt-free")
             }
+        case .addMusic:
+            go(.tab(.downloads))
+            AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42))
+        case .addMusicFailed:
+            go(.tab(.downloads))
+            AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42, failure: "The connection keeps dropping. Try again."))
         case .downloadSheet:
             go(.tab(.downloads))
             Task {
