@@ -7,6 +7,8 @@ enum SettingsRoute: Hashable, Sendable {
     case soulseek
     case libraryHub, duplicates, tags, storage
     case concerts, upgrades
+    /// The album diary, one album in it (by Navidrome id), and rating conflicts.
+    case diary, diaryAlbum(String), diaryConflicts
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.

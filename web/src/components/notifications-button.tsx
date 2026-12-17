@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import {
   Bell,
+  BookOpen,
   CheckCheck,
   CircleAlert,
   CircleCheck,
@@ -36,6 +37,7 @@ const ICONS: Record<NotificationKind, typeof Bell> = {
   "playlist-done": ListMusic,
   "free-flac": Disc3,
   concert: Ticket,
+  "diary-added": BookOpen,
 }
 
 function ago(at: number) {

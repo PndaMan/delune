@@ -33,6 +33,7 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   external: [["external"]],
   hunts: [["hunts"]],
   explore: [["explore"]],
+  diary: [["diary"]],
   // Server addresses, and the trash's days the library check shows.
   settings: [["settings"], ["library", "health"]],
 }

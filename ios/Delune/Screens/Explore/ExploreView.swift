@@ -133,14 +133,15 @@ struct ExploreView: View {
     }
 }
 
-/// Explore lost its key to your plays: one line and the way back. Picks from your library still
-/// show under it.
-private struct SignInAgainLine: View {
+/// delune lost its key to your Navidrome account: one line and the way back. Explore's picks
+/// from your library still show under it; the Diary uses it when ratings can't be reached.
+struct SignInAgainLine: View {
+    var text = "Explore can't see your plays"
     @Environment(AppModel.self) private var app
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Text("Explore can't see your plays")
+            Text(text)
                 .font(.plex(.detail))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(2)

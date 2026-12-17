@@ -101,6 +101,9 @@ struct AlbumView: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.qualityLossless)
                     .padding(.top, Spacing.xs)
+                // Your stars and the diary, for an album you can play.
+                LibraryDiaryRow(artist: artist, album: title)
+                    .padding(.top, Spacing.s)
             }
         }
         .padding(.horizontal, Spacing.page)

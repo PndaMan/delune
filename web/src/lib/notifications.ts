@@ -17,6 +17,7 @@ export type NotificationKind =
   | "playlist-done"
   | "free-flac"
   | "concert"
+  | "diary-added"
 
 export type Notification = {
   id: string

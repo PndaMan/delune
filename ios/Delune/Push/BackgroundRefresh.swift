@@ -55,6 +55,7 @@ enum BackgroundRefresh {
         // Only what push would have sent: the things that need you.
         let important: Set<String> = [
             "review-ready", "download-failed", "request-new", "pick-a-copy", "playlist-done", "server-problem", "free-flac",
+            "diary-added",
         ]
         let fresh = inbox.items
             .filter { !$0.read && $0.at > seen && important.contains($0.kind) }
