@@ -99,8 +99,13 @@ struct SettingsView: View {
 
                 Section {
                     SettingsValue(title: "Version", value: version).flatListRow()
-                    if app.me?.admin == true, let reason = ExploreModel.shared.explore?.reason {
+                    if app.me?.admin == true, let explore = ExploreModel.shared.explore,
+                       let reason = explore.reasonDetail ?? explore.reason {
                         SettingsValue(title: "Explore", value: reason).flatListRow()
+                        if let at = explore.reasonAt {
+                            SettingsValue(title: "Explore tried", value: Date(timeIntervalSince1970: TimeInterval(at))
+                                .formatted(date: .abbreviated, time: .shortened)).flatListRow()
+                        }
                     }
                     if canSignOut {
                         Button { confirmingSignOut = true } label: {

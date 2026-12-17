@@ -610,8 +610,13 @@ async fn a_revoked_key_asks_for_another_sign_in() {
     w.fake.lock().unwrap().players.clear();
     crate::explore::rebuild(&w.app, "sam");
     w.until(|w| !w.app.navidrome_keys.has("sam")).await;
+    w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
     let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
     assert_eq!(explore["status"], "needs-sign-in");
+    assert_eq!(explore["reason"], "key-rejected-on-read");
+    let detail = explore["reason_detail"].as_str().unwrap_or_default();
+    assert!(detail.starts_with("key-rejected-on-read: ") && detail.contains("44"), "{detail}");
+    assert!(!detail.contains("nds_") && explore["reason_at"].as_u64().is_some());
 }
 
 #[tokio::test]
@@ -631,6 +636,7 @@ async fn a_navidrome_without_keys_leaves_no_player_behind() {
         (explore["from_library"].as_bool(), explore["reason"].as_str()),
         (Some(true), Some("navidrome-too-old"))
     );
+    assert_eq!(explore["reason_detail"], "navidrome-too-old: 0.64.0 (abc)");
 }
 
 #[tokio::test]
@@ -650,6 +656,7 @@ async fn a_key_that_fails_once_is_tried_again_at_the_next_sign_in() {
         (Some("needs-sign-in"), Some("key-check-failed"))
     );
     assert_eq!(explore["from_library"], true);
+    assert!(explore["reason_detail"].as_str().unwrap_or_default().starts_with("ping-failed: "), "{explore}");
 
     // Navidrome's better now: signing in again makes the key.
     w.fake.lock().unwrap().broken_keys = false;

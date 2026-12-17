@@ -2827,6 +2827,8 @@ pub enum ExploreReason {
     KeyCreateFailed,
     /// The key was made but didn't work when tried.
     KeyCheckFailed,
+    /// The key worked, then Navidrome turned it down reading their plays.
+    KeyRejectedOnRead,
     /// No key yet: they haven't signed in with a password since keys came in.
     NoKey,
     /// Their plays couldn't be read just now.
@@ -2927,6 +2929,13 @@ pub struct Explore {
     /// Why it's built from the library.
     #[serde(default)]
     pub reason: Option<ExploreReason>,
+    /// The step that failed and what Navidrome said, like `ping-failed: (44) ...`.
+    /// Never holds a key, password or address. For admins diagnosing.
+    #[serde(default)]
+    pub reason_detail: Option<String>,
+    /// Unix seconds of the last try at making this person a key.
+    #[serde(default)]
+    pub reason_at: Option<u64>,
 }
 
 /// One song of a pick, from Deezer.

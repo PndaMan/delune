@@ -211,9 +211,11 @@ import Testing
         #expect(explore.fromLibrary == nil, "older servers don't say")
         let library = try decode(Explore.self, """
         {"status":"needs-sign-in","generated_at":1,"hero":null,"rows":[],"seeds":[],"from_library":true,
-         "reason":"key-create-failed"}
+         "reason":"key-create-failed","reason_detail":"create-failed: (403) no","reason_at":1700000000}
         """)
         #expect(library.reason == "key-create-failed")
+        #expect(library.reasonDetail == "create-failed: (403) no")
+        #expect(library.reasonAt == 1_700_000_000)
         #expect(library.status == .needsSignIn)
         #expect(library.fromLibrary == true)
         let row = try decode(ExploreRow.self, """

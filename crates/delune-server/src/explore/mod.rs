@@ -327,7 +327,8 @@ async fn build(app: &AppState, username: &str) {
             Ok(played) => played,
             Err(error) => {
                 tracing::warn!(%error, "couldn't read plays for Explore");
-                if app.explore.get(username).status.is_some_and(|_| !app.explore.get(username).from_library) {
+                let before = app.explore.get(username);
+                if before.status.is_some() && !before.from_library {
                     return; // Keep the picks from plays until they can be read again.
                 }
                 unreadable = true;
@@ -648,6 +649,12 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         saved.status.unwrap_or(ExploreStatus::Building)
     };
     let reason = saved.from_library.then(|| app.explore.reason(username, &saved));
+    let attempt = app.explore.plays.as_ref().and_then(|p| p.attempt(username));
+    let reason_detail = reason.map(|r| match &attempt {
+        Some(a) if a.failure == Some(r) => a.detail.clone(),
+        _ => serde_json::to_value(r).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+    });
+    let reason_at = reason.and(attempt.map(|a| a.at));
     let mut out = ExploreView {
         status,
         generated_at: saved.generated_at,
@@ -656,6 +663,8 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         seeds: saved.seeds,
         from_library: saved.from_library,
         reason,
+        reason_detail,
+        reason_at,
     };
     let mut picks: Vec<&mut Pick> =
         out.hero.iter_mut().chain(out.rows.iter_mut().flat_map(|r| r.picks.iter_mut())).collect();

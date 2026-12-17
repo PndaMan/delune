@@ -50,7 +50,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", searchCleared = "search-cleared", releaseSheet = "release-sheet", album, artist, radar, stats, playlistImport = "playlist-import"
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profile, signIn = "sign-in", pairing
     case explore, exploreNeedsPlays = "explore-needs-plays", exploreNeedsSignIn = "explore-needs-sign-in",
-         exploreLibrary = "explore-library", exploreEmpty = "explore-empty", exploreOutdated = "explore-outdated", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
+         exploreLibrary = "explore-library", exploreEmpty = "explore-empty", exploreOutdated = "explore-outdated",
+         profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
     case appearance
     // Empty, failed and offline screens (see `DemoScreen.failure`).

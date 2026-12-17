@@ -19,7 +19,7 @@ extension DemoFixtures {
                     var picks = libraryExplore
                     picks.status = .needsSignIn
                     return .ok(picks)
-                case .exploreLibrary: return .ok(libraryExplore)
+                case .exploreLibrary, .profileExplore: return .ok(libraryExplore)
                 case .exploreEmpty:
                     return .ok(Explore(status: .notEnough, generatedAt: now - 60, hero: nil, rows: [], seeds: [],
                                        fromLibrary: true))
@@ -114,7 +114,9 @@ extension DemoFixtures {
     static let libraryExplore: Explore = {
         var library = explore
         library.fromLibrary = true
-        library.reason = "no-key"
+        library.reason = "key-check-failed"
+        library.reasonDetail = "ping-failed: Navidrome rejected the request (44): invalid API key"
+        library.reasonAt = now - 60 * 20
         library.seeds = exploreSeeds.map { var seed = $0; seed.plays = 0; return seed }
         library.rows = library.rows.map { row in
             var row = row

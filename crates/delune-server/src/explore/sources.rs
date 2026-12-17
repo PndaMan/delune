@@ -44,6 +44,10 @@ pub trait PlaySource: Send + Sync + fmt::Debug {
     fn reason(&self, username: &str) -> ExploreReason {
         if self.serves(username) { ExploreReason::NoPlaysYet } else { ExploreReason::NoKey }
     }
+    /// The last try at making `username` a key, or reading with it.
+    fn attempt(&self, _username: &str) -> Option<crate::navidrome_keys::Attempt> {
+        None
+    }
     /// Everyone this source can see plays for, for the nightly rebuild.
     fn people(&self) -> Vec<String>;
     /// `username`'s played, starred and rated albums.
@@ -106,6 +110,10 @@ impl PlaySource for NavidromePlays {
         !self.serves(username) && self.keys.support() != crate::navidrome_keys::Support::No
     }
 
+    fn attempt(&self, username: &str) -> Option<crate::navidrome_keys::Attempt> {
+        self.keys.attempt(username)
+    }
+
     fn reason(&self, username: &str) -> ExploreReason {
         if let Some(account) = self.account.as_ref().filter(|a| a.serves(username)) {
             return account.reason(username);
@@ -146,6 +154,8 @@ impl PlaySource for NavidromePlays {
                 // Revoked in Navidrome: forget it, and they're asked to sign in again.
                 Err(e) if e.is_invalid_api_key() || e.is_bad_credentials() => {
                     self.keys.remove(username);
+                    let detail = format!("key-rejected-on-read: {}", crate::navidrome_keys::sanitize(&e));
+                    self.keys.failed(username, ExploreReason::KeyRejectedOnRead, detail);
                     tracing::info!(%username, "their Navidrome API key stopped working");
                     Ok(None)
                 }

@@ -220,7 +220,7 @@ final class Router {
         case .review: go(.review)
         case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser:
             go(.soulseek(.home))
-        case .settings, .profile: go(.settings)
+        case .settings, .profile, .profileExplore: go(.settings)
         case .appearance:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])

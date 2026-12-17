@@ -100,6 +100,10 @@ struct Explore: Codable, Sendable, Equatable {
     var fromLibrary: Bool? = nil
     /// Why it's built from the library, like `navidrome-too-old`. For diagnosis only.
     var reason: String? = nil
+    /// The step that failed and what Navidrome said, like `ping-failed: ...`.
+    var reasonDetail: String? = nil
+    /// Unix seconds of the last try at making a key.
+    var reasonAt: Int64? = nil
 }
 
 struct PickSong: Codable, Sendable, Equatable, Hashable {

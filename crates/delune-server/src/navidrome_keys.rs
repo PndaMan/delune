@@ -63,8 +63,36 @@ pub struct NavidromeKeys {
     store: Option<Arc<Database>>,
     cipher: LessSafeKey,
     saved: Mutex<Saved>,
-    /// Why the last try at making someone a key failed, until one works.
-    failures: Mutex<HashMap<String, ExploreReason>>,
+    /// The last try at making each person a key, or using it.
+    attempts: Mutex<HashMap<String, Attempt>>,
+}
+
+/// How the last try at making someone a key, or reading with it, went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attempt {
+    /// `None` when it worked.
+    pub failure: Option<ExploreReason>,
+    /// The step and what Navidrome said, like `create-failed: ...`.
+    pub detail: String,
+    /// Unix seconds.
+    pub at: u64,
+}
+
+/// What an error says, safe to show: no address (the client drops it), no key, and
+/// not too long.
+#[must_use]
+pub fn sanitize(error: &impl std::fmt::Display) -> String {
+    let text = error.to_string();
+    let text: String = text
+        .split_whitespace()
+        .map(|w| if w.contains(delune_navidrome::API_KEY_PREFIX) { "[key]" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ");
+    text.chars().take(200).collect()
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 impl std::fmt::Debug for NavidromeKeys {
@@ -134,7 +162,7 @@ impl NavidromeKeys {
     fn with_secret(store: Option<Arc<Database>>, secret: &[u8; 32]) -> Self {
         let saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, secret).expect("32 bytes is an AES-256 key"));
-        Self { store, cipher, saved: Mutex::new(saved), failures: Mutex::default() }
+        Self { store, cipher, saved: Mutex::new(saved), attempts: Mutex::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Saved> {
@@ -194,7 +222,10 @@ impl NavidromeKeys {
         let old = saved.keys.insert(username.to_owned(), Sealed { player: player.to_owned(), key: sealed });
         saved.support = Support::Yes;
         self.save(&saved);
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner).remove(username);
+        self.attempts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(username.to_owned(), Attempt { failure: None, detail: "key-made".into(), at: now() });
         old.map(|o| o.player).filter(|p| p != player)
     }
 
@@ -219,14 +250,24 @@ impl NavidromeKeys {
         }
     }
 
-    /// Why the last try at making `username` a key failed.
+    /// Why the last try at making `username` a key, or reading with it, failed.
     #[must_use]
     pub fn failure(&self, username: &str) -> Option<ExploreReason> {
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner).get(username).copied()
+        self.attempt(username).and_then(|a| a.failure)
     }
 
-    fn failed(&self, username: &str, reason: ExploreReason) {
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner).insert(username.to_owned(), reason);
+    /// The last try at making `username` a key, or reading with it.
+    #[must_use]
+    pub fn attempt(&self, username: &str) -> Option<Attempt> {
+        self.attempts.lock().unwrap_or_else(PoisonError::into_inner).get(username).cloned()
+    }
+
+    /// Keep why it failed: `detail` names the step and what Navidrome said.
+    pub fn failed(&self, username: &str, reason: ExploreReason, detail: String) {
+        self.attempts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(username.to_owned(), Attempt { failure: Some(reason), detail, at: now() });
     }
 
     /// What's stored, for tests checking no key is readable in it.
@@ -290,7 +331,8 @@ pub fn mint(app: &AppState, url: &str, username: &str, password: String) {
         match takes_keys(&version) {
             Some(false) => {
                 app.navidrome_keys.set_support(Support::No);
-                app.navidrome_keys.failed(&username, ExploreReason::NavidromeTooOld);
+                let detail = format!("navidrome-too-old: {}", sanitize(&version));
+                app.navidrome_keys.failed(&username, ExploreReason::NavidromeTooOld, detail);
                 tracing::warn!(%username, %version, "Navidrome doesn't make API keys (it needs 0.65 or later)");
                 changed(&app);
                 return;
@@ -302,24 +344,21 @@ pub fn mint(app: &AppState, url: &str, username: &str, password: String) {
         let player = match client.create_api_key(PLAYER_NAME, &key).await {
             Ok(player) => player,
             Err(error) => {
-                app.navidrome_keys.failed(&username, ExploreReason::KeyCreateFailed);
+                let detail = format!("create-failed: {}", sanitize(&error));
+                app.navidrome_keys.failed(&username, ExploreReason::KeyCreateFailed, detail);
                 tracing::warn!(%username, %version, %error, "couldn't make a Navidrome API key; Explore can't see their plays");
                 changed(&app);
                 return;
             }
         };
-        let works = match delune_navidrome::Client::with_api_key(&url, &username, &key) {
-            Ok(keyed) => match keyed.ping().await {
-                Ok(_) => true,
-                Err(error) => {
-                    tracing::warn!(%username, %version, %error, "the new Navidrome API key didn't work");
-                    false
-                }
-            },
-            Err(_) => false,
+        let checked = match delune_navidrome::Client::with_api_key(&url, &username, &key) {
+            Ok(keyed) => keyed.ping().await.map(|_| ()),
+            Err(error) => Err(error),
         };
-        if !works {
-            app.navidrome_keys.failed(&username, ExploreReason::KeyCheckFailed);
+        if let Err(error) = checked {
+            tracing::warn!(%username, %version, %error, "the new Navidrome API key didn't work");
+            let detail = format!("ping-failed: {}", sanitize(&error));
+            app.navidrome_keys.failed(&username, ExploreReason::KeyCheckFailed, detail);
             let _ = client.delete_player(&player).await;
             changed(&app);
             return;
@@ -357,6 +396,14 @@ pub fn drop_key(app: &AppState, username: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitized_errors_hold_no_key() {
+        let error = delune_navidrome::Error::Api { code: 44, message: "bad key nds_0123456789abcdefghijKL".into() };
+        let shown = sanitize(&error);
+        assert!(shown.contains("(44)") && shown.contains("[key]") && !shown.contains("nds_"), "{shown}");
+        assert!(sanitize(&"x".repeat(500)).len() <= 200);
+    }
 
     #[test]
     fn only_navidrome_0_65_and_later_takes_keys() {
