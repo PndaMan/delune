@@ -115,6 +115,14 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if let first = model.visible.first { path = [.release(first)] }
+        case .releaseRepeat:
+            // A CD-quality copy of an album the library has in CD quality: the confirm shows.
+            submit(DemoFixtures.demoOwnedQuery)
+            let wanted = { (c: Candidate) in c.tier == .lossless && c.audioFiles == DemoCatalogue.kidA.tracks.count }
+            for _ in 0..<40 where !model.visible.contains(where: wanted) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if let copy = model.visible.first(where: wanted) { path = [.release(copy)] }
         case .album:
             try? await Task.sleep(for: .milliseconds(300))
             let album = DemoCatalogue.okComputer

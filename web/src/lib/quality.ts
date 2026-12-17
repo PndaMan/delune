@@ -17,6 +17,17 @@ export function tierOf(quality: Quality | null): Tier {
   return "lossless"
 }
 
+const RANK: Record<Tier, number> = { unknown: 0, lossy: 1, lossless: 2, hires: 3 }
+
+/**
+ * Whether a copy of `chosen` quality would only repeat the library's: its copy is the same tier
+ * or better (lossy < lossless < hi-res). Unknown quality on either side is no upgrade.
+ */
+export function isRepeat(library: Quality | null | undefined, chosen: Quality | null): boolean {
+  if (!library || !chosen) return true
+  return RANK[tierOf(library)] >= RANK[tierOf(chosen)]
+}
+
 /** Tailwind classes for text and the row edge, per tier. */
 export const TIER_TEXT: Record<Tier, string> = {
   hires: "text-q-hires",

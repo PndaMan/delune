@@ -452,6 +452,31 @@ async fn getting_a_pick_hunts_it_or_requests_it() {
 }
 
 #[tokio::test]
+async fn a_pick_the_library_already_has_is_got_again_only_when_asked() {
+    use delune_core::api::{LibraryMatch, LibraryState, LibraryTrack};
+    let w = world().await;
+    let view = w.built(&w.ada).await;
+    let pick = all_picks(&view)[1].clone();
+    let flac = delune_core::Quality::lossless(delune_core::Codec::Flac, 16, 44_100);
+    let had = LibraryMatch {
+        state: LibraryState::InLibrary,
+        album: Some(pick.album.clone()),
+        artist: Some(pick.artist.clone()),
+        year: None,
+        tracks: ["One", "Two"].iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+        quality_label: Some(flac.to_string()),
+        quality: Some(flac),
+    };
+    crate::library::remember(&w.app, &pick.artist, &pick.album, had);
+    w.permit("ada", Permissions::MEMBER);
+    let uri = format!("/api/v1/explore/picks/{}/get", pick.id);
+    let (status, got) = w.call("POST", &uri, &w.ada, None).await;
+    assert_eq!((status, got["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")), "{got}");
+    let (status, got) = w.call("POST", &format!("{uri}?again=true"), &w.ada, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+}
+
+#[tokio::test]
 async fn a_pick_shows_its_songs() {
     let w = world().await;
     let view = w.built(&w.ada).await;

@@ -14,7 +14,7 @@ struct ReleaseView: View {
     @State private var selected: Set<String> = []
     @State private var starting = false
     @State private var problem: String?
-    @State private var confirmingDuplicate = false
+    @State private var repeatDownload: RepeatDownload?
     @State private var wished = false
 
     private var job: DownloadJob? { app.downloads.job(for: candidate) }
@@ -43,12 +43,7 @@ struct ReleaseView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar.bottomScrim() }
-        .confirmationDialog("", isPresented: $confirmingDuplicate, titleVisibility: .hidden) {
-            Button("Download anyway") { download() }
-            Button("Keep mine", role: .cancel) {}
-        } message: {
-            Text(duplicateMessage)
-        }
+        .repeatDownloadConfirm($repeatDownload)
         .task(id: candidate.id) { await load() }
     }
 
@@ -64,13 +59,17 @@ struct ReleaseView: View {
                 return nil
             }
         }
-        let found = try? await app.api { try await $0.libraryAlbum(artist: artist, album: album, context: context) }
+        let found = await app.holding(artist: artist, album: album, context: context)
         withAnimation(.smooth) {
             holding = found
             // Owning part of it: start with just the missing tracks ticked.
             if let found, found.owned, !missing.isEmpty, missing.count < audio.count {
                 selected = Set(missing.map(\.path))
             }
+        }
+        if DemoMode.screen == .releaseRepeat {
+            try? await Task.sleep(for: .milliseconds(600))
+            confirmThenDownload()
         }
     }
 
@@ -79,7 +78,7 @@ struct ReleaseView: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
             CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: Radius.xxl,
-                            state: app.coverState(for: candidate, holding: holding, missing: holding?.owned == true ? missing.count : 0))
+                            state: app.coverState(for: candidate, holding: holding))
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)
@@ -188,11 +187,7 @@ struct ReleaseView: View {
     // MARK: Tracks
 
     /// Audio the library doesn't have yet (all of it when the album isn't there).
-    private var missing: [CandidateFile] {
-        guard let holding, holding.owned else { return audio }
-        let owned = Set(holding.tracks.map { SearchModel.key($0.title) })
-        return audio.filter { !owned.contains(SearchModel.key(Format.trackTitle($0.name))) }
-    }
+    private var missing: [CandidateFile] { LibraryCopy.missing(audio, in: holding) }
 
     private var tracklist: some View {
         let missingPaths = Set(missing.map(\.path))
@@ -230,7 +225,7 @@ struct ReleaseView: View {
                     if app.canDownload, job == nil {
                         Button {
                             selected = [file.path]
-                            download()
+                            confirmThenDownload()
                         } label: {
                             Label("Download just this", systemImage: "arrow.down.to.line")
                         }
@@ -319,7 +314,7 @@ struct ReleaseView: View {
                     title: downloadTitle, systemImage: "arrow.down.to.line", isEnabled: !selected.isEmpty,
                     isWorking: starting
                 ) {
-                    if fullyOwned && allTicked { confirmingDuplicate = true } else { download() }
+                    confirmThenDownload()
                 }
                 if let problem {
                     Text(problem)
@@ -347,7 +342,6 @@ struct ReleaseView: View {
         .padding(.bottom, Spacing.xs)
     }
 
-    private var fullyOwned: Bool { holding?.owned == true && missing.isEmpty }
 
     private var downloadTitle: String {
         if selected.isEmpty { return "Pick at least one track" }
@@ -358,9 +352,14 @@ struct ReleaseView: View {
         return "Download \(selected.count) of \(audio.count) tracks"
     }
 
-    private var duplicateMessage: String {
-        if audio.count == 1 { return "You already have this track. Download another copy anyway?" }
-        return "You already have every track on this album. Download another copy anyway?"
+    /// Every picked track already in the library, at this quality or better: ask first.
+    private func confirmThenDownload() {
+        let picked = audio.filter { selected.contains($0.path) }
+        if LibraryCopy.needsConfirm(holding, candidate: candidate, files: picked) {
+            repeatDownload = RepeatDownload(album: albumTitle, fact: LibraryCopy.fact(holding), start: download)
+        } else {
+            download()
+        }
     }
 
     private func download() {

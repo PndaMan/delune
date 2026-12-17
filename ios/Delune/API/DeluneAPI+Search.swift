@@ -46,6 +46,8 @@ struct LibraryHolding: Codable, Sendable, Equatable {
     var year: Int?
     var tracks: [LibraryTrack]
     var qualityLabel: String?
+    /// The library copy's quality (its weakest track), to compare with a copy to download.
+    var quality: Quality? = nil
 
     var owned: Bool { state == "in-library" }
 }

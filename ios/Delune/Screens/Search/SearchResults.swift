@@ -9,6 +9,7 @@ struct SearchResults: View {
     @Environment(SearchModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
@@ -24,6 +25,7 @@ struct SearchResults: View {
         .scrollDismissesKeyboard(.immediately)
         .animation(.smooth, value: model.visible.count)
         .animation(.smooth, value: model.status)
+        .repeatDownloadConfirm($model.repeatDownload)
     }
 
     private var waitingForFirstAnswer: Bool {
@@ -391,11 +393,12 @@ struct CandidateRow: View {
     let context: String?
 
     @Environment(AppModel.self) private var app
+    @State private var holding: LibraryHolding?
 
     var body: some View {
         HStack(spacing: 14) {
             CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: 64,
-                            state: app.coverState(for: candidate))
+                            state: app.coverState(for: candidate, holding: holding))
                 .searchZoomSource(candidate.zoomID)
                 .overlay(alignment: .bottomTrailing) {
                     SharerMark(username: candidate.username).offset(x: 5, y: 5)
@@ -433,6 +436,10 @@ struct CandidateRow: View {
                 .padding(.vertical, 20)
         }
         .contentShape(Rectangle())
+        .task(id: candidate.id) {
+            let found = await app.holding(artist: candidate.parent, album: candidate.title, context: context)
+            withAnimation(.smooth) { holding = found }
+        }
     }
 
     @ViewBuilder
@@ -523,11 +530,22 @@ struct CandidateMenu: View {
         if app.canDownload, app.downloads.job(for: candidate) == nil {
             Button {
                 Task {
-                    do {
-                        _ = try await app.downloads.start(candidate)
-                        Haptics.success()
-                    } catch {
-                        Haptics.error()
+                    let (app, candidate) = (app, candidate)
+                    let start = {
+                        Task {
+                            do {
+                                _ = try await app.downloads.start(candidate)
+                                Haptics.success()
+                            } catch {
+                                Haptics.error()
+                            }
+                        }
+                    }
+                    let holding = await app.holding(artist: candidate.parent, album: candidate.title, context: model.searchedFor ?? model.query)
+                    if LibraryCopy.needsConfirm(holding, candidate: candidate, files: candidate.audio) {
+                        model.repeatDownload = RepeatDownload(album: Format.albumName(candidate.title), fact: LibraryCopy.fact(holding)) { _ = start() }
+                    } else {
+                        _ = start()
                     }
                 }
             } label: {

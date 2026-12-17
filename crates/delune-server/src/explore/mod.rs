@@ -35,7 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{
     Json,
-    extract::{Path as UrlPath, State},
+    extract::{Path as UrlPath, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -866,6 +866,12 @@ pub async fn set_seed(
     Json(seed).into_response()
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct GetParams {
+    #[serde(default)]
+    again: bool,
+}
+
 /// `POST /api/v1/explore/picks/{id}/get`: get one of your picks. With permission to
 /// download, a hunt for the best copy starts (the same rules, permission and quota
 /// checks as any hunt); with only permission to request, a request is filed.
@@ -874,7 +880,10 @@ pub async fn set_seed(
     operation_id = "explore_get",
     path = "/api/v1/explore/picks/{id}/get",
     tag = "explore",
-    params(("id" = String, Path)),
+    params(
+        ("id" = String, Path),
+        ("again" = Option<bool>, Query, description = "Get it even though the library already has it"),
+    ),
     responses(
         (status = 201, description = "Started or requested", body = delune_core::api::PickGot),
         (status = 200, description = "Already going or asked for", body = delune_core::api::PickGot),
@@ -884,7 +893,12 @@ pub async fn set_seed(
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn get(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+pub async fn get(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+    Query(params): Query<GetParams>,
+) -> Response {
     if let Some(denied) = refuse(&user) {
         return denied;
     }
@@ -903,7 +917,7 @@ pub async fn get(State(app): State<AppState>, user: CurrentUser, UrlPath(id): Ur
             tracks,
             min_quality: MinQuality::Lossless,
             playlist: None,
-            again: false,
+            again: params.again,
         };
         let request = crate::hunts::with_deezer(&app, request).await;
         if crate::hunts::in_library(&app, &request).await {

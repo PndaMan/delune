@@ -89,13 +89,13 @@ extension DemoFixtures {
             return LibraryHolding(
                 state: "in-library", album: match.title, artist: match.artist, year: match.year,
                 tracks: match.tracks.enumerated().map { LibraryTrack(title: $0.element, track: $0.offset + 1, disc: 1) },
-                qualityLabel: "FLAC")
+                qualityLabel: "FLAC 16/44.1", quality: Quality(codec: .flac, bitDepth: 16, sampleRate: 44_100, vbr: false))
         case "Rounds":
             // Part of it: the first six tracks.
             return LibraryHolding(
                 state: "in-library", album: match.title, artist: match.artist, year: match.year,
                 tracks: match.tracks.prefix(6).enumerated().map { LibraryTrack(title: $0.element, track: $0.offset + 1, disc: 1) },
-                qualityLabel: "MP3 320")
+                qualityLabel: "MP3 320", quality: Quality(codec: .mp3, bitrateKbps: 320, vbr: false))
         default:
             return LibraryHolding(state: "not-in-library", tracks: [])
         }
@@ -200,6 +200,8 @@ extension DemoFixtures {
     static let demoSlowQuery = "boards of canada geogaddi"
     /// The search the nothing-found screenshot runs (`-demo-screen search-nothing`).
     static let demoNothingQuery = "the moonlit basement tapes"
+    /// An album the demo library has whole, in CD quality.
+    static let demoOwnedQuery = "radiohead kid a"
 
     /// Streams for the screenshot cases; nil for an ordinary search.
     static func searchStream(for q: String) -> [(delay: Duration, data: String)]? {

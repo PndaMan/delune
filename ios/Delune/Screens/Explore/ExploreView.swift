@@ -296,6 +296,8 @@ struct PickButton: View {
             }
             .animation(.smooth, value: hunt?.status)
             .animation(.smooth, value: model.state(of: pick))
+            .repeatDownloadConfirm(Binding(get: { model.repeatDownload(for: pick) },
+                                           set: { if $0 == nil { model.clearRepeat(for: pick) } }))
             if let problem = model.problem(for: pick) {
                 Text(problem)
                     .font(.plex(.footnote))

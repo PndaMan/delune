@@ -108,6 +108,7 @@ fn unknown() -> LibraryMatch {
         year: None,
         tracks: vec![],
         quality_label: None,
+        quality: None,
     }
 }
 
@@ -204,6 +205,13 @@ pub fn has_whole(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option
     track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
 }
 
+/// Whether the library's copy is at least `wanted`, so getting another would be no upgrade.
+/// A copy of unknown quality counts as good enough: nothing says another would be better.
+#[must_use]
+pub fn good_enough(found: &LibraryMatch, wanted: delune_core::api::MinQuality) -> bool {
+    found.quality.is_none_or(|q| wanted.accepts(delune_core::api::QualityTier::of(Some(q))))
+}
+
 fn describe(album: &AlbumWithSongs) -> LibraryMatch {
     let worst = album.song.iter().filter_map(song_quality).min_by_key(Quality::rank);
     LibraryMatch {
@@ -217,6 +225,7 @@ fn describe(album: &AlbumWithSongs) -> LibraryMatch {
             .map(|s| LibraryTrack { title: s.title.clone(), track: s.track, disc: s.disc_number })
             .collect(),
         quality_label: worst.map(|q| q.to_string()),
+        quality: worst,
     }
 }
 
@@ -262,6 +271,20 @@ mod tests {
         assert!(!has_whole(&library(LibraryState::NotInLibrary, &[]), &[], None));
     }
 
+    #[test]
+    fn a_copy_is_good_enough_at_the_quality_asked_for_or_better() {
+        use delune_core::api::MinQuality;
+        let at =
+            |quality: Option<Quality>| LibraryMatch { quality, ..library(LibraryState::InLibrary, &["Archangel"]) };
+        let mp3 = at(Some(Quality::lossy(Codec::Mp3, 320)));
+        let cd = at(Some(Quality::lossless(Codec::Flac, 16, 44_100)));
+        let hires = at(Some(Quality::lossless(Codec::Flac, 24, 96_000)));
+        assert!(!good_enough(&mp3, MinQuality::Lossless) && good_enough(&mp3, MinQuality::Any));
+        assert!(good_enough(&cd, MinQuality::Lossless) && !good_enough(&cd, MinQuality::HiRes));
+        assert!(good_enough(&hires, MinQuality::HiRes));
+        assert!(good_enough(&at(None), MinQuality::HiRes), "unknown quality isn't a reason to get it again");
+    }
+
     fn song(title: &str, suffix: &str, depth: Option<u8>) -> Song {
         Song {
             id: title.into(),
@@ -297,5 +320,8 @@ mod tests {
         assert_eq!(described.state, LibraryState::InLibrary);
         assert_eq!(described.tracks.len(), 2);
         assert_eq!(described.quality_label.as_deref(), Some("MP3 320"));
+        assert_eq!(described.quality, Some(Quality::lossy(Codec::Mp3, 320)), "for comparing with a copy to download");
+        let json = serde_json::to_value(&described).unwrap();
+        assert_eq!(json["quality"]["codec"], "mp3", "sent to clients");
     }
 }

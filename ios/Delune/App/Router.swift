@@ -228,7 +228,8 @@ final class Router {
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
-        case .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
+        case .searchOwned: search(DemoFixtures.demoOwnedQuery)
+        case .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
              .reviewDetail, .reviewDeleted, .downloadSheet: openLibraryDemoScreen(screen)
         case .downloadsOffline: go(.tab(.downloads))

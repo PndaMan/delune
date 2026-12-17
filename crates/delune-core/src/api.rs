@@ -2735,6 +2735,9 @@ pub struct LibraryMatch {
     pub tracks: Vec<LibraryTrack>,
     /// Quality of the library copy (the lowest across its tracks).
     pub quality_label: Option<String>,
+    /// The same, to compare with a copy about to be downloaded.
+    #[serde(default)]
+    pub quality: Option<Quality>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
