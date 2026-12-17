@@ -2803,11 +2803,13 @@ pub enum ExploreStatus {
     Ready,
     /// Picks are being worked out; any earlier ones are still shown.
     Building,
-    /// delune can't see this person's plays yet.
+    /// delune can't see this person's plays yet. Only older servers send this:
+    /// newer ones build from the library instead.
     NeedsPlays,
-    /// Signing in again lets delune see their plays.
+    /// Signing in again lets delune see their plays. Picks from the library still
+    /// come with it.
     NeedsSignIn,
-    /// Too little played, or nothing new turned up.
+    /// The library is empty, or nothing new turned up.
     NotEnough,
 }
 
@@ -2817,7 +2819,8 @@ pub enum ExploreStatus {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ExploreRowKind {
-    /// "Because you play {album}": artists like that album's.
+    /// "Because you play {album}" (or "have", when built from the library):
+    /// artists like that album's.
     Because,
     /// More albums by artists the person already plays.
     MoreFrom,
@@ -2893,6 +2896,10 @@ pub struct Explore {
     pub hero: Option<Pick>,
     pub rows: Vec<ExploreRow>,
     pub seeds: Vec<Seed>,
+    /// Built from the library (starred, best rated, then newest albums) because
+    /// this person's plays can't be seen or are too few.
+    #[serde(default)]
+    pub from_library: bool,
 }
 
 /// One song of a pick, from Deezer.

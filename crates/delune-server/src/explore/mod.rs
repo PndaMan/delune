@@ -15,9 +15,14 @@
 //! Plays: Subsonic only gives the signed-in user their own play counts, and delune
 //! keeps no one's password. The Navidrome account in delune's config reads its own;
 //! everyone else's are read with the Navidrome API key delune makes them when they
-//! sign in (see [`crate::navidrome_keys`]). Someone signed in from before that, or
-//! whose key was revoked, sees `needs-sign-in`; with a Navidrome too old for keys,
-//! `needs-plays`.
+//! sign in (see [`crate::navidrome_keys`]).
+//!
+//! Library: when someone's plays can't be seen (a Navidrome too old for keys, a key
+//! that couldn't be made) or are too few, the seeds are the library's starred, best
+//! rated and newest albums instead, by delune's own Navidrome account, and the
+//! Explore says `from_library`. Someone signed in from before keys, or whose key was
+//! revoked, sees `needs-sign-in` along with those picks. Only an empty library
+//! leaves Explore empty.
 
 pub mod rank;
 pub mod sources;
@@ -40,7 +45,7 @@ use delune_core::api::{
 };
 use serde::{Deserialize, Serialize};
 
-use self::rank::{Owned, Penalties, Scored, SeedAlbum, album_key, artist_key};
+use self::rank::{Owned, Penalties, PlayedAlbum, Scored, SeedAlbum, album_key, artist_key};
 pub use self::sources::{Endpoints, NavidromeAccount, NavidromePlays, PlaySource};
 use crate::AppState;
 use crate::accounts::CurrentUser;
@@ -58,6 +63,10 @@ const MORE_FROM_ARTISTS: usize = 10;
 const MIN_TRACKS: u32 = 5;
 /// Library albums listed at most, a page of 500 at a time.
 const LIBRARY_PAGES: u32 = 400;
+/// Albums of each library list (starred, best rated, newest) looked at for seeds.
+const LIBRARY_SEEDS: u32 = 100;
+/// A library-built Explore is built again after this, when someone looks.
+const LIBRARY_STALE: u64 = 24 * 60 * 60;
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -95,6 +104,12 @@ struct Saved {
     dismissed: Vec<Dismissal>,
     #[serde(default)]
     left_out: BTreeSet<String>,
+    /// Built from the library, not plays.
+    #[serde(default)]
+    from_library: bool,
+    /// Whether delune could see this person's plays at that build.
+    #[serde(default)]
+    served: bool,
 }
 
 impl Saved {
@@ -185,13 +200,9 @@ impl Explore {
         self.plays.as_ref().is_some_and(|p| p.serves(username))
     }
 
-    /// Why `username` has no picks: signing in again would help, or nothing would yet.
-    fn missing(&self, username: &str) -> ExploreStatus {
-        if self.plays.as_ref().is_some_and(|p| p.sign_in_helps(username)) {
-            ExploreStatus::NeedsSignIn
-        } else {
-            ExploreStatus::NeedsPlays
-        }
+    /// Whether `username` signing in again would let delune see their plays.
+    fn sign_in_helps(&self, username: &str) -> bool {
+        self.plays.as_ref().is_some_and(|p| p.sign_in_helps(username))
     }
 
     fn get(&self, username: &str) -> Saved {
@@ -206,6 +217,16 @@ impl Explore {
             db.save("explore", &*saved);
         }
         result
+    }
+
+    /// Whether `username`'s picks may be built again now, counting this as a time.
+    fn may_refresh(&self, username: &str) -> bool {
+        let mut refreshed = self.refreshed.lock().unwrap_or_else(PoisonError::into_inner);
+        if refreshed.get(username).is_some_and(|at| at.elapsed() < REFRESH_EVERY) {
+            return false;
+        }
+        refreshed.insert(username.to_owned(), Instant::now());
+        true
     }
 
     fn is_building(&self, username: &str) -> bool {
@@ -286,25 +307,38 @@ fn night_slot(username: &str) -> u32 {
 // Building
 
 async fn build(app: &AppState, username: &str) {
-    let Some(source) = app.explore.plays.clone() else { return };
-    let played = match source.albums_for(username).await {
-        Ok(Some(played)) => played,
-        Ok(None) => {
-            app.explore.change(username, |s| s.status = Some(ExploreStatus::NeedsPlays));
-            return;
-        }
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read plays for Explore");
-            return;
-        }
+    let served = app.explore.serves(username);
+    let played = match app.explore.plays.clone() {
+        Some(source) if served => match source.albums_for(username).await {
+            Ok(played) => played,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read plays for Explore");
+                return;
+            }
+        },
+        _ => None,
     };
     let saved = app.explore.get(username);
     let left_out: HashSet<String> = saved.left_out.iter().cloned().collect();
     let penalties = saved.penalties();
-    let seeds = rank::seeds(&played, now(), &left_out, &penalties);
+    let active = |seeds: &[SeedAlbum]| seeds.iter().filter(|s| !s.left_out).count();
+    // Plays when there are enough of them; else the library.
+    let from_plays =
+        played.map(|p| rank::seeds(&p, now(), &left_out, &penalties)).filter(|s| active(s) >= rank::MIN_SEEDS);
+    let from_library = from_plays.is_none();
+    let seeds = if let Some(seeds) = from_plays {
+        seeds
+    } else {
+        let Some(albums) = library(app).await else {
+            tracing::warn!("couldn't list the library for Explore");
+            return;
+        };
+        rank::library_seeds(&albums, &left_out, &penalties)
+    };
     let seed_views: Vec<Seed> = seeds.iter().map(seed_view).collect();
-    if seeds.iter().filter(|s| !s.left_out).count() < rank::MIN_SEEDS {
-        finish(app, username, seed_views, Vec::new(), &HashMap::new(), &seeds);
+    let basis = Basis { from_library, served };
+    if active(&seeds) == 0 {
+        finish(app, username, basis, seed_views, Vec::new(), &HashMap::new(), &seeds);
         return;
     }
     let Some(owned) = owned(app, username, &saved).await else {
@@ -333,7 +367,41 @@ async fn build(app: &AppState, username: &str) {
             Err(_) => kept.push(pick),
         }
     }
-    finish(app, username, seed_views, kept, &facts, &seeds);
+    finish(app, username, basis, seed_views, kept, &facts, &seeds);
+}
+
+/// What a build went on.
+#[derive(Debug, Clone, Copy)]
+struct Basis {
+    from_library: bool,
+    served: bool,
+}
+
+/// The library's starred, best rated and newest albums, in that order, as delune's
+/// Navidrome account sees them. Empty without Navidrome; `None` when it couldn't
+/// be asked.
+async fn library(app: &AppState) -> Option<Vec<PlayedAlbum>> {
+    let mut out: Vec<PlayedAlbum> = Vec::new();
+    let Some(navidrome) = &app.navidrome else { return Some(out) };
+    for kind in ["starred", "highest", "newest"] {
+        for a in navidrome.album_list(kind, 0, LIBRARY_SEEDS).await.ok()? {
+            if out.iter().any(|o| o.key == a.id) {
+                continue;
+            }
+            out.push(PlayedAlbum {
+                artist: a.artist.clone().unwrap_or_default(),
+                artist_id: a.artist_id.clone(),
+                album: a.name.clone(),
+                plays: 0,
+                last_played: None,
+                starred: a.starred.is_some(),
+                rating: a.user_rating.unwrap_or(0),
+                cover: a.cover_art.clone(),
+                key: a.id,
+            });
+        }
+    }
+    Some(out)
 }
 
 /// Albums by artists like the seeds', and more by the seed artists, scored.
@@ -452,9 +520,11 @@ fn urlencode(s: &str) -> String {
 }
 
 /// Lay the picks out and save them.
+#[allow(clippy::too_many_arguments, reason = "one call per build, each argument its own fact")]
 fn finish(
     app: &AppState,
     username: &str,
+    basis: Basis,
     seed_views: Vec<Seed>,
     chosen: Vec<Scored>,
     facts: &HashMap<u64, sources::AlbumFacts>,
@@ -507,6 +577,8 @@ fn finish(
         s.rows = rows;
         s.seeds = seed_views;
         s.behind = behind;
+        s.from_library = basis.from_library;
+        s.served = basis.served;
     });
 }
 
@@ -536,28 +608,32 @@ fn mark(app: &AppState, username: &str, picks: &mut [&mut Pick]) {
 }
 
 fn view(app: &AppState, username: &str) -> ExploreView {
-    if !app.explore.serves(username) {
-        return ExploreView {
-            status: app.explore.missing(username),
-            generated_at: 0,
-            hero: None,
-            rows: Vec::new(),
-            seeds: Vec::new(),
-        };
-    }
+    let serves = app.explore.serves(username);
     let saved = app.explore.get(username);
     let mut building = app.explore.is_building(username);
-    if saved.status.is_none() && !building {
+    // Built before delune could see their plays (or since it lost them), or a day-old
+    // library build: build again, but not more often than a refresh may.
+    let stale = saved.status.is_some()
+        && (saved.served != serves || (saved.from_library && now().saturating_sub(saved.generated_at) > LIBRARY_STALE));
+    let due = saved.status.is_none() || (stale && app.explore.may_refresh(username));
+    if due && !building {
         rebuild(app, username);
         building = true;
     }
-    let status = if building { ExploreStatus::Building } else { saved.status.unwrap_or(ExploreStatus::Building) };
+    let status = if !serves && app.explore.sign_in_helps(username) {
+        ExploreStatus::NeedsSignIn
+    } else if building {
+        ExploreStatus::Building
+    } else {
+        saved.status.unwrap_or(ExploreStatus::Building)
+    };
     let mut out = ExploreView {
         status,
         generated_at: saved.generated_at,
         hero: saved.hero,
         rows: saved.rows,
         seeds: saved.seeds,
+        from_library: saved.from_library,
     };
     let mut picks: Vec<&mut Pick> =
         out.hero.iter_mut().chain(out.rows.iter_mut().flat_map(|r| r.picks.iter_mut())).collect();
@@ -605,7 +681,6 @@ pub async fn explore(State(app): State<AppState>, user: CurrentUser) -> Response
     responses(
         (status = 202, description = "Building"),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
-        (status = 409, description = "delune can't see your plays", body = delune_core::api::ApiError),
         (status = 429, description = "Asked too recently", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
@@ -614,20 +689,8 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
     if let Some(denied) = refuse(&user) {
         return denied;
     }
-    if !app.explore.serves(&user.username) {
-        return match app.explore.missing(&user.username) {
-            ExploreStatus::NeedsSignIn => {
-                error(StatusCode::CONFLICT, "needs-sign-in", "Sign in again so delune can see what you play.")
-            }
-            _ => error(StatusCode::CONFLICT, "needs-plays", "delune can't see what you play yet."),
-        };
-    }
-    {
-        let mut refreshed = app.explore.refreshed.lock().unwrap_or_else(PoisonError::into_inner);
-        if refreshed.get(&user.username).is_some_and(|at| at.elapsed() < REFRESH_EVERY) {
-            return error(StatusCode::TOO_MANY_REQUESTS, "too-soon", "Your picks were just refreshed. Try again soon.");
-        }
-        refreshed.insert(user.username.clone(), Instant::now());
+    if !app.explore.may_refresh(&user.username) {
+        return error(StatusCode::TOO_MANY_REQUESTS, "too-soon", "Your picks were just refreshed. Try again soon.");
     }
     rebuild(&app, &user.username);
     StatusCode::ACCEPTED.into_response()

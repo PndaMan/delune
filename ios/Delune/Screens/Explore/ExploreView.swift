@@ -76,36 +76,40 @@ struct ExploreView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, Spacing.section)
-        } else if model.status == .needsSignIn {
-            EmptyState("Explore can't see your plays", illumination: 0.1, actionTitle: "Sign in again") {
-                Task { await app.signOut() }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, Spacing.section)
-        } else if model.status == .needsPlays {
-            EmptyState("Explore can't see your plays yet", illumination: 0.1, actionTitle: "Try again") {
-                Task { await model.refresh() }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, Spacing.section)
-        } else if model.isEmpty, model.status == .building {
-            LoadingState()
+        } else if model.outdated || model.status == .needsPlays {
+            // A server from before Explore, or before it could build from the library.
+            EmptyState("Update your delune server", illumination: 0.1)
                 .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.section)
         } else if model.isEmpty {
-            EmptyState("Play a few more albums", illumination: 0.2, actionTitle: "Find an album") {
-                router.go(.tab(.search))
+            if model.status == .needsSignIn {
+                SignInAgainLine()
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, Spacing.xs)
+            }
+            Group {
+                if model.status == .building || (model.status == .needsSignIn && !model.built) {
+                    LoadingState()
+                } else {
+                    EmptyState(model.seeds.isEmpty ? "Your library is empty" : "Nothing new yet", illumination: 0.2)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, Spacing.section)
         } else {
+            if model.status == .needsSignIn {
+                SignInAgainLine()
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, Spacing.xs)
+                    .padding(.bottom, Spacing.s)
+            }
             if let hero = model.hero {
                 HeroPick(pick: hero)
                     .padding(.horizontal, Spacing.page)
                     .padding(.top, Spacing.xs)
             }
             ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
-                SectionHeader(row.title) { navigation.path.append(ExploreRoute.row(index)) }
+                SectionHeader(row.title(fromLibrary: model.fromLibrary)) { navigation.path.append(ExploreRoute.row(index)) }
                     .padding(.horizontal, Spacing.page)
                 Shelf {
                     ForEach(row.picks) { pick in
@@ -123,11 +127,35 @@ struct ExploreView: View {
     }
 }
 
+/// Explore lost its key to your plays: one line and the way back. Picks from your library still
+/// show under it.
+private struct SignInAgainLine: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            Text("Explore can't see your plays")
+                .font(.plex(.detail))
+                .foregroundStyle(.inkSecondary)
+                .lineLimit(2)
+            Spacer(minLength: Spacing.xs)
+            Button("Sign in again") {
+                Task { await app.signOut() }
+            }
+            .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+            .buttonStyle(.glass)
+            .fixedSize()
+        }
+    }
+}
+
 extension ExploreRow {
-    var title: String {
+    /// "Because you play Untrue", or "have" when the picks come from the library.
+    func title(fromLibrary: Bool) -> String {
+        let verb = fromLibrary ? "have" : "play"
         switch kind {
-        case .because: seed.map { "Because you play \($0.album)" } ?? "Because you play"
-        case .moreFrom, .unknown: "More from artists you play"
+        case .because: return seed.map { "Because you \(verb) \($0.album)" } ?? "Because you \(verb)"
+        case .moreFrom, .unknown: return fromLibrary ? "More from artists you have" : "More from artists you play"
         }
     }
 }
@@ -172,24 +200,26 @@ private struct HeroPick: View {
             .padding(.top, Spacing.m)
 
             if !pick.because.isEmpty {
-                BecauseLine(titles: pick.because)
+                BecauseLine(titles: pick.because, fromLibrary: ExploreModel.shared.fromLibrary)
                     .padding(.top, Spacing.xs)
             }
         }
     }
 }
 
-/// "Because you play OK Computer and Kid A", the albums in semibold.
+/// "Because you play OK Computer and Kid A" ("have" for library picks), the albums in semibold.
 struct BecauseLine: View {
     let titles: [String]
+    var fromLibrary = false
 
     var body: some View {
         let shown = Array(titles.prefix(2))
+        let verb = fromLibrary ? "have" : "play"
         Group {
             if shown.count == 2 {
-                Text("Because you play \(Text(shown[0]).fontWeight(.semibold).foregroundStyle(.ink)) and \(Text(shown[1]).fontWeight(.semibold).foregroundStyle(.ink))")
+                Text("Because you \(verb) \(Text(shown[0]).fontWeight(.semibold).foregroundStyle(.ink)) and \(Text(shown[1]).fontWeight(.semibold).foregroundStyle(.ink))")
             } else {
-                Text("Because you play \(Text(shown.first ?? "").fontWeight(.semibold).foregroundStyle(.ink))")
+                Text("Because you \(verb) \(Text(shown.first ?? "").fontWeight(.semibold).foregroundStyle(.ink))")
             }
         }
         .font(.plex(.detail))
@@ -347,9 +377,10 @@ private struct PickRowView: View {
 
     var body: some View {
         let row = model.rows.indices.contains(index) ? model.rows[index] : nil
+        let title = row?.title(fromLibrary: model.fromLibrary)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTitle(row?.title ?? "Explore")
+                PageTitle(title ?? "Explore")
                 LazyVGrid(columns: columns, spacing: Spacing.xl) {
                     ForEach(row?.picks ?? []) { pick in
                         PickCard(pick: pick)
@@ -361,6 +392,6 @@ private struct PickRowView: View {
             .padding(.bottom, Spacing.section)
         }
         .nightSky()
-        .detailPage(row?.title ?? "")
+        .detailPage(title ?? "")
     }
 }

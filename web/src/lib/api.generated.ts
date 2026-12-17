@@ -364,6 +364,11 @@ export type Explore = {
   hero: Pick | null
   rows: Array<ExploreRow>
   seeds: Array<Seed>
+  /**
+   * Built from the library (starred, best rated, then newest albums) because
+   * this person's plays can't be seen or are too few.
+   */
+  from_library: boolean
 }
 
 export type ExploreRow = {
