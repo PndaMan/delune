@@ -23,12 +23,15 @@ const searchRoute = createRoute({
   path: "/",
   // `?q=` makes every search a link you can share, bookmark or reload.
   // `?q=` makes a search shareable; `?wishlist` opens the wishlist over it.
-  // `?purchases` opens what you've bought on Bandcamp.
-  validateSearch: (search: Record<string, unknown>): { q?: string; wishlist?: boolean; purchases?: boolean } => {
+  // `?purchases` opens what you've bought on Bandcamp. `?exact` searches without fixing typos.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { q?: string; exact?: boolean; wishlist?: boolean; purchases?: boolean } => {
     const q = typeof search.q === "string" ? search.q.trim() : ""
     const flag = (value: unknown) => value === true || value === "true"
     return {
       ...(q ? { q } : {}),
+      ...(q && flag(search.exact) ? { exact: true } : {}),
       ...(flag(search.wishlist) ? { wishlist: true } : {}),
       ...(flag(search.purchases) ? { purchases: true } : {}),
     }

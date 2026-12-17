@@ -130,8 +130,11 @@ extension DeluneAPI {
         try await get("/classify", query: [URLQueryItem(name: "q", value: q)])
     }
 
-    func musicSearch(_ q: String) async throws -> MusicSearch {
-        try await get("/music/search", query: [URLQueryItem(name: "q", value: q)])
+    /// `exact`: search for the words as typed, without fixing typos.
+    func musicSearch(_ q: String, exact: Bool = false) async throws -> MusicSearch {
+        var query = [URLQueryItem(name: "q", value: q)]
+        if exact { query.append(URLQueryItem(name: "exact", value: "true")) }
+        return try await get("/music/search", query: query)
     }
 
     func album(artist: String?, title: String) async throws -> AlbumInfo {
@@ -149,8 +152,11 @@ extension DeluneAPI {
 
     /// `GET /api/v1/search` as decoded events. Cancelling the consuming task closes the
     /// connection, which cancels the search on the server.
-    func search(_ q: String) -> AsyncThrowingStream<SearchEvent, any Error> {
-        decodedStream("/search", query: [URLQueryItem(name: "q", value: q)], timeout: 120) { data in
+    /// `exact`: search for the words as typed, without fixing typos.
+    func search(_ q: String, exact: Bool = false) -> AsyncThrowingStream<SearchEvent, any Error> {
+        var query = [URLQueryItem(name: "q", value: q)]
+        if exact { query.append(URLQueryItem(name: "exact", value: "true")) }
+        return decodedStream("/search", query: query, timeout: 120) { data in
             try? APIClient.decoder.decode(SearchEvent.self, from: Data(data.utf8))
         }
     }

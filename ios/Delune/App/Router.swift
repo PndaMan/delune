@@ -253,6 +253,7 @@ final class Router {
         case .wishlistFailed: go(.wishlist)
         case .soulseekOffline: go(.soulseek(.home))
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
+        case .searchFixed: search(DemoFixtures.demoTypoQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,

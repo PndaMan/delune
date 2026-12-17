@@ -1,5 +1,5 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { ArrowDownToLine, Bookmark, LoaderCircle, Sparkles, X } from "lucide-react"
+import { ArrowDownToLine, Bookmark, LoaderCircle, Sparkles, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
@@ -44,9 +44,9 @@ import { cn } from "@/lib/utils"
 const route = getRouteApi("/")
 
 export function SearchPage() {
-  const { q, wishlist, purchases } = route.useSearch()
+  const { q, exact, wishlist, purchases } = route.useSearch()
   const navigate = route.useNavigate()
-  const search = useSearch(q ?? null)
+  const search = useSearch(q ?? null, !!exact)
   const { recent, remember, forget } = useRecentSearches()
 
   const submit = useCallback(
@@ -82,7 +82,14 @@ export function SearchPage() {
   return (
     <SearchContext.Provider value={context}>
       <ResolvedContext.Provider value={search.resolved}>
-        <Results key={q} query={q} search={search} onSubmit={submit} />
+        <Results
+          key={`${q}${exact ? "\u0000exact" : ""}`}
+          query={q}
+          exact={!!exact}
+          search={search}
+          onSubmit={submit}
+          onUndoFix={(typed) => void navigate({ search: { q: typed, exact: true } })}
+        />
         <WishlistSheet open={!!wishlist} onClose={closeWishlist} />
         <PurchasesSheet open={!!purchases} onClose={closePurchases} />
       </ResolvedContext.Provider>
@@ -237,7 +244,19 @@ function useProgress(search: SearchState) {
   return Math.min(0.97, (now - search.startedAt) / (search.timeoutSecs * 1000))
 }
 
-function Results({ query, search, onSubmit }: { query: string; search: SearchState; onSubmit: (q: string) => void }) {
+function Results({
+  query,
+  exact,
+  search,
+  onSubmit,
+  onUndoFix,
+}: {
+  query: string
+  exact: boolean
+  search: SearchState
+  onSubmit: (q: string) => void
+  onUndoFix: (typed: string) => void
+}) {
   const [tier, setTier] = useState<TierFilter>("all")
   const [readyOnly, setReadyOnly] = useState(false)
   const [sort, setSort] = useState<SortKey>("quality")
@@ -251,8 +270,9 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
   const field = useRef<SearchFieldHandle>(null)
   const progress = useProgress(search)
   // Deezer, for who and what the search names; not for pasted links.
-  const music = useMusicSearch(search.resolved || looksLikeLink(query) ? "" : query)
-  const artist = namedArtist(query, music.data?.artists) ?? artistOfAlbums(query, music.data?.albums)
+  const music = useMusicSearch(search.resolved || looksLikeLink(query) ? "" : query, exact)
+  const asked = search.correctedTo ?? query
+  const artist = namedArtist(asked, music.data?.artists) ?? artistOfAlbums(asked, music.data?.albums)
 
   // Filters other than the quality tier apply before counting, so tier counts stay honest.
   const pool = useMemo(() => {
@@ -328,8 +348,8 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
   )
   const accent = useAccentColour(heroArt.data?.thumb)
   const bestCopy = useMemo(
-    () => albumToGet(query, resolved, albums, artist ? null : top, heroArt.data),
-    [query, resolved, albums, artist, top, heroArt.data],
+    () => albumToGet(search.correctedTo ?? query, resolved, albums, artist ? null : top, heroArt.data),
+    [query, search.correctedTo, resolved, albums, artist, top, heroArt.data],
   )
 
   return (
@@ -351,7 +371,7 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
           <div className="min-w-0 flex-1">
             <SearchField
               ref={field}
-              initialValue={query}
+              initialValue={search.correctedTo ?? query}
               onSubmit={onSubmit}
               hideHint
               progress={search.status === "running" || search.status === "done" ? progress : null}
@@ -389,7 +409,7 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
             ) : (
               <>
                 <h1 className="type-display text-[clamp(1.9rem,4vw,2.75rem)] text-balance break-words">
-                  {looksLikeLink(query) ? "Reading that link" : query}
+                  {looksLikeLink(query) ? "Reading that link" : (search.correctedTo ?? query)}
                 </h1>
                 <StatusLine search={search} visible={visible.length} query={query} />
               </>
@@ -518,6 +538,26 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
       </div>
 
       <ReleaseModal candidate={open} onClose={() => setOpen(null)} />
+      {search.correctedFrom && search.correctedTo && (
+        <FixedBar fixed={search.correctedTo} onUndo={() => onUndoFix(search.correctedFrom ?? query)} />
+      )}
+    </div>
+  )
+}
+
+/** The search fixed a typo: what it searched for instead, and a way back to what was typed. */
+function FixedBar({ fixed, onUndo }: { fixed: string; onUndo: () => void }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--chrome-bottom)+0.75rem)] z-40 flex justify-center px-4 md:bottom-6">
+      <div
+        role="status"
+        className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border bg-card/80 pr-1.5 pl-5 shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
+      >
+        <p className="min-w-0 flex-1 truncate text-[15px]">Fixed to {fixed}</p>
+        <Button variant="ghost" className="rounded-full text-primary hover:text-primary" onClick={onUndo}>
+          <Undo2 /> Undo
+        </Button>
+      </div>
     </div>
   )
 }
@@ -662,10 +702,12 @@ function sameWords(a: string, b: string) {
 
 function StatusLine({ search, visible, query }: { search: SearchState; visible: number; query: string }) {
   const total = search.candidates.length
+  // A fixed typo is what was searched for; the bar at the bottom says so.
+  const asked = search.correctedTo ?? query
   let text: string
   if (search.status === "running" && !search.searchedFor && looksLikeLink(query)) {
     text = "Finding out what this link points to"
-  } else if (search.status === "running" && !total && search.searchedFor && !sameWords(search.searchedFor, query)) {
+  } else if (search.status === "running" && !total && search.searchedFor && !sameWords(search.searchedFor, asked)) {
     text = `Nothing yet, so trying fewer words: “${search.searchedFor}”`
   } else if (search.status === "running") {
     text = total
@@ -674,7 +716,7 @@ function StatusLine({ search, visible, query }: { search: SearchState; visible: 
   } else if (search.status === "done") {
     text = `${plural(total, "release")} from ${plural(search.peers, "person", "people")}`
     if (visible !== total) text += `, ${visible.toLocaleString()} shown`
-    if (search.searchedFor && (search.resolved || !sameWords(search.searchedFor, query))) {
+    if (search.searchedFor && (search.resolved || !sameWords(search.searchedFor, asked))) {
       text += `, searched for “${search.searchedFor}”`
     }
   } else {

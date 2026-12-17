@@ -98,13 +98,17 @@ export type AlbumHit = {
 }
 export type MusicSearch = { artists: ArtistHit[]; albums: AlbumHit[]; corrected_from?: string | null }
 
-/** Type-ahead over artists and albums. Empty until there's something to go on. */
-export function useMusicSearch(query: string) {
+/**
+ * Type-ahead over artists and albums. Empty until there's something to go on.
+ * `exact` searches for the words as typed, without fixing typos.
+ */
+export function useMusicSearch(query: string, exact = false) {
   const text = query.trim()
   return useQuery({
-    queryKey: ["music", "search", text],
+    queryKey: ["music", "search", text, exact],
     enabled: text.length >= 2,
-    queryFn: ({ signal }) => get<MusicSearch>(`/music/search?q=${encodeURIComponent(text)}`, signal),
+    queryFn: ({ signal }) =>
+      get<MusicSearch>(`/music/search?q=${encodeURIComponent(text)}${exact ? "&exact=true" : ""}`, signal),
     staleTime: 5 * 60 * 1000,
     placeholderData: (previous) => previous,
     retry: false,
