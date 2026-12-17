@@ -529,8 +529,9 @@ async fn signing_in_makes_a_key_that_never_leaves_delune() {
     // Ann signed in before keys: one clear state to sign in again.
     let (_, explore) = w.json("GET", "/api/v1/explore", &w.ann, None).await;
     assert_eq!(explore["status"], "needs-sign-in");
-    let (status, body) = w.json("POST", "/api/v1/explore/refresh", &w.ann, None).await;
-    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("needs-sign-in")));
+    w.until(|w| !w.app.explore.is_building_for_tests("ann")).await;
+    let (_, explore) = w.json("GET", "/api/v1/explore", &w.ann, None).await;
+    assert_eq!((explore["status"].as_str(), explore["from_library"].as_bool()), (Some("needs-sign-in"), Some(true)));
 
     let password = &crate::passwords::three_words();
     let sam = w.sign_in("sam", password).await;
@@ -617,6 +618,10 @@ async fn a_navidrome_without_keys_leaves_no_player_behind() {
     w.until(|w| w.fake.lock().unwrap().deleted_players.len() == 1).await;
     assert!(w.fake.lock().unwrap().players.is_empty(), "the player it made is gone again");
     assert!(!w.app.navidrome_keys.has("sam"));
+    // Signing in again wouldn't help: Explore builds from the library instead.
+    w.json("GET", "/api/v1/explore", &sam, None).await;
+    w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
     let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
-    assert_eq!(explore["status"], "needs-plays", "signing in again wouldn't help");
+    assert_ne!(explore["status"], "needs-sign-in");
+    assert_eq!(explore["from_library"], true);
 }
