@@ -30,6 +30,7 @@ struct StatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load(fresh: true) }
         .task { await load(fresh: false) }
+        .onTopic(["downloads"]) { await load(fresh: false) }
     }
 
     private func load(fresh: Bool) async {

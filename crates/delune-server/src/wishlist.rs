@@ -286,9 +286,18 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 )]
 pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<WishlistItem>> {
     let mut items: Vec<WishlistItem> =
-        app.wishlist.lock().iter().filter(|i| user.can_see(Some(&i.added_by))).cloned().collect();
+        app.wishlist.lock().iter().filter(|i| user.can_see(Some(&i.added_by))).cloned().map(shown).collect();
     items.sort_by_key(|i| std::cmp::Reverse(i.added_at));
     Json(items)
+}
+
+/// An item as clients see it: always with a cover address. Items added without one
+/// (typed searches, older items) get the server's lookup from their query.
+pub(crate) fn shown(mut item: WishlistItem) -> WishlistItem {
+    if item.cover.is_none() {
+        item.cover = Some(crate::artwork::query_address(&item.query));
+    }
+    item
 }
 
 /// `POST /api/v1/wishlist`
@@ -314,8 +323,8 @@ pub async fn add(State(app): State<AppState>, user: CurrentUser, Json(request): 
     app.wishlist.save(&items);
     crate::events::changed(&app, crate::events::Topic::Wishlist);
     match result {
-        Ok((true, item)) => (StatusCode::CREATED, Json(item)).into_response(),
-        Ok((false, item)) => Json(item).into_response(),
+        Ok((true, item)) => (StatusCode::CREATED, Json(shown(item))).into_response(),
+        Ok((false, item)) => Json(shown(item)).into_response(),
         Err((status, code, message)) => error(status, code, message),
     }
 }
@@ -409,6 +418,7 @@ fn insert(
         last_matches: 0,
         best: None,
         download_id: None,
+        cover: crate::artwork::safe_cover(request.cover.as_deref()),
     };
     items.push(item.clone());
     Ok((true, item))
@@ -453,7 +463,7 @@ pub async fn update(
     app.wishlist.save(&items);
     drop(items);
     crate::events::changed(&app, crate::events::Topic::Wishlist);
-    Json(item).into_response()
+    Json(shown(item)).into_response()
 }
 
 /// `DELETE /api/v1/wishlist/{id}`
@@ -528,6 +538,7 @@ mod tests {
             last_matches: 0,
             best: None,
             download_id: None,
+            cover: None,
         }
     }
 

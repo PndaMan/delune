@@ -201,6 +201,8 @@ struct FollowButton: View {
 struct AlbumTile<Meta: View>: View {
     let cover: String?
     let title: String
+    /// Who made it: finds the cover when there's no address for one.
+    var artist: String? = nil
     var zoomID: String?
     var width: CGFloat?
     var titleColor: Color = .ink
@@ -208,7 +210,7 @@ struct AlbumTile<Meta: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt(cover, size: width, cornerRadius: Radius.xl)
+            CoverArt.album(cover, artist: artist, album: title, size: width, cornerRadius: Radius.xl)
                 .modifier(OptionalZoom(id: zoomID))
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             Text(title)

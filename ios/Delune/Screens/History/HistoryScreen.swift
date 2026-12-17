@@ -24,6 +24,8 @@ struct HistoryScreen: View {
         var isRequest: Bool
         var query: String
         var folder: (artist: String?, album: String)?
+        /// The cover the server sent, when it did (requests do).
+        var cover: String? = nil
     }
 
     @Environment(AppModel.self) private var app
@@ -61,7 +63,7 @@ struct HistoryScreen: View {
             return Entry(
                 id: request.id, title: request.title, artist: request.artist, what: what, tone: tone,
                 at: request.requestedAt, who: request.requestedBy, isRequest: true, query: request.query,
-                folder: (request.artist, request.title))
+                folder: (request.artist, request.title), cover: request.cover)
         }
         return (jobs + asked)
             .filter { entry in
@@ -124,12 +126,6 @@ struct HistoryScreen: View {
             }
             .listStyle(.plain)
             .nightSky()
-            .refreshable {
-                Haptics.light()
-                async let jobs: Void = app.downloads.refresh()
-                async let asked: Void = requests.refresh()
-                _ = await (jobs, asked)
-            }
             .animation(.smooth, value: filter)
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
@@ -138,7 +134,12 @@ struct HistoryScreen: View {
                     .sharedBackgroundVisibility(.hidden)
             }
         }
-        .task { await requests.refresh() }
+        // A sheet, so no pull to refresh: it loads when it opens, and live updates do the rest.
+        .task {
+            async let jobs: Void = app.downloads.refresh()
+            async let asked: Void = requests.refresh()
+            _ = await (jobs, asked)
+        }
     }
 
     private var personMenu: some View {
@@ -162,7 +163,7 @@ struct HistoryScreen: View {
     private func row(_ entry: Entry) -> some View {
         HStack(spacing: 14) {
             if let folder = entry.folder {
-                CoverArt.folder(artist: folder.artist, album: folder.album, size: CoverSize.small)
+                CoverArt.album(entry.cover, artist: folder.artist, album: folder.album, size: CoverSize.small)
             }
             VStack(alignment: .leading, spacing: 3) {
                 (Text(entry.title).foregroundStyle(.ink)

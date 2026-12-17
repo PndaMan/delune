@@ -40,7 +40,8 @@ export function RequestsSection() {
 
 function RequestRow({ request }: { request: MusicRequest }) {
   const me = useMe()
-  const artwork = useArtwork(request.artist, request.title)
+  // The server sends a cover; older servers didn't, so look one up then.
+  const artwork = useArtwork(request.cover ? null : request.artist, request.cover ? null : request.title)
   const decide = useDecideRequest()
   const remove = useRemoveRequest()
   const [declining, setDeclining] = useState(false)
@@ -51,7 +52,12 @@ function RequestRow({ request }: { request: MusicRequest }) {
   return (
     <li className="overflow-hidden rounded-2xl border bg-card/60">
       <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
-        <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-14 rounded-xl sm:size-16" />
+        <Cover
+          src={request.cover ?? artwork.data?.thumb}
+          pending={!request.cover && artwork.isPending}
+          alt=""
+          className="size-14 rounded-xl sm:size-16"
+        />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[16px] font-semibold">{request.title}</p>
           <p className="truncate text-sm text-muted-foreground">

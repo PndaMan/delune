@@ -109,7 +109,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
             format!("{} is in the library", describe(&request)),
             None,
             "/review",
-            About::album(request.artist.as_deref(), &request.title),
+            About::album(request.artist.as_deref(), &request.title).cover(request.cover.as_deref()),
         );
     }
 }
@@ -133,7 +133,7 @@ pub fn asked_for(app: &AppState, job_id: &str) -> bool {
 )]
 pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<MusicRequest>> {
     let mut items: Vec<MusicRequest> =
-        app.requests.snapshot().into_iter().filter(|r| user.can_see(Some(&r.requested_by))).collect();
+        app.requests.snapshot().into_iter().filter(|r| user.can_see(Some(&r.requested_by))).map(shown).collect();
     // Pending first, then newest.
     items.sort_by(|a, b| {
         (b.status == RequestStatus::Pending)
@@ -141,6 +141,18 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Mu
             .then(b.requested_at.cmp(&a.requested_at))
     });
     Json(items)
+}
+
+/// A request as clients see it: always with a cover address. Requests made without
+/// one get the server's lookup from the artist and title (or the search text).
+pub(crate) fn shown(mut request: MusicRequest) -> MusicRequest {
+    if request.cover.is_none() {
+        request.cover = Some(match &request.artist {
+            Some(artist) => crate::artwork::album_address(Some(artist), &request.title),
+            None => crate::artwork::query_address(&request.query),
+        });
+    }
+    request
 }
 
 /// `POST /api/v1/requests`
@@ -162,8 +174,8 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(new): J
         return denied;
     }
     match file(&app, &user, new) {
-        Ok((true, request)) => (StatusCode::CREATED, Json(request)).into_response(),
-        Ok((false, request)) => Json(request).into_response(),
+        Ok((true, request)) => (StatusCode::CREATED, Json(shown(request))).into_response(),
+        Ok((false, request)) => Json(shown(request)).into_response(),
         Err(response) => *response,
     }
 }
@@ -220,6 +232,7 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
             reason: None,
             download_id: None,
             wishlist_id: None,
+            cover: crate::artwork::safe_cover(new.cover.as_deref()),
         };
         items.push(request.clone());
         Some((true, request))
@@ -241,7 +254,9 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
                 format!("{} asked for {}", user.username, describe(&request)),
                 request.note.clone(),
                 "/downloads",
-                About::album(request.artist.as_deref(), &request.title).by(&user.username),
+                About::album(request.artist.as_deref(), &request.title)
+                    .cover(request.cover.as_deref())
+                    .by(&user.username),
             );
         }
     }
@@ -299,6 +314,7 @@ pub async fn decide(
             playlist: None,
             auto_download: true,
             min_quality: MinQuality::Any,
+            cover: request.cover.clone(),
         };
         match crate::wishlist::insert_for(&app, &request.requested_by, wish) {
             Ok(item) => (RequestStatus::Searching, None, Some(item.id)),
@@ -336,14 +352,15 @@ pub async fn decide(
                 reason,
             )
         };
-        let about = About::album(request.artist.as_deref(), &request.title).by(&user.username);
+        let about =
+            About::album(request.artist.as_deref(), &request.title).cover(request.cover.as_deref()).by(&user.username);
         app.notifications.notify_about(&request.requested_by, kind, title, detail, "/downloads", about);
     }
     crate::events::changed(&app, crate::events::Topic::Requests);
     crate::events::changed(&app, crate::events::Topic::Downloads);
     crate::events::changed(&app, crate::events::Topic::Wishlist);
     crate::events::changed(&app, crate::events::Topic::Notifications);
-    Json(request).into_response()
+    Json(shown(request)).into_response()
 }
 
 /// `DELETE /api/v1/requests/{id}`: withdraw your own request, or remove any if you may approve.

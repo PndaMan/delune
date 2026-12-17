@@ -94,7 +94,7 @@ struct RequestRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            CoverArt.folder(artist: request.artist, album: request.title, size: CoverSize.row)
+            CoverArt.album(request.cover, artist: request.artist, album: request.title, size: CoverSize.row)
             VStack(alignment: .leading, spacing: 3) {
                 Text(request.title)
                     .font(.plex(.rowTitle))

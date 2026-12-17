@@ -319,6 +319,8 @@ struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
     var priority: Int?
     var waitingForSlot: Int?
     var error: String?
+    /// The album hunt that started it, if one did (its cover is the album's).
+    var huntId: String? = nil
 
     var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
     var isRunning: Bool { status == .queued || status == .downloading }
@@ -355,6 +357,8 @@ struct NewRequest: Encodable, Sendable {
     var download: DownloadJobRequest?
     var qualityLabel: String?
     var note: String?
+    /// The album's cover, when this side already has it.
+    var cover: String? = nil
 }
 
 // MARK: - Review
@@ -426,6 +430,8 @@ struct WishlistRequest: Codable, Sendable, Equatable {
     var playlist: String?
     var autoDownload: Bool = true
     var minQuality: MinQuality = .lossless
+    /// The album's cover, when this side already has it.
+    var cover: String? = nil
 }
 
 struct WishlistItem: Codable, Sendable, Identifiable, Equatable {
@@ -441,6 +447,8 @@ struct WishlistItem: Codable, Sendable, Identifiable, Equatable {
     var lastSearched: Int64?
     var lastMatches: Int
     var downloadId: String?
+    /// The album's cover: always set by the server (looked up from the query when added without one).
+    var cover: String? = nil
 }
 
 struct WishlistUpdate: Encodable, Sendable {

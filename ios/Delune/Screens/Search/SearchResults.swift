@@ -164,7 +164,7 @@ struct SearchResults: View {
             Shelf {
                 ForEach(model.albums) { album in
                     NavigationLink(value: SearchRoute.album(album)) {
-                        AlbumTile(cover: album.cover, title: album.title, zoomID: album.zoomID, width: 132) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: album.zoomID, width: 132) {
                             HStack(spacing: 4) {
                                 Text(album.artist)
                                 if let year = album.year {

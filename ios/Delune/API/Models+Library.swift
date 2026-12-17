@@ -39,6 +39,8 @@ struct MusicRequest: Codable, Sendable, Identifiable, Equatable, Hashable {
     var reason: String?
     var downloadId: String?
     var wishlistId: String?
+    /// The album's cover: always set by the server (looked up when the requester had none).
+    var cover: String? = nil
 }
 
 // MARK: - Library

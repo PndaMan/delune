@@ -813,11 +813,12 @@ pub async fn get(State(app): State<AppState>, user: CurrentUser, UrlPath(id): Ur
             download: None,
             quality_label: None,
             note: None,
+            cover: pick.cover.clone(),
         };
         match crate::requests::file(&app, &user, new) {
             Ok((fresh, request)) => {
                 let status = if fresh { StatusCode::CREATED } else { StatusCode::OK };
-                (status, Json(PickGot { hunt: None, request: Some(request) })).into_response()
+                (status, Json(PickGot { hunt: None, request: Some(crate::requests::shown(request)) })).into_response()
             }
             Err(response) => return *response,
         }

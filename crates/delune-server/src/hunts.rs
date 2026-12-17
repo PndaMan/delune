@@ -447,7 +447,7 @@ async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
         .update(&hunt.id, |h| {
             h.deezer_id = Some(id);
             h.year = h.year.or(year);
-            h.cover = h.cover.clone().or(cover);
+            h.cover = h.cover.clone().or_else(|| crate::artwork::safe_cover(cover.as_deref()));
             if let Some(tracks) = tracks {
                 h.tracks = tracks;
                 h.tracks_guessed = false;
@@ -1022,7 +1022,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         artist,
         album,
         year: request.year,
-        cover: request.cover,
+        cover: crate::artwork::safe_cover(request.cover.as_deref()),
         tracks: request.tracks,
         requested_by: username.to_owned(),
         created_at: now(),

@@ -120,6 +120,7 @@ async fn wishlist_items_are_their_owners_to_remove() {
         playlist: None,
         auto_download: true,
         min_quality: MinQuality::Any,
+        cover: None,
     };
     let item = crate::wishlist::insert_for(&w.app, "sam", wish("Burial Untrue")).unwrap();
     let uri = format!("/api/v1/wishlist/{}", item.id);

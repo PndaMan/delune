@@ -73,7 +73,7 @@ struct AlbumView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt(info?.cover ?? album.cover, cornerRadius: Radius.xxl)
+            CoverArt.album(info?.cover ?? album.cover, artist: album.artist, album: album.title, cornerRadius: Radius.xxl)
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)
@@ -203,10 +203,10 @@ struct AlbumView: View {
     }
 
     private func wish() {
-        let query = query
+        let (query, cover) = (query, info?.cover ?? album.cover)
         Task {
             do {
-                try await app.wishlist.add(query: query)
+                try await app.wishlist.add(query: query, cover: cover)
                 wished = true
                 Haptics.success()
             } catch {

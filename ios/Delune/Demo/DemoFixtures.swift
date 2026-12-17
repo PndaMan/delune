@@ -310,7 +310,8 @@ enum DemoFixtures {
                 problem: i == 6 ? "Sounds like an MP3 turned into FLAC" : nil, replaces: nil, skipped: false)
         }
         return ReviewReport(
-            albumArtist: album.artist, album: album.title, year: album.year, tracks: tracks, cover: album.cover,
+            albumArtist: album.artist, album: album.title, year: album.year, tracks: tracks,
+            cover: "\(album.artist)/\(album.title) (\(album.year))/cover.jpg",
             warnings: [], conflicts: [], libraryDir: "/music", blockedReason: nil)
     }
 
@@ -319,15 +320,16 @@ enum DemoFixtures {
     static let requests: [MusicRequest] = [
         MusicRequest(
             id: "req-cowboy", requestedBy: "maya", requestedAt: ago(minutes: 35), title: "Be the Cowboy", artist: "Mitski",
-            query: "Mitski Be the Cowboy", qualityLabel: "FLAC 24/96", note: "for the road trip!", status: .pending),
+            query: "Mitski Be the Cowboy", qualityLabel: "FLAC 24/96", note: "for the road trip!", status: .pending,
+            cover: DemoCovers.address(artist: "Mitski", album: "Be the Cowboy")),
         MusicRequest(
             id: "req-rounds", requestedBy: "sam", requestedAt: ago(minutes: 60 * 5), title: "Rounds", artist: "Four Tet",
             query: "Four Tet Rounds", status: .downloading, decidedBy: "aidan", decidedAt: ago(minutes: 60 * 4),
-            downloadId: "job-rounds"),
+            downloadId: "job-rounds", cover: DemoCovers.address(artist: "Four Tet", album: "Rounds")),
         MusicRequest(
             id: "req-sable", requestedBy: "sam", requestedAt: ago(minutes: 60 * 30), title: "SABLE, fABLE", artist: "Bon Iver",
             query: "Bon Iver SABLE fABLE", status: .declined, decidedBy: "aidan", decidedAt: ago(minutes: 60 * 29),
-            reason: "Already in the library"),
+            reason: "Already in the library", cover: DemoCovers.address(artist: "Bon Iver", album: "SABLE, fABLE")),
     ]
 
     // MARK: Hunts
@@ -374,12 +376,15 @@ enum DemoFixtures {
     static let wishlist: [WishlistItem] = [
         WishlistItem(id: "wish-1", query: "Big Thief Dragon New Mountain I Believe in You", addedBy: "aidan",
                      addedAt: ago(minutes: 60 * 20), autoDownload: true, minQuality: .lossless, paused: false,
-                     lastSearched: ago(minutes: 18), lastMatches: 2),
+                     lastSearched: ago(minutes: 18), lastMatches: 2,
+                     cover: DemoCovers.address(artist: "Big Thief", album: "Dragon New Mountain I Believe in You")),
         WishlistItem(id: "wish-2", query: "Boards of Canada Music Has the Right to Children", addedBy: "maya",
                      addedAt: ago(minutes: 60 * 48), autoDownload: true, minQuality: .hiRes, paused: false,
-                     lastSearched: ago(minutes: 42), lastMatches: 0),
+                     lastSearched: ago(minutes: 42), lastMatches: 0,
+                     cover: DemoCovers.address(artist: "Boards of Canada", album: "Music Has the Right to Children")),
         WishlistItem(id: "wish-3", query: "Japanese Breakfast Be Sweet", track: "Be Sweet", addedBy: "aidan",
-                     addedAt: ago(minutes: 60 * 72), autoDownload: true, minQuality: .any, paused: true, lastMatches: 0),
+                     addedAt: ago(minutes: 60 * 72), autoDownload: true, minQuality: .any, paused: true, lastMatches: 0,
+                     cover: DemoCovers.address(artist: "Japanese Breakfast", album: "Jubilee")),
     ]
 
     // MARK: Notifications

@@ -297,6 +297,98 @@ impl ArtworkService {
             })
         }))
     }
+
+    /// The album a free-text search names, such as a wishlist entry ("Radiohead OK
+    /// Computer"), which says neither where the artist ends nor where the title starts.
+    async fn find_query(&self, query: &str) -> Option<Artwork> {
+        let query = query.split_whitespace().collect::<Vec<_>>().join(" ");
+        if let Some((artist, album)) = query.split_once(" - ") {
+            return self.find(Some(artist), album, None).await;
+        }
+        let wanted = normalize(&query);
+        if wanted.len() < 3 {
+            return None;
+        }
+        let key = format!("q\u{1f}{wanted}");
+        if let Some(hit) = self.lookups.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
+            return hit.clone();
+        }
+        let result = self.search_query(&query).await;
+        let Ok(result) = result else {
+            return None;
+        };
+        let mut lookups = self.lookups.lock().unwrap_or_else(PoisonError::into_inner);
+        if lookups.len() >= MAX_CACHED_LOOKUPS {
+            lookups.clear();
+        }
+        lookups.insert(key, result.clone());
+        result
+    }
+
+    async fn search_query(&self, query: &str) -> Result<Option<Artwork>, reqwest::Error> {
+        #[derive(Deserialize)]
+        struct Response {
+            #[serde(default)]
+            data: Vec<QueryAlbum>,
+        }
+
+        let _permit = self.deezer.acquire().await;
+        let response: Response = self
+            .http
+            .get(format!("{}/search/album", self.deezer_base))
+            .query(&[("q", query), ("limit", "10")])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(pick_for_query(query, response.data))
+    }
+}
+
+/// An album in a Deezer search, for [`pick_for_query`].
+#[derive(Debug, Deserialize)]
+struct QueryAlbum {
+    title: String,
+    artist: QueryArtist,
+    cover_medium: Option<String>,
+    cover_xl: Option<String>,
+    #[serde(default)]
+    record_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct QueryArtist {
+    name: String,
+}
+
+/// The search result a free-text query names: its artist and its title must both be
+/// in the query, and between them make up most of it, so "Burial Untrue" finds
+/// Untrue but "Greatest Hits" alone finds nothing.
+fn pick_for_query(query: &str, found: Vec<QueryAlbum>) -> Option<Artwork> {
+    let wanted = normalize(query);
+    found
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, album)| {
+            let artist = normalize(&album.artist.name);
+            let title = normalize(&without_edition(&album.title));
+            let named = artist.len() >= 2
+                && title.len() >= 2
+                && wanted.contains(&artist)
+                && wanted.contains(&title)
+                && (artist.len() + title.len()) * 10 >= wanted.len() * 7;
+            named.then_some((index, album))
+        })
+        .max_by_key(|(index, album)| (album.record_type == "album", std::cmp::Reverse(*index)))
+        .and_then(|(_, album)| {
+            Some(Artwork {
+                artist: album.artist.name,
+                album: album.title,
+                thumb: proxy_url(album.cover_medium.as_deref()?),
+                cover: proxy_url(album.cover_xl.as_deref()?),
+            })
+        })
 }
 
 impl ArtworkService {
@@ -424,9 +516,50 @@ pub(crate) fn proxy(src: &str) -> String {
 }
 
 fn proxy_url(src: &str) -> String {
+    image_address(&[("src", src)])
+}
+
+fn image_address(pairs: &[(&str, &str)]) -> String {
     let mut url = Url::parse("http://x/api/v1/artwork/image").expect("static URL");
-    url.query_pairs_mut().append_pair("src", src);
+    url.query_pairs_mut().extend_pairs(pairs);
     format!("/api/v1/artwork/image?{}", url.query().unwrap_or_default())
+}
+
+/// The same-origin address of an album's cover, looked up when it's first loaded.
+/// Lets lists carry a cover for everything without a Deezer call per item.
+pub(crate) fn album_address(artist: Option<&str>, album: &str) -> String {
+    match artist.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(artist) => image_address(&[("artist", artist), ("album", album.trim())]),
+        None => image_address(&[("album", album.trim())]),
+    }
+}
+
+/// The same-origin address of the cover for a free-text search ("Burial Untrue").
+pub(crate) fn query_address(query: &str) -> String {
+    image_address(&[("q", query.trim())])
+}
+
+/// A cover a client sent with something it saved, kept only when it's an image
+/// delune serves: its own artwork address, or a Deezer image (sent through the
+/// proxy so clients never load third-party hosts). Anything else is dropped.
+pub(crate) fn safe_cover(cover: Option<&str>) -> Option<String> {
+    let cover = cover?.trim();
+    if cover.len() > 2_048 {
+        return None;
+    }
+    if let Some(query) = cover.strip_prefix("/api/v1/artwork/image?") {
+        let url = Url::parse(&format!("http://x/?{query}")).ok()?;
+        let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        let known = |k: &str| matches!(k, "src" | "artist" | "album" | "q");
+        if pairs.is_empty() || !pairs.iter().all(|(k, _)| known(k)) {
+            return None;
+        }
+        if let Some((_, src)) = pairs.iter().find(|(k, _)| k == "src") {
+            return is_allowed_image(src).then(|| proxy_url(src));
+        }
+        return Some(cover.to_owned());
+    }
+    is_allowed_image(cover).then(|| proxy_url(cover))
 }
 
 #[derive(Debug, Deserialize)]
@@ -462,50 +595,73 @@ pub async fn lookup(State(app): State<AppState>, Query(params): Query<LookupPara
 
 #[derive(Debug, Deserialize)]
 pub struct ImageParams {
-    src: String,
+    src: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    /// A free-text search naming the album, such as a wishlist entry.
+    q: Option<String>,
 }
 
 /// `GET /api/v1/artwork/image?src=…` — fetch and cache an image from an allowed CDN.
+/// Or `?artist=…&album=…` / `?q=…`: look the album up first, then serve its cover
+/// (404 when there's no confident match).
 #[utoipa::path(
     get,
     operation_id = "artwork_image",
     path = "/api/v1/artwork/image",
     tag = "library",
     params(
-        ("src" = String, Query, description = "An artwork address from a lookup"),
+        ("src" = Option<String>, Query, description = "An artwork address from a lookup"),
+        ("artist" = Option<String>, Query, description = "With album: the album's artist"),
+        ("album" = Option<String>, Query, description = "Look this album up and serve its cover"),
+        ("q" = Option<String>, Query, description = "Free text naming an album, such as a wishlist entry"),
     ),
     responses(
         (status = 200, description = "The image, cached", content_type = "image/*"),
         (status = 400, description = "Not an image address delune fetches", body = delune_core::api::ApiError),
+        (status = 404, description = "No cover for that album"),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
 pub async fn image(State(app): State<AppState>, Query(params): Query<ImageParams>) -> Response {
-    if !is_allowed_image(&params.src) {
+    let service = &app.artwork;
+    // A looked-up cover can change as the catalogue does; a CDN address can't.
+    let caching = if params.src.is_some() { "public, max-age=604800, immutable" } else { "private, max-age=86400" };
+    let src = if let Some(src) = params.src {
+        src
+    } else {
+        let found = if let Some(album) = params.album.as_deref().filter(|a| !a.trim().is_empty()) {
+            service.find(params.artist.as_deref(), album, None).await
+        } else if let Some(query) = params.q.as_deref() {
+            service.find_query(query).await
+        } else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        match found.and_then(|artwork| original_src(&artwork.cover)) {
+            Some(src) => src,
+            None => return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "private, max-age=3600")]).into_response(),
+        }
+    };
+    if !is_allowed_image(&src) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let service = &app.artwork;
-    let cached = service.images.lock().unwrap_or_else(PoisonError::into_inner).entries.get(&params.src).cloned();
+    let cached = service.images.lock().unwrap_or_else(PoisonError::into_inner).entries.get(&src).cloned();
     let (bytes, content_type) = match cached {
         Some(hit) => hit,
-        None => match fetch_image(&service.http, &params.src).await {
+        None => match fetch_image(&service.http, &src).await {
             Some(fresh) => {
                 let mut cache = service.images.lock().unwrap_or_else(PoisonError::into_inner);
                 if cache.bytes + fresh.0.len() > MAX_CACHED_IMAGE_BYTES {
                     *cache = ImageCache::default();
                 }
                 cache.bytes += fresh.0.len();
-                cache.entries.insert(params.src.clone(), fresh.clone());
+                cache.entries.insert(src.clone(), fresh.clone());
                 fresh
             }
             None => return StatusCode::BAD_GATEWAY.into_response(),
         },
     };
-    (
-        [(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "public, max-age=604800, immutable".to_owned())],
-        bytes,
-    )
-        .into_response()
+    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, caching.to_owned())], bytes).into_response()
 }
 
 async fn fetch_image(http: &reqwest::Client, src: &str) -> Option<(Bytes, String)> {
@@ -776,6 +932,73 @@ mod tests {
 
     fn clean(artist: Option<&str>, album: &str) -> (Option<String>, String) {
         clean_names(artist, album)
+    }
+
+    fn album(artist: &str, title: &str, record_type: &str) -> QueryAlbum {
+        QueryAlbum {
+            title: title.into(),
+            artist: QueryArtist { name: artist.into() },
+            cover_medium: Some(format!("https://cdn-images.dzcdn.net/images/cover/{title}/250x250.jpg")),
+            cover_xl: Some(format!("https://cdn-images.dzcdn.net/images/cover/{title}/1000x1000.jpg")),
+            record_type: record_type.into(),
+        }
+    }
+
+    #[test]
+    fn free_text_queries_find_the_album_they_name() {
+        let found = pick_for_query(
+            "Radiohead OK Computer",
+            vec![
+                album("Radiohead", "OK Computer OKNOTOK 1997 2017", "album"),
+                album("Radiohead", "OK Computer", "album"),
+            ],
+        )
+        .unwrap();
+        assert_eq!((found.artist.as_str(), found.album.as_str()), ("Radiohead", "OK Computer"));
+        assert!(found.cover.starts_with("/api/v1/artwork/image?src="));
+    }
+
+    #[test]
+    fn free_text_queries_dont_guess() {
+        // Only the title is in the query: whose Greatest Hits?
+        assert!(pick_for_query("Greatest Hits", vec![album("Queen", "Greatest Hits", "album")]).is_none());
+        // Both named, but most of the query is something else.
+        assert!(
+            pick_for_query("Burial Untrue deluxe remastered vinyl rip", vec![album("Burial", "Untrue", "album")])
+                .is_none()
+        );
+        // A stranger's album.
+        assert!(pick_for_query("Burial Untrue", vec![album("Someone Else", "Untrue", "album")]).is_none());
+    }
+
+    #[test]
+    fn cover_addresses_are_encoded() {
+        assert_eq!(
+            album_address(Some("Simon & Garfunkel"), "Bookends"),
+            "/api/v1/artwork/image?artist=Simon+%26+Garfunkel&album=Bookends"
+        );
+        assert_eq!(album_address(Some(" "), "Bookends"), "/api/v1/artwork/image?album=Bookends");
+        assert_eq!(query_address("Burial Untrue"), "/api/v1/artwork/image?q=Burial+Untrue");
+    }
+
+    #[test]
+    fn only_covers_delune_serves_are_kept() {
+        let deezer = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000.jpg";
+        assert_eq!(safe_cover(Some(deezer)), Some(proxy(deezer)));
+        assert_eq!(safe_cover(Some(&proxy(deezer))), Some(proxy(deezer)));
+        let looked_up = album_address(Some("Burial"), "Untrue");
+        assert_eq!(safe_cover(Some(&looked_up)), Some(looked_up.clone()));
+        for bad in [
+            "https://tracker.example/pixel.gif",
+            "http://cdn-images.dzcdn.net/x.jpg",
+            "/api/v1/artwork/image?src=https%3A%2F%2Ftracker.example%2Fx.gif",
+            "/api/v1/artwork/image?next=/admin",
+            "/api/v1/downloads",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(safe_cover(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(safe_cover(None), None);
     }
 
     #[test]

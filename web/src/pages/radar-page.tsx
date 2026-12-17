@@ -150,7 +150,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
             disabled={add.isPending}
             onClick={() =>
               add.mutate(
-                { query: `${release.artist} ${release.title}` },
+                { query: `${release.artist} ${release.title}`, cover: release.cover },
                 {
                   onSuccess: () => {
                     setWished(true)
