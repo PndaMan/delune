@@ -15,7 +15,9 @@ import {
   unsubscribeDevice,
   useAlertSettings,
   useSaveAlertSettings,
+  useSetWeeklyDigest,
   useTestAlerts,
+  useWeeklyDigest,
 } from "@/lib/alerts"
 import { formatAgo } from "@/lib/format"
 import { useMe } from "@/lib/session"
@@ -38,6 +40,8 @@ function Form({ settings }: { settings: AlertSettings }) {
   const me = useMe()
   const save = useSaveAlertSettings()
   const test = useTestAlerts()
+  const digest = useWeeklyDigest()
+  const setDigest = useSetWeeklyDigest()
   const [ntfy, setNtfy] = useState(settings.ntfy ?? "")
   const [discord, setDiscord] = useState(settings.discord ?? "")
   const [busy, setBusy] = useState(false)
@@ -109,7 +113,7 @@ function Form({ settings }: { settings: AlertSettings }) {
                 <BellRing className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
                   {device.label}
-                  {device.id === here && <span className="text-muted-foreground"> · this one</span>}
+                  {device.id === here && <span className="text-muted-foreground">, this one</span>}
                 </span>
                 <span className="text-[12.5px] text-muted-foreground">added {formatAgo(device.added_at)}</span>
                 <Button
@@ -139,12 +143,23 @@ function Form({ settings }: { settings: AlertSettings }) {
           <input
             value={ntfy}
             onChange={(e) => setNtfy(e.target.value)}
-            placeholder={me.permissions.manage ? "https://ntfy.sh/your-topic or http://ntfy.home/…" : "https://ntfy.sh/your-topic"}
+            placeholder={me.permissions.settings ? "https://ntfy.sh/your-topic or http://ntfy.home/…" : "https://ntfy.sh/your-topic"}
             className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 text-[14px] outline-none focus-visible:border-ring"
             inputMode="url"
             autoComplete="off"
           />
         </label>
+        {settings.ntfy && (
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            <span className="text-[14.5px]">Open the delune app from ntfy</span>
+            <Switch
+              checked={settings.app_links}
+              onCheckedChange={(app_links) =>
+                save.mutate({ ntfy: settings.ntfy, discord: settings.discord, muted: settings.muted, app_links })
+              }
+            />
+          </label>
+        )}
         <label className="block">
           <span className="text-[13px] text-muted-foreground">Discord webhook</span>
           <input
@@ -174,7 +189,7 @@ function Form({ settings }: { settings: AlertSettings }) {
               <li key={r.channel} className={cn("flex items-center gap-2", r.ok ? "text-q-lossless" : "text-destructive")}>
                 {r.ok ? <Check className="size-4" /> : <X className="size-4" />}
                 <span className="text-foreground">{r.channel}</span>
-                <span>· {r.message}</span>
+                <span>{r.message}</span>
               </li>
             ))}
           </ul>
@@ -185,7 +200,17 @@ function Form({ settings }: { settings: AlertSettings }) {
         <p className="text-[15px] font-medium">What to send</p>
         <p className="text-[13.5px] text-muted-foreground">Everything still shows in delune's bell.</p>
         <ul className="mt-3 space-y-2">
-          {KIND_LABELS.filter(([kind]) => kind !== "request-new" || me.permissions.manage).map(([kind, label]) => {
+          {digest.data && (
+            <li className="flex items-center justify-between gap-3 pb-2">
+              <span className="text-[14.5px]">Weekly digest</span>
+              <Switch
+                checked={digest.data.weekly}
+                onCheckedChange={(weekly) => setDigest.mutate(weekly)}
+                aria-label="Weekly digest"
+              />
+            </li>
+          )}
+          {KIND_LABELS.filter(([kind]) => kind !== "request-new" || me.permissions.approve).map(([kind, label]) => {
             const on = !settings.muted.includes(kind)
             return (
               <li key={kind} className="flex items-center justify-between gap-3">
@@ -201,6 +226,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             )
           })}
         </ul>
+        {setDigest.isError && <p className="mt-2 text-[13.5px] text-destructive">{errorText(setDigest.error)}</p>}
       </section>
     </div>
   )

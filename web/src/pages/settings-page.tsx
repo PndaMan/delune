@@ -18,6 +18,7 @@ import {
   Plug,
   Share2,
   Sparkles,
+  UserMinus,
   UserRound,
   Users,
 } from "lucide-react"
@@ -25,6 +26,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { AlertsPanel } from "@/components/alerts-panel"
 import { Choice } from "@/components/choice"
+import { ConfirmStrip } from "@/components/confirm-strip"
 import { DiagnosticsPanel } from "@/components/diagnostics-panel"
 import { LibraryHealthPanel } from "@/components/library-health-panel"
 import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
@@ -40,6 +42,15 @@ import { Switch } from "@/components/ui/switch"
 import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
 import { type AutomationSettings, useAutomation } from "@/lib/automation"
 import { plural } from "@/lib/format"
+import {
+  firstName,
+  mayEdit,
+  mayGrant,
+  mayPickRole,
+  PERMISSION_LABELS,
+  personLine,
+  ROLE_LABELS,
+} from "@/lib/roles"
 import { useMe, useSignOut } from "@/lib/session"
 import { useSetupStatus } from "@/lib/setup"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -49,6 +60,7 @@ import {
   type People,
   type Permissions,
   type Person,
+  type Role,
   type SessionInfo,
   type SoulseekStatus,
   errorText,
@@ -65,13 +77,15 @@ const PREFERRED_OPTIONS: { value: AutomationSettings["preferred_quality"]; label
   { value: "cd", label: "CD quality" },
 ]
 
+const anyone = () => true
+
 const GROUPS = [
   {
     id: "account",
     title: "Your account",
     blurb: "Who you're signed in as, and your devices.",
     icon: UserRound,
-    manage: false,
+    needs: anyone,
     panel: () => (
       <>
         <Account />
@@ -84,7 +98,7 @@ const GROUPS = [
     title: "Notifications",
     blurb: "Get told on your phone, in ntfy or on Discord when something needs you.",
     icon: Bell,
-    manage: false,
+    needs: anyone,
     panel: () => <AlertsPanel />,
   },
   {
@@ -92,7 +106,7 @@ const GROUPS = [
     title: "Health",
     blurb: "Whether everything delune depends on is working, and what to do if not.",
     icon: HeartPulse,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <DiagnosticsPanel />,
   },
   {
@@ -100,7 +114,7 @@ const GROUPS = [
     title: "Appearance",
     blurb: "Theme and accent, saved to your account.",
     icon: Palette,
-    manage: false,
+    needs: anyone,
     panel: () => <AppearancePicker />,
   },
   {
@@ -108,7 +122,7 @@ const GROUPS = [
     title: "Bandcamp",
     blurb: "Link your account to see and fetch what you've bought.",
     icon: BandcampGlyph,
-    manage: false,
+    needs: anyone,
     panel: () => <BandcampGroup />,
   },
   {
@@ -116,8 +130,8 @@ const GROUPS = [
     title: "Library and imports",
     blurb: "How imported music is named, what's added to it, and keeping the library tidy.",
     icon: Library,
-    // Naming and import options shape everyone's library; they're for whoever runs delune.
-    manage: true,
+    // Naming and import options are server settings; the library check is for people who may delete.
+    needs: (p: Permissions) => p.settings || p.delete,
     panel: () => <LibraryGroup />,
   },
   {
@@ -125,7 +139,7 @@ const GROUPS = [
     title: "Downloads",
     blurb: "How much delune downloads at once, and how fast.",
     icon: ArrowDownToLine,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <TransfersPanel />,
   },
   {
@@ -133,7 +147,7 @@ const GROUPS = [
     title: "Automation",
     blurb: "What delune does on its own. Everything still waits for review.",
     icon: Sparkles,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <AutomationSettingsPanel />,
   },
   {
@@ -141,7 +155,7 @@ const GROUPS = [
     title: "People",
     blurb: "Who can sign in, and what they may do.",
     icon: Users,
-    manage: true,
+    needs: (p: Permissions) => p.people,
     panel: () => <PeopleSettings />,
   },
   {
@@ -149,7 +163,7 @@ const GROUPS = [
     title: "Sharing",
     blurb: "Share your library back with Soulseek. Off until you turn it on.",
     icon: Share2,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <SharingSettingsPanel />,
   },
   {
@@ -157,7 +171,7 @@ const GROUPS = [
     title: "Connections",
     blurb: "Music folder, Navidrome and the Soulseek account.",
     icon: Plug,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <ConnectionsGroup />,
   },
   {
@@ -165,13 +179,13 @@ const GROUPS = [
     title: "Other sources",
     blurb: "Where delune looks, and a downloader of your own.",
     icon: Globe,
-    manage: true,
+    needs: (p: Permissions) => p.settings,
     panel: () => <OtherSourcesGroup />,
   },
 ] as const
 
-function visibleGroups(manage: boolean) {
-  return GROUPS.filter((group) => manage || !group.manage)
+function visibleGroups(permissions: Permissions) {
+  return GROUPS.filter((group) => group.needs(permissions))
 }
 
 /**
@@ -181,7 +195,7 @@ function visibleGroups(manage: boolean) {
 export function SettingsPage({ section }: { section?: string }) {
   const me = useMe()
   const navigate = useNavigate()
-  const groups = visibleGroups(me.permissions.manage)
+  const groups = visibleGroups(me.permissions)
   // The library check used to be its own group.
   const wanted = section === "tidy" ? "library" : section
   const active = groups.find((group) => group.id === wanted)
@@ -289,16 +303,20 @@ function LibraryGroup() {
   const me = useMe()
   return (
     <div className="space-y-14">
-      <Part title="File naming" hint="How folders and files are named when a release is imported.">
-        <NamingEditor editable={me.permissions.manage} />
-      </Part>
-      <Part
-        title="Lyrics and artwork"
-        hint="Added to every import. Lyrics come from LRCLIB, with timings where it has them."
-      >
-        <ImportOptionsPanel editable={me.permissions.manage} />
-      </Part>
-      {me.permissions.manage && (
+      {me.permissions.settings && (
+        <Part title="File naming" hint="How folders and files are named when a release is imported.">
+          <NamingEditor editable />
+        </Part>
+      )}
+      {me.permissions.settings && (
+        <Part
+          title="Lyrics and artwork"
+          hint="Added to every import. Lyrics come from LRCLIB, with timings where it has them."
+        >
+          <ImportOptionsPanel editable />
+        </Part>
+      )}
+      {me.permissions.delete && (
         <Part
           title="Library check"
           hint="Albums split over folders or showing up twice, tracks in an album twice, and the changes you can undo."
@@ -674,8 +692,13 @@ function Account() {
   const allowed = [
     me.permissions.search && "search",
     me.permissions.download && "download",
-    me.can_import ? "import your downloads" : "import once an admin approves",
-    me.permissions.manage && "manage people",
+    me.permissions.request && "ask for albums",
+    me.permissions.download && (me.can_import ? "import your downloads" : "import once someone approves"),
+    me.permissions.approve && "approve for others",
+    me.permissions.delete && "delete from the library",
+    me.permissions.people && "manage people",
+    me.permissions.settings && "change server settings",
+    me.permissions.soulseek && "use Soulseek",
   ].filter(Boolean)
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card/50 px-5 py-5">
@@ -685,7 +708,11 @@ function Account() {
         <p className="mt-0.5 text-sm text-muted-foreground">
           {me.mode === "open"
             ? "No Navidrome is configured, so there's no sign-in and you're the admin."
-            : `${me.admin ? "Admin" : "Member"}. You can ${allowed.join(", ")}.`}
+            : me.admin
+              ? "Admin. You can do everything."
+              : allowed.length
+                ? `${ROLE_LABELS[me.role]}. You can ${allowed.join(", ")}.`
+                : ROLE_LABELS[me.role]}
         </p>
       </div>
       {me.mode === "navidrome" && (
@@ -787,131 +814,263 @@ function Devices() {
   )
 }
 
-const PERMISSIONS: { key: keyof Permissions; label: string; description: string }[] = [
-  { key: "search", label: "Search", description: "Search Soulseek and open releases" },
-  { key: "download", label: "Download", description: "Start downloads; they still wait for review" },
-  { key: "request", label: "Request", description: "Ask for albums for someone who manages delune to approve" },
-  { key: "skip_approval", label: "Skip approval", description: "Import their own downloads without an admin" },
-  { key: "manage", label: "Manage", description: "See everyone's downloads, approve imports, manage people" },
-]
-
+/** Everyone in Navidrome, then what someone new gets. */
 function PeopleSettings() {
   const me = useMe()
   const client = useQueryClient()
   const people = useQuery({ queryKey: ["people"], queryFn: ({ signal }) => api.people(signal) })
   const onSaved = (data: People) => client.setQueryData(["people"], data)
   const approval = useMutation({ meta: { quiet: true }, mutationFn: api.setRequireApproval, onSuccess: onSaved })
-  const permissions = useMutation({
+  const defaults = useMutation({
     meta: { quiet: true },
-    mutationFn: ({ username, next }: { username: string; next: Permissions }) => api.setPermissions(username, next),
-    onSuccess: onSaved,
+    mutationFn: (role: PresetRole) => api.setMemberDefaults(role, people.data?.defaults.quota ?? NO_QUOTA),
+    onSuccess: (next) => client.setQueryData<People>(["people"], (old) => old && { ...old, defaults: next }),
   })
-  const signOutPerson = useMutation({ meta: { quiet: true }, mutationFn: api.signOutPerson, onSuccess: onSaved })
+  const [open, setOpen] = useState<string | null>(null)
 
   if (me.mode === "open") {
-    return (
-      <p className="rounded-2xl border bg-card/50 px-5 py-5 text-[15px] text-muted-foreground">
-        Connect delune to Navidrome to let other people sign in with their own accounts.
-      </p>
-    )
+    return <p className="text-[15px] text-muted-foreground">Connect delune to Navidrome to let other people sign in.</p>
   }
   if (people.isError) return <LoadFailed error={people.error} retry={() => void people.refetch()} />
   if (!people.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
-  const { require_approval } = people.data
+
+  const person = open ? people.data.people.find((p) => p.username === open) : undefined
+  if (person) {
+    return (
+      <PersonDetail
+        person={person}
+        onBack={() => setOpen(null)}
+        onSaved={onSaved}
+        requireApproval={people.data.require_approval}
+      />
+    )
+  }
+
+  const current = people.data.defaults
+  const defaultOptions = PRESET_ROLES.filter((role) => mayPickRole(me, current.permissions, role)).map((role) => ({
+    value: role as Role,
+    label: ROLE_LABELS[role],
+  }))
+  if (!defaultOptions.some((o) => o.value === current.role)) {
+    defaultOptions.push({ value: current.role, label: ROLE_LABELS[current.role] })
+  }
+  const error = approval.error ?? defaults.error
 
   return (
-    <div className="space-y-5">
-      <label className="flex cursor-pointer items-start gap-4 rounded-2xl border bg-card/50 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px]">Imports need an admin's approval</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            People review their own downloads either way. When this is on, only admins and people allowed to skip
-            approval can move them into the library.
-          </p>
-        </div>
-        <Switch checked={require_approval} onCheckedChange={(checked) => approval.mutate(checked)} className="mt-1" />
-      </label>
-
-      <ul className="overflow-hidden rounded-2xl border bg-card/50">
-        {people.data.people.map((person) => (
-          <PersonRow
-            key={person.username}
-            person={person}
-            requireApproval={require_approval}
-            onChange={(next) => permissions.mutate({ username: person.username, next })}
-            onSignOut={person.username === me.username ? undefined : () => signOutPerson.mutate(person.username)}
-          />
+    <div>
+      <ul className="divide-y">
+        {people.data.people.map((p) => (
+          <li key={p.username}>
+            <button
+              type="button"
+              onClick={() => setOpen(p.username)}
+              className="flex w-full items-center gap-3 px-1 py-3 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+            >
+              <Avatar name={firstName(p)} src={avatarUrl(p.username, p.avatar)} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium">{firstName(p)}</span>
+                <span className="block truncate text-[13px] text-muted-foreground">{personLine(p)}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+            </button>
+          </li>
         ))}
       </ul>
-      {(approval.isError || permissions.isError || signOutPerson.isError) && (
-        <p className="text-sm text-destructive">
-          {(approval.error ?? permissions.error ?? signOutPerson.error)?.message}
-        </p>
-      )}
+
+      <div className="mt-6 divide-y border-t">
+        <div className="flex items-center gap-4 px-1 py-3">
+          <span className="min-w-0 flex-1 text-[15px]">New members</span>
+          <Choice
+            value={current.role}
+            onChange={(role) => {
+              if (role !== "custom" && role !== "admin") defaults.mutate(role)
+            }}
+            options={defaultOptions}
+            label="New members"
+            className="h-9"
+          />
+        </div>
+        {me.permissions.settings && (
+          <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
+            <span className="min-w-0 flex-1 text-[15px]">Imports need approval</span>
+            <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.mutate(checked)} />
+          </label>
+        )}
+      </div>
+      {error && <p className="mt-2 text-sm text-destructive">{errorText(error)}</p>}
     </div>
   )
 }
 
-function PersonRow({
+type PresetRole = Exclude<Role, "admin" | "custom">
+const PRESET_ROLES: readonly PresetRole[] = ["manager", "member", "listener"]
+const NO_QUOTA = { albums_per_week: null, at_once: null }
+
+/** One person: their role, the nine switches, and signing them out or removing them. */
+function PersonDetail({
   person,
+  onBack,
+  onSaved,
   requireApproval,
-  onChange,
-  onSignOut,
 }: {
   person: Person
+  onBack: () => void
+  onSaved: (data: People) => void
   requireApproval: boolean
-  onChange: (next: Permissions) => void
-  onSignOut?: () => void
 }) {
-  const lastSeen = new Date(person.last_login * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+  const me = useMe()
+  const name = firstName(person)
+  const self = person.username === me.username
+  const editable = mayEdit(me, person)
+  // Only Navidrome admins change who is one, and never themselves.
+  const adminControl = me.admin && !self && me.mode === "navidrome"
+  const [confirm, setConfirm] = useState<{ kind: "make-admin" } | { kind: "demote"; role: PresetRole } | { kind: "remove" } | null>(
+    null,
+  )
+  const saved = { meta: { quiet: true }, onSuccess: onSaved }
+  const setRole = useMutation({ ...saved, mutationFn: (role: PresetRole) => api.setRole(person.username, role) })
+  const setPermissions = useMutation({
+    ...saved,
+    mutationFn: (next: Permissions) => api.setPermissions(person.username, next),
+  })
+  const setAdmin = useMutation({
+    ...saved,
+    mutationFn: async (change: { admin: true } | { admin: false; role: PresetRole }) => {
+      const after = await api.setNavidromeAdmin(person.username, change.admin)
+      return change.admin ? after : api.setRole(person.username, change.role)
+    },
+  })
+  const signOut = useMutation({ ...saved, mutationFn: () => api.signOutPerson(person.username) })
+  const remove = useMutation({ ...saved, mutationFn: () => api.removePerson(person.username) })
+  const busy = setRole.isPending || setPermissions.isPending || setAdmin.isPending || remove.isPending
+  const error = setRole.error ?? setPermissions.error ?? setAdmin.error ?? signOut.error ?? remove.error
+
+  const roles: { value: Role; label: string }[] = [
+    ...(person.admin || adminControl ? [{ value: "admin" as Role, label: ROLE_LABELS.admin }] : []),
+    ...PRESET_ROLES.filter((role) => person.admin || mayPickRole(me, person.permissions, role)).map((role) => ({
+      value: role as Role,
+      label: ROLE_LABELS[role],
+    })),
+    ...(person.role === "custom" ? [{ value: "custom" as Role, label: ROLE_LABELS.custom }] : []),
+  ]
+  const pickRole = (role: Role) => {
+    if (role === person.role || role === "custom") return
+    if (role === "admin") setConfirm({ kind: "make-admin" })
+    else if (person.admin) setConfirm({ kind: "demote", role })
+    else setRole.mutate(role)
+  }
+  const canSignOut = person.sessions > 0 && !self && (me.admin || editable)
+
   return (
-    <li className="flex flex-col gap-3 border-b px-5 py-4 last:border-b-0 md:flex-row md:items-center md:gap-5">
-      <div className="flex min-w-0 items-center gap-3 md:w-56">
-        <Avatar name={person.username} src={avatarUrl(person.username, person.avatar)} />
+    <div>
+      <button
+        type="button"
+        onClick={onBack}
+        className="-mt-1 mb-4 flex items-center gap-1 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronLeft className="size-4" /> People
+      </button>
+      <div className="flex items-center gap-4">
+        <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-14 text-xl" />
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-medium">{person.username}</p>
-          <p className="text-[13px] text-muted-foreground">
-            {person.admin ? "Admin" : "Member"}, signed in {lastSeen}
+          <h3 className="truncate text-[19px] font-semibold">{person.name?.trim() || person.username}</h3>
+          <p className="truncate text-[13.5px] text-muted-foreground">
+            {person.last_login ? person.username : "Not signed in yet"}
           </p>
-          {onSignOut && person.sessions > 0 && (
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="mt-0.5 text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            >
-              Sign out of {person.sessions === 1 ? "their device" : `all ${person.sessions} devices`}
-            </button>
-          )}
         </div>
       </div>
-      {person.admin ? (
-        <p className="text-sm text-muted-foreground md:ml-auto">Can do everything. Roles come from Navidrome.</p>
-      ) : (
-        <div className="flex flex-wrap gap-2 md:ml-auto md:justify-end">
-          {PERMISSIONS.map(({ key, label, description }) => {
-            const on = person.permissions[key]
-            const moot = key === "skip_approval" && !requireApproval
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={on}
-                title={moot ? "Imports don't need approval right now" : description}
-                onClick={() => onChange({ ...person.permissions, [key]: !on })}
-                className={cn(
-                  "h-9 rounded-full border px-3.5 text-[13.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  on
-                    ? "border-transparent bg-foreground text-background"
-                    : "bg-transparent text-muted-foreground hover:text-foreground",
-                  moot && "opacity-50",
-                )}
-              >
-                {label}
-              </button>
-            )
-          })}
+
+      <div className="mt-6 divide-y border-y">
+        <div className="flex items-center gap-4 px-1 py-3">
+          <span className="min-w-0 flex-1 text-[15px]">Role</span>
+          <Choice
+            value={person.role}
+            onChange={pickRole}
+            options={roles}
+            label={`${name}'s role`}
+            className="h-9"
+            disabled={busy || !(editable || (adminControl && (person.admin || roles.length > 1)))}
+          />
+        </div>
+        {PERMISSION_LABELS.map(({ key, label }) => (
+          <label
+            key={key}
+            className={cn(
+              "flex items-center gap-4 px-1 py-3",
+              editable && mayGrant(me, key) && "cursor-pointer",
+              key === "skip_approval" && !requireApproval && "opacity-60",
+            )}
+          >
+            <span className="min-w-0 flex-1 text-[15px]">{label}</span>
+            <Switch
+              checked={person.permissions[key]}
+              disabled={busy || !editable || !mayGrant(me, key)}
+              onCheckedChange={(on) => setPermissions.mutate({ ...person.permissions, [key]: on })}
+            />
+          </label>
+        ))}
+      </div>
+
+      {confirm?.kind === "make-admin" && (
+        <ConfirmStrip
+          className="mt-4 rounded-xl"
+          question={`Make ${name} a Navidrome admin? They'll be able to do everything.`}
+          action="Make admin"
+          cancel="Not now"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null)
+            setAdmin.mutate({ admin: true })
+          }}
+        />
+      )}
+      {confirm?.kind === "demote" && (
+        <ConfirmStrip
+          className="mt-4 rounded-xl"
+          question={`Stop ${name} being a Navidrome admin?`}
+          action={`Make ${ROLE_LABELS[confirm.role].toLowerCase()}`}
+          cancel="Not now"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            const role = confirm.role
+            setConfirm(null)
+            setAdmin.mutate({ admin: false, role })
+          }}
+        />
+      )}
+
+      {(canSignOut || adminControl) && (
+        <div className="mt-6 flex flex-wrap gap-2">
+          {canSignOut && (
+            <Button variant="outline" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+              <LogOut /> Sign out everywhere
+            </Button>
+          )}
+          {adminControl && (
+            <Button
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              disabled={busy}
+              onClick={() => setConfirm({ kind: "remove" })}
+            >
+              <UserMinus /> Remove from Navidrome
+            </Button>
+          )}
         </div>
       )}
-    </li>
+      {confirm?.kind === "remove" && (
+        <ConfirmStrip
+          className="mt-4 rounded-xl"
+          question={`Remove ${name} from Navidrome? Their account goes for good.`}
+          action="Remove"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null)
+            remove.mutate(undefined, { onSuccess: onBack })
+          }}
+        />
+      )}
+      {error && <p className="mt-3 text-sm text-destructive">{errorText(error)}</p>}
+    </div>
   )
 }

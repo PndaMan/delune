@@ -9,7 +9,7 @@ import { type MusicRequest, REQUEST_STATUS, useDecideRequest, useRemoveRequest, 
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
-/** Albums people asked for: theirs, or everyone's for people who manage delune. */
+/** Albums people asked for: theirs, or everyone's for people who approve. */
 export function RequestsSection() {
   const me = useMe()
   const requests = useRequests()
@@ -22,7 +22,7 @@ export function RequestsSection() {
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
         <h2 className="type-title text-[24px]">Requests</h2>
         <p className="text-sm text-muted-foreground">
-          {me.permissions.manage
+          {me.permissions.approve
             ? pending
               ? `${plural(pending, "request")} waiting for you.`
               : "Nothing waiting for approval."
@@ -46,7 +46,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState("")
   const mine = request.requested_by === me.username
-  const canDecide = me.permissions.manage && request.status === "pending"
+  const canDecide = me.permissions.approve && request.status === "pending"
 
   return (
     <li className="overflow-hidden rounded-2xl border bg-card/60">
@@ -92,7 +92,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               </Button>
             </>
           )}
-          {!canDecide && (mine || me.permissions.manage) && (
+          {!canDecide && (mine || me.permissions.approve) && (
             <Button variant="ghost" size="sm" onClick={() => remove.mutate(request.id)}>
               Remove
             </Button>

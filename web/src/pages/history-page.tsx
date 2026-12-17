@@ -79,7 +79,7 @@ export function HistoryPage() {
   const downloads = useDownloads()
   const requests = useRequests()
   const [filter, setFilter] = useState<Filter>("all")
-  // Your own history first; admins can switch to someone else's, or everyone's.
+  // Your own history first; people who approve can switch to someone else's, or everyone's.
   const [person, setPerson] = useState<string>(me.username)
 
   const entries = [
@@ -114,7 +114,7 @@ export function HistoryPage() {
             {label}
           </button>
         ))}
-        {me.permissions.manage && people.length > 1 && (
+        {me.permissions.approve && people.length > 1 && (
           <Choice
             value={person}
             onChange={setPerson}

@@ -22,6 +22,8 @@ import {
   useUpdateWishlist,
   useWishlist,
 } from "@/lib/wishlist"
+import { canRemove } from "@/lib/roles"
+import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 const QUALITY_OPTIONS = (Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((value) => ({
@@ -283,6 +285,7 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
 }
 
 function WishRow({ item }: { item: WishlistItem }) {
+  const me = useMe()
   const update = useUpdateWishlist()
   const remove = useRemoveFromWishlist()
   const views = useMusicViews()
@@ -316,7 +319,7 @@ function WishRow({ item }: { item: WishlistItem }) {
           )}
         >
           {status}
-          {item.track && <span className="text-muted-foreground/70"> · one song</span>}
+          {item.track && <span className="text-muted-foreground/70">, one song</span>}
         </p>
       </div>
       <Choice
@@ -348,14 +351,16 @@ function WishRow({ item }: { item: WishlistItem }) {
           {item.paused ? <Play /> : <Pause />}
         </Button>
       )}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`Remove ${item.query}`}
-        onClick={() => remove.mutate(item.id)}
-      >
-        <Trash2 />
-      </Button>
+      {canRemove(me, item.added_by) && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Remove ${item.query}`}
+          onClick={() => remove.mutate(item.id)}
+        >
+          <Trash2 />
+        </Button>
+      )}
     </li>
   )
 }
@@ -408,8 +413,8 @@ function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
       >
         <p className="truncate text-[15px]">{follow.title}</p>
         <p className="truncate text-[13px] text-muted-foreground">
-          {follow.artist} · {status}
-          {follow.last_checked ? ` · checked ${formatAgo(follow.last_checked)}` : ""}
+          {follow.artist}, {status.toLowerCase()}
+          {follow.last_checked ? `, checked ${formatAgo(follow.last_checked)}` : ""}
         </p>
       </button>
       <FollowButton artist={follow.artist} album={follow.title} size="small" />

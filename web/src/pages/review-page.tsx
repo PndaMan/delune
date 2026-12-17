@@ -27,6 +27,7 @@ import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText }
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads, useRemoveDownload } from "@/lib/downloads"
 import { useLibraryAlbum } from "@/lib/library"
+import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatTrackTime, plural } from "@/lib/format"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
@@ -234,17 +235,19 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
             >
               <Search /> Find another copy
             </Button>
-            <Button
-              variant="ghost"
-              className="ml-auto text-muted-foreground"
-              onClick={() => {
-                // Close first, so the dialog leaves before its row does.
-                onClose()
-                remove.mutate(job.id)
-              }}
-            >
-              Remove
-            </Button>
+            {canRemove(me, job.requested_by) && (
+              <Button
+                variant="ghost"
+                className="ml-auto text-muted-foreground"
+                onClick={() => {
+                  // Close first, so the dialog leaves before its row does.
+                  onClose()
+                  remove.mutate(job.id)
+                }}
+              >
+                Remove
+              </Button>
+            )}
           </div>
         </Dialog.Popup>
       </Dialog.Portal>
@@ -270,7 +273,7 @@ function ReviewCard({ job }: { job: DownloadJob }) {
   const requester = requesterLabel(me, job.requested_by)
   const own = job.requested_by === me.username
   // Someone else's download, or your own when imports need approval: say who has to act.
-  const canImport = me.permissions.manage || (own && me.can_import)
+  const canImport = me.permissions.approve || (own && me.can_import)
   const client = useQueryClient()
   const artwork = useArtwork(job.parent, job.title)
   const report = useQuery({
@@ -299,14 +302,16 @@ function ReviewCard({ job }: { job: DownloadJob }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const actions = (
     <>
-      <Button
-        variant="ghost"
-        onClick={() => setConfirmDiscard(true)}
-        disabled={importRelease.isPending}
-        className="text-muted-foreground"
-      >
-        <Trash2 /> Delete
-      </Button>
+      {canRemove(me, job.requested_by) && (
+        <Button
+          variant="ghost"
+          onClick={() => setConfirmDiscard(true)}
+          disabled={importRelease.isPending}
+          className="text-muted-foreground"
+        >
+          <Trash2 /> Delete
+        </Button>
+      )}
       <Button
         size="lg"
         className="h-11 flex-1 rounded-xl px-5 font-semibold sm:flex-none"
@@ -316,7 +321,7 @@ function ReviewCard({ job }: { job: DownloadJob }) {
       >
         {importRelease.isPending ? <LoaderCircle className="animate-spin" /> : <FolderInput />}
         {!canImport
-          ? "Waiting for an admin"
+          ? "Waiting for approval"
           : faulty
             ? "Import anyway"
             : requester

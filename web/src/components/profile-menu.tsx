@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { avatarUrl } from "@/lib/appearance"
+import { ROLE_LABELS } from "@/lib/roles"
 import { initial, useMe, useSignOut } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
@@ -54,7 +55,7 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
             <div className="min-w-0">
               <p className="truncate text-[15px] font-semibold">{me.username}</p>
               <p className="text-[13px] text-muted-foreground">
-                {me.mode === "open" ? "Open mode, no sign-in" : me.admin ? "Admin" : "Member"}
+                {me.mode === "open" ? "Open mode, no sign-in" : ROLE_LABELS[me.role]}
               </p>
             </div>
           </div>

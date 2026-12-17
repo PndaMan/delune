@@ -26,6 +26,7 @@ import type { DownloadJob, JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { describeJob, useAnotherSource, useDownloads, useRemoveDownload, useToggleDownload } from "@/lib/downloads"
 import { isActive, useHunts } from "@/lib/hunts"
+import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
 import { DELETE_DOWNLOAD } from "@/lib/removal"
@@ -96,7 +97,9 @@ export function JobCard({ job }: { job: DownloadJob }) {
   const running = job.status === "queued" || job.status === "downloading"
   // Fetched by a command or from Bandcamp: it can't be resumed, only fetched again.
   const fetched = job.folder === ""
-  const requester = requesterLabel(useMe(), job.requested_by)
+  const me = useMe()
+  const requester = requesterLabel(me, job.requested_by)
+  const removable = canRemove(me, job.requested_by)
 
   return (
     <li className="overflow-hidden rounded-2xl border bg-card/60">
@@ -191,7 +194,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
               <ArrowUpToLine />
             </Button>
           )}
-          {(running || (stopped && !fetched)) && (
+          {removable && (running || (stopped && !fetched)) && (
             <Button
               variant="ghost"
               size="icon"
@@ -213,15 +216,17 @@ export function JobCard({ job }: { job: DownloadJob }) {
           >
             <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setConfirming(true)}
-            aria-label="Delete"
-            title="Delete"
-          >
-            <Trash2 />
-          </Button>
+          {removable && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setConfirming(true)}
+              aria-label="Delete"
+              title="Delete"
+            >
+              <Trash2 />
+            </Button>
+          )}
         </div>
       </div>
 

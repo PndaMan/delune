@@ -120,7 +120,7 @@ export function StatsPage() {
           </Card>
         )}
 
-        {me.permissions.manage && s.top_peers.length > 0 && (
+        {me.permissions.soulseek && s.top_peers.length > 0 && (
           <Card title="Downloaded most from">
             <Bars items={s.top_peers} unit="file" showBytes linkPeer />
           </Card>

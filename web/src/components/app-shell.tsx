@@ -19,12 +19,12 @@ import { SetupPage } from "@/pages/setup-page"
 import { SignInPage } from "@/pages/sign-in-page"
 
 const NAV = [
-  { to: "/", label: "Search", icon: Search, manage: false },
-  { to: "/downloads", label: "Downloads", icon: ArrowDownToLine, manage: false },
-  { to: "/review", label: "Review", icon: Inbox, manage: false },
-  // The Soulseek account, its chat and sharing belong to whoever runs delune.
-  { to: "/soulseek", label: "Soulseek", icon: Earth, manage: true },
-  { to: "/settings", label: "Settings", icon: SlidersHorizontal, manage: false },
+  { to: "/", label: "Search", icon: Search, soulseek: false },
+  { to: "/downloads", label: "Downloads", icon: ArrowDownToLine, soulseek: false },
+  { to: "/review", label: "Review", icon: Inbox, soulseek: false },
+  // delune's own Soulseek account: its chat and uploads.
+  { to: "/soulseek", label: "Soulseek", icon: Earth, soulseek: true },
+  { to: "/settings", label: "Settings", icon: SlidersHorizontal, soulseek: false },
 ] as const
 
 export function AppShell() {
@@ -95,8 +95,8 @@ function SignedIn() {
   const typing = useTyping()
   useLiveUpdates(true)
   const me = useMe()
-  const nav = NAV.filter((item) => !item.manage || me.permissions.manage)
-  const setup = useSetupStatus(me.permissions.manage)
+  const nav = NAV.filter((item) => !item.soulseek || me.permissions.soulseek)
+  const setup = useSetupStatus(me.permissions.settings)
   const [skipped, setSkipped] = useState(setupSkipped)
   if (setup.data?.needed && !skipped) return <SetupPage status={setup.data} onSkip={() => setSkipped(true)} />
 

@@ -8,12 +8,14 @@ import { cn } from "@/lib/utils"
 export function ConfirmStrip({
   question,
   action = "Delete",
+  cancel = "Keep it",
   onConfirm,
   onCancel,
   className,
 }: {
   question: string
   action?: string
+  cancel?: string
   onConfirm: () => void
   onCancel: () => void
   className?: string
@@ -26,7 +28,7 @@ export function ConfirmStrip({
     >
       <p className="min-w-0 flex-1 text-[14px]">{question}</p>
       <Button variant="ghost" size="sm" onClick={onCancel}>
-        Keep it
+        {cancel}
       </Button>
       <Button variant="destructive" size="sm" onClick={onConfirm} autoFocus>
         {action}
