@@ -534,8 +534,8 @@ import Testing
     }
 
     @Test func inboxAndSoulseek() async throws {
-        #expect(try await api.notifications().unread == 4)
-        #expect(try await api.markRead(["n1"]).unread == 3)
+        #expect(try await api.notifications().unread == 5)
+        #expect(try await api.markRead(["n1"]).unread == 4)
         #expect(try await api.markRead(nil).unread == 0)
         #expect(try await api.deleteNotification("n1").items.contains { $0.id == "n1" } == false)
         #expect(try await api.weeklyDigest() == false)

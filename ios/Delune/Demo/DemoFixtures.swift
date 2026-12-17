@@ -390,12 +390,16 @@ enum DemoFixtures {
     // MARK: Notifications
 
     /// Something from each part of the week, with people, covers and the kinds that have neither.
-    static let inbox = Inbox(unread: 4, items: [
+    static let inbox = Inbox(unread: 5, items: [
+        InboxItem(id: "n0", kind: "review-ready", at: ago(minutes: 1),
+                  title: "Music Has the Right to Children (20th Anniversary Deluxe Remaster) by Boards of Canada is ready",
+                  link: "/review", read: false, artist: "Boards of Canada", album: "Music Has the Right to Children",
+                  cover: DemoCatalogue.musicHasTheRight.cover),
         InboxItem(id: "n1", kind: "review-ready", at: ago(minutes: 2), title: "Punisher by Phoebe Bridgers is ready for review",
                   detail: "All 11 files arrived from vinylghost.", link: "/review", read: false,
                   artist: "Phoebe Bridgers", album: "Punisher", cover: DemoCatalogue.punisher.cover),
         InboxItem(id: "n2", kind: "request-new", at: ago(minutes: 35), title: "maya asked for Be the Cowboy by Mitski",
-                  detail: "for the road trip!", link: "/downloads", read: false,
+                  detail: "for the road trip on Saturday, the long drive up the coast and back again", link: "/downloads", read: false,
                   artist: "Mitski", album: "Be the Cowboy", actor: "maya", actorAvatar: 1),
         InboxItem(id: "n3", kind: "pick-a-copy", at: ago(minutes: 60 * 2), title: "Nobody has all of Desire, I Want to Turn Into You at one quality",
                   detail: "Pick the closest copy, or let delune keep looking.", link: "/downloads", read: false,
