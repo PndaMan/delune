@@ -13,6 +13,7 @@
 //! | Mirror a pasted playlist          | `createPlaylist`, Navidrome's own `/api/playlist` |
 //! | List, invite, change, remove people | Navidrome's own `/api/user` (admin only) |
 //! | Read someone's plays without their password | Navidrome's own `/api/player` API keys (0.65+) |
+//! | Someone's album and song ratings  | `getAlbum`, `search3`, `setRating` |
 //!
 //! Navidrome has no upload endpoint, so delune runs on the same host and writes to
 //! the music folder directly; this client only *tells* Navidrome about it.
@@ -190,6 +191,27 @@ impl Client {
     pub async fn album(&self, id: &str) -> Result<AlbumWithSongs, Error> {
         let body: Envelope<AlbumBody> = self.get("getAlbum", &[("id", id)]).await?;
         body.into_result().map(|(_, b)| b.album)
+    }
+
+    /// Set the signed-in user's rating of an album, song or artist: 1 to 5, or 0 to
+    /// remove it (`setRating`). Ratings are per user, so this changes only theirs.
+    pub async fn set_rating(&self, id: &str, rating: u8) -> Result<(), Error> {
+        if rating > 5 {
+            return Err(Error::Api { code: 10, message: "ratings go from 0 to 5".into() });
+        }
+        let rating = rating.to_string();
+        let body: Envelope<Empty> = self.get("setRating", &[("id", id), ("rating", rating.as_str())]).await?;
+        body.into_result().map(|_| ())
+    }
+
+    /// One song, with the signed-in user's rating (`getSong`).
+    pub async fn song(&self, id: &str) -> Result<Song, Error> {
+        #[derive(Deserialize)]
+        struct SongBody {
+            song: Song,
+        }
+        let body: Envelope<SongBody> = self.get("getSong", &[("id", id)]).await?;
+        body.into_result().map(|(_, b)| b.song)
     }
 
     /// Albums in name order, a page at a time (`getAlbumList2`).
@@ -731,13 +753,18 @@ struct ArtistBody {
 }
 
 /// `getAlbum`: the album and its songs in disc and track order.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlbumWithSongs {
     pub id: String,
     pub name: String,
     pub artist: Option<String>,
     pub year: Option<u16>,
+    #[serde(default)]
+    pub cover_art: Option<String>,
+    /// The signed-in user's rating, 1 to 5.
+    #[serde(default)]
+    pub user_rating: Option<u8>,
     #[serde(default)]
     pub song: Vec<Song>,
 }
@@ -747,7 +774,7 @@ struct AlbumBody {
     album: AlbumWithSongs,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Song {
     pub id: String,
@@ -772,6 +799,17 @@ pub struct Song {
     pub album_id: Option<String>,
     #[serde(default)]
     pub artist_id: Option<String>,
+    #[serde(default)]
+    pub cover_art: Option<String>,
+    /// The signed-in user's rating, 1 to 5.
+    #[serde(default)]
+    pub user_rating: Option<u8>,
+    /// Times the signed-in user played it.
+    #[serde(default)]
+    pub play_count: Option<u64>,
+    /// When the signed-in user last played it (RFC 3339, OpenSubsonic).
+    #[serde(default)]
+    pub played: Option<String>,
 }
 
 /// A playlist, without its songs.
@@ -941,6 +979,19 @@ mod tests {
         let (_, body) = env.into_result().unwrap();
         assert_eq!(body.album.song[0].track, Some(1));
         assert_eq!(body.album.year, Some(1995));
+    }
+
+    #[test]
+    fn parses_ratings_and_plays_on_songs() {
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"al1","name":"Untrue","artist":"Burial",
+          "userRating":4,"coverArt":"al-al1","song":[{"id":"s1","title":"Archangel","userRating":5,"playCount":3,
+          "played":"2026-12-17T09:00:00Z"},{"id":"s2","title":"Near Dark"}]}}}"#;
+        let env: Envelope<AlbumBody> = serde_json::from_str(json).unwrap();
+        let album = env.into_result().unwrap().1.album;
+        assert_eq!((album.user_rating, album.cover_art.as_deref()), (Some(4), Some("al-al1")));
+        assert_eq!((album.song[0].user_rating, album.song[0].play_count), (Some(5), Some(3)));
+        assert!(album.song[0].played.is_some());
+        assert_eq!((album.song[1].user_rating, album.song[1].played.as_deref()), (None, None));
     }
 
     #[test]

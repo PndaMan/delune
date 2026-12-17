@@ -8,6 +8,7 @@
 //! - [`import`] — planning destinations and moving files into the library.
 //! - [`layout`] — working out an existing library's naming template.
 //! - [`extras`] — embedded artwork and lyrics.
+//! - [`rating`] — star ratings kept in files.
 
 pub mod album_check;
 pub mod extras;
@@ -17,6 +18,7 @@ pub mod inspect;
 pub mod layout;
 pub mod merge;
 pub mod naming;
+pub mod rating;
 pub mod spectrogram;
 pub mod tagcheck;
 pub mod tidy;

@@ -304,6 +304,7 @@ mod tests {
             genre: None,
             album_id: None,
             artist_id: None,
+            ..Song::default()
         }
     }
 
@@ -315,6 +316,7 @@ mod tests {
             artist: Some("Boards of Canada".into()),
             year: Some(1995),
             song: vec![song("Sixtyniner", "flac", Some(16)), song("Oirectine", "mp3", None)],
+            ..AlbumWithSongs::default()
         };
         let described = describe(&album);
         assert_eq!(described.state, LibraryState::InLibrary);
