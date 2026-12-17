@@ -338,7 +338,7 @@ struct ReleaseView: View {
                     BestCopyButton(artist: artistName, album: albumTitle, cover: artwork?.cover, prominent: false)
                 }
             } else {
-                RequestAction(candidate: candidate)
+                RequestAction(candidate: candidate, cover: artwork?.cover)
             }
         }
         .padding(.horizontal, Spacing.page)
@@ -404,6 +404,8 @@ private struct ReleaseGlow: View {
 /// Without download permission: ask someone who manages delune for it, with an optional note.
 private struct RequestAction: View {
     let candidate: Candidate
+    /// The album's cover, once the lookup found it.
+    var cover: String? = nil
     @Environment(AppModel.self) private var app
     @State private var note = ""
     @State private var sending = false
@@ -446,7 +448,7 @@ private struct RequestAction: View {
             query: [candidate.parent, Format.albumName(candidate.title)].compactMap { $0 }.joined(separator: " "),
             link: nil, download: DownloadJobRequest(candidate: candidate),
             qualityLabel: candidate.qualityLabel, note: note.isEmpty ? nil : String(note.prefix(500)),
-            cover: artwork?.cover)
+            cover: cover)
         Task {
             defer { sending = false }
             do {
