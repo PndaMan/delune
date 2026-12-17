@@ -124,15 +124,16 @@ private struct WishlistRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            CoverArt.album(item.cover, artist: nil, album: item.query, size: CoverSize.small)
+            let shown = item.display
+            CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.small)
                 .saturation(item.paused ? 0 : 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.track ?? item.query)
+                Text(item.track ?? shown.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(2)
-                if item.track != nil {
-                    Text(item.query)
+                if let under = item.track != nil ? (shown.artist ?? shown.title) : shown.artist {
+                    Text(under)
                         .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)

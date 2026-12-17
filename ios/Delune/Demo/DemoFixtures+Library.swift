@@ -67,10 +67,6 @@ extension DemoFixtures {
 
             // Admin settings
             libraryRoute("GET", "/diagnostics") { _ in .json(diagnosticsJSON) },
-            libraryRoute("GET", "/users") { _ in .ok(people) },
-            libraryRoute("PUT", "/users/approval") { _ in .ok(people) },
-            libraryRoute("PUT", "/users/:name/permissions") { _ in .ok(people) },
-            libraryRoute("DELETE", "/users/:name/sessions") { _ in .ok(people) },
             libraryRoute("GET", "/automation") { _ in
                 .ok(AutomationSettings(qualityUpgrades: true, upgradeTo: .lossless, autoDownload: true, preferredQuality: .highest))
             },
@@ -195,18 +191,6 @@ extension DemoFixtures {
                       lastSeen: ago(minutes: 60 * 24 * 5), current: false),
     ]
 
-    static let people = People(requireApproval: true, people: [
-        Person(username: "aidan", admin: true,
-               permissions: .all,
-               lastLogin: ago(minutes: 3), avatar: nil, sessions: 3),
-        Person(username: "maya", admin: false,
-               permissions: Permissions(search: true, download: true, request: true),
-               lastLogin: ago(minutes: 60 * 6), avatar: nil, sessions: 2),
-        Person(username: "sam", admin: false,
-               permissions: Permissions(request: true),
-               lastLogin: ago(minutes: 60 * 24 * 2), avatar: nil, sessions: 1),
-    ])
-
     // MARK: Admin
 
     static let diagnosticsJSON = #"""
@@ -251,8 +235,7 @@ extension Router {
             go(.tab(.downloads))
             DownloadsNavigation.shared.path = [.requests]
         case .reviewDetail, .reviewDeleted:
-            go(.review)
-            DownloadsNavigation.shared.path = [.review("job-punisher")]
+            openReview("job-punisher")
             guard screen == .reviewDeleted else { return }
             // Delete it from its detail screen as if by hand: back to the list, then the row goes.
             Task {

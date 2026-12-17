@@ -42,7 +42,7 @@ struct SettingsView: View {
                                 .tracking(-0.5)
                                 .foregroundStyle(.ink)
                                 .padding(.top, Spacing.xs)
-                            Text(me.mode == .open ? "Open mode" : me.admin ? "Admin" : "Member")
+                            Text(me.mode == .open ? "Open mode" : (me.role ?? Role.of(admin: me.admin, me.permissions)).label)
                                 .font(.plex(.detail))
                                 .foregroundStyle(.inkSecondary)
                         }
@@ -170,6 +170,7 @@ struct SettingsView: View {
         case .health: HealthSettings()
         case .people: PeopleSettings()
         case .person(let username): PersonSettings(username: username)
+        case .memberDefaults: MemberDefaultsSettings()
         case .transfers: TransferSettings()
         case .sharing: SharingSettings()
         case .automation: AutomationSettingsView()

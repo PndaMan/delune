@@ -25,8 +25,11 @@ struct SearchHome: View {
                 recentShelf
                 library
             }
-            .padding(.bottom, 64)
+            // Room for the search field and tab bar floating at the bottom, so the last rows
+            // ("On the way") can scroll clear of them.
+            .padding(.bottom, 120)
         }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .refreshable { await load() }
         .task { await load() }
         // Imports change what's recent; follows change the radar.

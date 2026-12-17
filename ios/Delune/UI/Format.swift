@@ -47,8 +47,10 @@ enum Format {
     }
 
     /// "03 - Song Title.flac" → "Song Title". Folder names rarely need more than this.
+    /// A full Soulseek path ("@@music\\Artist\\Album\\03 - Song.flac") counts by its last part.
     static func trackTitle(_ fileName: String) -> String {
-        var name = (fileName as NSString).deletingPathExtension
+        let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
+        var name = (leaf as NSString).deletingPathExtension
         // Leading "01 ", "01. ", "1-03 - ", "A1 "...
         if let range = name.range(of: #"^\s*([A-Da-d]?\d{1,3}([-.]\d{1,3})?)\s*[-._)]?\s*"#, options: .regularExpression),
            range.upperBound < name.endIndex

@@ -54,6 +54,11 @@ enum DemoScreen: String, CaseIterable, Sendable {
          profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
     case appearance
+    // People, invites and the server's addresses (DemoFixtures+People.swift).
+    case people, person, personReadOnly = "person-readonly", memberDefaults = "people-defaults", invite,
+         inviteDone = "invite-done", resetPassword = "reset-password", serverSettings = "server-settings",
+         serverSettingsLocked = "server-settings-locked", serverSettingsReadOnly = "server-settings-readonly",
+         accountSources = "account-sources"
     // Empty, failed and offline screens (see `DemoScreen.failure`).
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",

@@ -148,8 +148,22 @@ final class Router {
         set { sheet = newValue ? .wishlist : (sheet == .wishlist ? nil : sheet) }
     }
 
-    func open(link: String?) {
-        go(Destination.from(link: link))
+    /// A review link waiting for Downloads to open it: the album's check when it can tell which,
+    /// the only one waiting, or Ready to check.
+    private(set) var pendingReview = false
+    /// The album the review link was about (an inbox item's), if known.
+    private(set) var reviewAlbum: String?
+
+    func open(link: String?, album: String? = nil) {
+        let destination = Destination.from(link: link)
+        go(destination)
+        if destination == .review { reviewAlbum = album }
+    }
+
+    /// Downloads has opened the pending review link.
+    func reviewOpened() {
+        pendingReview = false
+        reviewAlbum = nil
     }
 
     func go(_ destination: Destination) {
@@ -163,6 +177,8 @@ final class Router {
             tab = .downloads
             DownloadsNavigation.shared.openJob = nil
             DownloadsNavigation.shared.path = []
+            pendingReview = true
+            reviewAlbum = nil
             reviewFocus += 1
         case .settings:
             sheet = nil
@@ -191,6 +207,7 @@ final class Router {
     /// One download's check, in Downloads.
     func openReview(_ jobID: String) {
         go(.review)
+        reviewOpened()
         DownloadsNavigation.shared.path = [.review(jobID)]
     }
 
@@ -238,6 +255,9 @@ final class Router {
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))
+        case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
+             .serverSettingsLocked, .serverSettingsReadOnly, .accountSources:
+            openPeopleDemoScreen(screen)
         }
     }
 }

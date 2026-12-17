@@ -11,9 +11,17 @@ extension View {
 
 private struct TopBarModifier: ViewModifier {
     var title: String
+    @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
         content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if app.connection.showsBanner {
+                    OfflineBanner()
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth, value: app.connection.showsBanner)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

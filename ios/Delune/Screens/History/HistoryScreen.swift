@@ -55,7 +55,10 @@ struct HistoryScreen: View {
             let (what, tone) = describe(job)
             return Entry(
                 id: job.id, title: Format.albumName(job.title), artist: job.parent, what: what, tone: tone,
-                at: job.importedAt ?? job.createdAt, who: job.requestedBy ?? job.username, isRequest: false,
+                at: job.importedAt ?? job.createdAt,
+                // `username` is the Soulseek peer it came from, not a person here: a job nobody
+                // asked for is the downloader's own.
+                who: job.requestedBy, isRequest: false,
                 query: "\(job.parent ?? "") \(Format.albumName(job.title))", folder: (job.parent, job.title))
         }
         let asked = requests.requests.map { request in
@@ -77,7 +80,7 @@ struct HistoryScreen: View {
             .filter { entry in
                 guard app.canApprove, let whose else { return true }
                 // Jobs you started have no requester; they're yours.
-                return (entry.who ?? me) == whose || (!entry.isRequest && entry.who == nil)
+                return (entry.who ?? me) == whose
             }
             .sorted { $0.at > $1.at }
     }
