@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A pasted Spotify/Deezer/Apple Music playlist, as the albums its songs are on. delune gets the
-/// best complete copy of each, the same way as "Get best copy" on one album (spec A8).
+/// best complete copy of each, the same way as "Get best copy" on one album (spec A8). Get also
+/// saves the playlist, and the screen turns into it: what's missing first, live.
 struct PlaylistImportView: View {
     let link: ResolvedLink
     /// What was pasted: the server reads the playlist again from it.
@@ -18,6 +19,9 @@ struct PlaylistImportView: View {
     /// Asked after every "Get", unless they've chosen to always have it done.
     @State private var askingPlaylist = false
     @State private var made: NavidromePlaylist?
+    /// Kept in Playlists after Get.
+    @State private var saved: SavedPlaylist?
+    @State private var showingSavedToast = false
 
     enum Phase: Equatable {
         case loading
@@ -35,6 +39,26 @@ struct PlaylistImportView: View {
     }
 
     var body: some View {
+        Group {
+            if let saved {
+                SavedPlaylistView(id: saved.id, initial: saved, justSaved: true)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { savedBar(saved) }
+                    .task(id: saved.id) {
+                        try? await Task.sleep(for: .seconds(5))
+                        withAnimation(.smooth) { showingSavedToast = false }
+                    }
+            } else {
+                albumsPage
+            }
+        }
+        .task(id: url) { await load() }
+        .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
+            Button("Yes") { makePlaylist() }
+            Button("No", role: .cancel) {}
+        }
+    }
+
+    private var albumsPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -64,11 +88,39 @@ struct PlaylistImportView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar.bottomScrim() }
         }
-        .task(id: url) { await load() }
-        .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
-            Button("Yes") { makePlaylist() }
-            Button("No", role: .cancel) {}
+    }
+
+    /// "Saved to Playlists" for a moment, with Open; the Navidrome playlist's outcome under it.
+    private func savedBar(_ saved: SavedPlaylist) -> some View {
+        VStack(spacing: Spacing.xs) {
+            if let problem {
+                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+            }
+            if let made {
+                Text(made.summary).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+            }
+            if showingSavedToast {
+                HStack(spacing: Spacing.s) {
+                    Label("Saved to Playlists", systemImage: "checkmark")
+                        .font(.plex(.bodyMedium))
+                        .foregroundStyle(.ink)
+                    Spacer()
+                    Button("Open") { Router.shared.openPlaylist(saved.id) }
+                        .font(.plex(.bodyMedium))
+                        // Already on glass: no second layer of it.
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.brand)
+                        .padding(.trailing, Spacing.xs)
+                }
+                .padding(.leading, Spacing.m)
+                .padding(.trailing, Spacing.xs)
+                .padding(.vertical, Spacing.s)
+                .glassEffect(.regular, in: .capsule)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .padding(.horizontal, Spacing.page)
+        .padding(.bottom, Spacing.xs)
     }
 
     // MARK: Header
@@ -235,9 +287,10 @@ struct PlaylistImportView: View {
                     .glassEffect(.regular, in: .capsule)
                 } else {
                     HStack(spacing: Spacing.xs) {
+                        // Nothing to get still saves the playlist.
                         StickyActionButton(
-                            title: wanted.isEmpty ? "Nothing to get" : "Get \(Format.plural(wanted.count, "album"))",
-                            systemImage: "arrow.down.to.line", isEnabled: !wanted.isEmpty, isWorking: working, action: getAll)
+                            title: wanted.isEmpty ? "Save playlist" : "Get \(Format.plural(wanted.count, "album"))",
+                            systemImage: wanted.isEmpty ? "music.note.list" : "arrow.down.to.line", isWorking: working, action: getAll)
                         Menu {
                             Picker("Lowest quality", selection: $quality) {
                                 ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
@@ -269,6 +322,8 @@ struct PlaylistImportView: View {
     private func load() async {
         phase = .loading
         made = nil
+        saved = nil
+        showingSavedToast = false
         skipped = []
         started = nil
         problem = nil
@@ -297,24 +352,41 @@ struct PlaylistImportView: View {
         }
     }
 
+    /// Gets the ticked albums, then saves the playlist with every album (ticked or not, so its
+    /// missing list is whole) and turns into it.
     private func getAll() {
         guard let playlist else { return }
         working = true
         problem = nil
         let requests = wanted.map { $0.huntRequest(playlist: playlist.title, quality: quality) }
         let owned = playlist.albums.filter(\.inLibrary).count
+        let url = url
         Task {
             defer { working = false }
+            if !requests.isEmpty {
+                do {
+                    var batch = try await app.hunts.startMany(requests)
+                    batch.inLibrary = (batch.inLibrary ?? 0) + owned
+                    withAnimation(.smooth) { started = batch }
+                } catch {
+                    problem = APIError.message(error)
+                    Haptics.error()
+                    return
+                }
+            }
             do {
-                var batch = try await app.hunts.startMany(requests)
-                batch.inLibrary = (batch.inLibrary ?? 0) + owned
-                withAnimation(.smooth) { started = batch }
+                let kept = try await app.playlists.save(url: url, albums: playlist.albums)
+                withAnimation(.smooth) {
+                    saved = kept
+                    showingSavedToast = true
+                }
                 Haptics.success()
-                if app.autoPlaylists { makePlaylist() } else { askingPlaylist = true }
             } catch {
+                // The albums are on their way all the same; only keeping the playlist failed.
                 problem = APIError.message(error)
                 Haptics.error()
             }
+            if app.autoPlaylists { makePlaylist() } else { askingPlaylist = true }
         }
     }
 }

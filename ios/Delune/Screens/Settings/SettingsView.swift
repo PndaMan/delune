@@ -63,6 +63,8 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    link(.playlists, "Playlists", "music.note.list",
+                         value: app.playlists.loaded && !app.playlists.summaries.isEmpty ? "\(app.playlists.summaries.count)" : nil)
                     if !diary.unavailable {
                         link(.diary, "Diary", "star", value: diary.loaded ? String(diary.entries.count) : nil)
                     }
@@ -165,6 +167,7 @@ struct SettingsView: View {
                 if navigation.path.isEmpty { concerts = try? await app.api { try await $0.concerts() } }
             }
             .task { if !diary.loaded { await diary.refresh() } }
+            .task { if !app.playlists.loaded { await app.playlists.refresh() } }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
@@ -202,6 +205,9 @@ struct SettingsView: View {
         case .diary: DiaryView()
         case .diaryAlbum(let id): DiaryAlbumView(albumID: id)
         case .diaryConflicts: DiaryConflictsView()
+        case .playlists: PlaylistsView()
+        case .playlist(let id): SavedPlaylistView(id: id)
+        case .playlistMissing(let id): MissingView(id: id)
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

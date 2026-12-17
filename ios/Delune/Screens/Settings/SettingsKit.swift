@@ -9,6 +9,8 @@ enum SettingsRoute: Hashable, Sendable {
     case concerts, upgrades
     /// The album diary, one album in it (by Navidrome id), and rating conflicts.
     case diary, diaryAlbum(String), diaryConflicts
+    /// Saved playlists, one of them, and what it's missing.
+    case playlists, playlist(String), playlistMissing(String)
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.

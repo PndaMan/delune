@@ -233,6 +233,13 @@ final class Router {
         DownloadsNavigation.shared.path = [.review(jobID)]
     }
 
+    /// A saved playlist, in Profile.
+    func openPlaylist(_ id: String) {
+        sheet = nil
+        tab = .profile
+        SettingsNavigation.shared.path = NavigationPath([SettingsRoute.playlists, SettingsRoute.playlist(id)])
+    }
+
     func present(_ sheet: AppSheet) {
         self.sheet = sheet
     }
@@ -270,6 +277,15 @@ final class Router {
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.concerts])
         case .artistConcerts: go(.artist("Burial"))
+        case .playlists, .playlist, .playlistMissing:
+            go(.settings)
+            let id = DemoFixtures.savedPlaylistID
+            let routes: [SettingsRoute] = switch screen {
+            case .playlists: [.playlists]
+            case .playlist: [.playlists, .playlist(id)]
+            default: [.playlists, .playlist(id), .playlistMissing(id)]
+            }
+            SettingsNavigation.shared.path = NavigationPath(routes)
         case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .exploreLibrary, .exploreEmpty, .exploreOutdated, .pick, .pickDismissed: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
