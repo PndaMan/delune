@@ -2893,7 +2893,7 @@ pub struct Pick {
     pub artist: String,
     pub album: String,
     pub year: Option<u16>,
-    /// Deezer's large cover.
+    /// The album's cover, served by delune.
     pub cover: Option<String>,
     pub deezer_album: Option<u64>,
     /// Titles of the person's albums that led here, most telling first.

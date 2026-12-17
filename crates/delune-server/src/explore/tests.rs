@@ -303,7 +303,11 @@ async fn a_build_suggests_new_studio_albums_by_trusted_similar_artists() {
     assert_eq!(floating, 2, "two per artist at most");
 
     let hero = view.hero.as_ref().expect("a hero");
-    assert!(hero.id.starts_with("deezer:") && hero.cover.is_some() && hero.tracks == Some(9));
+    assert!(hero.id.starts_with("deezer:") && hero.tracks == Some(9));
+    for pick in all_picks(&view) {
+        let cover = pick.cover.as_deref().unwrap_or_default();
+        assert!(cover.starts_with("/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net"), "{cover}");
+    }
     assert!(!hero.because.is_empty());
     let because: Vec<_> = view.rows.iter().filter(|r| r.kind == ExploreRowKind::Because).collect();
     assert!(!because.is_empty());
@@ -429,6 +433,7 @@ async fn getting_a_pick_hunts_it_or_requests_it() {
     assert_eq!(status, StatusCode::CREATED, "{got}");
     assert!(got["hunt"].is_null());
     assert_eq!(got["request"]["title"].as_str(), Some(first.album.as_str()));
+    assert_eq!(got["request"]["cover"].as_str(), first.cover.as_deref(), "the cover delune serves");
     assert!(w.app.hunts.snapshot().is_empty());
 
     // Allowed to download: a hunt starts, from the Deezer album and its tracklist.
@@ -535,4 +540,53 @@ fn delunes_own_account_with_few_plays_says_so() {
     let account = NavidromeAccount { client, username: "ada".into() };
     assert_eq!(account.reason("ada"), ExploreReason::OwnAccountNoPlays);
     assert_eq!(account.reason("sam"), ExploreReason::NoKey);
+}
+
+fn pick_with(cover: Option<&str>) -> delune_core::api::Pick {
+    delune_core::api::Pick {
+        id: "deezer:1".into(),
+        artist: "Von Wegen Lisbeth".into(),
+        album: "Grande".into(),
+        year: None,
+        cover: cover.map(str::to_owned),
+        deezer_album: Some(1),
+        because: Vec::new(),
+        tracks: None,
+        duration_secs: None,
+        state: None,
+    }
+}
+
+#[test]
+fn a_deezer_cover_is_sent_through_delunes_proxy() {
+    let raw = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg";
+    let served = super::served_cover(&pick_with(Some(raw)));
+    assert_eq!(served, crate::artwork::proxy(raw));
+    assert!(served.starts_with("/api/v1/artwork/image?src="), "{served}");
+    // Already proxied (a pick saved by this version): unchanged.
+    assert_eq!(super::served_cover(&pick_with(Some(&served))), served);
+}
+
+#[test]
+fn a_pick_without_a_cover_gets_the_album_lookup() {
+    let expected = crate::artwork::album_address(Some("Von Wegen Lisbeth"), "Grande");
+    assert_eq!(super::served_cover(&pick_with(None)), expected);
+    assert!(expected.starts_with("/api/v1/artwork/image?artist="), "{expected}");
+}
+
+#[test]
+fn a_cover_on_any_other_host_is_never_passed_on() {
+    let lookup = crate::artwork::album_address(Some("Von Wegen Lisbeth"), "Grande");
+    for cover in [
+        "https://evil.example/cover.jpg",
+        "http://cdn-images.dzcdn.net/images/cover/abc/1000x1000.jpg",
+        "https://cdn-images.dzcdn.net.evil.example/cover.jpg",
+        "/api/v1/artwork/image?src=https%3A%2F%2Fevil.example%2Fx.jpg",
+        "//evil.example/cover.jpg",
+        "javascript:alert(1)",
+    ] {
+        let served = super::served_cover(&pick_with(Some(cover)));
+        assert_eq!(served, lookup, "{cover}");
+        assert!(!served.contains("evil"), "{served}");
+    }
 }

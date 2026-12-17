@@ -70,7 +70,7 @@ struct Pick: Codable, Sendable, Equatable, Hashable, Identifiable {
     var artist: String
     var album: String
     var year: Int?
-    /// Deezer's large cover.
+    /// The album's cover, served by delune.
     var cover: String?
     var deezerAlbum: Int64?
     /// Titles of the albums that led here, most telling first.

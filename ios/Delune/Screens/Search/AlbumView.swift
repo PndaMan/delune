@@ -220,10 +220,13 @@ struct AlbumView: View {
 /// The cover's colours washed across the top of the page.
 struct AlbumGlow: View {
     let cover: String?
+    /// With an album, a missing cover falls back to the server's lookup.
+    var artist: String?
+    var album: String?
 
     var body: some View {
         GeometryReader { proxy in
-            CoverArt(cover, cornerRadius: 0)
+            art
                 .frame(width: proxy.size.width * 1.4)
                 .blur(radius: 80)
                 .opacity(0.35)
@@ -233,5 +236,10 @@ struct AlbumGlow: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private var art: CoverArt {
+        guard let album else { return CoverArt(cover, cornerRadius: 0) }
+        return CoverArt.album(cover, artist: artist, album: album, cornerRadius: 0)
     }
 }
