@@ -149,7 +149,7 @@ final class HuntsModel {
         }
     }
 
-    private func upsert(_ hunt: Hunt) {
+    func upsert(_ hunt: Hunt) {
         if let index = hunts.firstIndex(where: { $0.id == hunt.id }) {
             hunts[index] = hunt
         } else {

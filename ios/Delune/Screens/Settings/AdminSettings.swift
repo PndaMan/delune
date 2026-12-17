@@ -226,7 +226,11 @@ struct PersonSettings: View {
                         toggle(
                             "Skip approval", \.skipApproval, person,
                             disabled: cache.people?.requireApproval == false)
-                        toggle("Manage", \.manage, person)
+                        toggle("Approve for others", \.approve, person)
+                        toggle("Delete from the library", \.delete, person)
+                        toggle("Manage people", \.people, person)
+                        toggle("Server settings", \.settings, person)
+                        toggle("Soulseek", \.soulseek, person)
                     } header: {
                         SettingsHeader("Can")
                     }

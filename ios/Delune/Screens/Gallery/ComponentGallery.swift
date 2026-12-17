@@ -21,7 +21,7 @@ struct ComponentGallery: View {
                         MoonView(illumination: 0.6, waxing: false, size: 44)
                         MoonView(illumination: 1, size: 44)
                     }
-                    SectionHeader("Covers", actionTitle: "See all") {}
+                    SectionHeader("Covers") {}
                     HStack(spacing: Spacing.s) {
                         CoverArt(DemoCatalogue.okComputer.cover, size: 96)
                         CoverArt(DemoCatalogue.rounds.cover, size: CoverSize.row, progress: progress)

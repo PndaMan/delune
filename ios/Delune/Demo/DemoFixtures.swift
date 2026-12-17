@@ -63,7 +63,7 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = searchRoutes + libraryRoutes + soulseekRoutes + [
+    static let routes: [Route] = searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },
@@ -152,7 +152,7 @@ enum DemoFixtures {
 
     static let me = Me(
         username: "aidan", admin: true,
-        permissions: Permissions(search: true, download: true, skipApproval: true, manage: true, request: true),
+        permissions: .all,
         canImport: true, mode: .navidrome, avatar: nil, token: nil)
 
     // MARK: Search

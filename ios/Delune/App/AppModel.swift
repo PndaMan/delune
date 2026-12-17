@@ -55,8 +55,18 @@ final class AppModel {
     }
 
     var permissions: Permissions? { me?.permissions }
-    /// The Soulseek tab and other admin screens.
-    var canManage: Bool { me?.permissions.manage ?? false }
+    /// Approve requests and other people's downloads, and see everyone's.
+    var canApprove: Bool { me?.permissions.approve ?? false }
+    /// Change members' permissions and quotas.
+    var canPeople: Bool { me?.permissions.people ?? false }
+    /// Server settings.
+    var canSettings: Bool { me?.permissions.settings ?? false }
+    /// delune's own Soulseek account: chat, rooms, uploads.
+    var canSoulseek: Bool { me?.permissions.soulseek ?? false }
+    /// Ask for albums someone else approves.
+    var canRequest: Bool { me?.permissions.request ?? false }
+    /// Explore needs searching or asking (the server checks the same).
+    var canExplore: Bool { me.map { $0.permissions.search || $0.permissions.request } ?? true }
     var canDownload: Bool { me?.permissions.download ?? true }
     /// "Get best copy" needs both searching and downloading (the server checks the same).
     var canHunt: Bool { (me?.permissions.search ?? true) && canDownload }
@@ -229,6 +239,7 @@ final class AppModel {
         inbox.reset()
         wishlist.reset()
         hunts.reset()
+        ExploreModel.shared.reset()
     }
 
     // MARK: Calling the server
@@ -305,6 +316,7 @@ final class AppModel {
         case "hunts": Task { await hunts.refresh() }
         case "soulseek": Task { await refreshSoulseek() }
         case "session": Task { await refreshSession() }
+        case "explore": Task { await ExploreModel.shared.refresh() }
         case "all": refreshAll()
         default: break
         }
@@ -325,6 +337,7 @@ final class AppModel {
         Task { await hunts.refresh() }
         Task { await refreshSoulseek() }
         Task { await RequestsModel.shared.refresh() }
+        Task { await ExploreModel.shared.refresh() }
     }
 
     /// Who's signed in and what they may do. A session that ended shows sign-in.

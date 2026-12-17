@@ -1,11 +1,16 @@
 import SwiftUI
 
-/// An artist: what the library holds by them, then their discography from Deezer (spec C4).
+/// An artist, Nautiline style: their photo fills the top and fades into the night with their name
+/// over it, Follow and Download missing as buttons, then what the library holds and what it
+/// doesn't yet (spec C4).
 struct ArtistView: View {
     let name: String
 
     @Environment(AppModel.self) private var app
     @State private var info: ArtistInfo?
+    @State private var gettingMissing = false
+    @State private var gotMissing: Int?
+    @State private var missingProblem: String?
     /// Why the lookup failed: nil while it hasn't, `.server(404, ...)` when Deezer doesn't know them.
     @State private var failure: APIError?
 
@@ -36,9 +41,16 @@ struct ArtistView: View {
             }
             .padding(.bottom, 64)
         }
-        .background { AlbumGlow(cover: info?.picture) }
+        .ignoresSafeArea(edges: .top)
         .nightSky()
+        .navigationTitle(info?.name ?? name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .task { await load() }
     }
 
@@ -58,41 +70,112 @@ struct ArtistView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .center, spacing: 0) {
-            CoverArt(info?.picture, size: 148, cornerRadius: 74)
-                .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
-                .padding(.top, Spacing.m)
-            Text(info?.name ?? name)
-                .font(.plex(size: 40, weight: .bold, relativeTo: .largeTitle))
-                .tracking(-1.2)
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-                .padding(.top, Spacing.l)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                RemoteImage(address: info?.picture, maxPixels: 1400, cornerRadius: 0)
+                    .mask {
+                        LinearGradient(
+                            stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
+                                    .init(color: .black.opacity(0.35), location: 0.78), .init(color: .clear, location: 1)],
+                            startPoint: .top, endPoint: .bottom)
+                    }
+                    .accessibilityHidden(true)
+                Text(info?.name ?? name)
+                    .font(.plex(size: 40, weight: .bold, relativeTo: .largeTitle))
+                    .tracking(-1)
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 2)
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.bottom, Spacing.s)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(height: 430)
+            .clipped()
+
             Text(facts)
                 .font(.plex(.detail))
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.top, Spacing.xs)
-            GlassEffectContainer(spacing: Spacing.xs) {
-                HStack(spacing: Spacing.xs) {
-                    Button {
-                        Haptics.light()
-                        Router.shared.search(info?.name ?? name)
-                    } label: {
-                        Label("Search Soulseek", systemImage: "magnifyingglass")
-                            .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                .padding(.horizontal, Spacing.page)
+
+            if app.canHunt {
+                GlassEffectContainer(spacing: Spacing.xs) {
+                    HStack(spacing: Spacing.xs) {
+                        FollowButton(target: .artist(info?.name ?? name))
+                        Spacer(minLength: 0)
+                        if !missing.isEmpty || gotMissing != nil { downloadMissing }
                     }
-                    .buttonStyle(.glassProminent)
-                    FollowButton(target: .artist(info?.name ?? name))
+                }
+                .padding(.horizontal, Spacing.page)
+                .padding(.top, Spacing.m)
+                if let missingProblem {
+                    Text(missingProblem)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.danger)
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.top, Spacing.xs)
                 }
             }
-            .padding(.top, Spacing.l)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.page)
+    }
+
+    /// Studio albums the library doesn't have and nothing is getting yet.
+    private var missing: [ArtistAlbum] {
+        guard let info else { return [] }
+        return info.albums.filter {
+            $0.kind.lowercased() == "album" && !$0.inLibrary && app.hunts.hunt(artist: info.name, album: $0.title) == nil
+        }
+    }
+
+    /// The best copy of every studio album that's missing, FLAC rules as always.
+    @ViewBuilder
+    private var downloadMissing: some View {
+        if let gotMissing {
+            Button { Router.shared.go(.tab(.downloads)) } label: {
+                Label("Getting \(gotMissing)", systemImage: "checkmark")
+                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(.qualityLossless)
+            }
+            .buttonStyle(.glass)
+        } else {
+            Button(action: getMissing) {
+                HStack(spacing: 6) {
+                    if gettingMissing {
+                        ProgressView().controlSize(.small).tint(.onBrand)
+                    } else {
+                        Image(systemName: "arrow.down")
+                    }
+                    Text("Download missing")
+                }
+                .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(gettingMissing)
+        }
+    }
+
+    private func getMissing() {
+        guard let info else { return }
+        let requests = missing.map {
+            HuntRequest(artist: info.name, album: $0.title, year: $0.year, cover: $0.cover, minQuality: .lossless)
+        }
+        guard !requests.isEmpty else { return }
+        gettingMissing = true
+        missingProblem = nil
+        Task {
+            defer { gettingMissing = false }
+            do {
+                let batch = try await app.hunts.startMany(requests)
+                withAnimation(.smooth) { gotMissing = batch.started + batch.already }
+                Haptics.success()
+            } catch {
+                missingProblem = APIError.message(error)
+                Haptics.error()
+            }
+        }
     }
 
     /// "3 in your library, 14 released, 6,120,000 fans".
@@ -114,17 +197,22 @@ struct ArtistView: View {
         let owned = info.inLibrary.filter { held in
             !info.albums.contains { $0.inLibrary && SearchModel.key($0.title) == SearchModel.key(held.title) }
         }
-        if !owned.isEmpty {
-            section("Also in your library") {
+        let have = albums.filter(\.inLibrary)
+        let notYet = albums.filter { !$0.inLibrary }
+        if !owned.isEmpty || !have.isEmpty {
+            section("In your library") {
+                ForEach(have, id: \.self) { album in
+                    tile(title: album.title, year: album.year, cover: album.cover, inLibrary: true, artist: info.name)
+                }
                 ForEach(owned, id: \.self) { held in
                     tile(title: held.title, year: held.year, cover: nil, inLibrary: true, artist: info.name)
                 }
             }
         }
-        if !albums.isEmpty {
-            section("Albums") {
-                ForEach(albums, id: \.self) { album in
-                    tile(title: album.title, year: album.year, cover: album.cover, inLibrary: album.inLibrary, artist: info.name)
+        if !notYet.isEmpty {
+            section("Not yet") {
+                ForEach(notYet, id: \.self) { album in
+                    tile(title: album.title, year: album.year, cover: album.cover, inLibrary: false, artist: info.name)
                 }
             }
         }

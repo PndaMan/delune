@@ -116,7 +116,7 @@ struct StatsView: View {
                 }
             }
         }
-        if app.canManage, let peers = stats.topPeers, !peers.isEmpty {
+        if app.canSoulseek, let peers = stats.topPeers, !peers.isEmpty {
             StatSection("Downloaded most from") {
                 ForEach(Array(peers.prefix(6).enumerated()), id: \.element.label) { i, share in
                     RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "file" : "files")")

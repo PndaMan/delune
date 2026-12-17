@@ -1,0 +1,141 @@
+import Foundation
+import Observation
+
+/// Your Explore: the picks, what you've done with them, and the albums they come from. Shared, so
+/// Explore, the album page and Profile's "Explore listens to" agree. Reloads on the `explore` topic.
+@MainActor
+@Observable
+final class ExploreModel {
+    static let shared = ExploreModel()
+
+    private(set) var explore: Explore?
+    private(set) var loaded = false
+    private(set) var error: String?
+    /// Picks whose Get best copy is on its way to the server.
+    private(set) var starting: Set<String> = []
+    /// What happened to picks acted on here, before the server's next answer says so.
+    private(set) var states: [String: PickState] = [:]
+    /// Why a Get best copy didn't go, by pick.
+    private(set) var problems: [String: String] = [:]
+    /// Not for me, until Undo or the next build drops them.
+    private(set) var dismissed: Set<String> = []
+
+    private var app: AppModel { AppModel.shared }
+
+    var status: ExploreStatus { explore?.status ?? .building }
+    var seeds: [Seed] { explore?.seeds ?? [] }
+    var hero: Pick? { explore?.hero.flatMap { dismissed.contains($0.id) ? nil : $0 } }
+    var rows: [ExploreRow] {
+        (explore?.rows ?? []).compactMap { row in
+            var row = row
+            row.picks.removeAll { dismissed.contains($0.id) }
+            return row.picks.isEmpty ? nil : row
+        }
+    }
+    var isEmpty: Bool { hero == nil && rows.isEmpty }
+
+    /// A pick by id, wherever it shows.
+    func pick(_ id: String) -> Pick? {
+        if let hero = explore?.hero, hero.id == id { return hero }
+        return explore?.rows.lazy.flatMap(\.picks).first { $0.id == id }
+    }
+
+    func state(of pick: Pick) -> PickState? { states[pick.id] ?? pick.state }
+    func problem(for pick: Pick) -> String? { problems[pick.id] }
+    func isStarting(_ pick: Pick) -> Bool { starting.contains(pick.id) }
+
+    /// The seeds a pick came from, in its own order, with their covers.
+    func seeds(for pick: Pick) -> [Seed] {
+        pick.because.compactMap { title in seeds.first { $0.album.caseInsensitiveCompare(title) == .orderedSame } }
+    }
+
+    func refresh() async {
+        guard app.canExplore else { return }
+        do {
+            let fresh = try await app.api { try await $0.explore() }
+            explore = fresh
+            // The server now knows what it knows; local guesses give way.
+            states = states.filter { id, _ in pickState(id, in: fresh) == nil }
+            loaded = true
+            error = nil
+        } catch {
+            let failed = APIError.from(error)
+            if failed.isCancelled { return }
+            if !loaded { self.error = failed.localizedDescription }
+        }
+    }
+
+    /// Pull to refresh: build the picks again. Too soon just stops the spinner.
+    func rebuild() async {
+        do {
+            try await app.api { try await $0.refreshExplore() }
+        } catch APIError.server(409, _, _) {
+            explore?.status = .needsPlays
+            return
+        } catch {
+            // 429 too soon, or offline: what's showing stays.
+        }
+        await refresh()
+    }
+
+    /// Get best copy, or Ask for it without download. One tap, no confirm.
+    func get(_ pick: Pick) async {
+        guard !starting.contains(pick.id) else { return }
+        starting.insert(pick.id)
+        problems[pick.id] = nil
+        defer { starting.remove(pick.id) }
+        do {
+            let got = try await app.api { try await $0.getPick(pick.id) }
+            if let hunt = got.hunt {
+                app.hunts.upsert(hunt)
+                states[pick.id] = .getting
+            } else if got.request != nil {
+                states[pick.id] = .requested
+                Task { await RequestsModel.shared.refresh() }
+            }
+            Haptics.success()
+        } catch {
+            problems[pick.id] = APIError.message(error)
+            Haptics.error()
+        }
+    }
+
+    /// Not for me. The card leaves at once; `undismiss` brings it back.
+    func dismiss(_ pick: Pick) async {
+        dismissed.insert(pick.id)
+        Haptics.light()
+        try? await app.api { try await $0.dismissPick(pick.id) }
+    }
+
+    func undismiss(_ pick: Pick) async {
+        dismissed.remove(pick.id)
+        try? await app.api { try await $0.undismissPick(pick.id) }
+    }
+
+    /// Leave one of your albums out of your picks, or put it back.
+    func setSeed(_ seed: Seed, leftOut: Bool) async {
+        guard let index = explore?.seeds.firstIndex(where: { $0.key == seed.key }) else { return }
+        explore?.seeds[index].leftOut = leftOut
+        if let saved = try? await app.api({ try await $0.setSeed(seed.key, leftOut: leftOut) }),
+           let index = explore?.seeds.firstIndex(where: { $0.key == saved.key }) {
+            explore?.seeds[index] = saved
+        } else {
+            await refresh()
+        }
+    }
+
+    func reset() {
+        explore = nil
+        loaded = false
+        error = nil
+        starting = []
+        states = [:]
+        problems = [:]
+        dismissed = []
+    }
+
+    private func pickState(_ id: String, in explore: Explore) -> PickState? {
+        if let hero = explore.hero, hero.id == id { return hero.state }
+        return explore.rows.lazy.flatMap(\.picks).first { $0.id == id }?.state
+    }
+}

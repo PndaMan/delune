@@ -1,8 +1,8 @@
 import SwiftUI
 
 extension View {
-    /// The app's top bar, on every tab's root: tonight's moon and the wordmark (home), the bell
-    /// (the inbox, with an unread dot) and the avatar menu, on Liquid Glass. `title` isn't shown on
+    /// The app's top bar, on every tab's root: tonight's moon and the wordmark (home) and the bell
+    /// (the inbox, with an unread dot), on Liquid Glass. Profile is a tab, so no avatar here. `title` isn't shown on
     /// the bar (each page shows its own `PageTitle`); it names the back button of pushed screens.
     func deluneTopBar(_ title: String) -> some View {
         modifier(TopBarModifier(title: title))
@@ -29,11 +29,6 @@ private struct TopBarModifier: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     InboxBell()
                 }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProfileMenu(page: title)
-                }
-                .sharedBackgroundVisibility(.hidden)
             }
     }
 }

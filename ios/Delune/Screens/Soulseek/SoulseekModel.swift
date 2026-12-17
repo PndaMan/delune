@@ -37,7 +37,6 @@ enum SoulseekRoute: Hashable, Sendable {
 @Observable
 final class SoulseekModel {
     var section: SoulseekSection = .people
-    var path: [SoulseekRoute] = []
 
     private(set) var overview: ChatOverview?
     private(set) var overviewError: String?
@@ -223,14 +222,15 @@ final class SoulseekModel {
 
     // MARK: Navigation
 
+    /// Soulseek sits in Profile's stack: what it opens is pushed there.
     func open(_ route: SoulseekRoute) {
-        path.append(route)
+        SettingsNavigation.shared.path.append(route)
     }
 
     /// A deep link: that part, and the thread, room or person on top of it.
     func follow(_ link: SoulseekLink) {
-        section = link.section
-        path = link.route.map { [$0] } ?? []
+        if let part = link.section { section = part }
+        if let route = link.route { open(route) }
     }
 
     /// `-demo-screen soulseek-...`: the part (and pushed screen) CI photographs.
@@ -239,13 +239,13 @@ final class SoulseekModel {
         case .soulseekMessages: section = .messages
         case .soulseekConversation:
             section = .messages
-            path = [.conversation("vinylghost")]
+            open(.conversation("vinylghost"))
         case .soulseekRooms: section = .rooms
         case .soulseekRoom:
             section = .rooms
-            path = [.room("flac")]
+            open(.room("flac"))
         case .soulseekUploads: section = .uploads
-        case .soulseekUser: path = [.user("vinylghost")]
+        case .soulseekUser: open(.user("vinylghost"))
         default: break
         }
     }

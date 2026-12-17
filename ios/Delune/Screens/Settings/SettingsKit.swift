@@ -4,6 +4,7 @@ import SwiftUI
 enum SettingsRoute: Hashable, Sendable {
     case account, notifications, appearance, server
     case health, people, person(String), transfers, sharing, automation, library, connections, sources
+    case soulseek
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.

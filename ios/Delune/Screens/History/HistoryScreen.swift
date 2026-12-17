@@ -75,7 +75,7 @@ struct HistoryScreen: View {
                 }
             }
             .filter { entry in
-                guard app.canManage, let whose else { return true }
+                guard app.canApprove, let whose else { return true }
                 // Jobs you started have no requester; they're yours.
                 return (entry.who ?? me) == whose || (!entry.isRequest && entry.who == nil)
             }
@@ -85,7 +85,7 @@ struct HistoryScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                PageTitle("History") { if app.canManage, everyone.count > 1 { personMenu } }.titleRow()
+                PageTitle("History") { if app.canApprove, everyone.count > 1 { personMenu } }.titleRow()
                 Picker("Show", selection: $filter) {
                     ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
                 }

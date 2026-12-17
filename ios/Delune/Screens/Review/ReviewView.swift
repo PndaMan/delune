@@ -74,17 +74,21 @@ final class ReviewReports {
     }
 }
 
-/// The Review tab's navigation, so a delete on the detail screen (and demo screenshots) can go
-/// back to the list before the row leaves.
+/// Review lives in the Downloads stack: opening and closing a download's check pushes and pops
+/// there, so a delete on the detail screen (and demo screenshots) can go back first.
 @MainActor
-@Observable
-final class ReviewNavigation {
-    static let shared = ReviewNavigation()
-    var path: [String] = []
+enum ReviewNavigation {
+    static func open(_ jobID: String) {
+        DownloadsNavigation.shared.path.append(.review(jobID))
+    }
+
+    static func close(_ jobID: String) {
+        DownloadsNavigation.shared.path.removeAll { $0 == .review(jobID) }
+    }
 
     /// Back to the list, then the download goes (and its row with it, animated).
-    func discardFromDetail(_ job: DownloadJob) {
-        path.removeAll { $0 == job.id }
+    static func discardFromDetail(_ job: DownloadJob) {
+        close(job.id)
         Task {
             try? await Task.sleep(for: Removals.afterTransition)
             await ReviewReports.shared.discard(job)
@@ -111,133 +115,25 @@ extension ReviewCheck {
 func canImport(_ job: DownloadJob, app: AppModel) -> Bool {
     guard let me = app.me else { return false }
     let own = job.requestedBy == nil || job.requestedBy == me.username
-    return me.permissions.manage || (own && me.canImport)
+    return me.permissions.approve || (own && me.canImport)
 }
 
-/// Downloads waiting for a yes before they reach the library: cover first, a verdict under each,
-/// swipe right to import and left to throw away (web: review page, spec B §2).
-struct ReviewListView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(Router.self) private var router
-    @Namespace private var zoom
-    @State private var confirmingDiscard: DownloadJob?
-    @State private var importing: Set<String> = []
-    @State private var problem: String?
-    @State private var navigation = ReviewNavigation.shared
+extension EnvironmentValues {
+    /// Where review covers zoom from, set by the Downloads stack.
+    @Entry var reviewZoom: Namespace.ID? = nil
+}
 
-    private var reports: ReviewReports { ReviewReports.shared }
-    private var ready: [DownloadJob] { app.downloads.readyForReview }
-    private var imported: [DownloadJob] {
-        Array(app.downloads.jobs.filter { $0.status == .imported }
-            .sorted { ($0.importedAt ?? $0.createdAt) > ($1.importedAt ?? $1.createdAt) }.prefix(5))
-    }
+/// Importing and throwing away from the Ready to check rows, wherever they show.
+@MainActor
+@Observable
+final class ReviewActions {
+    static let shared = ReviewActions()
+    private(set) var importing: Set<String> = []
+    var problem: String?
+    var confirmingDiscard: DownloadJob?
 
-    var body: some View {
-        NavigationStack(path: $navigation.path) {
-            List {
-                PageTitle("Review").titleRow()
-                if let problem {
-                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
-                }
-                if ready.isEmpty && !app.downloads.loaded {
-                    Group {
-                        if let error = app.loadFailure(app.downloads.error) {
-                            ErrorState(error) {
-                                app.connection.reconnect()
-                                Task { await app.downloads.refresh() }
-                            }
-                        } else {
-                            LoadingState()
-                        }
-                    }
-                    .titleRow()
-                } else if ready.isEmpty {
-                    EmptyState("Nothing waiting for review", illumination: 0.5, actionTitle: "Find an album") {
-                        router.go(.tab(.search))
-                    }
-                    .titleRow()
-                } else {
-                    ForEach(ready) { job in
-                        NavigationLink(value: job.id) {
-                            ReviewRow(job: job, zoom: zoom, importing: importing.contains(job.id))
-                        }
-                        .flatListRow()
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            if canImport(job, app: app), reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true {
-                                Button { importNow(job) } label: {
-                                    Label("Import", systemImage: "tray.and.arrow.down")
-                                }
-                                .tint(.statusGood)
-                            }
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { confirmingDiscard = job } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                        .contextMenu {
-                            // The same rule as the swipe: nothing blocked unless it's only faulty.
-                            if canImport(job, app: app), reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true {
-                                Button { importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
-                            }
-                            Button { navigation.path.append(job.id) } label: { Label("Check every track", systemImage: "waveform") }
-                            Button(role: .destructive) { confirmingDiscard = job } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                        .task(id: job.review) {
-                            if job.review == .ready { await reports.load(job, force: true) }
-                        }
-                    }
-                }
-
-                if !imported.isEmpty {
-                    Section {
-                        ForEach(imported) { job in
-                            ImportedRow(job: job)
-                                .flatListRow()
-                                .contextMenu {
-                                    Button { router.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
-                                        Label("Find another copy", systemImage: "magnifyingglass")
-                                    }
-                                    Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
-                                        Label("Remove", systemImage: "minus.circle")
-                                    }
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
-                                        Label("Remove", systemImage: "minus.circle")
-                                    }
-                                }
-                        }
-                    } header: {
-                        SectionHeader("Recently imported")
-                    }
-                }
-                Color.clear.frame(height: Spacing.xxl).titleRow()
-            }
-            .listStyle(.plain)
-            .listSectionSeparator(.hidden)
-            .nightSky()
-            .refreshable {
-                Haptics.light()
-                await app.downloads.refresh()
-            }
-            .deluneTopBar("Review")
-            .navigationDestination(for: String.self) { id in
-                // Always a screen, even once the download is gone: an empty destination is a
-                // black page. The detail view keeps what it first saw and goes back by itself.
-                ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
-                    .navigationTransition(.zoom(sourceID: id, in: zoom))
-            }
-            .confirmDeleteDownload($confirmingDiscard) { job in
-                Task { await reports.discard(job) }
-            }
-        }
-        .background(TabBadgeTint(count: ready.count).frame(width: 0, height: 0).accessibilityHidden(true))
-    }
-
-    private func importNow(_ job: DownloadJob) {
+    func importNow(_ job: DownloadJob) {
+        let reports = ReviewReports.shared
         importing.insert(job.id)
         problem = nil
         Task {
@@ -247,12 +143,147 @@ struct ReviewListView: View {
             withAnimation(.smooth) { problem = error }
         }
     }
+
+    func discard(_ job: DownloadJob) {
+        Task { await ReviewReports.shared.discard(job) }
+    }
+}
+
+/// Downloads waiting for a yes before they reach the library, as rows for a list: cover first, a
+/// verdict under each, swipe right to import and left to throw away (web: review page, spec B §2).
+/// The list showing them attaches `.reviewDiscardDialog()`.
+struct ReadyToCheckRows: View {
+    var jobs: [DownloadJob]
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.reviewZoom) private var zoom
+    private var reports: ReviewReports { ReviewReports.shared }
+    private var actions: ReviewActions { ReviewActions.shared }
+
+    var body: some View {
+        ForEach(jobs) { job in
+            NavigationLink(value: DownloadsRoute.review(job.id)) {
+                ReviewRow(job: job, zoom: zoom, importing: actions.importing.contains(job.id))
+            }
+            .flatListRow()
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if importable(job) {
+                    Button { actions.importNow(job) } label: {
+                        Label("Import", systemImage: "tray.and.arrow.down")
+                    }
+                    .tint(.statusGood)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) { actions.confirmingDiscard = job } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .contextMenu {
+                if importable(job) {
+                    Button { actions.importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
+                }
+                Button { ReviewNavigation.open(job.id) } label: { Label("Check every track", systemImage: "waveform") }
+                Button(role: .destructive) { actions.confirmingDiscard = job } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .task(id: job.review) {
+                if job.review == .ready { await reports.load(job, force: true) }
+            }
+        }
+    }
+
+    /// The same rule as the swipe: nothing blocked unless it's only faulty.
+    private func importable(_ job: DownloadJob) -> Bool {
+        canImport(job, app: app) && reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true
+    }
+}
+
+extension View {
+    /// "Delete this download?" for the Ready to check rows in this list.
+    func reviewDiscardDialog() -> some View {
+        modifier(ReviewDiscardDialog())
+    }
+}
+
+private struct ReviewDiscardDialog: ViewModifier {
+    @State private var actions = ReviewActions.shared
+
+    func body(content: Content) -> some View {
+        content.confirmDeleteDownload($actions.confirmingDiscard) { job in actions.discard(job) }
+    }
+}
+
+/// Everything ready to check, and what was imported lately: pushed from Downloads' header.
+struct ReadyToCheckView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+
+    private var ready: [DownloadJob] { app.downloads.readyForReview }
+    private var imported: [DownloadJob] {
+        Array(app.downloads.jobs.filter { $0.status == .imported }
+            .sorted { ($0.importedAt ?? $0.createdAt) > ($1.importedAt ?? $1.createdAt) }.prefix(5))
+    }
+
+    var body: some View {
+        List {
+            PageTitle("Ready to check").titleRow()
+            if let problem = ReviewActions.shared.problem {
+                Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+            }
+            if ready.isEmpty && !app.downloads.loaded {
+                LoadingState().titleRow()
+            } else if ready.isEmpty {
+                EmptyState("Nothing to check", illumination: 0.5, actionTitle: "Find an album") {
+                    router.go(.tab(.search))
+                }
+                .titleRow()
+            } else {
+                ReadyToCheckRows(jobs: ready)
+            }
+
+            if !imported.isEmpty {
+                Section {
+                    ForEach(imported) { job in
+                        ImportedRow(job: job)
+                            .flatListRow()
+                            .contextMenu {
+                                Button { router.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
+                                    Label("Find another copy", systemImage: "magnifyingglass")
+                                }
+                                Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
+                    }
+                } header: {
+                    SectionHeader("Recently imported")
+                }
+            }
+            Color.clear.frame(height: Spacing.xxl).titleRow()
+        }
+        .listStyle(.plain)
+        .listSectionSeparator(.hidden)
+        .nightSky()
+        .refreshable {
+            Haptics.light()
+            await app.downloads.refresh()
+        }
+        .detailPage("Ready to check")
+        .reviewDiscardDialog()
+    }
 }
 
 /// A download in Review: big cover, album, artist, and the check's verdict.
 private struct ReviewRow: View {
     let job: DownloadJob
-    let zoom: Namespace.ID
+    let zoom: Namespace.ID?
     var importing: Bool
     @Environment(AppModel.self) private var app
 
@@ -263,7 +294,7 @@ private struct ReviewRow: View {
             cover
                 .frame(width: 92, height: 92)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-                .matchedTransitionSource(id: job.id, in: zoom)
+                .modifier(ZoomSource(id: job.id, zoom: zoom))
             VStack(alignment: .leading, spacing: 3) {
                 Text(check?.report.album ?? Format.albumName(job.title))
                     .plexStyle(.headline)
@@ -367,7 +398,7 @@ struct ReviewDetailView: View {
             if let job { snapshot = job }
         }
         .onChange(of: live == nil) { _, gone in
-            if gone, app.downloads.loaded { ReviewNavigation.shared.path.removeAll { $0 == jobID } }
+            if gone, app.downloads.loaded { ReviewNavigation.close(jobID) }
         }
     }
 }
@@ -433,7 +464,7 @@ private struct ReviewDetail: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: job.review) { await reports.load(job, force: check == nil) }
         .confirmDeleteDownload($confirmingDiscard) { job in
-            ReviewNavigation.shared.discardFromDetail(job)
+            ReviewNavigation.discardFromDetail(job)
         }
     }
 
@@ -625,5 +656,15 @@ private struct ReviewTrackRow: View {
         guard let cutoff = track.cutoffHz else { return time }
         let khz = "up to \(Int((Double(cutoff) / 1000).rounded())) kHz"
         return time.isEmpty ? khz : "\(khz), \(time)"
+    }
+}
+
+/// The zoom source for a review cover, when the stack has a namespace for it.
+private struct ZoomSource: ViewModifier {
+    let id: String
+    let zoom: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let zoom { content.matchedTransitionSource(id: id, in: zoom) } else { content }
     }
 }

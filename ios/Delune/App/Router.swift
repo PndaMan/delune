@@ -1,9 +1,10 @@
-import Foundation
 import Observation
+import SwiftUI
 
-/// The tabs, in order. Soulseek shows only for people who manage delune.
+/// The tabs, in order, then Search as the round button. Review lives in Downloads (Ready to
+/// check); settings and Soulseek live in Profile.
 enum AppTab: String, Hashable, Sendable, CaseIterable {
-    case search, downloads, review, soulseek, settings
+    case explore, downloads, profile, search
 }
 
 /// Sheets over whichever tab is showing.
@@ -19,6 +20,10 @@ enum AppSheet: String, Identifiable, Sendable {
 /// Where a web-UI path from a notification lands in the app.
 enum Destination: Equatable, Sendable {
     case tab(AppTab)
+    /// Downloads, at Ready to check.
+    case review
+    /// Profile, at its settings.
+    case settings
     case wishlist
     case inbox
     case history
@@ -28,9 +33,10 @@ enum Destination: Equatable, Sendable {
     case soulseek(SoulseekLink)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
-    /// `review` → Review, `downloads` and `requests` → Downloads, `soulseek` → Soulseek,
-    /// `settings` → Settings, `wishlist` → the wishlist, `history` → History, `radar` → new
-    /// releases, `notifications` → the inbox, anything else → Search.
+    /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
+    /// Explore, `soulseek` → Soulseek and `settings` → settings (both in Profile), `wishlist` → the
+    /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox, anything
+    /// else → Search.
     static func from(link: String?) -> Destination {
         guard var path = link?.trimmingCharacters(in: .whitespaces), !path.isEmpty else { return .tab(.search) }
         if path.lowercased().hasPrefix("delune:") {
@@ -48,10 +54,11 @@ enum Destination: Equatable, Sendable {
         if !path.hasPrefix("/") { path = "/" + path }
         let original = path
         path = path.lowercased()
-        if matches(path, "/review") { return .tab(.review) }
+        if matches(path, "/review") { return .review }
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
-        if matches(path, "/soulseek") { return SoulseekLink.from(path: original).map { .soulseek($0) } ?? .tab(.soulseek) }
-        if matches(path, "/settings") { return .tab(.settings) }
+        if matches(path, "/explore") { return .tab(.explore) }
+        if matches(path, "/soulseek") { return .soulseek(SoulseekLink.from(path: original) ?? .home) }
+        if matches(path, "/settings") || matches(path, "/profile") { return .settings }
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
         if matches(path, "/radar") { return .radar }
@@ -70,6 +77,8 @@ enum Destination: Equatable, Sendable {
 /// `/soulseek/rooms/<room>` that room, `/soulseek/users/<user>` their shares, and
 /// `/soulseek/messages`, `/rooms` or `/uploads` that part. Names keep their case.
 enum SoulseekLink: Equatable, Sendable {
+    /// Soulseek as it was.
+    case home
     case section(SoulseekSection)
     case conversation(String)
     case room(String)
@@ -90,8 +99,9 @@ enum SoulseekLink: Equatable, Sendable {
         }
     }
 
-    var section: SoulseekSection {
+    var section: SoulseekSection? {
         switch self {
+        case .home: nil
         case .section(let section): section
         case .conversation: .messages
         case .room: .rooms
@@ -101,7 +111,7 @@ enum SoulseekLink: Equatable, Sendable {
 
     var route: SoulseekRoute? {
         switch self {
-        case .section: nil
+        case .home, .section: nil
         case .conversation(let username): .conversation(username)
         case .room(let name): .room(name)
         case .user(let username): .user(username)
@@ -115,13 +125,15 @@ enum SoulseekLink: Equatable, Sendable {
 final class Router {
     static let shared = Router()
 
-    var tab: AppTab = .search
+    var tab: AppTab = .explore
     /// The sheet showing over the tabs, if any.
     var sheet: AppSheet? = nil
     /// Set by the Deezer album sheet's "Find on Soulseek"; the search screen picks it up.
     var pendingSearch: String? = nil
     /// Bumped whenever something sends people to Downloads, so it shows its hunts first.
     private(set) var huntsFocus = 0
+    /// Bumped when something sends people to Ready to check, so Downloads shows it first.
+    private(set) var reviewFocus = 0
     /// Bumped when the brand mark is tapped: Search goes back to its home, clearing the search.
     private(set) var searchReset = 0
     /// Set when something points at new releases; the Search tab opens them and clears it.
@@ -146,6 +158,16 @@ final class Router {
             sheet = nil
             self.tab = tab
             if tab == .downloads { huntsFocus += 1 }
+        case .review:
+            sheet = nil
+            tab = .downloads
+            DownloadsNavigation.shared.openJob = nil
+            DownloadsNavigation.shared.path = []
+            reviewFocus += 1
+        case .settings:
+            sheet = nil
+            tab = .profile
+            SettingsNavigation.shared.path = NavigationPath()
         case .wishlist:
             // The web opens it over Search.
             tab = .search
@@ -160,9 +182,16 @@ final class Router {
             pendingRadar = true
         case .soulseek(let link):
             sheet = nil
-            tab = .soulseek
+            tab = .profile
             pendingSoulseek = link
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.soulseek])
         }
+    }
+
+    /// One download's check, in Downloads.
+    func openReview(_ jobID: String) {
+        go(.review)
+        DownloadsNavigation.shared.path = [.review(jobID)]
     }
 
     func present(_ sheet: AppSheet) {
@@ -188,22 +217,24 @@ final class Router {
         case .search, .components: go(.tab(.search))
         case .searchResults: search("radiohead ok computer")
         case .downloads: go(.tab(.downloads))
-        case .review: go(.tab(.review))
-        case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser: go(.tab(.soulseek))
-        case .settings: go(.tab(.settings))
+        case .review: go(.review)
+        case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser:
+            go(.soulseek(.home))
+        case .settings, .profile: go(.settings)
         case .appearance:
-            go(.tab(.settings))
-            SettingsNavigation.shared.path = [.appearance]
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])
+        case .explore, .exploreNeedsPlays, .pick, .pickDismissed: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
         case .searchHome, .searchTypeahead, .searchRunning, .releaseSheet, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
-        case .downloadsEmpty, .reviewEmpty, .requests, .profileMenu, .signIn, .pairing,
+        case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
              .reviewDetail, .reviewDeleted, .downloadSheet: openLibraryDemoScreen(screen)
         case .downloadsOffline: go(.tab(.downloads))
         case .historyEmpty: go(.history)
         case .wishlistFailed: go(.wishlist)
-        case .soulseekOffline: go(.tab(.soulseek))
+        case .soulseekOffline: go(.soulseek(.home))
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))

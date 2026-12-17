@@ -114,7 +114,7 @@ struct HuntStatusButton: View {
 
     var body: some View {
         Button {
-            Router.shared.go(.tab(hunt.status == .review ? .review : .downloads))
+            Router.shared.go(hunt.status == .review ? .review : .tab(.downloads))
         } label: {
             HStack(spacing: Spacing.s) {
                 HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
