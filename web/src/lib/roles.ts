@@ -127,3 +127,28 @@ export function personLine(person: Person): string {
 export function canRemove(me: Me, owner: string | null | undefined): boolean {
   return me.permissions.delete || owner === me.username
 }
+
+/**
+ * Whether `me` sees "Reset password" on `person`: the same people `mayEdit` allows
+ * (never an admin, never themselves), and only when Navidrome holds the passwords.
+ */
+export function mayResetPassword(me: Me, person: Person): boolean {
+  return me.mode === "navidrome" && mayEdit(me, person)
+}
+
+/** Whether `me` may change `person`'s limits. */
+export function mayEditQuota(me: Me, person: Person): boolean {
+  return mayEdit(me, person)
+}
+
+/** Whether `me` may make someone a Navidrome account: only its admins. */
+export function mayInvite(me: Me): boolean {
+  return me.mode === "navidrome" && me.admin && me.permissions.people
+}
+
+/** What `me` may do with Settings → Server: change it, only look, or nothing. */
+export function serverSettingsAccess(me: Me): "edit" | "read" | null {
+  if (me.permissions.settings) return "edit"
+  if (me.permissions.people) return "read"
+  return null
+}

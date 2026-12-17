@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
+  ArrowDown,
   ArrowDownToLine,
+  ArrowUp,
   Bell,
   Camera,
   ChevronLeft,
@@ -9,16 +11,21 @@ import {
   Globe,
   HeartPulse,
   Image as ImageIcon,
+  KeyRound,
   Library,
   LoaderCircle,
   Lock,
   LogOut,
   Mic2,
+  Minus,
   Palette,
   Plug,
+  Plus,
+  Server,
   Share2,
   Sparkles,
   UserMinus,
+  UserPlus,
   UserRound,
   Users,
 } from "lucide-react"
@@ -33,11 +40,13 @@ import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
 import { NamingEditor } from "@/components/naming-editor"
+import { InviteDialog, ResetPasswordDialog } from "@/components/password-dialog"
 import { SharingSettingsPanel, TransfersPanel } from "@/components/sharing-settings"
 import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Moon } from "@/components/moon"
 import { Avatar } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
 import { type AutomationSettings, useAutomation } from "@/lib/automation"
@@ -45,21 +54,31 @@ import { plural } from "@/lib/format"
 import {
   firstName,
   mayEdit,
+  mayEditQuota,
   mayGrant,
+  mayInvite,
   mayPickRole,
+  mayResetPassword,
   PERMISSION_LABELS,
   personLine,
   ROLE_LABELS,
+  serverSettingsAccess,
 } from "@/lib/roles"
+import { quotaLabel, stepQuota, type QuotaKey } from "@/lib/quota"
+import { MIN_QUALITY_LABELS, type MinQuality } from "@/lib/wishlist"
+import type { ServerSettings, ServerSettingsUpdate } from "@/lib/api.generated"
 import { useMe, useSignOut } from "@/lib/session"
 import { useSetupStatus } from "@/lib/setup"
 import { PageFrame } from "@/pages/placeholder-pages"
 import {
   api,
   toApiError,
+  type MemberDefaults,
   type People,
   type Permissions,
   type Person,
+  PROVIDER_NAMES,
+  type Quota,
   type Role,
   type SessionInfo,
   type SoulseekStatus,
@@ -157,6 +176,15 @@ const GROUPS = [
     icon: Users,
     needs: (p: Permissions) => p.people,
     panel: () => <PeopleSettings />,
+  },
+  {
+    id: "server",
+    title: "Server",
+    blurb: "Where people sign in, and how long the trash keeps things.",
+    icon: Server,
+    // People managers see the addresses they hand out; changing them is a server setting.
+    needs: (p: Permissions) => p.settings || p.people,
+    panel: () => <ServerSettingsPanel />,
   },
   {
     id: "sharing",
@@ -715,20 +743,216 @@ function Account() {
   )
 }
 
-/** One flat row per preference; the switch says the rest. */
+const QUALITY_OPTIONS = (Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((value) => ({
+  value,
+  label: MIN_QUALITY_LABELS[value],
+}))
+
+/** One flat row per preference; the control says the rest. */
 function PreferencesRows() {
   const me = useMe()
   const set = useSetPreferences()
+  const preferences = me.preferences
   // Playlists are made in Navidrome, from what this person may get.
-  if (me.mode !== "navidrome" || !me.permissions.search || !me.permissions.download) return null
+  const playlists = me.mode === "navidrome" && me.permissions.search && me.permissions.download
+  const getting = me.permissions.download || me.permissions.request
+  if (!playlists && !getting) return null
+  const sources = preferences.sources
+  const setSources = (next: typeof sources) => set.mutate({ ...preferences, sources: next })
+  const move = (from: number, to: number) => {
+    const next = [...sources]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    setSources(next)
+  }
+
   return (
-    <label className="mt-2 flex cursor-pointer items-center gap-4 px-1 py-3">
-      <span className="min-w-0 flex-1 text-[15px]">Auto-create playlists</span>
-      <Switch
-        checked={me.preferences.auto_playlists}
-        onCheckedChange={(auto_playlists) => set.mutate({ ...me.preferences, auto_playlists })}
-      />
-    </label>
+    <div className="mt-2">
+      <div className="divide-y">
+        {playlists && (
+          <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
+            <span className="min-w-0 flex-1 text-[15px]">Auto-create playlists</span>
+            <Switch
+              checked={preferences.auto_playlists}
+              onCheckedChange={(auto_playlists) => set.mutate({ ...preferences, auto_playlists })}
+            />
+          </label>
+        )}
+        {getting && (
+          <div className="flex items-center gap-4 px-1 py-3">
+            <span className="min-w-0 flex-1 text-[15px]">Quality</span>
+            <Choice
+              value={preferences.quality}
+              onChange={(quality) => set.mutate({ ...preferences, quality })}
+              options={QUALITY_OPTIONS}
+              label="Quality"
+              className="h-9"
+            />
+          </div>
+        )}
+      </div>
+      {getting && sources.length > 0 && (
+        <section className="mt-6">
+          <h3 className="px-1 text-[16px] font-semibold">Sources</h3>
+          <ol className="mt-1 divide-y">
+            {sources.map((choice, i) => {
+              const label = PROVIDER_NAMES[choice.source]
+              return (
+                <li key={choice.source} className="flex items-center gap-2 px-1 py-2.5">
+                  <span className={cn("min-w-0 flex-1 text-[15px]", !choice.enabled && "text-muted-foreground")}>
+                    {label}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Move ${label} up`}
+                    disabled={i === 0}
+                    onClick={() => move(i, i - 1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Move ${label} down`}
+                    disabled={i === sources.length - 1}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Switch
+                    className="ml-2"
+                    aria-label={label}
+                    checked={choice.enabled}
+                    onCheckedChange={(enabled) =>
+                      setSources(sources.map((c) => (c.source === choice.source ? { ...c, enabled } : c)))
+                    }
+                  />
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      )}
+      {set.isError && <p className="mt-2 px-1 text-sm text-destructive">{errorText(set.error)}</p>}
+    </div>
+  )
+}
+
+/** Delune's addresses and the trash. Server settings change them; people managers only look. */
+function ServerSettingsPanel() {
+  const me = useMe()
+  const access = serverSettingsAccess(me)
+  const settings = useQuery({
+    queryKey: ["settings", "server"],
+    queryFn: ({ signal }) => api.serverSettings(signal),
+    enabled: access !== null,
+  })
+  if (!access) return null
+  if (settings.isError) return <LoadFailed error={settings.error} retry={() => void settings.refetch()} />
+  if (!settings.data) return <div className="h-48 animate-pulse rounded-xl bg-muted/50" />
+  // A fresh form whenever the saved settings change, here or elsewhere.
+  return <ServerForm key={JSON.stringify(settings.data)} saved={settings.data} editable={access === "edit"} />
+}
+
+const ADDRESS_FIELDS = [
+  { key: "public_url", label: "delune", placeholder: "https://delune.example.com" },
+  { key: "navidrome_url", label: "Navidrome", placeholder: "https://music.example.com" },
+  { key: "ios_app_url", label: "iPhone app", placeholder: "https://testflight.apple.com/join/…" },
+] as const
+
+function ServerForm({ saved, editable }: { saved: ServerSettings; editable: boolean }) {
+  const client = useQueryClient()
+  const [draft, setDraft] = useState({
+    public_url: saved.public_url ?? "",
+    navidrome_url: saved.navidrome_url ?? "",
+    ios_app_url: saved.ios_app_url ?? "",
+    trash_days: String(saved.trash_days),
+  })
+  const save = useMutation({
+    meta: { quiet: true },
+    mutationFn: api.setServerSettings,
+    onSuccess: (next) => client.setQueryData(["settings", "server"], next),
+  })
+  const changed = (key: (typeof ADDRESS_FIELDS)[number]["key"]) => draft[key].trim() !== (saved[key] ?? "")
+  const days = Number(draft.trash_days)
+  const daysChanged = draft.trash_days.trim() !== String(saved.trash_days)
+  const dirty = ADDRESS_FIELDS.some((f) => changed(f.key) && !(f.key === "public_url" && saved.public_url_locked)) || daysChanged
+  const submit = () => {
+    const update: ServerSettingsUpdate = { public_url: null, navidrome_url: null, ios_app_url: null, trash_days: null }
+    for (const { key } of ADDRESS_FIELDS) {
+      if (key === "public_url" && saved.public_url_locked) continue
+      if (changed(key)) update[key] = draft[key].trim()
+    }
+    if (daysChanged) update.trash_days = Number.isFinite(days) ? Math.round(days) : saved.trash_days
+    save.mutate(update)
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (editable && dirty) submit()
+      }}
+    >
+      <div className="divide-y border-y">
+        {ADDRESS_FIELDS.map(({ key, label, placeholder }) => {
+          const locked = key === "public_url" && saved.public_url_locked
+          return (
+            <div key={key} className="flex flex-col gap-2 px-1 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <span className="min-w-0 text-[15px] sm:w-32 sm:shrink-0">{label}</span>
+              {editable && !locked ? (
+                <Input
+                  type="url"
+                  inputMode="url"
+                  aria-label={label}
+                  placeholder={placeholder}
+                  spellCheck={false}
+                  value={draft[key]}
+                  disabled={save.isPending}
+                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                  className="h-9 sm:flex-1"
+                />
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
+                  {saved[key] ?? "Not set"}
+                  {locked && <span className="mt-0.5 block text-[13px]">Set by DELUNE_PUBLIC_URL</span>}
+                </span>
+              )}
+            </div>
+          )
+        })}
+        <div className="flex items-center gap-4 px-1 py-3">
+          <span className="min-w-0 flex-1 text-[15px] sm:w-32 sm:flex-none">Trash</span>
+          {editable ? (
+            <span className="flex items-center gap-2 text-[15px] text-muted-foreground">
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={365}
+                aria-label="Days in the trash"
+                value={draft.trash_days}
+                disabled={save.isPending}
+                onChange={(e) => setDraft({ ...draft, trash_days: e.target.value })}
+                className="h-9 w-20 text-right tabular-nums"
+              />
+              days
+            </span>
+          ) : (
+            <span className="text-[15px] text-muted-foreground">{plural(saved.trash_days, "day")}</span>
+          )}
+        </div>
+      </div>
+      {editable && (
+        <div className="mt-4 flex items-center gap-3">
+          <Button type="submit" disabled={!dirty || save.isPending}>
+            {save.isPending && <LoaderCircle className="animate-spin" />} Save
+          </Button>
+          {save.isError && <p className="text-sm text-destructive">{errorText(save.error)}</p>}
+        </div>
+      )}
+    </form>
   )
 }
 
@@ -811,7 +1035,13 @@ function PeopleSettings() {
     mutationFn: (role: PresetRole) => api.setMemberDefaults(role, people.data?.defaults.quota ?? NO_QUOTA),
     onSuccess: (next) => client.setQueryData<People>(["people"], (old) => old && { ...old, defaults: next }),
   })
+  const defaultQuota = useMutation({
+    meta: { quiet: true },
+    mutationFn: ({ current, quota }: { current: MemberDefaults; quota: Quota }) => api.setDefaultQuota(current, quota),
+    onSuccess: (next) => client.setQueryData<People>(["people"], (old) => old && { ...old, defaults: next }),
+  })
   const [open, setOpen] = useState<string | null>(null)
+  const [inviting, setInviting] = useState(false)
 
   if (me.mode === "open") {
     return <p className="text-[15px] text-muted-foreground">Connect Navidrome to add people.</p>
@@ -839,10 +1069,18 @@ function PeopleSettings() {
   if (!defaultOptions.some((o) => o.value === current.role)) {
     defaultOptions.push({ value: current.role, label: ROLE_LABELS[current.role] })
   }
-  const error = approval.error ?? defaults.error
+  const error = approval.error ?? defaults.error ?? defaultQuota.error
 
   return (
     <div>
+      {mayInvite(me) && (
+        <>
+          <Button variant="outline" className="mb-3" onClick={() => setInviting(true)}>
+            <UserPlus /> Invite
+          </Button>
+          <InviteDialog open={inviting} onClose={() => setInviting(false)} />
+        </>
+      )}
       <ul className="divide-y">
         {people.data.people.map((p) => (
           <li key={p.username}>
@@ -875,6 +1113,12 @@ function PeopleSettings() {
             className="h-9"
           />
         </div>
+        <LimitRows
+          quota={current.quota}
+          onSave={(quota) => defaultQuota.mutate({ current, quota })}
+          disabled={defaultQuota.isPending}
+          who="New members"
+        />
         {me.permissions.settings && (
           <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
             <span className="min-w-0 flex-1 text-[15px]">Imports need approval</span>
@@ -926,9 +1170,12 @@ function PersonDetail({
     },
   })
   const signOut = useMutation({ ...saved, mutationFn: () => api.signOutPerson(person.username) })
+  const setQuota = useMutation({ ...saved, mutationFn: (quota: Quota) => api.setQuota(person.username, quota) })
+  const [resetting, setResetting] = useState(false)
+  const canReset = mayResetPassword(me, person)
   const remove = useMutation({ ...saved, mutationFn: () => api.removePerson(person.username) })
   const busy = setRole.isPending || setPermissions.isPending || setAdmin.isPending || remove.isPending
-  const error = setRole.error ?? setPermissions.error ?? setAdmin.error ?? signOut.error ?? remove.error
+  const error = setRole.error ?? setPermissions.error ?? setAdmin.error ?? signOut.error ?? remove.error ?? setQuota.error
 
   const roles: { value: Role; label: string }[] = [
     ...(person.admin || adminControl ? [{ value: "admin" as Role, label: ROLE_LABELS.admin }] : []),
@@ -973,6 +1220,16 @@ function PersonDetail({
             disabled={busy || !(editable || (adminControl && (person.admin || roles.length > 1)))}
           />
         </div>
+        {!person.admin && (
+          <LimitRows
+            quota={person.quota}
+            onSave={(quota) => setQuota.mutate(quota)}
+            disabled={busy || setQuota.isPending || !mayEditQuota(me, person)}
+            who={name}
+            today={person.albums_today}
+            active={person.active}
+          />
+        )}
         {PERMISSION_LABELS.map(({ key, label }) => (
           <label
             key={key}
@@ -1020,8 +1277,13 @@ function PersonDetail({
         />
       )}
 
-      {(canSignOut || adminControl) && (
+      {(canSignOut || adminControl || canReset) && (
         <div className="mt-6 flex flex-wrap gap-2">
+          {canReset && (
+            <Button variant="outline" onClick={() => setResetting(true)}>
+              <KeyRound /> Reset password
+            </Button>
+          )}
           {canSignOut && (
             <Button variant="outline" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
               <LogOut /> Sign out everywhere
@@ -1051,7 +1313,103 @@ function PersonDetail({
           }}
         />
       )}
+      {canReset && <ResetPasswordDialog person={person} open={resetting} onClose={() => setResetting(false)} />}
       {error && <p className="mt-3 text-sm text-destructive">{errorText(error)}</p>}
     </div>
+  )
+}
+
+/**
+ * Someone's two limits as flat rows: new albums a day, and albums on the way at once.
+ * Steps save after a short pause, so a run of taps is one change.
+ */
+function LimitRows({
+  quota,
+  onSave,
+  disabled,
+  who,
+  today,
+  active,
+}: {
+  quota: Quota
+  onSave: (quota: Quota) => void
+  disabled: boolean
+  /** For screen readers: whose limits these are. */
+  who: string
+  today?: number
+  active?: number
+}) {
+  const [draft, setDraft] = useState<Quota | null>(null)
+  const pending = useRef<{ timer: number; quota: Quota; save: (quota: Quota) => void } | null>(null)
+  const shown = draft ?? quota
+  const change = (next: Quota) => {
+    setDraft(next)
+    if (pending.current) window.clearTimeout(pending.current.timer)
+    const timer = window.setTimeout(() => {
+      pending.current = null
+      onSave(next)
+      setDraft(null)
+    }, 500)
+    pending.current = { timer, quota: next, save: onSave }
+  }
+  // Leaving mid-pause still saves the last step.
+  useEffect(
+    () => () => {
+      const last = pending.current
+      if (!last) return
+      window.clearTimeout(last.timer)
+      last.save(last.quota)
+    },
+    [],
+  )
+  const row = (key: QuotaKey, title: string, now: number | undefined, nowLabel: string) => {
+    const value = shown[key]
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
+        <span className="min-w-0 flex-1 text-[15px]">
+          {title}
+          {now !== undefined && now > 0 && <span className="ml-2 text-muted-foreground">{now} {nowLabel}</span>}
+        </span>
+        <span className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`${who}: fewer`}
+            disabled={disabled || value === null || value <= 1}
+            onClick={() => change({ ...shown, [key]: stepQuota(value, key, -1) })}
+          >
+            <Minus />
+          </Button>
+          <span className="min-w-[5.5rem] text-center text-[14.5px] tabular-nums" aria-live="polite">
+            {quotaLabel(value, key)}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`${who}: more`}
+            disabled={disabled || (value !== null && value >= 999)}
+            onClick={() => change({ ...shown, [key]: stepQuota(value, key, 1) })}
+          >
+            <Plus />
+          </Button>
+          {/* Hidden rather than gone when there's no limit, so the rows line up. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled || value === null}
+            className={cn(value === null && "invisible")}
+            onClick={() => change({ ...shown, [key]: null })}
+          >
+            No limit
+          </Button>
+        </span>
+      </div>
+    )
+  }
+  return (
+    <>
+      {row("albums_per_day", "Albums", today, "today")}
+      {row("at_once", "On the way", active, "now")}
+    </>
   )
 }
