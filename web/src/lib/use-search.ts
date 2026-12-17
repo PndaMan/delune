@@ -14,6 +14,10 @@ export type SearchState = {
   resolved: ResolvedLink | null
   /** The words actually sent to Soulseek, which differ from the query for links. */
   searchedFor: string | null
+  /** What was typed, when the server searched for it with typos fixed instead. */
+  correctedFrom: string | null
+  /** The typed words with their typos fixed, when `correctedFrom` is set. */
+  correctedTo: string | null
   error: string | null
   errorCode: string | null
 }
@@ -27,6 +31,8 @@ const initial: SearchState = {
   candidates: [],
   resolved: null,
   searchedFor: null,
+  correctedFrom: null,
+  correctedTo: null,
   error: null,
   errorCode: null,
 }
@@ -53,7 +59,15 @@ function reducer(state: SearchState, action: Action): SearchState {
             next = { ...next, resolved: event.link }
             break
           case "started":
-            next = { ...next, timeoutSecs: event.timeout_secs, startedAt: Date.now(), searchedFor: event.query }
+            next = {
+              ...next,
+              timeoutSecs: event.timeout_secs,
+              startedAt: Date.now(),
+              searchedFor: event.query,
+              ...(event.corrected_from && !next.correctedFrom
+                ? { correctedFrom: event.corrected_from, correctedTo: event.query }
+                : {}),
+            }
             break
           case "candidates":
             added.push(...event.items)
@@ -81,8 +95,9 @@ function reducer(state: SearchState, action: Action): SearchState {
  * Run a Soulseek search for `query` and stream results into state. Changing or
  * clearing the query cancels the previous search. Updates are batched so a burst
  * of peer responses re-renders a few times per second, not once per peer.
+ * `exact` searches for the words as typed, without fixing typos.
  */
-export function useSearch(query: string | null): SearchState {
+export function useSearch(query: string | null, exact = false): SearchState {
   const [state, dispatch] = useReducer(reducer, initial)
   const pending = useRef<SearchEvent[]>([])
 
@@ -101,7 +116,7 @@ export function useSearch(query: string | null): SearchState {
 
     ;(async () => {
       try {
-        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(query)}`, {
+        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(query)}${exact ? "&exact=true" : ""}`, {
           signal: controller.signal,
           headers: { accept: "text/event-stream" },
         })
@@ -129,7 +144,7 @@ export function useSearch(query: string | null): SearchState {
       window.clearInterval(timer)
       pending.current = []
     }
-  }, [query])
+  }, [query, exact])
 
   return state
 }

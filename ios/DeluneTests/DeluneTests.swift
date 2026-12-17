@@ -257,9 +257,13 @@ import Testing
         #expect(items.first?.tier == .hiRes)
         #expect(items.first?.files.first?.durationSecs == 45.2)
 
-        guard case .started(let query, let timeout) = try decode(SearchEvent.self, #"{"type":"started","query":"burial untrue","timeout_secs":20}"#)
+        guard case .started(let query, let timeout, let from) = try decode(SearchEvent.self, #"{"type":"started","query":"burial untrue","timeout_secs":20}"#)
         else { Issue.record("not started"); return }
-        #expect(query == "burial untrue" && timeout == 20)
+        #expect(query == "burial untrue" && timeout == 20 && from == nil)
+
+        guard case .started(let fixed, _, let typed) = try decode(SearchEvent.self, #"{"type":"started","query":"radiohead","timeout_secs":20,"corrected_from":"radiohed"}"#)
+        else { Issue.record("not started"); return }
+        #expect(fixed == "radiohead" && typed == "radiohed")
 
         guard case .failed(let error) = try decode(SearchEvent.self, #"{"type":"failed","error":{"code":"search-excluded","message":"No."}}"#)
         else { Issue.record("not failed"); return }

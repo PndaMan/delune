@@ -224,8 +224,8 @@ enum DemoFixtures {
     }
 
     /// The `/search` stream: started, results in three batches, then finished.
-    static func searchEvents(for q: String) -> [(delay: Duration, data: String)] {
-        if let custom = searchStream(for: q) { return custom }
+    static func searchEvents(for q: String, exact: Bool = false) -> [(delay: Duration, data: String)] {
+        if let custom = searchStream(for: q, exact: exact) { return custom }
         let albums = DemoCatalogue.related(to: q)
         var found: [Candidate] = []
         for (a, album) in albums.prefix(3).enumerated() {

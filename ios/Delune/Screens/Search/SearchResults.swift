@@ -23,8 +23,18 @@ struct SearchResults: View {
             .padding(.bottom, 80)
         }
         .scrollDismissesKeyboard(.immediately)
+        .safeAreaInset(edge: .bottom) {
+            if model.correctedFrom != nil, let fixed = model.query {
+                FixedBar(fixed: fixed) {
+                    Haptics.light()
+                    model.undoFix()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .animation(.smooth, value: model.visible.count)
         .animation(.smooth, value: model.status)
+        .animation(.smooth, value: model.correctedFrom)
         .repeatDownloadConfirm($model.repeatDownload)
     }
 
@@ -286,6 +296,37 @@ struct SearchResults: View {
 }
 
 /// The moon for a search: waxes while it runs, full when it's done.
+/// The search fixed a typo: what it searched for instead, and a way back to the words as typed.
+struct FixedBar: View {
+    let fixed: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Text("Fixed to \(fixed)")
+                .font(.plex(.body))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+            Spacer(minLength: Spacing.xs)
+            Button(action: undo) {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+                    .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.brand)
+            .padding(.horizontal, Spacing.s)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, Spacing.xs)
+        .frame(height: 48)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, Spacing.page)
+        .padding(.bottom, Spacing.s)
+    }
+}
+
 struct SearchMoon: View {
     var size: CGFloat
     var glow = false

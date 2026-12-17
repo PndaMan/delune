@@ -46,6 +46,10 @@ final class SearchModel {
     private(set) var tracks: [SongHit] = []
     private(set) var resolved: ResolvedLink? = nil
     private(set) var searchedFor: String? = nil
+    /// What was typed, when the server searched for it with typos fixed instead (`query`).
+    private(set) var correctedFrom: String? = nil
+    /// Searching for the words as typed, without fixing typos.
+    private(set) var exact = false
     private(set) var peers = 0
     private(set) var error: String? = nil
     private(set) var errorCode: String? = nil
@@ -107,16 +111,24 @@ final class SearchModel {
         return !trimmed.isEmpty && trimmed != query
     }
 
-    func submit(_ raw: String) {
+    /// `exact`: search for the words as typed, without fixing typos.
+    func submit(_ raw: String, exact: Bool = false) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         cancel()
         query = q
         text = q
+        self.exact = exact
         status = .running
         startedAt = Date()
         remember(q)
         task = Task { await run(q, retry: true) }
+    }
+
+    /// Back from a fixed typo to the words as typed.
+    func undoFix() {
+        guard let typed = correctedFrom else { return }
+        submit(typed, exact: true)
     }
 
     func clear() {
@@ -139,6 +151,8 @@ final class SearchModel {
         tracks = []
         resolved = nil
         searchedFor = nil
+        correctedFrom = nil
+        exact = false
         peers = 0
         error = nil
         errorCode = nil
@@ -173,13 +187,20 @@ final class SearchModel {
         guard let client = app.client else { return }
 
         do {
-            for try await event in client.search(q) {
+            for try await event in client.search(q, exact: exact) {
                 if Task.isCancelled { return }
                 switch event {
                 case .resolved(let link):
                     resolved = link
-                case .started(let words, let seconds):
+                case .started(let words, let seconds, let typed):
                     searchedFor = words
+                    // Typos fixed: the results, title and field are for the fix.
+                    if let typed, correctedFrom == nil {
+                        correctedFrom = typed
+                        query = words
+                        text = words
+                        searchCatalogue(words)
+                    }
                     startedAt = Date()
                     timeout = Double(max(seconds, 1))
                 case .candidates(let items):
@@ -238,8 +259,10 @@ final class SearchModel {
     }
 
     private func searchCatalogue(_ q: String) {
+        musicTask?.cancel()
+        let exact = exact
         musicTask = Task {
-            guard q.count >= 2, let found = try? await app.api({ try await $0.musicSearch(q) }), !Task.isCancelled else { return }
+            guard q.count >= 2, let found = try? await app.api({ try await $0.musicSearch(q, exact: exact) }), !Task.isCancelled else { return }
             albums = Self.albums(found, for: q)
             artist = Self.artist(found, for: q)
         }

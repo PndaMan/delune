@@ -46,7 +46,9 @@ struct DemoAPI: DeluneAPI {
         } else if case .offline = failure {
             return AsyncThrowingStream { $0.finish(throwing: APIError.offline) }
         } else if path == "/search" {
-            events = DemoFixtures.searchEvents(for: query.first { $0.name == "q" }?.value ?? "")
+            events = DemoFixtures.searchEvents(
+                for: query.first { $0.name == "q" }?.value ?? "",
+                exact: query.contains { $0.name == "exact" && $0.value == "true" })
         } else {
             // `/events` and anything else: open and quiet until cancelled, like an idle server.
             events = []

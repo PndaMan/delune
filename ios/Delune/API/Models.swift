@@ -262,13 +262,14 @@ struct ResolvedLink: Codable, Sendable, Equatable {
 
 enum SearchEvent: Decodable, Sendable {
     case resolved(ResolvedLink)
-    case started(query: String, timeoutSecs: Int)
+    /// `correctedFrom`: what was typed, when `query` is it with typos fixed.
+    case started(query: String, timeoutSecs: Int, correctedFrom: String?)
     case candidates([Candidate])
     case finished(peers: Int, candidates: Int)
     case failed(ServerError)
     case unknown
 
-    private enum Keys: String, CodingKey { case type, link, query, timeoutSecs, items, peers, candidates, error }
+    private enum Keys: String, CodingKey { case type, link, query, timeoutSecs, correctedFrom, items, peers, candidates, error }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -277,7 +278,8 @@ enum SearchEvent: Decodable, Sendable {
         case "started":
             self = .started(
                 query: try c.decode(String.self, forKey: .query),
-                timeoutSecs: try c.decodeIfPresent(Int.self, forKey: .timeoutSecs) ?? 20)
+                timeoutSecs: try c.decodeIfPresent(Int.self, forKey: .timeoutSecs) ?? 20,
+                correctedFrom: try c.decodeIfPresent(String.self, forKey: .correctedFrom))
         case "candidates": self = .candidates(try c.decode([Candidate].self, forKey: .items))
         case "finished":
             self = .finished(
@@ -317,6 +319,8 @@ struct AlbumHit: Codable, Sendable, Equatable, Hashable, Identifiable {
 struct MusicSearch: Codable, Sendable, Equatable {
     var artists: [ArtistHit]
     var albums: [AlbumHit]
+    /// What was typed, when these are for it with typos fixed.
+    var correctedFrom: String? = nil
 }
 
 struct AlbumTrack: Codable, Sendable, Equatable, Hashable {

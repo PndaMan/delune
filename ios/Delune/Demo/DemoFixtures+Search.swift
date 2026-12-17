@@ -203,8 +203,12 @@ extension DemoFixtures {
     /// An album the demo library has whole, in CD quality.
     static let demoOwnedQuery = "radiohead kid a"
 
+    /// The typo the fixed-typo screenshot searches for (`-demo-screen search-fixed`), and its fix.
+    static let demoTypoQuery = "radiohed ok computr"
+    static let demoTypoFix = "radiohead ok computer"
+
     /// Streams for the screenshot cases; nil for an ordinary search.
-    static func searchStream(for q: String) -> [(delay: Duration, data: String)]? {
+    static func searchStream(for q: String, exact: Bool = false) -> [(delay: Duration, data: String)]? {
         func json(_ value: some Encodable) -> String {
             (try? APIClient.encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         }
@@ -218,6 +222,15 @@ extension DemoFixtures {
                 (.milliseconds(200), #"{"type":"resolved","link":\#(json(link))}"#),
                 (.milliseconds(100), #"{"type":"finished","peers":0,"candidates":0}"#),
             ]
+        }
+        if q.lowercased() == demoTypoQuery {
+            // As typed, nobody has it; the server then searches for the fix, unless asked not to.
+            let typed: [(delay: Duration, data: String)] = [
+                (.milliseconds(150), #"{"type":"started","query":\#(json(q)),"timeout_secs":20}"#),
+            ]
+            if exact { return typed + [(.milliseconds(600), #"{"type":"finished","peers":0,"candidates":0}"#)] }
+            return typed + [(.milliseconds(300), #"{"type":"started","query":\#(json(demoTypoFix)),"timeout_secs":20,"corrected_from":\#(json(q))}"#)]
+                + Array(searchEvents(for: demoTypoFix).dropFirst())
         }
         if q.lowercased() == demoSlowQuery {
             let album = DemoCatalogue.musicHasTheRight
