@@ -78,7 +78,8 @@ struct ReleaseView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: Radius.xxl)
+            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: Radius.xxl,
+                            state: app.coverState(for: candidate, holding: holding, missing: holding?.owned == true ? missing.count : 0))
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)

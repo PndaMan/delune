@@ -243,7 +243,8 @@ struct ArtistView: View {
     private func tile(title: String, year: Int?, cover: String?, inLibrary: Bool, artist: String, kind: String? = nil) -> some View {
         let hit = AlbumHit(title: title, artist: artist, year: year, cover: cover)
         return NavigationLink(value: SearchRoute.album(hit)) {
-            AlbumTile(cover: cover, title: title, artist: artist, zoomID: hit.zoomID, titleColor: inLibrary ? .qualityLossless : .ink) {
+            AlbumTile(cover: cover, title: title, artist: artist, zoomID: hit.zoomID, titleColor: inLibrary ? .qualityLossless : .ink,
+                      inLibrary: inLibrary) {
                 HStack(spacing: 4) {
                     Text([year.map(String.init), kind].compactMap { $0 }.joined(separator: ", "))
                         .monospacedDigit()

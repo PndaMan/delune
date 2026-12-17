@@ -19,19 +19,22 @@ struct CoverArt: View {
     var cornerRadius: CGFloat?
     /// Download progress (0...1) shown as a ring over the cover; nil for none.
     var progress: Double?
+    /// In the library, downloading, getting: the web's cover marks. `progress` wins when set.
+    var state: CoverState?
 
-    init(_ address: String?, size: CGFloat? = nil, cornerRadius: CGFloat? = nil, progress: Double? = nil) {
+    init(_ address: String?, size: CGFloat? = nil, cornerRadius: CGFloat? = nil, progress: Double? = nil, state: CoverState? = nil) {
         self.source = .address(address)
         self.size = size
         self.cornerRadius = cornerRadius
         self.progress = progress
+        self.state = state
     }
 
     static func folder(
         artist: String?, album: String, context: String? = nil, size: CGFloat? = nil, cornerRadius: CGFloat? = nil,
-        progress: Double? = nil
+        progress: Double? = nil, state: CoverState? = nil
     ) -> CoverArt {
-        var art = CoverArt(nil, size: size, cornerRadius: cornerRadius, progress: progress)
+        var art = CoverArt(nil, size: size, cornerRadius: cornerRadius, progress: progress, state: state)
         art.source = .folder(artist: artist, album: album, context: context)
         return art
     }
@@ -39,12 +42,12 @@ struct CoverArt: View {
     /// The cover the server sent when there is one, else the server's lookup for the album.
     static func album(
         _ cover: String?, artist: String?, album: String, size: CGFloat? = nil, cornerRadius: CGFloat? = nil,
-        progress: Double? = nil
+        progress: Double? = nil, state: CoverState? = nil
     ) -> CoverArt {
         if let cover {
-            return CoverArt(cover, size: size, cornerRadius: cornerRadius, progress: progress)
+            return CoverArt(cover, size: size, cornerRadius: cornerRadius, progress: progress, state: state)
         }
-        return .folder(artist: artist, album: album, size: size, cornerRadius: cornerRadius, progress: progress)
+        return .folder(artist: artist, album: album, size: size, cornerRadius: cornerRadius, progress: progress, state: state)
     }
 
     private var radius: CGFloat {
@@ -64,14 +67,24 @@ struct CoverArt: View {
                     FolderArtwork(artist: artist, album: album, context: context, large: (size ?? 200) > 120, cornerRadius: 0)
                 }
             }
+            .saturation(greyed ? 0 : 1)
             .overlay {
-                if let progress { ProgressRing(progress: progress) }
+                if let shown { CoverStateOverlay(state: shown) }
             }
+            .animation(.smooth, value: shown)
             .clipShape(shape)
             .overlay(shape.strokeBorder(.hairline, lineWidth: 1))
     }
 
     private var pixels: CGFloat { (size ?? 400) * 3 }
+    private var shown: CoverState? { progress.map { .downloading($0) } ?? state }
+    /// Greyed while a copy is on its way, like the web.
+    private var greyed: Bool {
+        switch shown {
+        case .downloading, .getting: true
+        default: false
+        }
+    }
 }
 
 /// What a cover shows until (or unless) it loads: a quiet tile with a disc.

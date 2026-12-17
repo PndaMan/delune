@@ -130,11 +130,12 @@ extension ExploreRow {
 /// which of your albums led here.
 private struct HeroPick: View {
     let pick: Pick
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationLink(value: ExploreRoute.pick(pick.id)) {
-                CoverArt(pick.cover, cornerRadius: Radius.xxl)
+                CoverArt(pick.cover, cornerRadius: Radius.xxl, state: app.coverState(artist: pick.artist, album: pick.album))
                     .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
             }
             .buttonStyle(.plain)
@@ -195,12 +196,14 @@ struct BecauseLine: View {
 struct PickCard: View {
     let pick: Pick
     var width: CGFloat?
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationLink(value: ExploreRoute.pick(pick.id)) {
                 VStack(alignment: .leading, spacing: 0) {
-                    CoverArt(pick.cover, size: width, cornerRadius: Radius.xl)
+                    CoverArt(pick.cover, size: width, cornerRadius: Radius.xl,
+                             state: app.coverState(artist: pick.artist, album: pick.album))
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     Text(pick.album)
                         .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))

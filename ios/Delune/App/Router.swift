@@ -214,7 +214,7 @@ final class Router {
     /// `-demo-screen <name>`: open that screen at launch (CI screenshots).
     func openDemoScreen(_ screen: DemoScreen) {
         switch screen {
-        case .search, .components: go(.tab(.search))
+        case .search, .components, .coverStates: go(.tab(.search))
         case .searchResults: search("radiohead ok computer")
         case .downloads: go(.tab(.downloads))
         case .review: go(.review)

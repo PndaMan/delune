@@ -24,7 +24,7 @@ struct SeedShelf: View {
 
     private func tile(_ seed: Seed) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt.album(seed.cover, artist: seed.artist, album: seed.album, size: 104, cornerRadius: Radius.lg)
+            CoverArt.album(seed.cover, artist: seed.artist, album: seed.album, size: 104, cornerRadius: Radius.lg, state: .inLibrary)
                 .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
             Text(seed.album)
                 .font(.plex(size: 13.5, weight: .medium, relativeTo: .footnote))

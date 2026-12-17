@@ -28,6 +28,8 @@ struct ComponentGallery: View {
                         CoverArt(DemoCatalogue.untrue.cover, size: CoverSize.small)
                         CoverArt(nil, size: CoverSize.small)
                     }
+                    SectionHeader("Cover states")
+                    CoverStatesGrid()
                     SectionHeader("Quality")
                     HStack(spacing: Spacing.l) {
                         QualityMark(label: "FLAC 24/96", tier: .hiRes)
@@ -70,4 +72,40 @@ struct ComponentGallery: View {
     ComponentGallery()
         .environment(AppModel.shared)
         .environment(Router.shared)
+}
+
+/// Every cover state, small and large (`-demo-screen cover-states`).
+struct CoverStatesGrid: View {
+    private let states: [CoverState?] = [nil, .downloading(0.62), .getting, .inLibrary, .partial]
+    private let albums = [DemoCatalogue.okComputer, DemoCatalogue.rounds, DemoCatalogue.untrue, DemoCatalogue.kidA,
+                          DemoCatalogue.desire]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            HStack(spacing: Spacing.s) {
+                ForEach(states.indices, id: \.self) { i in
+                    CoverArt(albums[i].cover, size: CoverSize.row, state: states[i])
+                }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.m), GridItem(.flexible(), spacing: Spacing.m)],
+                      spacing: Spacing.m) {
+                ForEach(states.indices, id: \.self) { i in
+                    CoverArt(albums[i].cover, cornerRadius: Radius.xl, state: states[i])
+                }
+            }
+        }
+    }
+}
+
+struct CoverStatesScreen: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle("Covers")
+                CoverStatesGrid()
+            }
+            .padding(.horizontal, Spacing.page)
+        }
+        .nightSky()
+    }
 }

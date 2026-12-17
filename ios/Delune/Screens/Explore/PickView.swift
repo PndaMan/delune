@@ -70,7 +70,7 @@ struct PickView: View {
 
     private func header(_ pick: Pick) -> some View {
         VStack(spacing: 0) {
-            CoverArt(pick.cover, size: 250, cornerRadius: Radius.xl)
+            CoverArt(pick.cover, size: 250, cornerRadius: Radius.xl, state: app.coverState(artist: pick.artist, album: pick.album))
                 .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
                 .padding(.top, Spacing.xs)
             Text(pick.album)

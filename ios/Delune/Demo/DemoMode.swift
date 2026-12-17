@@ -46,6 +46,7 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case wishlist
     case history
     case components
+    case coverStates = "cover-states"
     case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", searchCleared = "search-cleared", releaseSheet = "release-sheet", album, artist, radar, stats, playlistImport = "playlist-import"
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profile, signIn = "sign-in", pairing
     case explore, exploreNeedsPlays = "explore-needs-plays", pick = "explore-album", pickDismissed = "explore-album-not-for-me"

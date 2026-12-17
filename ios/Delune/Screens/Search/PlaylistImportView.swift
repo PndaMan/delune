@@ -132,8 +132,8 @@ struct PlaylistImportView: View {
             }
         } label: {
             HStack(spacing: Spacing.m) {
-                CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 64)
-                    .saturation(album.inLibrary ? 0 : 1)
+                CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 64,
+                               state: app.coverState(artist: album.artist, album: album.album, inLibrary: album.inLibrary))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(album.album)
                         .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
