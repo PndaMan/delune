@@ -48,7 +48,7 @@ use crate::server::{
 use crate::shares::{FolderContents, SharedFileList, UserInfo};
 use crate::sharing::ShareIndex;
 use crate::transfer::{self, Download, DownloadRequest};
-use crate::upload::{self, UploadInfo, UploadLimits};
+use crate::upload::{self, UploadInfo, UploadLimits, WaitingUpload};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_INTERVAL: Duration = Duration::from_secs(300);
@@ -509,6 +509,18 @@ impl Client {
     #[must_use]
     pub fn uploads_changed(&self) -> watch::Receiver<u64> {
         self.inner.shared.uploads.changed.subscribe()
+    }
+
+    /// Uploads that haven't finished, oldest first, to save across a restart.
+    #[must_use]
+    pub fn waiting_uploads(&self) -> Vec<WaitingUpload> {
+        self.inner.shared.uploads.waiting()
+    }
+
+    /// Queue uploads saved before a restart. They're checked against the share index
+    /// (now, or when it's next set), so files no longer shared are dropped.
+    pub fn restore_uploads(&self, saved: Vec<WaitingUpload>) {
+        self.inner.shared.uploads.restore(saved);
     }
 
     /// Stop an upload, or take it out of the queue. False if it had already finished.

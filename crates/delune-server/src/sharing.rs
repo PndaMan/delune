@@ -122,6 +122,63 @@ fn schedule_active(settings: &SharingSettings) -> bool {
     schedule.covers(minute)
 }
 
+/// Where the upload queue is saved, so a restart doesn't drop everyone waiting.
+const UPLOAD_QUEUE_KEY: &str = "upload-queue";
+/// Saved requests older than this aren't brought back.
+const UPLOAD_QUEUE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How often, at most, the queue is saved while it changes.
+const UPLOAD_QUEUE_SAVE_EVERY: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct SavedUpload {
+    username: String,
+    filename: String,
+    queued_at: u64,
+}
+
+/// The saved queue that's still worth bringing back, oldest first.
+fn fresh_uploads(mut saved: Vec<SavedUpload>, now: u64) -> Vec<delune_soulseek::WaitingUpload> {
+    let oldest = now.saturating_sub(UPLOAD_QUEUE_MAX_AGE.as_secs());
+    saved.retain(|s| s.queued_at >= oldest);
+    saved.sort_by_key(|s| s.queued_at);
+    saved
+        .into_iter()
+        .map(|s| delune_soulseek::WaitingUpload { username: s.username, filename: s.filename, queued_at: s.queued_at })
+        .collect()
+}
+
+/// Bring back the upload queue saved before a restart, then keep it saved.
+///
+/// Without this every restart (each deploy) forgets who was waiting. Their clients
+/// still show those files as queued, and most only ask again much later, so they sit
+/// there for good and little gets uploaded.
+fn keep_upload_queue(app: &AppState) {
+    let Some(client) = app.soulseek.clone() else { return };
+    let saved: Vec<SavedUpload> = app.db.load(UPLOAD_QUEUE_KEY).unwrap_or_default();
+    let restore = fresh_uploads(saved, unix_now());
+    if !restore.is_empty() {
+        tracing::info!(uploads = restore.len(), "bringing back the upload queue");
+        client.restore_uploads(restore);
+    }
+    let db = app.db.clone();
+    tokio::spawn(async move {
+        let mut changed = client.uploads_changed();
+        let mut last: Option<Vec<SavedUpload>> = None;
+        while changed.changed().await.is_ok() {
+            tokio::time::sleep(UPLOAD_QUEUE_SAVE_EVERY).await;
+            changed.mark_unchanged();
+            let now: Vec<SavedUpload> = client
+                .waiting_uploads()
+                .into_iter()
+                .map(|w| SavedUpload { username: w.username, filename: w.filename, queued_at: w.queued_at })
+                .collect();
+            if last.as_ref() != Some(&now) && db.save(UPLOAD_QUEUE_KEY, &now) {
+                last = Some(now);
+            }
+        }
+    });
+}
+
 /// Upload and download caps in bytes per second, from the schedule when it's in force.
 fn speed_caps(settings: &SharingSettings, scheduled: bool) -> (Option<u64>, Option<u64>) {
     let (upload, download) = match (&settings.schedule, scheduled) {
@@ -221,6 +278,7 @@ pub fn refresh(app: &AppState) {
 
 /// Rescan periodically while sharing is on. Call once at startup.
 pub fn start(app: &AppState) {
+    keep_upload_queue(app);
     refresh(app);
     let schedule_app = app.clone();
     tokio::spawn(async move {
@@ -756,6 +814,21 @@ pub async fn clear_uploads(State(app): State<AppState>, user: CurrentUser) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_upload_queue_comes_back_oldest_first_without_stale_requests() {
+        let day = 24 * 60 * 60;
+        let now = 100 * day;
+        let saved = |username: &str, queued_at: u64| SavedUpload {
+            username: username.into(),
+            filename: format!(r"Music\{username}.flac"),
+            queued_at,
+        };
+        let back =
+            fresh_uploads(vec![saved("kim", now - day), saved("old", now - 8 * day), saved("ana", now - 2 * day)], now);
+        let names: Vec<_> = back.iter().map(|w| w.username.as_str()).collect();
+        assert_eq!(names, ["ana", "kim"]);
+    }
 
     #[test]
     fn indexes_music_under_a_virtual_folder_without_leaving_the_library() {

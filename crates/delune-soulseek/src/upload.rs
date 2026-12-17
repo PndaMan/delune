@@ -78,6 +78,17 @@ impl UploadState {
     }
 }
 
+/// An upload that hasn't finished, as saved across restarts. Running ones are saved
+/// too: a restart cuts them off, and the downloader still wants the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingUpload {
+    pub username: String,
+    /// Virtual path, as they asked for it.
+    pub filename: String,
+    /// Unix seconds.
+    pub queued_at: u64,
+}
+
 /// One upload, as the app sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadInfo {
@@ -111,6 +122,8 @@ struct Inner {
     responses: HashMap<u32, oneshot::Sender<(bool, Option<String>)>>,
     /// Incoming `PierceFirewall` file connections for uploads, by token.
     file_connections: HashMap<u32, oneshot::Sender<(TcpStream, BytesMut)>>,
+    /// Saved uploads waiting for the share index, which they're checked against.
+    restore: Vec<WaitingUpload>,
 }
 
 /// Every upload, queued, running or recently finished.
@@ -147,6 +160,51 @@ impl Uploads {
 
     pub fn set_index(&self, index: Arc<ShareIndex>) {
         self.lock().index = index;
+        self.apply_restore();
+    }
+
+    /// Upload slots, as told to people who look at our profile.
+    pub fn slots(&self) -> usize {
+        self.lock().limits.slots
+    }
+
+    /// Uploads that haven't finished, oldest first.
+    pub fn waiting(&self) -> Vec<WaitingUpload> {
+        let inner = self.lock();
+        // Saved ones still waiting for the index count too, or saving now would drop them.
+        let mut waiting: Vec<WaitingUpload> = inner.restore.clone();
+        waiting.extend(inner.entries.iter().filter(|e| !e.info.state.is_finished()).map(|e| WaitingUpload {
+            username: e.info.username.clone(),
+            filename: e.info.filename.clone(),
+            queued_at: e.info.queued_at,
+        }));
+        waiting
+    }
+
+    /// Queue saved uploads again: now if the share index is ready, else once it is.
+    pub fn restore(&self, mut saved: Vec<WaitingUpload>) {
+        saved.sort_by_key(|w| w.queued_at);
+        self.lock().restore.extend(saved);
+        self.apply_restore();
+    }
+
+    fn apply_restore(&self) {
+        let saved = {
+            let mut inner = self.lock();
+            if inner.index.file_count() == 0 || inner.restore.is_empty() {
+                return;
+            }
+            std::mem::take(&mut inner.restore)
+        };
+        let mut queued = 0usize;
+        for w in &saved {
+            // Files no longer shared, banned people and full queues are skipped quietly:
+            // the downloader hears why when it next asks.
+            if self.enqueue_at(&w.username, &w.filename, w.queued_at).is_none() {
+                queued += 1;
+            }
+        }
+        tracing::info!(queued, saved = saved.len(), "restored the upload queue");
     }
 
     pub fn set_limits(&self, limits: UploadLimits) {
@@ -221,6 +279,10 @@ impl Uploads {
 
     /// Someone asked for a file. Returns the denial to send, if any.
     fn enqueue(&self, username: &str, filename: &str) -> Option<&'static str> {
+        self.enqueue_at(username, filename, now())
+    }
+
+    fn enqueue_at(&self, username: &str, filename: &str, queued_at: u64) -> Option<&'static str> {
         let mut inner = self.lock();
         if inner.banned.contains(username) {
             return Some("Banned");
@@ -246,7 +308,7 @@ impl Uploads {
             filename: filename.to_owned(),
             size,
             state: UploadState::Queued,
-            queued_at: now(),
+            queued_at,
             speed: 0,
         };
         inner.entries.push_back(Entry { info, disk_path, cancel: watch::channel(false).0 });
@@ -297,7 +359,21 @@ pub(crate) fn on_peer_message(shared: &Shared, username: &str, message: &PeerMes
             }
         }
         PeerMessage::PlaceInQueueRequest { filename } => {
-            if let Some(place) = uploads.place(username, filename) {
+            // Not in the queue: we restarted (or never saw their request), so queue it
+            // now. Saying nothing would leave it waiting on their side for good.
+            let place = match uploads.place(username, filename) {
+                Some(place) => Some(place),
+                None => match uploads.enqueue(username, filename) {
+                    None => uploads.place(username, filename),
+                    Some(reason) => {
+                        let denial =
+                            PeerMessage::UploadDenied { filename: filename.clone(), reason: reason.to_owned() };
+                        let _ = reply.try_send(denial.encode());
+                        None
+                    }
+                },
+            };
+            if let Some(place) = place {
                 let response = PeerMessage::PlaceInQueueResponse { filename: filename.clone(), place };
                 let _ = reply.try_send(response.encode());
             }
@@ -567,4 +643,115 @@ async fn send_file(
         let _ = server.try_send(ServerRequest::SendUploadSpeed { speed });
     }
     Ok(sent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::split_code;
+    use crate::peer::SharedFile;
+    use crate::sharing::IndexedFile;
+    use tokio::sync::mpsc;
+
+    const TWOISM: &str = r"Music\Boards of Canada\Twoism\01 Sixtyniner.flac";
+    const GEOGADDI: &str = r"Music\Boards of Canada\Geogaddi\03 Music Is Math.flac";
+
+    fn index() -> Arc<ShareIndex> {
+        let entry = |path: &str| IndexedFile {
+            file: SharedFile {
+                path: path.into(),
+                size: 10,
+                extension: "flac".into(),
+                bitrate_kbps: None,
+                duration_secs: None,
+                vbr: false,
+                sample_rate: None,
+                bit_depth: None,
+            },
+            disk_path: PathBuf::from("/music").join(path.replace('\\', "/")),
+        };
+        Arc::new(ShareIndex::new(vec![entry(TWOISM), entry(GEOGADDI)]))
+    }
+
+    fn waiting(username: &str, filename: &str, queued_at: u64) -> WaitingUpload {
+        WaitingUpload { username: username.into(), filename: filename.into(), queued_at }
+    }
+
+    fn replies(rx: &mut mpsc::Receiver<BytesMut>) -> Vec<PeerMessage> {
+        let mut out = Vec::new();
+        while let Ok(frame) = rx.try_recv() {
+            let (message_code, body) = split_code(&frame[4..]).unwrap();
+            out.push(PeerMessage::decode(message_code, body).unwrap().unwrap());
+        }
+        out
+    }
+
+    #[test]
+    fn a_saved_queue_waits_for_the_index_then_comes_back_in_order() {
+        let uploads = Uploads::default();
+        uploads.restore(vec![
+            waiting("kim", GEOGADDI, 200),
+            waiting("ana", TWOISM, 100),
+            waiting("ana", r"Music\gone.flac", 150),
+        ]);
+        // Nothing to check them against yet: kept, and still counted as waiting.
+        assert!(uploads.snapshot().is_empty());
+        assert_eq!(uploads.waiting().len(), 3);
+
+        uploads.set_index(index());
+        let queued: Vec<_> = uploads.snapshot().into_iter().map(|u| (u.username, u.queued_at)).collect();
+        assert_eq!(
+            queued,
+            vec![("ana".to_owned(), 100), ("kim".to_owned(), 200)],
+            "files no longer shared are dropped"
+        );
+        assert_eq!(uploads.place("ana", TWOISM), Some(1));
+        assert_eq!(uploads.place("kim", GEOGADDI), Some(2));
+    }
+
+    #[test]
+    fn running_and_queued_uploads_are_both_saved() {
+        let uploads = Uploads::default();
+        uploads.set_index(index());
+        assert!(uploads.enqueue("ana", TWOISM).is_none());
+        assert!(uploads.enqueue("kim", GEOGADDI).is_none());
+        let started = uploads.startable();
+        assert_eq!(started.len(), 2);
+        let saved: Vec<_> = uploads.waiting().into_iter().map(|w| w.username).collect();
+        assert_eq!(saved, vec!["ana", "kim"]);
+        uploads.set_state(started[0].0.id, UploadState::Completed { bytes: 10 }, None);
+        assert_eq!(uploads.waiting().len(), 1, "finished ones aren't saved");
+    }
+
+    #[tokio::test]
+    async fn asking_for_a_place_we_forgot_queues_it_again() {
+        let shared = Shared::new("me".into(), 8, 1);
+        shared.uploads.set_index(index());
+        let (tx, mut rx) = mpsc::channel(8);
+
+        let ask = PeerMessage::PlaceInQueueRequest { filename: TWOISM.into() };
+        assert!(on_peer_message(&shared, "ana", &ask, &tx));
+        assert_eq!(replies(&mut rx), vec![PeerMessage::PlaceInQueueResponse { filename: TWOISM.into(), place: 1 }]);
+        assert_eq!(shared.uploads.snapshot().len(), 1);
+
+        // Asking again doesn't queue it twice.
+        assert!(on_peer_message(&shared, "ana", &ask, &tx));
+        assert_eq!(replies(&mut rx), vec![PeerMessage::PlaceInQueueResponse { filename: TWOISM.into(), place: 1 }]);
+        assert_eq!(shared.uploads.snapshot().len(), 1);
+
+        // A file we don't share is refused, so they stop waiting for it.
+        let missing = PeerMessage::PlaceInQueueRequest { filename: r"Music\gone.flac".into() };
+        assert!(on_peer_message(&shared, "ana", &missing, &tx));
+        assert_eq!(
+            replies(&mut rx),
+            vec![PeerMessage::UploadDenied { filename: r"Music\gone.flac".into(), reason: "File not shared.".into() }]
+        );
+    }
+
+    #[test]
+    fn our_profile_shows_the_real_slot_count() {
+        let shared = Shared::new("me".into(), 8, 1);
+        shared.uploads.set_limits(UploadLimits { slots: 4, ..UploadLimits::default() });
+        assert_eq!(shared.profile().total_uploads, 4);
+    }
 }
