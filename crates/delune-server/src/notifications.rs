@@ -24,6 +24,28 @@ use crate::store::Database;
 
 /// Notifications kept per person.
 const KEEP: usize = 100;
+/// The most of a title an iPhone lock screen shows without cutting it off.
+pub const TITLE_CHARS: usize = 30;
+/// The most of a body that fits one line there.
+pub const DETAIL_CHARS: usize = 60;
+
+/// `text` in at most `max` characters: whole words where it can, then "…".
+#[must_use]
+pub fn fit(text: impl Into<String>, max: usize) -> String {
+    let text = text.into();
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max {
+        return if trimmed.len() == text.len() { text } else { trimmed.to_owned() };
+    }
+    let text = trimmed;
+    let cut: String = text.chars().take(max.saturating_sub(1)).collect();
+    // Back up to the last space, unless that throws away most of it.
+    let kept = match cut.rfind(' ') {
+        Some(space) if space >= cut.len() / 2 => &cut[..space],
+        _ => cut.as_str(),
+    };
+    format!("{}…", kept.trim_end_matches([' ', ',', '.', ':', '-']))
+}
 
 #[derive(Debug, Default)]
 pub struct Notifier {
@@ -154,8 +176,8 @@ impl Notifier {
             id,
             kind,
             at: now(),
-            title,
-            detail,
+            title: fit(title, TITLE_CHARS),
+            detail: detail.map(|d| fit(d, DETAIL_CHARS)).filter(|d| !d.is_empty()),
             link: Some(link.to_owned()),
             read: false,
             artist: about.artist,
@@ -247,28 +269,22 @@ pub fn job_changed(app: &AppState, job: &DownloadJob, before: JobStatus) {
     if job.hunt_id.is_some() {
         return;
     }
-    let name = match &job.parent {
-        Some(artist) => format!("{} by {artist}", job.title),
-        None => job.title.clone(),
-    };
+    let name = job.title.clone();
     let about = || About::album(job.parent.as_deref(), &job.title);
     match (before, job.status) {
         (JobStatus::Queued | JobStatus::Downloading, JobStatus::Ready) => app.notifications.notify_about(
             owner,
             NotificationKind::ReviewReady,
-            format!("{name} is ready for review"),
-            Some(match job.files.len() {
-                1 => format!("1 file from {}", job.username),
-                n => format!("{n} files from {}", job.username),
-            }),
+            name,
+            Some("Downloaded, ready for review".to_owned()),
             "/review",
             about(),
         ),
         (JobStatus::Queued | JobStatus::Downloading, JobStatus::Failed) => app.notifications.notify_about(
             owner,
             NotificationKind::DownloadFailed,
-            format!("{name} didn't finish downloading"),
-            None,
+            name,
+            Some("Download failed".to_owned()),
             "/downloads",
             about(),
         ),
@@ -404,6 +420,22 @@ mod tests {
 
         notifier.clear("sam");
         assert!(notifier.inbox("sam").items.is_empty());
+    }
+
+    #[test]
+    fn long_names_are_trimmed_to_fit_a_lock_screen() {
+        assert_eq!(fit("Untrue", TITLE_CHARS), "Untrue");
+        let long = "The Rise and Fall of Ziggy Stardust and the Spiders from Mars";
+        let title = fit(long, TITLE_CHARS);
+        assert!(title.chars().count() <= TITLE_CHARS, "{title}");
+        assert_eq!(title, "The Rise and Fall of Ziggy…");
+        assert_eq!(fit("Supercalifragilisticexpialidocious-and-more-and-more", 12), "Supercalifr…");
+
+        let notifier = Notifier::default();
+        notifier.notify("sam", NotificationKind::ReviewReady, long.into(), Some(long.repeat(2)), "/review");
+        let note = &notifier.inbox("sam").items[0];
+        assert!(note.title.chars().count() <= TITLE_CHARS);
+        assert!(note.detail.as_ref().unwrap().chars().count() <= DETAIL_CHARS);
     }
 
     #[test]

@@ -1,0 +1,622 @@
+//! The rules around daily limits, password resets, server settings, preferences and
+//! the Navidrome keys delune makes for Explore, checked over HTTP against a stand-in
+//! Navidrome: who may do what, and that secrets stay out of responses and logs.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, Request, StatusCode};
+use axum::routing::{delete, get, post};
+use delune_core::api::{HuntStatus, JobStatus, Me, NewPassword, Permissions, Quota, Role};
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+use crate::AppState;
+use crate::accounts::Accounts;
+use crate::navidrome_keys::NavidromeKeys;
+use crate::quotas::tests::{hunt, job};
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+// ---- A stand-in Navidrome ---------------------------------------------------------
+
+#[derive(Default)]
+struct Fake {
+    users: Vec<Value>,
+    /// Players: (id, owner, API key).
+    players: Vec<(String, String, String)>,
+    /// Bodies sent to change an account.
+    changes: Vec<Value>,
+    deleted_players: Vec<String>,
+    /// Like Navidrome before 0.65: players are made, but keys don't sign anyone in.
+    no_keys: bool,
+    next: u32,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn subsonic(body: &Value) -> axum::Json<Value> {
+    let mut response = json!({ "status": "ok", "version": "1.16.1", "type": "navidrome" });
+    if let (Some(response), Some(body)) = (response.as_object_mut(), body.as_object()) {
+        response.extend(body.clone());
+    }
+    axum::Json(json!({ "subsonic-response": response }))
+}
+
+fn subsonic_error(code: u32) -> axum::Json<Value> {
+    axum::Json(json!({ "subsonic-response": {
+        "status": "failed", "version": "1.16.1", "error": { "code": code, "message": "no" }
+    }}))
+}
+
+/// Whose session a native-API request carries: logins answer `tok-<username>`.
+fn session_owner(headers: &HeaderMap) -> String {
+    headers
+        .get("x-nd-authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer tok-"))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Whether a Subsonic request signs in with a key that works.
+fn key_works(fake: &Fake, query: &std::collections::HashMap<String, String>) -> Option<bool> {
+    let key = query.get("apiKey")?;
+    Some(!fake.no_keys && fake.players.iter().any(|(_, _, k)| k == key))
+}
+
+#[allow(clippy::too_many_lines, reason = "one route per endpoint the stand-in answers")]
+async fn fake_navidrome(users: &[(&str, bool)]) -> (String, Shared) {
+    type Q = Query<std::collections::HashMap<String, String>>;
+    let shared: Shared = Arc::default();
+    {
+        let mut fake = shared.lock().unwrap();
+        for (name, admin) in users {
+            fake.next += 1;
+            let id = format!("u{}", fake.next);
+            fake.users.push(json!({ "id": id, "userName": name, "name": name, "isAdmin": admin }));
+        }
+    }
+    let router = axum::Router::new()
+        .route(
+            "/auth/login",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                axum::Json(json!({ "token": format!("tok-{}", body["username"].as_str().unwrap_or_default()) }))
+            }),
+        )
+        .route(
+            "/rest/getUser",
+            get(|State(s): State<Shared>, Query(q): Q| async move {
+                let fake = s.lock().unwrap();
+                let name = q.get("username").cloned().unwrap_or_default();
+                match fake.users.iter().find(|u| u["userName"] == name.as_str()) {
+                    Some(u) => subsonic(&json!({ "user": { "username": name, "adminRole": u["isAdmin"] } })),
+                    None => subsonic_error(70),
+                }
+            }),
+        )
+        .route(
+            "/rest/ping",
+            get(|State(s): State<Shared>, Query(q): Q| async move {
+                match key_works(&s.lock().unwrap(), &q) {
+                    Some(false) => subsonic_error(44),
+                    _ => subsonic(&json!({})),
+                }
+            }),
+        )
+        .route(
+            "/rest/getAlbumList2",
+            get(|State(s): State<Shared>, Query(q): Q| async move {
+                match key_works(&s.lock().unwrap(), &q) {
+                    Some(false) => subsonic_error(44),
+                    _ => subsonic(&json!({ "albumList2": { "album": [] } })),
+                }
+            }),
+        )
+        .route(
+            "/api/player",
+            post(|State(s): State<Shared>, headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                let mut fake = s.lock().unwrap();
+                fake.next += 1;
+                let id = format!("p{}", fake.next);
+                let key = body["apiKey"].as_str().unwrap_or_default().to_owned();
+                fake.players.push((id.clone(), session_owner(&headers), key));
+                axum::Json(json!({ "id": id }))
+            }),
+        )
+        .route(
+            "/api/player/{id}",
+            delete(|State(s): State<Shared>, Path(id): Path<String>| async move {
+                let mut fake = s.lock().unwrap();
+                fake.players.retain(|(p, _, _)| *p != id);
+                fake.deleted_players.push(id);
+                StatusCode::OK
+            }),
+        )
+        .route(
+            "/api/user",
+            get(|State(s): State<Shared>| async move { axum::Json(Value::from(s.lock().unwrap().users.clone())) }),
+        )
+        .route(
+            "/api/user/{id}",
+            get(|State(s): State<Shared>, Path(id): Path<String>| async move {
+                let fake = s.lock().unwrap();
+                match fake.users.iter().find(|u| u["id"] == id.as_str()) {
+                    Some(u) => (StatusCode::OK, axum::Json(u.clone())),
+                    None => (StatusCode::NOT_FOUND, axum::Json(Value::Null)),
+                }
+            })
+            .put(|State(s): State<Shared>, Path(id): Path<String>, axum::Json(body): axum::Json<Value>| async move {
+                let mut fake = s.lock().unwrap();
+                fake.changes.push(body.clone());
+                if let Some(u) = fake.users.iter_mut().find(|u| u["id"] == id.as_str()) {
+                    let mut kept = body;
+                    kept.as_object_mut().unwrap().remove("password");
+                    *u = kept;
+                }
+                StatusCode::OK
+            })
+            .delete(|State(s): State<Shared>, Path(id): Path<String>| async move {
+                s.lock().unwrap().users.retain(|u| u["id"] != id.as_str());
+                StatusCode::OK
+            }),
+        )
+        .with_state(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (url, shared)
+}
+
+// ---- Logs ---------------------------------------------------------------------------
+
+/// Everything logged while it's held, on this test's thread (which runs its tasks too).
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logs {
+    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        // With only one subscriber alive, tracing decides whether a log line is wanted
+        // by the thread that first meets it, and other tests' threads want nothing. A
+        // second one that lives forever makes it ask every subscriber instead.
+        static KEEP_ASKING: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+        KEEP_ASKING
+            .get_or_init(|| tracing::Dispatch::new(tracing_subscriber::fmt().with_writer(std::io::sink).finish()));
+        let logs = Self::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        // Other tests may have met these log lines first, with nobody listening.
+        tracing::callsite::rebuild_interest_cache();
+        (logs, guard)
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+// ---- The world ----------------------------------------------------------------------
+
+struct World {
+    app: AppState,
+    router: axum::Router,
+    fake: Shared,
+    /// Navidrome admin, and delune's own Navidrome account; Eve is another admin.
+    ada: String,
+    /// A manager; Mia is another.
+    max: String,
+    /// Members.
+    sam: String,
+    ann: String,
+}
+
+async fn world() -> World {
+    let users = [("ada", true), ("eve", true), ("max", false), ("mia", false), ("sam", false), ("ann", false)];
+    let (url, fake) = fake_navidrome(&users).await;
+    let credentials = delune_navidrome::Credentials { username: "ada".into(), password: "x".into() };
+    let navidrome = delune_navidrome::Client::new(&url, credentials).unwrap();
+    let accounts = Arc::new(Accounts::in_memory(Some(url.clone())));
+    let keys = Arc::new(NavidromeKeys::default());
+    let db: Arc<crate::store::Database> = Arc::default();
+    let plays: Arc<dyn crate::explore::PlaySource> =
+        Arc::new(crate::explore::NavidromePlays { url: url.clone(), keys: keys.clone(), account: None });
+    let app = AppState {
+        accounts: accounts.clone(),
+        navidrome: Some(navidrome),
+        navidrome_account: Some((url, "ada".into())),
+        navidrome_keys: keys,
+        explore: Arc::new(crate::explore::Explore::open(&db, Some(plays))),
+        db,
+        ..AppState::default()
+    };
+    let (ada, _) = accounts.signed_in("ada", true);
+    accounts.signed_in("eve", true);
+    let (max, _) = accounts.signed_in("max", false);
+    accounts.signed_in("mia", false);
+    let (sam, _) = accounts.signed_in("sam", false);
+    let (ann, _) = accounts.signed_in("ann", false);
+    let manager = Role::Manager.permissions().unwrap();
+    accounts.set_person_permissions("max", manager);
+    accounts.set_person_permissions("mia", manager);
+    let router = crate::router(app.clone());
+    World { app, router, fake, ada, max, sam, ann }
+}
+
+impl World {
+    async fn call(&self, method: &str, uri: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, String) {
+        let mut request = Request::builder().method(method).uri(uri).header("content-type", "application/json");
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let request = request.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    async fn json(&self, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (status, text) = self.call(method, uri, Some(token), body).await;
+        (status, serde_json::from_str(&text).unwrap_or_default())
+    }
+
+    async fn status(&self, method: &str, uri: &str, token: &str, body: Value) -> StatusCode {
+        self.call(method, uri, Some(token), Some(body)).await.0
+    }
+
+    async fn me(&self, token: &str) -> Me {
+        let (_, me) = self.json("GET", "/api/v1/session", token, None).await;
+        serde_json::from_value(me).unwrap()
+    }
+
+    async fn sign_in(&self, username: &str, password: &str) -> String {
+        let body = json!({ "username": username, "password": password, "token": true });
+        let (status, me) = self.call("POST", "/api/v1/session", None, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        serde_json::from_str::<Value>(&me).unwrap()["token"].as_str().unwrap().to_owned()
+    }
+
+    /// Wait for the background work signing in starts.
+    async fn until(&self, done: impl Fn(&Self) -> bool) {
+        for _ in 0..200 {
+            if done(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("timed out");
+    }
+}
+
+// ---- Daily limits -------------------------------------------------------------------
+
+#[tokio::test]
+async fn new_members_get_five_new_albums_a_day_and_each_can_differ() {
+    let w = world().await;
+    assert_eq!(w.me(&w.sam).await.quota, Quota { albums_per_day: Some(5), at_once: None });
+    let (_, defaults) = w.json("GET", "/api/v1/users/defaults", &w.max, None).await;
+    assert_eq!(defaults["quota"], json!({ "albums_per_day": 5, "at_once": null }));
+
+    // Five today (yesterday's don't count) and Sam is at the limit, on hunts and downloads.
+    let now = now();
+    for i in 0..4 {
+        w.app.downloads.insert_checked(job(&format!("j{i}"), "sam", now - 60, JobStatus::Imported, None), None);
+    }
+    w.app.downloads.insert_checked(job("old", "sam", now - 25 * 60 * 60, JobStatus::Imported, None), None);
+    w.app.hunts.insert(hunt("h1", "sam", now - 60, HuntStatus::Done));
+    let hunt_body = json!({ "artist": "Burial", "album": "Untrue" });
+    let (status, body) = w.json("POST", "/api/v1/hunts", &w.sam, Some(hunt_body.clone())).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("quota")));
+    assert_eq!(body["message"], "You've had 5 new albums today.");
+    let download = json!({ "username": "peer", "folder": "Music\\A", "title": "A", "files": [{ "path": "Music\\A\\1.flac", "size": 1 }] });
+    let (status, _) = w.json("POST", "/api/v1/downloads", &w.sam, Some(download.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(w.me(&w.sam).await.albums_today, 5);
+
+    // Ann, at the same default, isn't held back by Sam's albums.
+    let (status, _) = w.json("POST", "/api/v1/downloads", &w.ann, Some(download.clone())).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "only Soulseek being off stops Ann");
+
+    // Raising Sam's own limit lets Sam go on; nobody else's changes.
+    let raise = json!({ "quota": { "albums_per_day": 6 } });
+    assert_eq!(w.status("PUT", "/api/v1/users/sam/quota", &w.sam, raise.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(w.status("PUT", "/api/v1/users/sam/quota", &w.max, raise).await, StatusCode::OK);
+    let (status, _) = w.json("POST", "/api/v1/downloads", &w.sam, Some(download)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(w.app.accounts.quota_of("ann").unwrap().albums_per_day, Some(5));
+}
+
+#[test]
+fn weekly_limits_saved_before_become_daily() {
+    let db = Arc::new(crate::store::Database::in_memory());
+    db.save(
+        "accounts",
+        &json!({
+            "member_defaults": { "role": "member", "permissions": Permissions::MEMBER, "quota": { "albums_per_week": null, "at_once": 2 } },
+            "users": {
+                "sam": { "username": "sam", "admin": false, "permissions": Permissions::MEMBER, "created_at": 0, "last_login": 0,
+                         "quota": { "albums_per_week": 10, "at_once": null } },
+                "ann": { "username": "ann", "admin": false, "permissions": Permissions::MEMBER, "created_at": 0, "last_login": 0,
+                         "quota": { "albums_per_week": null, "at_once": null } },
+            },
+        }),
+    );
+    let dir = std::env::temp_dir();
+    let accounts = Accounts::open(&db, &dir, Some("http://navidrome.invalid".into()));
+    assert_eq!(
+        accounts.quota_of("sam"),
+        Some(Quota { albums_per_day: Some(2), at_once: None }),
+        "10 a week is 2 a day"
+    );
+    assert_eq!(accounts.quota_of("ann"), Some(Quota::default()), "no limit stays no limit");
+    let (_, zoe) = accounts.signed_in("zoe", false);
+    assert_eq!(zoe.permissions, Permissions::MEMBER);
+    assert_eq!(accounts.quota_of("zoe"), Some(Quota { albums_per_day: Some(5), at_once: Some(2) }));
+    assert!(!accounts.stored_json().contains("albums_per_week"));
+}
+
+// ---- Password resets ----------------------------------------------------------------
+
+#[tokio::test]
+async fn resetting_passwords_needs_people_and_a_higher_rank() {
+    let (logs, _guard) = Logs::capture();
+    let w = world().await;
+    let reset = |who: &str| format!("/api/v1/users/{who}/password");
+    let none = json!({});
+    for (token, target, why) in [
+        (&w.sam, "ann", "members lack people"),
+        (&w.max, "ada", "managers can't reset an admin"),
+        (&w.max, "mia", "managers can't reset another manager"),
+        (&w.max, "max", "nobody resets themselves here"),
+        (&w.ada, "eve", "admins don't reset other admins"),
+    ] {
+        assert_eq!(w.status("POST", &reset(target), token, none.clone()).await, StatusCode::FORBIDDEN, "{why}");
+    }
+    assert!(w.fake.lock().unwrap().changes.is_empty(), "nothing reached Navidrome");
+
+    // A manager resets a member: three words, shown once, not cached.
+    let (status, text) = w.call("POST", &reset("sam"), Some(&w.max), Some(none.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let new: NewPassword = serde_json::from_str(&text).unwrap();
+    assert_eq!(new.username, "sam");
+    assert_eq!(new.password.split('-').count(), 3);
+    let sent = w.fake.lock().unwrap().changes[0].clone();
+    assert_eq!(sent["password"].as_str(), Some(new.password.as_str()));
+    assert_eq!(sent["userName"], "sam");
+
+    // An admin picks one; too short is refused.
+    let (status, body) = w.json("POST", &reset("mia"), &w.ada, Some(json!({ "password": "short" }))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("short-password")));
+    let (status, body) = w.json("POST", &reset("mia"), &w.ada, Some(json!({ "password": "a long one" }))).await;
+    assert_eq!((status, body["password"].as_str()), (StatusCode::OK, Some("a long one")));
+    assert_eq!(w.status("POST", &reset("nobody"), &w.ada, none).await, StatusCode::NOT_FOUND);
+
+    let logged = logs.text();
+    assert!(logged.contains("reset a Navidrome password"), "the reset itself is logged: {logged}");
+    assert!(!logged.contains(&new.password) && !logged.contains("a long one"), "passwords aren't");
+    assert!(!w.app.accounts.stored_json().contains(&new.password), "nor kept");
+}
+
+#[tokio::test]
+async fn reset_responses_are_never_cached() {
+    let w = world().await;
+    let request = Request::post("/api/v1/users/sam/password")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {}", w.ada))
+        .body(Body::from("{}"))
+        .unwrap();
+    let response = w.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+}
+
+// ---- Server settings ----------------------------------------------------------------
+
+#[tokio::test]
+async fn server_settings_need_settings_to_change() {
+    let w = world().await;
+    let addresses = json!({
+        "public_url": "https://delune.example.com/",
+        "navidrome_url": "https://music.example.com",
+        "ios_app_url": "https://testflight.apple.com/join/abc",
+        "trash_days": 14,
+    });
+    let uri = "/api/v1/settings/server";
+    assert_eq!(w.call("GET", uri, Some(&w.sam), None).await.0, StatusCode::FORBIDDEN, "members see nothing");
+    assert_eq!(w.call("GET", uri, Some(&w.max), None).await.0, StatusCode::OK, "people managers read, for invites");
+    assert_eq!(w.status("PUT", uri, &w.max, addresses.clone()).await, StatusCode::FORBIDDEN, "but can't change");
+    assert_eq!(w.status("PUT", uri, &w.sam, addresses.clone()).await, StatusCode::FORBIDDEN);
+    w.app.accounts.set_person_permissions("ann", Permissions { settings: true, ..Permissions::MEMBER });
+    let (status, saved) = w.json("PUT", uri, &w.ann, Some(addresses)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["public_url"], "https://delune.example.com");
+    assert_eq!((saved["trash_days"].as_u64(), saved["public_url_locked"].as_bool()), (Some(14), Some(false)));
+    assert_eq!(w.app.server_settings.trash_days(), 14);
+
+    // Only what's sent changes; empty clears; junk is refused.
+    let (_, saved) = w.json("PUT", uri, &w.ada, Some(json!({ "ios_app_url": "" }))).await;
+    assert_eq!(
+        (saved["ios_app_url"].clone(), saved["navidrome_url"].as_str()),
+        (Value::Null, Some("https://music.example.com"))
+    );
+    for bad in [
+        json!({ "navidrome_url": "javascript:alert(1)" }),
+        json!({ "trash_days": 0 }),
+        json!({ "ios_app_url": "http://x.example" }),
+    ] {
+        assert_eq!(w.status("PUT", uri, &w.ada, bad).await, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn the_environment_wins_for_delunes_address() {
+    let mut w = world().await;
+    w.app.public_url = Some("https://from-env.example.com".into());
+    w.router = crate::router(w.app.clone());
+    let uri = "/api/v1/settings/server";
+    let (status, _) = w.json("PUT", uri, &w.ada, Some(json!({ "public_url": "https://other.example.com" }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, saved) = w.json("GET", uri, &w.ada, None).await;
+    assert_eq!(
+        (saved["public_url"].as_str(), saved["public_url_locked"].as_bool()),
+        (Some("https://from-env.example.com"), Some(true))
+    );
+}
+
+// ---- Preferences --------------------------------------------------------------------
+
+#[tokio::test]
+async fn preferences_are_your_own_or_a_people_managers() {
+    let w = world().await;
+    let sources = json!([{ "source": "bandcamp", "enabled": true }, { "source": "soulseek", "enabled": false }]);
+    let (status, prefs) = w
+        .json("PUT", "/api/v1/session/preferences", &w.sam, Some(json!({ "quality": "hi-res", "sources": sources })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{prefs}");
+    assert_eq!(prefs["quality"], "hi-res");
+    assert_eq!(
+        prefs["sources"],
+        json!([
+            { "source": "bandcamp", "enabled": true },
+            { "source": "soulseek", "enabled": false },
+            { "source": "sound-cloud", "enabled": true },
+        ]),
+        "every known source once, in the order given"
+    );
+    // An app that only knows one setting doesn't wipe the others.
+    let (_, prefs) =
+        w.json("PUT", "/api/v1/session/preferences", &w.sam, Some(json!({ "auto_playlists": true }))).await;
+    assert_eq!((prefs["auto_playlists"].as_bool(), prefs["quality"].as_str()), (Some(true), Some("hi-res")));
+    let all_off = json!({ "sources": [{ "source": "soulseek", "enabled": false }, { "source": "bandcamp", "enabled": false }, { "source": "sound-cloud", "enabled": false }] });
+    assert_eq!(w.status("PUT", "/api/v1/session/preferences", &w.sam, all_off).await, StatusCode::BAD_REQUEST);
+
+    let change = json!({ "quality": "any" });
+    assert_eq!(w.status("PUT", "/api/v1/users/sam/preferences", &w.ann, change.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(w.status("PUT", "/api/v1/users/ada/preferences", &w.max, change.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(w.status("PUT", "/api/v1/users/mia/preferences", &w.max, change.clone()).await, StatusCode::FORBIDDEN);
+    let (_, me) = w.json("GET", "/api/v1/session", &w.sam, None).await;
+    assert_eq!(me["preferences"]["quality"], "hi-res", "refusals changed nothing");
+    assert_eq!(w.status("PUT", "/api/v1/users/sam/preferences", &w.max, change).await, StatusCode::OK);
+    let (_, me) = w.json("GET", "/api/v1/session", &w.sam, None).await;
+    assert_eq!(me["preferences"]["quality"], "any");
+}
+
+// ---- Navidrome keys for Explore -----------------------------------------------------
+
+#[tokio::test]
+async fn signing_in_makes_a_key_that_never_leaves_delune() {
+    let (logs, _guard) = Logs::capture();
+    let w = world().await;
+    // Ann signed in before keys: one clear state to sign in again.
+    let (_, explore) = w.json("GET", "/api/v1/explore", &w.ann, None).await;
+    assert_eq!(explore["status"], "needs-sign-in");
+    let (status, body) = w.json("POST", "/api/v1/explore/refresh", &w.ann, None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("needs-sign-in")));
+
+    let password = &crate::passwords::three_words();
+    let sam = w.sign_in("sam", password).await;
+    w.until(|w| w.app.navidrome_keys.has("sam")).await;
+    let (player, owner, key) = w.fake.lock().unwrap().players[0].clone();
+    assert_eq!(owner, "sam", "made as Sam, the only one Navidrome lets make Sam a key");
+    assert!(delune_navidrome::is_api_key(&key));
+    assert_eq!(w.app.navidrome_keys.key("sam").as_deref(), Some(key.as_str()));
+    assert!(!w.app.navidrome_keys.has("ada"), "delune's own account needs no key");
+
+    // Explore now reads Sam's plays with it.
+    w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
+    let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
+    assert_ne!(explore["status"], "needs-sign-in");
+    assert_ne!(explore["status"], "needs-plays");
+
+    // No response anyone can ask for carries it, and nothing logged does.
+    for (uri, token) in [
+        ("/api/v1/session", &sam),
+        ("/api/v1/session/devices", &sam),
+        ("/api/v1/explore", &sam),
+        ("/api/v1/users", &w.ada),
+        ("/api/v1/users/defaults", &w.ada),
+        ("/api/v1/settings/server", &w.ada),
+        ("/api/v1/diagnostics", &w.ada),
+        ("/api/v1/openapi.json", &w.ada),
+    ] {
+        let (_, text) = w.call("GET", uri, Some(token), None).await;
+        assert!(!text.contains(&key) && !text.contains("nds_"), "{uri} leaks the key");
+        assert!(!text.contains(password), "{uri} leaks the password");
+    }
+    let logged = logs.text();
+    assert!(logged.contains("made a Navidrome API key"), "it is logged that one was made");
+    assert!(!logged.contains(&key) && !logged.contains(password), "but never the key or password");
+
+    // Signing in again doesn't make another.
+    let again = w.sign_in("sam", password).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(w.fake.lock().unwrap().players.len(), 1);
+
+    // Signing out everywhere drops it from delune and revokes it in Navidrome.
+    assert_eq!(w.call("DELETE", "/api/v1/session", Some(&sam), None).await.0, StatusCode::NO_CONTENT);
+    assert!(w.app.navidrome_keys.has("sam"), "still signed in on the other device");
+    assert_eq!(w.call("DELETE", "/api/v1/session", Some(&again), None).await.0, StatusCode::NO_CONTENT);
+    assert!(w.app.navidrome_keys.has("sam"));
+    assert_eq!(w.call("DELETE", "/api/v1/session", Some(&w.sam), None).await.0, StatusCode::NO_CONTENT);
+    assert!(!w.app.navidrome_keys.has("sam"));
+    w.until(|w| w.fake.lock().unwrap().deleted_players.contains(&player)).await;
+}
+
+#[tokio::test]
+async fn removing_or_signing_someone_out_drops_their_key() {
+    let w = world().await;
+    w.sign_in("sam", &crate::passwords::three_words()).await;
+    w.sign_in("ann", &crate::passwords::three_words()).await;
+    w.until(|w| w.app.navidrome_keys.has("sam") && w.app.navidrome_keys.has("ann")).await;
+
+    assert_eq!(w.status("DELETE", "/api/v1/users/sam/sessions", &w.max, Value::Null).await, StatusCode::OK);
+    assert!(!w.app.navidrome_keys.has("sam"), "signed out everywhere by a manager");
+    assert_eq!(w.status("DELETE", "/api/v1/users/ann", &w.ada, Value::Null).await, StatusCode::OK);
+    assert!(!w.app.navidrome_keys.has("ann"), "removed");
+    w.until(|w| w.fake.lock().unwrap().deleted_players.len() == 2).await;
+}
+
+#[tokio::test]
+async fn a_revoked_key_asks_for_another_sign_in() {
+    let w = world().await;
+    let sam = w.sign_in("sam", &crate::passwords::three_words()).await;
+    w.until(|w| w.app.navidrome_keys.has("sam")).await;
+    w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
+    // Sam revokes it under "Players & API keys".
+    w.fake.lock().unwrap().players.clear();
+    crate::explore::rebuild(&w.app, "sam");
+    w.until(|w| !w.app.navidrome_keys.has("sam")).await;
+    let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
+    assert_eq!(explore["status"], "needs-sign-in");
+}
+
+#[tokio::test]
+async fn a_navidrome_without_keys_leaves_no_player_behind() {
+    let w = world().await;
+    w.fake.lock().unwrap().no_keys = true;
+    let sam = w.sign_in("sam", &crate::passwords::three_words()).await;
+    w.until(|w| w.fake.lock().unwrap().deleted_players.len() == 1).await;
+    assert!(w.fake.lock().unwrap().players.is_empty(), "the player it made is gone again");
+    assert!(!w.app.navidrome_keys.has("sam"));
+    let (_, explore) = w.json("GET", "/api/v1/explore", &sam, None).await;
+    assert_eq!(explore["status"], "needs-plays", "signing in again wouldn't help");
+}

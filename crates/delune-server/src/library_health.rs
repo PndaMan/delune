@@ -18,12 +18,11 @@ use delune_library::health;
 use crate::AppState;
 use crate::accounts::CurrentUser;
 
-/// How long replaced and removed files wait in the trash.
-pub const TRASH_DAYS: u32 = 30;
-
+/// How long replaced and removed files wait in the trash, from `days` in the server
+/// settings.
 #[must_use]
-pub fn trash_age() -> Duration {
-    Duration::from_secs(u64::from(TRASH_DAYS) * 24 * 60 * 60)
+pub fn trash_age(days: u32) -> Duration {
+    Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
 /// The last check, so a fix acts on exactly what someone was shown.
@@ -122,7 +121,7 @@ pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
         ignored: count(scan.findings.len() - shown.len()),
         findings: shown,
         trash,
-        trash_days: TRASH_DAYS,
+        trash_days: app.server_settings.trash_days(),
     };
     *app.library_health.lock() = Some(scan);
     Json(report).into_response()

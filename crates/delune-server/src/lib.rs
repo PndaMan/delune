@@ -31,8 +31,10 @@ pub mod mirrors;
 pub mod music;
 pub mod naming;
 pub mod nat;
+pub mod navidrome_keys;
 pub mod notifications;
 pub mod openapi;
+pub mod passwords;
 #[cfg(test)]
 mod people_rules;
 pub mod playlists;
@@ -41,6 +43,9 @@ pub mod relay;
 pub mod requests;
 pub mod review;
 pub mod search;
+pub mod server_settings;
+#[cfg(test)]
+mod settings_rules;
 pub mod setup;
 pub mod sharing;
 pub mod soundcloud;
@@ -164,10 +169,15 @@ pub struct AppState {
     pub upload_sessions: Arc<uploads::Sessions>,
     /// The last library check, which fixes act on.
     pub library_health: Arc<library_health::LastScan>,
-    /// Where people reach delune from anywhere, when that's been set.
+    /// Where people reach delune from anywhere, from `DELUNE_PUBLIC_URL`. It wins over
+    /// the saved setting; use [`server_settings::public_url`] for the one in effect.
     pub public_url: Option<String>,
     /// Each person's album suggestions.
     pub explore: Arc<explore::Explore>,
+    /// Addresses and the trash, changed from the apps.
+    pub server_settings: Arc<server_settings::Settings>,
+    /// Navidrome API keys delune made people, for reading their plays.
+    pub navidrome_keys: Arc<navidrome_keys::NavidromeKeys>,
 }
 
 impl Default for AppState {
@@ -215,6 +225,8 @@ impl Default for AppState {
             library_health: Arc::default(),
             public_url: None,
             explore: Arc::default(),
+            server_settings: Arc::default(),
+            navidrome_keys: Arc::default(),
         }
     }
 }
@@ -250,11 +262,14 @@ impl AppState {
         let favourites = Arc::new(favourites::Favourites::open(&db));
         let bandcamp = Arc::new(bandcamp::Bandcamp::open(&db));
         let soundcloud = Arc::new(soundcloud::SoundCloud::open(&db));
-        let plays = config.navidrome.as_ref().and_then(|(url, credentials)| {
-            let client = delune_navidrome::Client::new(url, credentials.clone()).ok()?;
+        let navidrome_keys = Arc::new(navidrome_keys::NavidromeKeys::open(&db, &config.data_dir));
+        let plays = config.navidrome.as_ref().map(|(url, credentials)| {
+            let account = delune_navidrome::Client::new(url, credentials.clone())
+                .ok()
+                .map(|client| explore::NavidromeAccount { client, username: credentials.username.clone() });
             let source: Arc<dyn explore::PlaySource> =
-                Arc::new(explore::NavidromeAccount { client, username: credentials.username.clone() });
-            Some(source)
+                Arc::new(explore::NavidromePlays { url: url.clone(), keys: navidrome_keys.clone(), account });
+            source
         });
         let explore = Arc::new(explore::Explore::open(&db, plays));
         let navidrome =
@@ -297,6 +312,8 @@ impl AppState {
             bandcamp,
             soundcloud,
             explore,
+            server_settings: Arc::new(server_settings::Settings::open(&db)),
+            navidrome_keys,
             db,
             ..Self::default()
         };
@@ -356,6 +373,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/users/{username}/role", put(accounts::set_role))
         .route("/api/v1/users/{username}/quota", put(accounts::set_quota))
         .route("/api/v1/users/{username}/navidrome-admin", put(accounts::set_navidrome_admin))
+        .route("/api/v1/users/{username}/password", post(accounts::reset_password))
+        .route("/api/v1/users/{username}/preferences", put(accounts::set_person_preferences))
+        .route("/api/v1/settings/server", get(server_settings::get).put(server_settings::update))
         .route("/api/v1/session/appearance", put(accounts::set_appearance))
         .route("/api/v1/session/preferences", put(accounts::set_preferences))
         .route("/api/v1/session/avatar", put(accounts::set_avatar).delete(accounts::remove_avatar))
@@ -664,14 +684,17 @@ pub(crate) fn soulseek_status_of(app: &AppState) -> SoulseekStatus {
     }
 }
 
-/// What imports replaced waits in the library's trash for a month.
+/// What imports replaced waits in the library's trash for as long as the server
+/// settings say (a month unless changed).
 fn purge_trash(state: &AppState) {
     let Some(root) = state.library.library_dir.clone() else { return };
+    let settings = state.server_settings.clone();
     tokio::spawn(async move {
         loop {
             let root = root.clone();
+            let age = library_health::trash_age(settings.trash_days());
             let _ = tokio::task::spawn_blocking(move || {
-                delune_library::trash::purge(&root, library_health::trash_age());
+                delune_library::trash::purge(&root, age);
             })
             .await;
             tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
@@ -960,7 +983,8 @@ mod tests {
                 serde_json::from_slice::<Notifications>(&body).unwrap()
             }
         };
-        assert_eq!(inbox(&alex).await.items[0].title, "sam asked for Untrue by Burial");
+        let asked = &inbox(&alex).await.items[0];
+        assert_eq!((asked.title.as_str(), asked.detail.as_deref()), ("Untrue", Some("sam: for the drive")));
 
         let decide = format!("/api/v1/requests/{}/decision", request.id);
         let (status, _) = call("POST", &decide, &sam, Some(r#"{"approve":true}"#)).await;
@@ -969,7 +993,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let approved: MusicRequest = serde_json::from_slice(&body).unwrap();
         assert_eq!(approved.status, RequestStatus::Searching);
-        assert!(inbox(&sam).await.items[0].title.starts_with("alex approved your request"));
+        assert_eq!(inbox(&sam).await.items[0].detail.as_deref(), Some("Approved, looking for a copy"));
 
         // The wishlist finds and downloads it for sam, who then imports it.
         let wish = approved.wishlist_id.clone().unwrap();
@@ -1004,8 +1028,11 @@ mod tests {
         let listed: Vec<MusicRequest> = serde_json::from_slice(&body).unwrap();
         assert_eq!((listed[0].status, listed[0].download_id.as_deref()), (RequestStatus::Available, Some("job1")));
         let sam_inbox = inbox(&sam).await;
-        assert_eq!(sam_inbox.items[0].title, "Untrue by Burial is in the library");
-        assert_eq!(sam_inbox.unread, 2);
+        assert!(
+            sam_inbox.items[0].kind == delune_core::api::NotificationKind::RequestApproved,
+            "Sam imported it, so nothing new to tell Sam"
+        );
+        assert_eq!(sam_inbox.unread, 1);
     }
 
     #[tokio::test]

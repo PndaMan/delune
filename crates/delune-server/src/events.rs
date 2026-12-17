@@ -48,6 +48,8 @@ pub enum Topic {
     Explore,
     /// Download progress: only the download list needs refreshing.
     Progress,
+    /// Server-wide settings: addresses and the trash.
+    Settings,
 }
 
 impl Topic {
@@ -73,6 +75,7 @@ impl Topic {
             Self::Hunts => "hunts",
             Self::Explore => "explore",
             Self::Progress => "progress",
+            Self::Settings => "settings",
         }
     }
 }

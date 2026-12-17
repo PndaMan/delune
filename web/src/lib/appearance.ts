@@ -12,7 +12,12 @@ import {
 } from "@/lib/theme"
 
 export type { Accent, Appearance, Theme }
-export type Preferences = { auto_playlists: boolean }
+export type SourceChoice = { source: import("@/lib/api").Provider; enabled: boolean }
+export type Preferences = {
+  auto_playlists: boolean
+  quality: import("@/lib/wishlist").MinQuality
+  sources: SourceChoice[]
+}
 
 export const THEMES: { id: Theme; label: string; swatch: [string, string] }[] = [
   { id: "system", label: "System", swatch: ["#0f1226", "#e9ebf4"] },

@@ -33,6 +33,8 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   external: [["external"]],
   hunts: [["hunts"]],
   explore: [["explore"]],
+  // Server addresses, and the trash's days the library check shows.
+  settings: [["settings"], ["library", "health"]],
 }
 
 /** The queries to refresh for `topic`, or "all" when the server says it lost track. */

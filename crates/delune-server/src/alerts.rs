@@ -148,8 +148,8 @@ impl Alerts {
                 username: username.to_owned(),
                 id: None,
                 kind: None,
-                title,
-                detail: Some(detail),
+                title: crate::notifications::fit(title, crate::notifications::TITLE_CHARS),
+                detail: Some(crate::notifications::fit(detail, crate::notifications::DETAIL_CHARS)),
                 link: Some("/".into()),
             });
         }

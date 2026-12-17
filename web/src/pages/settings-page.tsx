@@ -889,7 +889,7 @@ function PeopleSettings() {
 
 type PresetRole = Exclude<Role, "admin" | "custom">
 const PRESET_ROLES: readonly PresetRole[] = ["manager", "member", "listener"]
-const NO_QUOTA = { albums_per_week: null, at_once: null }
+const NO_QUOTA = { albums_per_day: null, at_once: null }
 
 /** One person: their role, the nine switches, and signing them out or removing them. */
 function PersonDetail({

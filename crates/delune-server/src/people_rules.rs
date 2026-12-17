@@ -89,7 +89,7 @@ async fn members_cant_change_anyone() {
     for (method, uri, body) in [
         ("PUT", "/api/v1/users/ann/permissions", perms(member)),
         ("PUT", "/api/v1/users/ann/role", json!({ "role": "listener" })),
-        ("PUT", "/api/v1/users/ann/quota", json!({ "quota": { "albums_per_week": 1 } })),
+        ("PUT", "/api/v1/users/ann/quota", json!({ "quota": { "albums_per_day": 1 } })),
         ("PUT", "/api/v1/users/defaults", json!({ "role": "listener" })),
         ("DELETE", "/api/v1/users/ann/sessions", Value::Null),
         ("GET", "/api/v1/users", Value::Null),
@@ -145,7 +145,7 @@ async fn managers_cant_edit_themselves_admins_or_other_managers() {
     assert_eq!(w.status("PUT", "/api/v1/users/max/permissions", &w.max, p.clone()).await, StatusCode::FORBIDDEN);
     assert_eq!(w.status("PUT", "/api/v1/users/ada/permissions", &w.max, p.clone()).await, StatusCode::FORBIDDEN);
     assert_eq!(w.status("PUT", "/api/v1/users/mia/permissions", &w.max, p.clone()).await, StatusCode::FORBIDDEN);
-    let quota = json!({ "quota": { "albums_per_week": 100 } });
+    let quota = json!({ "quota": { "albums_per_day": 100 } });
     assert_eq!(w.status("PUT", "/api/v1/users/max/quota", &w.max, quota.clone()).await, StatusCode::FORBIDDEN);
     assert_eq!(w.status("PUT", "/api/v1/users/mia/quota", &w.max, quota.clone()).await, StatusCode::FORBIDDEN);
     assert_eq!(w.status("PUT", "/api/v1/users/ada/quota", &w.max, quota).await, StatusCode::FORBIDDEN);
@@ -212,7 +212,7 @@ async fn member_defaults_shape_whoever_comes_next() {
     assert_eq!(w.status(m, u, &w.max, b).await, StatusCode::FORBIDDEN, "managers can't hand out people");
     let (m, u, b) = defaults(json!({ "role": "admin" }));
     assert_eq!(w.status(m, u, &w.ada, b).await, StatusCode::BAD_REQUEST);
-    let (m, u, b) = defaults(json!({ "role": "listener", "quota": { "albums_per_week": 5, "at_once": 2 } }));
+    let (m, u, b) = defaults(json!({ "role": "listener", "quota": { "albums_per_day": 5, "at_once": 2 } }));
     assert_eq!(w.status(m, u, &w.max, b).await, StatusCode::OK);
 
     let (_, defaults) = w.call("GET", "/api/v1/users/defaults", &w.max, None).await;
@@ -220,19 +220,19 @@ async fn member_defaults_shape_whoever_comes_next() {
     let (zoe, _) = w.app.accounts.signed_in("zoe", false);
     let (_, me) = w.call("GET", "/api/v1/session", &zoe, None).await;
     let me: Me = serde_json::from_value(me).unwrap();
-    assert_eq!((me.role, me.quota), (Role::Listener, Quota { albums_per_week: Some(5), at_once: Some(2) }));
+    assert_eq!((me.role, me.quota), (Role::Listener, Quota { albums_per_day: Some(5), at_once: Some(2) }));
     assert_eq!(w.permissions("sam"), Permissions::MEMBER, "people already here keep theirs");
 }
 
 #[tokio::test]
 async fn quotas_refuse_with_what_was_used() {
     let w = world();
-    let quota = json!({ "quota": { "albums_per_week": 2, "at_once": 1 } });
+    let quota = json!({ "quota": { "albums_per_day": 2, "at_once": 1 } });
     assert_eq!(w.status("PUT", "/api/v1/users/sam/quota", &w.max, quota).await, StatusCode::OK);
     let now = now();
-    // One finished this week, one from last week that no longer counts.
-    w.app.downloads.insert_checked(job("j1", "sam", now - DAY, JobStatus::Imported, None), None);
-    w.app.downloads.insert_checked(job("j0", "sam", now - 8 * DAY, JobStatus::Imported, None), None);
+    // One finished today, one from yesterday that no longer counts.
+    w.app.downloads.insert_checked(job("j1", "sam", now - 60, JobStatus::Imported, None), None);
+    w.app.downloads.insert_checked(job("j0", "sam", now - 2 * DAY, JobStatus::Imported, None), None);
 
     let download = json!({ "username": "peer", "folder": "Music\\A", "title": "A", "files": [{ "path": "Music\\A\\1.flac", "size": 1 }] });
     let hunt_body = json!({ "artist": "Burial", "album": "Untrue" });
@@ -243,19 +243,19 @@ async fn quotas_refuse_with_what_was_used() {
     w.app.hunts.insert(hunt("h1", "sam", now, HuntStatus::Searching));
     let (status, body) = w.call("POST", "/api/v1/hunts", &w.sam, Some(hunt_body.clone())).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("quota")));
-    assert_eq!(body["message"], "You've had 2 albums this week.");
+    assert_eq!(body["message"], "You've had 2 new albums today.");
     let (status, body) = w.call("POST", "/api/v1/downloads", &w.sam, Some(download.clone())).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("quota")));
 
     let (_, me) = w.call("GET", "/api/v1/session", &w.sam, None).await;
     let me: Me = serde_json::from_value(me).unwrap();
-    assert_eq!((me.albums_this_week, me.active), (2, 1));
+    assert_eq!((me.albums_today, me.active), (2, 1));
     let (_, people) = w.call("GET", "/api/v1/users", &w.max, None).await;
     let sam = people["people"].as_array().unwrap().iter().find(|p| p["username"] == "sam").unwrap().clone();
-    assert_eq!((sam["albums_this_week"].as_u64(), sam["active"].as_u64()), (Some(2), Some(1)));
+    assert_eq!((sam["albums_today"].as_u64(), sam["active"].as_u64()), (Some(2), Some(1)));
 
-    // Raising the weekly limit still leaves "at once".
-    let quota = json!({ "quota": { "albums_per_week": 10, "at_once": 1 } });
+    // Raising the daily limit still leaves "at once".
+    let quota = json!({ "quota": { "albums_per_day": 10, "at_once": 1 } });
     assert_eq!(w.status("PUT", "/api/v1/users/sam/quota", &w.max, quota).await, StatusCode::OK);
     let (status, body) = w.call("POST", "/api/v1/hunts", &w.sam, Some(hunt_body.clone())).await;
     assert_eq!((status, body["message"].as_str()), (StatusCode::FORBIDDEN, Some("1 already on the way.")));
@@ -263,7 +263,7 @@ async fn quotas_refuse_with_what_was_used() {
     // Others, and admins, aren't held back by Sam's quota.
     let (status, _) = w.call("POST", "/api/v1/downloads", &w.ann, Some(download.clone())).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    w.app.accounts.set_person_quota("ada", Quota { albums_per_week: Some(0), at_once: Some(0) });
+    w.app.accounts.set_person_quota("ada", Quota { albums_per_day: Some(0), at_once: Some(0) });
     let (status, _) = w.call("POST", "/api/v1/downloads", &w.ada, Some(download)).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "admins have no quota");
 }

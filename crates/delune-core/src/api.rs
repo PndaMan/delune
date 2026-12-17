@@ -690,9 +690,9 @@ impl Role {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Quota {
-    /// Albums started in any seven days.
+    /// New albums started in any 24 hours.
     #[serde(default)]
-    pub albums_per_week: Option<u32>,
+    pub albums_per_day: Option<u32>,
     /// Albums downloading or being looked for at once.
     #[serde(default)]
     pub at_once: Option<u32>,
@@ -732,9 +732,14 @@ const fn custom_role() -> Role {
     Role::Custom
 }
 
+impl Quota {
+    /// New members' limit unless the server's member defaults say otherwise.
+    pub const MEMBER: Self = Self { albums_per_day: Some(5), at_once: None };
+}
+
 impl Default for MemberDefaults {
     fn default() -> Self {
-        Self { role: Role::Member, permissions: Permissions::MEMBER, quota: Quota::default() }
+        Self { role: Role::Member, permissions: Permissions::MEMBER, quota: Quota::MEMBER }
     }
 }
 
@@ -776,6 +781,71 @@ impl std::fmt::Debug for Invite {
             .field("email", &self.email)
             .finish()
     }
+}
+
+/// `POST /api/v1/users/{username}/password`: give someone a new Navidrome password.
+/// Leave `password` out and delune makes one up.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PasswordReset {
+    /// At least 8 characters.
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for PasswordReset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasswordReset").field("password", &self.password.as_ref().map(|_| "<hidden>")).finish()
+    }
+}
+
+/// The new password, shown once. delune keeps no copy.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NewPassword {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for NewPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewPassword").field("username", &self.username).field("password", &"<hidden>").finish()
+    }
+}
+
+/// `GET /api/v1/settings/server`: where people reach things, and how long the trash
+/// keeps files. Enough to write someone an invite.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ServerSettings {
+    /// delune's address from anywhere, like `https://delune.example.ts.net`.
+    pub public_url: Option<String>,
+    /// Set by `DELUNE_PUBLIC_URL`, which wins over the saved setting.
+    pub public_url_locked: bool,
+    /// What people type into a Navidrome app.
+    pub navidrome_url: Option<String>,
+    /// Where to get the iPhone app.
+    pub ios_app_url: Option<String>,
+    /// Days files wait in the library's trash.
+    pub trash_days: u32,
+}
+
+/// `PUT /api/v1/settings/server`. Left out: unchanged. An empty address clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ServerSettingsUpdate {
+    #[serde(default)]
+    pub public_url: Option<String>,
+    #[serde(default)]
+    pub navidrome_url: Option<String>,
+    #[serde(default)]
+    pub ios_app_url: Option<String>,
+    #[serde(default)]
+    pub trash_days: Option<u32>,
 }
 
 /// `PUT /api/v1/users/{username}/navidrome-admin`
@@ -986,13 +1056,77 @@ pub struct Appearance {
 }
 
 /// How delune behaves for one person, saved to their account.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Preferences {
     /// Make a pasted playlist into a Navidrome playlist without asking.
     #[serde(default)]
     pub auto_playlists: bool,
+    /// The quality they'd rather have.
+    #[serde(default)]
+    pub quality: MinQuality,
+    /// Where to look, in order. Each source the server knows appears once.
+    #[serde(default = "SourceChoice::defaults")]
+    pub sources: Vec<SourceChoice>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self { auto_playlists: false, quality: MinQuality::default(), sources: SourceChoice::defaults() }
+    }
+}
+
+/// One source in someone's order, and whether it's on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SourceChoice {
+    pub source: Provider,
+    pub enabled: bool,
+}
+
+impl SourceChoice {
+    /// The sources someone can put in order: the ones delune downloads from.
+    pub const KNOWN: [Provider; 3] = [Provider::Soulseek, Provider::Bandcamp, Provider::SoundCloud];
+
+    /// Every known source, on, in delune's order.
+    #[must_use]
+    pub fn defaults() -> Vec<Self> {
+        Self::KNOWN.iter().map(|&source| Self { source, enabled: true }).collect()
+    }
+
+    /// `choices` with unknown sources and repeats dropped and any known source they
+    /// left out added on the end, switched on. `None` when every source is off.
+    #[must_use]
+    pub fn normalised(choices: &[Self]) -> Option<Vec<Self>> {
+        let mut out: Vec<Self> = Vec::new();
+        for choice in choices {
+            if Self::KNOWN.contains(&choice.source) && !out.iter().any(|c| c.source == choice.source) {
+                out.push(*choice);
+            }
+        }
+        for source in Self::KNOWN {
+            if !out.iter().any(|c| c.source == source) {
+                out.push(Self { source, enabled: true });
+            }
+        }
+        out.iter().any(|c| c.enabled).then_some(out)
+    }
+}
+
+/// `PUT /api/v1/session/preferences` and `PUT /api/v1/users/{username}/preferences`:
+/// what to change. Anything left out stays as it was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PreferencesUpdate {
+    #[serde(default)]
+    pub auto_playlists: Option<bool>,
+    #[serde(default)]
+    pub quality: Option<MinQuality>,
+    #[serde(default)]
+    pub sources: Option<Vec<SourceChoice>>,
 }
 
 /// `GET /api/v1/session`: who is signed in.
@@ -1008,9 +1142,9 @@ pub struct Me {
     /// Limits on what they download; none for admins.
     #[serde(default)]
     pub quota: Quota,
-    /// Albums started in the last seven days.
+    /// New albums started in the last 24 hours.
     #[serde(default)]
-    pub albums_this_week: u32,
+    pub albums_today: u32,
     /// Albums downloading or being looked for now.
     #[serde(default)]
     pub active: u32,
@@ -1055,9 +1189,9 @@ pub struct Person {
     pub role: Role,
     #[serde(default)]
     pub quota: Quota,
-    /// Albums started in the last seven days.
+    /// New albums started in the last 24 hours.
     #[serde(default)]
-    pub albums_this_week: u32,
+    pub albums_today: u32,
     /// Albums downloading or being looked for now.
     #[serde(default)]
     pub active: u32,
@@ -2671,6 +2805,8 @@ pub enum ExploreStatus {
     Building,
     /// delune can't see this person's plays yet.
     NeedsPlays,
+    /// Signing in again lets delune see their plays.
+    NeedsSignIn,
     /// Too little played, or nothing new turned up.
     NotEnough,
 }

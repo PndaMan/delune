@@ -12,8 +12,8 @@ const person = (username: string, permissions: Permissions, extra: Partial<Perso
   admin: false,
   permissions,
   role: roleOf(false, permissions),
-  quota: { albums_per_week: null, at_once: null },
-  albums_this_week: 0,
+  quota: { albums_per_day: null, at_once: null },
+  albums_today: 0,
   active: 0,
   last_login: 1,
   avatar: null,
@@ -56,8 +56,8 @@ describe("roles", () => {
     expect(firstName({ username: "sam", name: "Sam Smith" })).toBe("Sam")
     expect(firstName({ username: "sam", name: " " })).toBe("sam")
     expect(personLine(person("sam", PRESETS.member, { last_login: 0 }))).toBe("Not signed in yet")
-    expect(personLine(person("sam", PRESETS.member, { albums_this_week: 4 }))).toBe("Member, 4 this week")
-    expect(personLine(person("sam", PRESETS.member, { active: 2, albums_this_week: 4 }))).toBe("Member, 2 on the way")
+    expect(personLine(person("sam", PRESETS.member, { albums_today: 4 }))).toBe("Member, 4 today")
+    expect(personLine(person("sam", PRESETS.member, { active: 2, albums_today: 4 }))).toBe("Member, 2 on the way")
   })
 
   test("removing someone else's things needs delete", () => {

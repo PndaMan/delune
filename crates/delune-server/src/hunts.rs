@@ -813,7 +813,6 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         h.status = HuntStatus::Review;
         h.message = None;
     });
-    let from = app.downloads.get(job_id).map(|j| j.username).unwrap_or_default();
     let tracks = hunt.tracks.len();
     // A playlist's albums are summed up once the whole playlist is done.
     let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify_about };
@@ -821,11 +820,11 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         &app.notifications,
         &hunt.requested_by,
         NotificationKind::ReviewReady,
-        format!("{} by {} is ready for review", hunt.album, hunt.artist),
+        hunt.album.clone(),
         Some(if faults.is_empty() {
-            format!("All {tracks} tracks, one quality, from {from}.")
+            format!("All {tracks} tracks, ready for review")
         } else {
-            format!("The copy you picked, from {from}.")
+            "Your pick, ready for review".to_owned()
         }),
         "/review",
         hunt_about(&hunt),
@@ -874,8 +873,12 @@ fn settled(app: &AppState, hunt: &Hunt) {
             app.notifications.record(
                 &hunt.requested_by,
                 NotificationKind::PickACopy,
-                format!("Nobody has all of {} at one quality", hunt.album),
-                hunt.playlist.as_ref().map(|p| format!("From {p}")),
+                hunt.album.clone(),
+                Some(
+                    hunt.playlist
+                        .as_ref()
+                        .map_or_else(|| "Pick a copy".to_owned(), |p| format!("Pick a copy, from {p}")),
+                ),
                 "/downloads",
                 hunt_about(hunt),
             );
@@ -888,14 +891,10 @@ fn settled(app: &AppState, hunt: &Hunt) {
         return;
     }
     let (kind, title, detail) = match hunt.status {
-        HuntStatus::NeedsPick => {
-            (NotificationKind::PickACopy, format!("Nobody has all of {} at one quality", hunt.album), None)
+        HuntStatus::NeedsPick => (NotificationKind::PickACopy, hunt.album.clone(), Some("Pick a copy".to_owned())),
+        HuntStatus::Watching if failures(hunt) >= MAX_SOURCES => {
+            (NotificationKind::DownloadFailed, hunt.album.clone(), Some("Not found yet, still looking".to_owned()))
         }
-        HuntStatus::Watching if failures(hunt) >= MAX_SOURCES => (
-            NotificationKind::DownloadFailed,
-            format!("Couldn't get {} by {}", hunt.album, hunt.artist),
-            Some("Still looking".to_owned()),
-        ),
         _ => return,
     };
     notified.insert(hunt.id.clone());
@@ -934,10 +933,6 @@ fn tally(batch: &[&Hunt]) -> Option<PlaylistTally> {
     Some(tally)
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
-}
-
 /// The one notification for a playlist: sent when the last of its albums settles.
 fn playlist_done(app: &AppState, hunt: &Hunt) {
     let Some(playlist) = hunt.playlist.as_deref() else { return };
@@ -959,10 +954,10 @@ fn playlist_done(app: &AppState, hunt: &Hunt) {
     }
     let mut parts = Vec::new();
     if tally.ready > 0 {
-        parts.push(format!("{} ready for review", plural(tally.ready, "album", "albums")));
+        parts.push(format!("{} ready", tally.ready));
     }
     if tally.pick > 0 {
-        parts.push(format!("{} to pick a copy for", tally.pick));
+        parts.push(format!("{} to pick", tally.pick));
     }
     if tally.missing > 0 {
         parts.push(format!("{} not found yet", tally.missing));
@@ -971,7 +966,7 @@ fn playlist_done(app: &AppState, hunt: &Hunt) {
     app.notifications.notify(
         &hunt.requested_by,
         NotificationKind::PlaylistDone,
-        format!("{playlist} is done"),
+        playlist.to_owned(),
         Some(parts.join(", ")),
         link,
     );
@@ -1391,8 +1386,8 @@ mod tests {
         let inbox = app.notifications.inbox("aidan").items;
         let done: Vec<_> = inbox.iter().filter(|n| n.kind == NotificationKind::PlaylistDone).collect();
         assert_eq!(done.len(), 1, "one summary, however often it settles");
-        assert_eq!(done[0].title, "Road trip is done");
-        assert_eq!(done[0].detail.as_deref(), Some("1 album ready for review, 1 to pick a copy for"));
+        assert_eq!(done[0].title, "Road trip");
+        assert_eq!(done[0].detail.as_deref(), Some("1 ready, 1 to pick"));
         assert_eq!(done[0].link.as_deref(), Some("/review"));
     }
 
@@ -1415,7 +1410,8 @@ mod tests {
         let inbox = app.notifications.inbox("aidan").items;
         assert_eq!(inbox.len(), 1);
         assert_eq!(inbox[0].kind, NotificationKind::DownloadFailed);
-        assert_eq!(inbox[0].title, "Couldn't get Animals by Pink Floyd");
+        assert_eq!(inbox[0].title, "Animals");
+        assert_eq!(inbox[0].detail.as_deref(), Some("Not found yet, still looking"));
     }
 
     const ANIMALS: &[(&str, u32)] = &[

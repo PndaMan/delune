@@ -419,17 +419,7 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     {
         crate::mirrors::after_import(app, &hunt.requested_by, playlist);
     }
-    // Requests tell their requester themselves; otherwise say who approved it.
-    if let Some(owner) = owner.filter(|o| *o != actor && !crate::requests::asked_for(app, id)) {
-        app.notifications.notify_about(
-            owner,
-            delune_core::api::NotificationKind::Imported,
-            format!("{} added {} by {} to the library", actor, checked.report.album, checked.report.album_artist),
-            None,
-            "/review",
-            crate::notifications::About::album(Some(&checked.report.album_artist), &checked.report.album).by(actor),
-        );
-    }
+    tell_arrival(app, &checked.report, actor, owner);
     // Artwork, lyrics and the rescan happen in the background.
     let finishing = checked
         .plan
@@ -453,6 +443,36 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     Ok(ImportResult { imported: u32::try_from(imported.len()).unwrap_or(u32::MAX), folder, scan_started })
 }
 
+/// An album reached the library: tell only the people it's for. Whoever's download it
+/// was hears unless they imported it themselves (by hand or automatically), and people
+/// following the artist hear; nobody else does, and an automatic import says nothing
+/// about itself.
+fn tell_arrival(app: &AppState, report: &ReviewReport, actor: &str, owner: Option<&str>) {
+    if let Some(owner) = owner.filter(|o| *o != actor) {
+        app.notifications.notify_about(
+            owner,
+            delune_core::api::NotificationKind::Imported,
+            report.album.clone(),
+            Some(format!("Added to the library by {actor}")),
+            "/review",
+            crate::notifications::About::album(Some(&report.album_artist), &report.album).by(actor),
+        );
+    }
+    for follower in app.automation.followers(&report.album_artist) {
+        if follower == actor || Some(follower.as_str()) == owner {
+            continue;
+        }
+        app.notifications.notify_about(
+            &follower,
+            delune_core::api::NotificationKind::Imported,
+            report.album.clone(),
+            Some(format!("New from {}", report.album_artist)),
+            "/library",
+            crate::notifications::About::album(Some(&report.album_artist), &report.album),
+        );
+    }
+}
+
 /// A download just passed its checks. If it belongs to someone who manages delune and
 /// nothing about it needs a look, it goes straight into the library; everyone else's,
 /// and anything flagged, waits in Review.
@@ -470,19 +490,10 @@ pub async fn auto_import(app: &AppState, id: &str) {
         tracing::info!(%id, "left for review: something about it needs a look");
         return;
     }
+    // Nobody did this by hand, so it notifies nobody about itself: the owner already
+    // heard it finished downloading.
     if let Ok(result) = import_job(app, id, &owner, Some(&owner)).await {
-        {
-            tracing::info!(%id, folder = %result.folder, "imported automatically for an admin");
-            app.notifications.notify_about(
-                &owner,
-                delune_core::api::NotificationKind::Imported,
-                format!("{} by {} is in the library", report.album, report.album_artist),
-                None,
-                "/review",
-                crate::notifications::About::album(Some(&report.album_artist), &report.album),
-            );
-            crate::events::changed(app, crate::events::Topic::Notifications);
-        }
+        tracing::info!(%id, folder = %result.folder, "imported automatically for an admin");
     } else {
         tracing::warn!(%id, "automatic import didn't work; it's waiting in Review");
     }
@@ -779,12 +790,63 @@ pub(crate) mod tests {
         let admins = fetched_album(&app, "aidan", "Admin Album").await;
         assert!(status_settles(&app, &admins, JobStatus::Imported).await, "an admin's clean download imports itself");
         assert!(library.join("Test Artist").exists());
+        for who in ["aidan", "sam"] {
+            assert!(app.notifications.inbox(who).items.is_empty(), "an automatic import notifies nobody");
+        }
 
         let members = fetched_album(&app, "sam", "Member Album").await;
         // Give an import every chance to happen, then check it didn't.
         tokio::time::sleep(Duration::from_millis(500)).await;
         let job = app.downloads.list().into_iter().find(|j| j.id == members).unwrap();
         assert_eq!(job.status, JobStatus::Ready, "a member's download waits for review");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// An album arriving reaches whoever it was for and people following the artist,
+    /// never anyone else; whoever imported it by hand isn't told what they just did.
+    #[tokio::test]
+    async fn an_album_arriving_tells_only_the_people_it_is_for() {
+        let root = std::env::temp_dir().join(format!("delune-arrival-{}", std::process::id()));
+        let library = root.join("music");
+        std::fs::create_dir_all(&library).unwrap();
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        for (who, admin) in [("aidan", true), ("sam", false), ("fan", false), ("ann", false)] {
+            accounts.signed_in(who, admin);
+        }
+        let app = AppState {
+            accounts,
+            data_dir: root.join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        app.automation.follow_for_tests("Test Artist", "fan");
+        app.automation.follow_for_tests("Someone Else", "ann");
+
+        let id = fetched_album(&app, "sam", "Member Album").await;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        if let Err(refused) = import_job(&app, &id, "aidan", Some("sam")).await {
+            let body = http_body_util::BodyExt::collect(refused.into_body()).await.unwrap().to_bytes();
+            panic!("{}", String::from_utf8_lossy(&body));
+        }
+        let titles = |who: &str| {
+            app.notifications
+                .inbox(who)
+                .items
+                .into_iter()
+                .map(|n| format!("{}: {}", n.title, n.detail.unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles("sam"), ["Member Album: Added to the library by aidan"], "the requester");
+        assert_eq!(titles("fan"), ["Member Album: New from Test Artist"], "a follower of the artist");
+        assert!(titles("ann").is_empty(), "nobody unrelated");
+        assert!(titles("aidan").is_empty(), "not whoever did it");
 
         std::fs::remove_dir_all(root).unwrap();
     }

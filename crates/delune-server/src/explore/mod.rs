@@ -13,8 +13,11 @@
 //! `explore` topic so clients refresh.
 //!
 //! Plays: Subsonic only gives the signed-in user their own play counts, and delune
-//! keeps no one's password, so for now only the Navidrome account in delune's config
-//! has plays. Everyone else sees `needs-plays` until another [`PlaySource`] exists.
+//! keeps no one's password. The Navidrome account in delune's config reads its own;
+//! everyone else's are read with the Navidrome API key delune makes them when they
+//! sign in (see [`crate::navidrome_keys`]). Someone signed in from before that, or
+//! whose key was revoked, sees `needs-sign-in`; with a Navidrome too old for keys,
+//! `needs-plays`.
 
 pub mod rank;
 pub mod sources;
@@ -38,7 +41,7 @@ use delune_core::api::{
 use serde::{Deserialize, Serialize};
 
 use self::rank::{Owned, Penalties, Scored, SeedAlbum, album_key, artist_key};
-pub use self::sources::{Endpoints, NavidromeAccount, PlaySource};
+pub use self::sources::{Endpoints, NavidromeAccount, NavidromePlays, PlaySource};
 use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::store::Database;
@@ -182,6 +185,15 @@ impl Explore {
         self.plays.as_ref().is_some_and(|p| p.serves(username))
     }
 
+    /// Why `username` has no picks: signing in again would help, or nothing would yet.
+    fn missing(&self, username: &str) -> ExploreStatus {
+        if self.plays.as_ref().is_some_and(|p| p.sign_in_helps(username)) {
+            ExploreStatus::NeedsSignIn
+        } else {
+            ExploreStatus::NeedsPlays
+        }
+    }
+
     fn get(&self, username: &str) -> Saved {
         self.saved.lock().unwrap_or_else(PoisonError::into_inner).get(username).cloned().unwrap_or_default()
     }
@@ -198,6 +210,11 @@ impl Explore {
 
     fn is_building(&self, username: &str) -> bool {
         self.building.lock().unwrap_or_else(PoisonError::into_inner).contains_key(username)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_building_for_tests(&self, username: &str) -> bool {
+        self.is_building(username)
     }
 }
 
@@ -521,7 +538,7 @@ fn mark(app: &AppState, username: &str, picks: &mut [&mut Pick]) {
 fn view(app: &AppState, username: &str) -> ExploreView {
     if !app.explore.serves(username) {
         return ExploreView {
-            status: ExploreStatus::NeedsPlays,
+            status: app.explore.missing(username),
             generated_at: 0,
             hero: None,
             rows: Vec::new(),
@@ -598,7 +615,12 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
         return denied;
     }
     if !app.explore.serves(&user.username) {
-        return error(StatusCode::CONFLICT, "needs-plays", "delune can't see what you play yet.");
+        return match app.explore.missing(&user.username) {
+            ExploreStatus::NeedsSignIn => {
+                error(StatusCode::CONFLICT, "needs-sign-in", "Sign in again so delune can see what you play.")
+            }
+            _ => error(StatusCode::CONFLICT, "needs-plays", "delune can't see what you play yet."),
+        };
     }
     {
         let mut refreshed = app.explore.refreshed.lock().unwrap_or_else(PoisonError::into_inner);
