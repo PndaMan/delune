@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Demo answers for People, invites, password resets, the server's addresses and your own
 /// preferences. These routes come first, so they win over older ones for the same path.
