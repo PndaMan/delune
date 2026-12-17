@@ -28,7 +28,7 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
-    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek }
+    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || app.canDelete }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -79,6 +79,9 @@ struct SettingsView: View {
 
                 if runsServer {
                     Section {
+                        if app.canDelete || app.canPeople || app.canSettings {
+                            link(.libraryHub, "Library", "books.vertical.fill")
+                        }
                         if app.canPeople { link(.people, "People", "person.2") }
                         if app.canSoulseek {
                             link(.soulseek, "Soulseek", "globe.europe.africa", value: app.soulseek?.state == .online ? "Online" : app.soulseek?.summary)
@@ -177,6 +180,10 @@ struct SettingsView: View {
         case .library: LibrarySettings()
         case .connections: ConnectionSettings()
         case .sources: SourcesSettings()
+        case .libraryHub: LibraryHubSettings()
+        case .duplicates: DuplicatesSettings()
+        case .tags: TagsSettings()
+        case .storage: StorageSettings()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

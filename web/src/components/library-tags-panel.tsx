@@ -1,0 +1,169 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { ArrowRight, ImageOff, LoaderCircle, RefreshCw } from "lucide-react"
+import { useState } from "react"
+
+import { Cover } from "@/components/cover"
+import { Button } from "@/components/ui/button"
+import { errorText, toApiError } from "@/lib/api"
+import type { LibraryTags, TagChange, TagFinding, TagFixed } from "@/lib/api.generated"
+import { plural } from "@/lib/format"
+import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
+
+const FIELD: Record<TagChange["field"], string> = { year: "Year", "album-artist": "Album artist", title: "Title" }
+
+function useLibraryTags() {
+  return useQuery({
+    queryKey: ["library", "tags"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/v1/library/tags", { signal })
+      if (!res.ok) throw await toApiError(res)
+      return (await res.json()) as LibraryTags
+    },
+    // Reads every album's tags and asks Deezer: only when asked.
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+}
+
+async function fixOne(id: string): Promise<TagFixed> {
+  const res = await fetch("/api/v1/library/tags/fix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  })
+  if (!res.ok) throw await toApiError(res)
+  return res.json() as Promise<TagFixed>
+}
+
+/** Albums with missing or wrong tags or covers, each fix shown before it's made. */
+export function LibraryTagsPanel() {
+  const tags = useLibraryTags()
+  const client = useQueryClient()
+  const [confirmAll, setConfirmAll] = useState(false)
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["library", "tags"] })
+    void client.invalidateQueries({ queryKey: ["library", "health"] })
+  }
+  const all = useMutation({
+    mutationFn: async (findings: TagFinding[]) => {
+      let done = 0
+      for (const finding of findings) {
+        await fixOne(finding.id)
+        done += 1
+      }
+      return done
+    },
+    onSuccess: (done) => toast(`Fixed ${plural(done, "album")}. Undo is under Recent changes.`),
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: refresh,
+  })
+
+  if (tags.isPending) {
+    return (
+      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
+        <LoaderCircle className="size-4 animate-spin" /> Reading tags
+      </p>
+    )
+  }
+  if (tags.isError) {
+    return (
+      <div className="flex items-center gap-3 px-5 py-6">
+        <p className="min-w-0 flex-1 text-destructive">{errorText(tags.error)}</p>
+        <Button variant="outline" onClick={() => void tags.refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
+  }
+  const findings = tags.data.findings
+  return (
+    <div>
+      <div className="flex items-center gap-3 border-b px-5 py-4">
+        <p className="min-w-0 flex-1 text-[15px]">
+          {findings.length ? plural(findings.length, "album") : "Nothing to fix"}
+        </p>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Check again"
+          onClick={() => void tags.refetch()}
+          disabled={tags.isFetching || all.isPending}
+        >
+          <RefreshCw className={cn(tags.isFetching && "animate-spin")} />
+        </Button>
+        {findings.length > 1 && (
+          <Button
+            variant={confirmAll ? "default" : "outline"}
+            disabled={all.isPending}
+            onClick={() => {
+              if (!confirmAll) {
+                setConfirmAll(true)
+                window.setTimeout(() => setConfirmAll(false), 4000)
+                return
+              }
+              setConfirmAll(false)
+              all.mutate(findings)
+            }}
+          >
+            {all.isPending && <LoaderCircle className="animate-spin" />}
+            {confirmAll ? `Tap again: ${plural(findings.length, "album")}` : "Fix all"}
+          </Button>
+        )}
+      </div>
+      {findings.length > 0 && (
+        <ul className="divide-y">
+          {findings.map((finding) => (
+            <TagRow key={finding.id} finding={finding} onDone={refresh} busy={all.isPending} />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => void; busy: boolean }) {
+  const fix = useMutation({
+    mutationFn: () => fixOne(finding.id),
+    onSuccess: () => toast(`Fixed ${finding.album}. Undo is under Recent changes.`),
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: onDone,
+  })
+  return (
+    <li className="flex items-start gap-3 px-5 py-4">
+      <div className="flex shrink-0 items-center gap-1.5">
+        {finding.cover_problem === "missing" && (
+          <>
+            <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <ImageOff className="size-5" />
+            </span>
+            <ArrowRight className="size-3.5 text-muted-foreground" />
+          </>
+        )}
+        <Cover src={finding.cover} alt="" className="size-12 rounded-lg" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-medium">{finding.album}</p>
+        <p className="truncate text-[13px] text-muted-foreground">{finding.artist}</p>
+        {finding.cover_problem === "small" && <p className="mt-1 text-[13px]">Bigger cover</p>}
+        {finding.changes.length > 0 && (
+          <ul className="mt-1 space-y-0.5 text-[13px]">
+            {finding.changes.map((change) => (
+              <li key={`${change.field}:${change.file ?? ""}`} className="flex min-w-0 flex-wrap gap-x-1.5">
+                {change.field !== "title" && <span className="text-muted-foreground">{FIELD[change.field]}</span>}
+                {change.from && <s className="truncate text-muted-foreground">{change.from}</s>}
+                {change.from && <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+                <span className="truncate text-q-lossless">{change.to}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Button variant="outline" size="sm" onClick={() => fix.mutate()} disabled={fix.isPending || busy}>
+        {fix.isPending && <LoaderCircle className="animate-spin" />}
+        Fix
+      </Button>
+    </li>
+  )
+}

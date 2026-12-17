@@ -61,6 +61,9 @@ enum DemoScreen: String, CaseIterable, Sendable {
          serverSettingsLocked = "server-settings-locked", serverSettingsReadOnly = "server-settings-readonly",
          accountSources = "account-sources"
     case huntFree = "hunt-free"
+    // Profile › Library (DemoFixtures+Health.swift).
+    case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryTags = "library-tags",
+         libraryStorage = "library-storage"
     // Empty, failed and offline screens (see `DemoScreen.failure`).
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",

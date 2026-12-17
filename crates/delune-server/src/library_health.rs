@@ -25,21 +25,27 @@ pub fn trash_age(days: u32) -> Duration {
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
-/// The last check, so a fix acts on exactly what someone was shown.
+/// The last checks, so a fix acts on exactly what someone was shown.
 #[derive(Debug, Default)]
-pub struct LastScan(std::sync::Mutex<Option<health::Scan>>);
+pub struct LastScan {
+    scan: std::sync::Mutex<Option<health::Scan>>,
+    /// The last tags and covers check: each album and the fix it was shown.
+    pub(crate) tags: std::sync::Mutex<Vec<crate::tag_fixer::Proposal>>,
+    /// The last storage measure, kept a while: it reads the size of every file.
+    pub(crate) storage: std::sync::Mutex<Option<crate::storage::Measured>>,
+}
 
 impl LastScan {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<health::Scan>> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.scan.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
-fn count(n: usize) -> u32 {
+pub(crate) fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
@@ -58,6 +64,7 @@ fn finding(f: &health::Finding) -> HealthFinding {
             health::Kind::SplitAlbum => HealthKind::SplitAlbum,
             health::Kind::DuplicateTracks => HealthKind::DuplicateTracks,
             health::Kind::MixedAlbum => HealthKind::MixedAlbum,
+            health::Kind::DuplicateAlbum => HealthKind::DuplicateAlbum,
         },
         folders: f.folders.clone(),
         duplicates: f.duplicates.clone(),
@@ -66,6 +73,17 @@ fn finding(f: &health::Finding) -> HealthFinding {
         album_artist: f.album.as_ref().and_then(|a| a.album_artist.clone()),
         retag: f.album.as_ref().map_or(0, |a| count(a.retag.len())),
         strays: f.album.as_ref().map(|a| a.strays.clone()).unwrap_or_default(),
+        copies: f
+            .copies
+            .iter()
+            .map(|c| delune_core::api::HealthCopy {
+                folder: c.folder.clone(),
+                quality: c.quality,
+                quality_label: c.quality.map(|q| q.to_string()),
+                tracks: count(c.tracks),
+                bytes: c.bytes,
+            })
+            .collect(),
     }
 }
 
@@ -261,7 +279,7 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     }
 }
 
-fn after_change(app: &AppState) {
+pub(crate) fn after_change(app: &AppState) {
     app.library_cache.clear();
     crate::sharing::refresh(app);
     let app = app.clone();

@@ -218,6 +218,10 @@ struct PersonSettings: View {
         .padding(.vertical, Spacing.xs)
         .titleRow()
 
+        if app.canPeople || app.canSettings {
+            PersonStorageRow(username: person.username).flatListRow()
+        }
+
         if !person.admin {
             Section {
                 LimitRows(

@@ -200,6 +200,7 @@ async fn played(client: &delune_navidrome::Client) -> Result<Vec<PlayedAlbum>, d
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoints {
     pub deezer: String,
+    pub listenbrainz: String,
     pub listenbrainz_labs: String,
     pub musicbrainz: String,
 }
@@ -208,6 +209,7 @@ impl Default for Endpoints {
     fn default() -> Self {
         Self {
             deezer: crate::music::DEEZER.to_owned(),
+            listenbrainz: "https://api.listenbrainz.org".to_owned(),
             listenbrainz_labs: "https://labs.api.listenbrainz.org".to_owned(),
             musicbrainz: "https://musicbrainz.org".to_owned(),
         }
@@ -305,6 +307,65 @@ impl Services {
             return response.json().await.map_err(|_| Unreachable);
         }
         Err(Unreachable)
+    }
+
+    /// Whose ListenBrainz account `token` is: `Ok(None)` when ListenBrainz says the
+    /// token isn't valid. The token goes in a header and nowhere else.
+    pub(crate) async fn listenbrainz_owner(&self, token: &str) -> Result<Option<String>, Unreachable> {
+        self.listenbrainz_pace.turn().await;
+        let url = format!("{}/1/validate-token", self.endpoints.listenbrainz);
+        let response = self
+            .listenbrainz
+            .get(url)
+            .header(reqwest::header::AUTHORIZATION, format!("Token {token}"))
+            .send()
+            .await
+            .map_err(|_| Unreachable)?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED
+            || response.status() == reqwest::StatusCode::BAD_REQUEST
+        {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(Unreachable);
+        }
+        let body: Value = response.json().await.map_err(|_| Unreachable)?;
+        let valid = body.get("valid").and_then(Value::as_bool).unwrap_or(false);
+        Ok(body.get("user_name").and_then(Value::as_str).filter(|_| valid).map(str::to_owned))
+    }
+
+    /// The albums `user` listened to most in the last three months, by ListenBrainz.
+    /// Listens are public there, so nothing but the name is needed.
+    pub(crate) async fn listenbrainz_albums(&self, user: &str, now: u64) -> Result<Vec<PlayedAlbum>, Unreachable> {
+        let encoded: String = url::form_urlencoded::byte_serialize(user.as_bytes()).collect();
+        let url =
+            format!("{}/1/stats/user/{encoded}/release-groups?range=quarter&count=100", self.endpoints.listenbrainz);
+        let body = self.listenbrainz_json(&url).await?;
+        let groups = body.pointer("/payload/release_groups").and_then(Value::as_array).cloned().unwrap_or_default();
+        Ok(groups
+            .iter()
+            .filter_map(|g| {
+                let artist = g.get("artist_name").and_then(Value::as_str)?.trim();
+                let album = g.get("release_group_name").and_then(Value::as_str)?.trim();
+                let plays = g.get("listen_count").and_then(Value::as_u64).unwrap_or(0);
+                if artist.is_empty() || album.is_empty() || plays == 0 {
+                    return None;
+                }
+                let id = g.get("release_group_mbid").and_then(Value::as_str).unwrap_or(album);
+                Some(PlayedAlbum {
+                    key: format!("lb:{id}"),
+                    artist: artist.to_owned(),
+                    artist_id: None,
+                    album: album.to_owned(),
+                    plays: u32::try_from(plays).unwrap_or(u32::MAX),
+                    // Somewhere in the three months: the middle of them.
+                    last_played: Some(now.saturating_sub(45 * 24 * 60 * 60)),
+                    starred: false,
+                    rating: 0,
+                    cover: None,
+                })
+            })
+            .collect())
     }
 
     async fn musicbrainz_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Unreachable> {

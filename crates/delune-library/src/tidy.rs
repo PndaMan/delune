@@ -310,6 +310,88 @@ fn write(path: &Path, id: &Identity, with_year: bool) -> Result<(), String> {
     file.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
 }
 
+/// Set the year and/or album artist on one track (library-relative), keeping what it
+/// said before in trash batch `batch` so [`undo`] can put it back. Nothing else changes.
+///
+/// # Errors
+///
+/// When the track can't be read or written, or the record can't be kept.
+pub fn set_album_fields(
+    root: &Path,
+    relative: &str,
+    year: Option<&str>,
+    album_artist: Option<&str>,
+    batch: &str,
+) -> io::Result<bool> {
+    let path = root.join(relative);
+    let before = identity(&path).map_err(io::Error::other)?;
+    let mut wanted = before.clone();
+    if let Some(year) = year {
+        wanted.year = Some(year.to_owned());
+        // Players read the date first: one with no date gets the year as its date.
+        if wanted.date.is_none() {
+            wanted.date = Some(year.to_owned());
+        }
+    }
+    if let Some(artist) = album_artist {
+        wanted.album_artists = vec![artist.to_owned()];
+    }
+    if wanted == before {
+        return Ok(false);
+    }
+    record(root, batch, &Before { file: relative.to_owned(), identity: before, with_year: true })?;
+    write(&path, &wanted, true).map_err(io::Error::other)?;
+    Ok(true)
+}
+
+/// A track's title before a fix changed it.
+#[derive(Serialize, Deserialize)]
+struct TitleBefore {
+    file: String,
+    title: Option<String>,
+}
+
+const TITLES: &str = ".delune-titles";
+
+fn write_title(path: &Path, title: Option<&str>) -> Result<(), String> {
+    let mut file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    set(primary(&mut file), ItemKey::TrackTitle, title);
+    file.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
+}
+
+/// Set one track's title (library-relative), keeping the old one in trash batch
+/// `batch` so [`undo`] can put it back.
+///
+/// # Errors
+///
+/// When the track can't be read or written, or the record can't be kept.
+pub fn set_title(root: &Path, relative: &str, title: &str, batch: &str) -> io::Result<bool> {
+    use std::io::Write as _;
+    let path = root.join(relative);
+    let file = Probe::open(&path)
+        .and_then(|p| p.options(ParseOptions::new().read_properties(false)).read())
+        .map_err(io::Error::other)?;
+    let before = file.primary_tag().or_else(|| file.first_tag()).and_then(|t| clean(t.title().as_deref()));
+    if before.as_deref() == Some(title) {
+        return Ok(false);
+    }
+    let dir = root.join(trash::DIR).join(batch);
+    fs::create_dir_all(&dir)?;
+    let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join(TITLES))?;
+    let line =
+        serde_json::to_string(&TitleBefore { file: relative.to_owned(), title: before }).map_err(io::Error::other)?;
+    writeln!(log, "{line}")?;
+    write_title(&path, Some(title)).map_err(io::Error::other)?;
+    Ok(true)
+}
+
+/// The tracks whose titles batch `batch` changed, library-relative.
+#[must_use]
+pub fn retitled(root: &Path, batch: &str) -> Vec<String> {
+    let text = fs::read_to_string(root.join(trash::DIR).join(batch).join(TITLES)).unwrap_or_default();
+    text.lines().filter_map(|l| serde_json::from_str::<TitleBefore>(l).ok()).map(|b| b.file).collect()
+}
+
 /// What [`tidy`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tidied {
@@ -407,6 +489,22 @@ pub fn undo_tags(root: &Path, batch: &str) {
             && let Err(error) = write(&path, &before.identity, before.with_year)
         {
             tracing::warn!(%error, path = %path.display(), "couldn't put tags back");
+        }
+        if let Some(parent) = path.parent() {
+            touched.insert(parent.to_path_buf());
+        }
+    }
+    let titles = fs::read_to_string(root.join(trash::DIR).join(batch).join(TITLES)).unwrap_or_default();
+    for line in titles.lines().rev() {
+        let Ok(before) = serde_json::from_str::<TitleBefore>(line) else { continue };
+        if !trash::is_safe(&before.file) {
+            continue;
+        }
+        let path = root.join(&before.file);
+        if path.is_file()
+            && let Err(error) = write_title(&path, before.title.as_deref())
+        {
+            tracing::warn!(%error, path = %path.display(), "couldn't put a title back");
         }
         if let Some(parent) = path.parent() {
             touched.insert(parent.to_path_buf());

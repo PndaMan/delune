@@ -27,6 +27,16 @@ export type AlbumFollow = {
   queued: Array<string>
 }
 
+export type AlbumSize = {
+  /**
+   * Library-relative.
+   */
+  folder: string
+  artist: string
+  album: string
+  bytes: number
+}
+
 export type AlertDevice = {
   id: string
   label: string
@@ -277,6 +287,8 @@ export type Codec = "flac" | "alac" | "wav" | "aiff" | "mp3" | "aac" | "opus" | 
 
 export type ConversationSummary = { username: string; last: ChatMessage | null; unread: number }
 
+export type CoverProblem = "missing" | "small"
+
 export type DiagnosticCheck = {
   id: string
   /**
@@ -477,6 +489,20 @@ export type FreeSource = "internet-archive" | "bandcamp"
 
 export type Health = { name: string; version: string; status: HealthStatus }
 
+export type HealthCopy = {
+  /**
+   * Library-relative.
+   */
+  folder: string
+  /**
+   * Its worst track's quality.
+   */
+  quality: Quality | null
+  quality_label: string | null
+  tracks: number
+  bytes: number
+}
+
 export type HealthFinding = {
   /**
    * Changes whenever the files involved do; a fix needs the current one.
@@ -512,6 +538,10 @@ export type HealthFinding = {
    * For a mixed album: tracks of other albums, which move to those albums' folders.
    */
   strays: Array<string>
+  /**
+   * For a duplicate album: each copy, the one kept first.
+   */
+  copies: Array<HealthCopy>
 }
 
 export type HealthFixRequest = { id: string }
@@ -528,7 +558,7 @@ export type HealthFixed = {
 
 export type HealthIgnoreRequest = { key: string }
 
-export type HealthKind = "split-album" | "duplicate-tracks" | "mixed-album"
+export type HealthKind = "split-album" | "duplicate-tracks" | "mixed-album" | "duplicate-album"
 
 export type HealthStatus = "ok" | "degraded"
 
@@ -782,6 +812,39 @@ export type LibraryStats = {
   navidrome_version: string | null
 }
 
+export type LibraryStorage = {
+  /**
+   * The whole library, for people who manage others.
+   */
+  library_bytes: number | null
+  /**
+   * The disk the library is on.
+   */
+  disk_bytes: number | null
+  disk_free_bytes: number | null
+  /**
+   * Biggest first.
+   */
+  people: Array<PersonStorage>
+  /**
+   * The biggest albums, for people who manage others.
+   */
+  biggest: Array<AlbumSize>
+  /**
+   * Unix seconds when it was measured.
+   */
+  measured_at: number
+}
+
+export type LibraryTags = {
+  albums: number
+  findings: Array<TagFinding>
+  /**
+   * Albums with something missing that MusicBrainz and Deezer had nothing for.
+   */
+  unmatched: number
+}
+
 export type LibraryTrack = { title: string; track: number | null; disc: number | null }
 
 export type LinkBandcamp = {
@@ -790,6 +853,10 @@ export type LinkBandcamp = {
    */
   cookie: string
 }
+
+export type LinkListenBrainz = { token: string }
+
+export type ListenBrainzAccount = { username: string | null }
 
 export type LoginRequest = {
   username: string
@@ -1111,6 +1178,8 @@ export type Person = {
    */
   sessions: number
 }
+
+export type PersonStorage = { username: string; bytes: number; albums: number }
 
 export type Pick = {
   /**
@@ -1805,6 +1874,48 @@ export type StatShare = {
    * For qualities: `hires`, `lossless` or `lossy`.
    */
   tier: string | null
+}
+
+export type TagChange = {
+  field: TagField
+  /**
+   * For a title: the track's file, library-relative. Album tags change on every track.
+   */
+  file: string | null
+  from: string | null
+  to: string
+}
+
+export type TagField = "year" | "album-artist" | "title"
+
+export type TagFinding = {
+  /**
+   * Changes whenever the album's files do; a fix needs the current one.
+   */
+  id: string
+  /**
+   * Library-relative.
+   */
+  folder: string
+  artist: string
+  album: string
+  cover_problem: CoverProblem | null
+  /**
+   * The cover a fix saves, as a same-origin image address.
+   */
+  cover: string | null
+  changes: Array<TagChange>
+}
+
+export type TagFixRequest = { id: string }
+
+export type TagFixed = {
+  retagged: number
+  cover: boolean
+  /**
+   * Restore this batch to undo the fix.
+   */
+  batch: string
 }
 
 export type Theme = "system" | "night" | "blue-hour" | "midnight" | "forest"

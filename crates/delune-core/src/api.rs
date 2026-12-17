@@ -2431,6 +2431,23 @@ pub enum HealthKind {
     /// Tracks in one folder that players show as several albums, or that belong to
     /// another album.
     MixedAlbum,
+    /// The same album whole in more than one folder: the best copy has every track the
+    /// others have, at least as good.
+    DuplicateAlbum,
+}
+
+/// One copy of an album the library holds twice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct HealthCopy {
+    /// Library-relative.
+    pub folder: String,
+    /// Its worst track's quality.
+    pub quality: Option<Quality>,
+    pub quality_label: Option<String>,
+    pub tracks: u32,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2459,6 +2476,9 @@ pub struct HealthFinding {
     /// For a mixed album: tracks of other albums, which move to those albums' folders.
     #[serde(default)]
     pub strays: Vec<String>,
+    /// For a duplicate album: each copy, the one kept first.
+    #[serde(default)]
+    pub copies: Vec<HealthCopy>,
 }
 
 /// A set of files a fix or an import took out of the library, which can be put back.
@@ -2563,6 +2583,152 @@ pub struct HealthFixed {
 pub struct TrashRestored {
     /// Files that couldn't go back because their place is taken; they stay in the trash.
     pub left: Vec<String>,
+}
+
+/// What's wrong with an album's cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum CoverProblem {
+    Missing,
+    /// Smaller than 500 pixels a side.
+    Small,
+}
+
+/// Which tag a proposed change sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum TagField {
+    Year,
+    AlbumArtist,
+    Title,
+}
+
+/// One tag a fix would change, from what it says now to what MusicBrainz or Deezer say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TagChange {
+    pub field: TagField,
+    /// For a title: the track's file, library-relative. Album tags change on every track.
+    pub file: Option<String>,
+    pub from: Option<String>,
+    pub to: String,
+}
+
+/// An album whose tags or cover a fix would correct. Only what's listed changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TagFinding {
+    /// Changes whenever the album's files do; a fix needs the current one.
+    pub id: String,
+    /// Library-relative.
+    pub folder: String,
+    pub artist: String,
+    pub album: String,
+    pub cover_problem: Option<CoverProblem>,
+    /// The cover a fix saves, as a same-origin image address.
+    pub cover: Option<String>,
+    pub changes: Vec<TagChange>,
+}
+
+/// `GET /api/v1/library/tags`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryTags {
+    pub albums: u32,
+    pub findings: Vec<TagFinding>,
+    /// Albums with something missing that MusicBrainz and Deezer had nothing for.
+    pub unmatched: u32,
+}
+
+/// `POST /api/v1/library/tags/fix`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TagFixRequest {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TagFixed {
+    pub retagged: u32,
+    pub cover: bool,
+    /// Restore this batch to undo the fix.
+    pub batch: String,
+}
+
+/// How much of the library came in through one person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PersonStorage {
+    pub username: String,
+    pub bytes: u64,
+    pub albums: u32,
+}
+
+/// An album and its size on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AlbumSize {
+    /// Library-relative.
+    pub folder: String,
+    pub artist: String,
+    pub album: String,
+    pub bytes: u64,
+}
+
+/// `GET /api/v1/library/storage`: what the library takes on disk, and whose requests
+/// brought it. People who don't manage others see only their own row and no totals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryStorage {
+    /// The whole library, for people who manage others.
+    pub library_bytes: Option<u64>,
+    /// The disk the library is on.
+    pub disk_bytes: Option<u64>,
+    pub disk_free_bytes: Option<u64>,
+    /// Biggest first.
+    pub people: Vec<PersonStorage>,
+    /// The biggest albums, for people who manage others.
+    pub biggest: Vec<AlbumSize>,
+    /// Unix seconds when it was measured.
+    pub measured_at: u64,
+}
+
+/// `GET /api/v1/session/listenbrainz`: the ListenBrainz account whose listens feed
+/// your Explore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ListenBrainzAccount {
+    pub username: Option<String>,
+}
+
+/// `PUT /api/v1/session/listenbrainz`: the user token from
+/// listenbrainz.org/settings, used once to learn whose account it is. It isn't kept.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LinkListenBrainz {
+    pub token: String,
+}
+
+/// Leaves the token out, so it can't end up in a log.
+impl std::fmt::Debug for LinkListenBrainz {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinkListenBrainz").finish_non_exhaustive()
+    }
 }
 
 /// `POST /api/v1/uploads/sessions`: an upload sent in pieces, so no single request is

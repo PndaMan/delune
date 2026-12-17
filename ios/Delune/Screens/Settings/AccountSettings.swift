@@ -47,6 +47,14 @@ struct AccountSettings: View {
                 } header: {
                     SettingsHeader("You can")
                 }
+
+                if app.canExplore {
+                    Section {
+                        ListenBrainzRow().flatListRow()
+                    } header: {
+                        SettingsHeader("Scrobbling")
+                    }
+                }
             }
 
             if app.me?.mode == .navidrome {

@@ -217,7 +217,12 @@ async fn world_with(library: bool, key_gone: bool) -> World {
     let account = NavidromeAccount { client: navidrome.clone(), username: "ada".into() };
     let plays: Arc<dyn PlaySource> = if key_gone { Arc::new(KeyGone(account)) } else { Arc::new(account) };
     let db = Arc::new(crate::store::Database::in_memory());
-    let endpoints = Endpoints { deezer: url.clone(), listenbrainz_labs: url.clone(), musicbrainz: url.clone() };
+    let endpoints = Endpoints {
+        deezer: url.clone(),
+        listenbrainz: url.clone(),
+        listenbrainz_labs: url.clone(),
+        musicbrainz: url.clone(),
+    };
     let accounts = Arc::new(Accounts::in_memory(Some(url)));
     let app = AppState {
         explore: Arc::new(Explore::with(&db, endpoints, Some(plays))),

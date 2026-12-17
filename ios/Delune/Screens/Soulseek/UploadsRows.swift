@@ -277,6 +277,8 @@ private struct Balance: View {
     var period: HistoryPeriod
     var sharing: SharingSummary?
 
+    @Environment(AppModel.self) private var app
+
     @State private var picked: Date?
 
     private var ratio: SeedRatio { SeedRatio(up: history.uploadedBytes, down: history.downloadedBytes) }
@@ -306,6 +308,15 @@ private struct Balance: View {
                 .font(.plex(.footnote))
                 .foregroundStyle(.inkSecondary)
                 .padding(.top, Spacing.xs)
+
+            // A gentle nudge when we take more than we give: sharing more is the fix.
+            if ratio.standing == .taking, app.canSettings {
+                Button("Share more") { SettingsNavigation.shared.path.append(SettingsRoute.sharing) }
+                    .font(.plex(.bodyMedium))
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .padding(.top, Spacing.s)
+            }
 
             chart.padding(.top, Spacing.xl)
         }
