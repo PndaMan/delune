@@ -689,17 +689,6 @@ function AutomationSettingsPanel() {
 function Account() {
   const me = useMe()
   const signOut = useSignOut()
-  const allowed = [
-    me.permissions.search && "search",
-    me.permissions.download && "download",
-    me.permissions.request && "ask for albums",
-    me.permissions.download && (me.can_import ? "import your downloads" : "import once someone approves"),
-    me.permissions.approve && "approve for others",
-    me.permissions.delete && "delete from the library",
-    me.permissions.people && "manage people",
-    me.permissions.settings && "change server settings",
-    me.permissions.soulseek && "use Soulseek",
-  ].filter(Boolean)
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card/50 px-5 py-5">
       <AvatarPicker />
@@ -707,12 +696,8 @@ function Account() {
         <p className="truncate text-[17px] font-semibold">{me.username}</p>
         <p className="mt-0.5 text-sm text-muted-foreground">
           {me.mode === "open"
-            ? "No Navidrome is configured, so there's no sign-in and you're the admin."
-            : me.admin
-              ? "Admin. You can do everything."
-              : allowed.length
-                ? `${ROLE_LABELS[me.role]}. You can ${allowed.join(", ")}.`
-                : ROLE_LABELS[me.role]}
+            ? "Admin, no sign-in"
+            : ROLE_LABELS[me.role]}
         </p>
       </div>
       {me.mode === "navidrome" && (
@@ -829,7 +814,7 @@ function PeopleSettings() {
   const [open, setOpen] = useState<string | null>(null)
 
   if (me.mode === "open") {
-    return <p className="text-[15px] text-muted-foreground">Connect delune to Navidrome to let other people sign in.</p>
+    return <p className="text-[15px] text-muted-foreground">Connect Navidrome to add people.</p>
   }
   if (people.isError) return <LoadFailed error={people.error} retry={() => void people.refetch()} />
   if (!people.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
@@ -963,13 +948,9 @@ function PersonDetail({
 
   return (
     <div>
-      <button
-        type="button"
-        onClick={onBack}
-        className="-mt-1 mb-4 flex items-center gap-1 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronLeft className="size-4" /> People
-      </button>
+      <Button variant="ghost" size="sm" onClick={onBack} className="-mt-1 mb-4 -ml-2 text-muted-foreground">
+        <ChevronLeft /> People
+      </Button>
       <div className="flex items-center gap-4">
         <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-14 text-xl" />
         <div className="min-w-0">
@@ -1014,7 +995,7 @@ function PersonDetail({
       {confirm?.kind === "make-admin" && (
         <ConfirmStrip
           className="mt-4 rounded-xl"
-          question={`Make ${name} a Navidrome admin? They'll be able to do everything.`}
+          question={`Make ${name} an admin?`}
           action="Make admin"
           cancel="Not now"
           onCancel={() => setConfirm(null)}
@@ -1027,7 +1008,7 @@ function PersonDetail({
       {confirm?.kind === "demote" && (
         <ConfirmStrip
           className="mt-4 rounded-xl"
-          question={`Stop ${name} being a Navidrome admin?`}
+          question={`Stop ${name} being an admin?`}
           action={`Make ${ROLE_LABELS[confirm.role].toLowerCase()}`}
           cancel="Not now"
           onCancel={() => setConfirm(null)}
@@ -1061,7 +1042,7 @@ function PersonDetail({
       {confirm?.kind === "remove" && (
         <ConfirmStrip
           className="mt-4 rounded-xl"
-          question={`Remove ${name} from Navidrome? Their account goes for good.`}
+          question={`Remove ${name} from Navidrome?`}
           action="Remove"
           onCancel={() => setConfirm(null)}
           onConfirm={() => {

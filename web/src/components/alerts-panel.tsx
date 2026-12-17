@@ -151,7 +151,7 @@ function Form({ settings }: { settings: AlertSettings }) {
         </label>
         {settings.ntfy && (
           <label className="flex cursor-pointer items-center justify-between gap-3">
-            <span className="text-[14.5px]">Open the delune app from ntfy</span>
+            <span className="text-[14.5px]">Open in the app</span>
             <Switch
               checked={settings.app_links}
               onCheckedChange={(app_links) =>
