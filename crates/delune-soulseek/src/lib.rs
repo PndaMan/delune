@@ -57,7 +57,7 @@ pub use server::{RoomMember, RoomSummary, Status as UserStatus, UserPresence};
 pub use shares::{FolderContents, SharedDirectory, SharedFileList, UserInfo};
 pub use sharing::{IndexedFile, ShareIndex};
 pub use transfer::{Download, DownloadRequest, DownloadState};
-pub use upload::{UploadInfo, UploadLimits, UploadState};
+pub use upload::{UploadInfo, UploadLimits, UploadState, WaitingUpload};
 
 /// Default Soulseek server address.
 pub const DEFAULT_SERVER: &str = "server.slsknet.org:2242";

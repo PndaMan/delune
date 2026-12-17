@@ -195,7 +195,13 @@ impl Shared {
     /// Our profile, as others see it.
     pub fn profile(&self) -> UserInfo {
         let (slots_free, queue_size) = self.uploads.availability();
-        UserInfo { description: lock(&self.description).clone(), slots_free, queue_size, ..UserInfo::default() }
+        UserInfo {
+            description: lock(&self.description).clone(),
+            total_uploads: u32::try_from(self.uploads.slots()).unwrap_or(u32::MAX),
+            slots_free,
+            queue_size,
+            ..UserInfo::default()
+        }
     }
 
     pub fn next_token(&self) -> u32 {
