@@ -448,10 +448,9 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     app.downloads.mark_imported(id, &folder);
     crate::events::changed(app, crate::events::Topic::Downloads);
     // A Navidrome playlist made from the playlist this hunt came from gets the new songs.
-    if let Some(hunt) = app.downloads.get(id).and_then(|job| job.hunt_id).and_then(|hunt| app.hunts.get(&hunt))
-        && let Some(playlist) = &hunt.playlist
-    {
-        crate::mirrors::after_import(app, &hunt.requested_by, playlist);
+    // So do saved playlists with its album.
+    if let Some(hunt) = app.downloads.get(id).and_then(|job| job.hunt_id).and_then(|hunt| app.hunts.get(&hunt)) {
+        crate::mirrors::after_import(app, &hunt.requested_by, hunt.playlist.as_deref(), &hunt.artist, &hunt.album);
     }
     tell_arrival(app, &checked.report, actor, owner);
     // Logged in the diary of whoever it was for.

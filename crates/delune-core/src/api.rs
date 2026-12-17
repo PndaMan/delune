@@ -2377,6 +2377,136 @@ pub struct PlaylistAlbum {
     pub owned_tracks: u32,
 }
 
+/// `POST /api/v1/playlists/saved`: keep a pasted playlist, with the albums its songs
+/// were found on (what `GET /api/v1/playlists/albums` answered).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavePlaylistRequest {
+    /// A Spotify, Deezer or Apple Music playlist link.
+    pub url: String,
+    pub albums: Vec<PlaylistAlbum>,
+}
+
+/// What's to be done about an album some of a saved playlist's songs are missing from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum MissingState {
+    /// Nobody is getting it yet.
+    NotStarted,
+    /// Free FLAC on the Internet Archive, fetched when someone asks.
+    FreeFlac,
+    /// Free or name-your-price on Bandcamp: only ever opened there.
+    Bandcamp,
+    /// Looking for a FLAC copy.
+    Looking,
+    /// Downloading, or being checked.
+    Downloading,
+    /// Waiting in Review.
+    Review,
+    /// Only lossy copies turned up. One is got only if someone picks it.
+    NoFlac,
+    /// No complete copy at one quality; someone can pick the closest.
+    NoFullCopy,
+    /// Nothing found yet. delune keeps looking.
+    NotFound,
+}
+
+impl MissingState {
+    /// Whether "Get all" gets it: never a lossy copy, never Bandcamp.
+    #[must_use]
+    pub const fn in_get_all(self) -> bool {
+        matches!(self, Self::NotStarted | Self::FreeFlac)
+    }
+}
+
+/// One song of a saved playlist, in the original's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavedSong {
+    pub title: String,
+    pub artist: Option<String>,
+    pub duration_secs: Option<u32>,
+    /// Its album in [`SavedPlaylist::albums`], when one was found.
+    pub album: Option<u32>,
+    pub in_library: bool,
+}
+
+/// An album some of a saved playlist's songs are on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavedAlbum {
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    pub deezer_id: Option<u64>,
+    /// The playlist's songs on it the library doesn't have.
+    pub missing: u32,
+    /// What's happening about them; none when nothing is missing.
+    pub state: Option<MissingState>,
+    /// The album hunt getting it, if any.
+    pub hunt_id: Option<String>,
+    /// Downloaded so far, 0 to 100, while downloading.
+    pub progress: Option<u8>,
+    /// The free copy's page, for Bandcamp and the Internet Archive.
+    pub free_url: Option<String>,
+}
+
+/// A pasted playlist someone kept: `GET /api/v1/playlists/saved/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavedPlaylist {
+    pub id: String,
+    pub owner: String,
+    pub title: String,
+    pub provider: Option<Provider>,
+    /// The link as last pasted.
+    pub url: String,
+    /// Unix seconds.
+    pub created_at: u64,
+    pub songs: Vec<SavedSong>,
+    pub albums: Vec<SavedAlbum>,
+    /// Songs the library doesn't have.
+    pub missing: u32,
+    /// The Navidrome playlist made from it, if any.
+    pub navidrome_id: Option<String>,
+    /// That playlist in Navidrome's web app, when its address is set.
+    pub navidrome_link: Option<String>,
+}
+
+/// One of your saved playlists: `GET /api/v1/playlists/saved`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavedPlaylistSummary {
+    pub id: String,
+    pub title: String,
+    pub provider: Option<Provider>,
+    pub songs: u32,
+    pub missing: u32,
+    /// Up to four album covers, for a mosaic.
+    pub covers: Vec<String>,
+    /// Unix seconds.
+    pub created_at: u64,
+}
+
+/// `POST /api/v1/playlists/saved/{id}/get`: get these missing albums. Empty gets
+/// every one "Get all" covers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SavedPlaylistGet {
+    /// Indexes into [`SavedPlaylist::albums`].
+    #[serde(default)]
+    pub albums: Vec<u32>,
+}
+
 /// An artist someone follows. `GET /api/v1/follows`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

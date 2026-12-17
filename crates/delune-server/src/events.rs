@@ -52,6 +52,8 @@ pub enum Topic {
     Settings,
     /// Someone's diary or ratings.
     Diary,
+    /// Someone's saved playlists, or which of their songs the library has.
+    Playlists,
 }
 
 impl Topic {
@@ -79,6 +81,7 @@ impl Topic {
             Self::Progress => "progress",
             Self::Settings => "settings",
             Self::Diary => "diary",
+            Self::Playlists => "playlists",
         }
     }
 }
@@ -209,6 +212,8 @@ mod tests {
         assert_eq!(listener.recv().await.unwrap(), Topic::Downloads);
         assert_eq!(listener.recv().await.unwrap(), Topic::Requests);
         assert_eq!(Topic::Notifications.as_str(), "notifications");
+        assert_eq!(Topic::Playlists.as_str(), "playlists");
+        assert_eq!(serde_json::to_value(Topic::Playlists).unwrap(), "playlists", "the name clients know it by");
     }
 
     #[tokio::test]

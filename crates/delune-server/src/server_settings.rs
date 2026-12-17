@@ -87,6 +87,12 @@ pub fn public_url(app: &AppState) -> Option<String> {
     app.public_url.clone().or_else(|| app.server_settings.get().public_url)
 }
 
+/// What people type into a Navidrome app, when set.
+#[must_use]
+pub fn navidrome_url(app: &AppState) -> Option<String> {
+    app.server_settings.get().navidrome_url
+}
+
 fn view(app: &AppState) -> ServerSettings {
     let saved = app.server_settings.get();
     ServerSettings {

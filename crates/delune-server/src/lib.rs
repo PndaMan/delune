@@ -47,6 +47,7 @@ pub mod quotas;
 pub mod relay;
 pub mod requests;
 pub mod review;
+pub mod saved;
 pub mod search;
 pub mod server_settings;
 #[cfg(test)]
@@ -468,6 +469,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/diary/conflicts/{id}/resolve", post(diary::resolve))
         .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/playlists/navidrome", post(mirrors::create))
+        .route("/api/v1/playlists/saved", get(saved::list).post(saved::save))
+        .route("/api/v1/playlists/saved/{id}", get(saved::one).delete(saved::remove))
+        .route("/api/v1/playlists/saved/{id}/get", post(saved::get_missing))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))
         .route("/api/v1/import-options", get(finishing::get_options).put(finishing::set_options))
         .route("/api/v1/follows", get(automation::follows).post(automation::follow))

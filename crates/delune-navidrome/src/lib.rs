@@ -306,6 +306,12 @@ impl Client {
         body.into_result().map(|_| ())
     }
 
+    /// Delete a playlist. Needs its owner or an admin.
+    pub async fn delete_playlist(&self, id: &str) -> Result<(), Error> {
+        let body: Envelope<Empty> = self.get("deletePlaylist", &[("id", id)]).await?;
+        body.into_result().map(|_| ())
+    }
+
     /// Give a playlist to another Navidrome user, by username. Needs an admin and
     /// Navidrome's own API.
     pub async fn give_playlist(&self, id: &str, username: &str) -> Result<(), Error> {
