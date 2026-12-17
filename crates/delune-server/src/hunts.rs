@@ -13,6 +13,10 @@
 //! When nobody has a complete copy, the closest ones are kept as options for someone
 //! to pick from, and the hunt keeps looking meanwhile.
 //!
+//! Without a complete FLAC copy on Soulseek, free and legal sources are looked at too
+//! ([`crate::free_flac`]); what they have is only offered, and fetched when someone
+//! asks.
+//!
 //! Everything a hunt downloads still goes through Review (ADR 0005). Hunts are saved
 //! under the `hunts` key and pick up where they were after a restart.
 
@@ -27,8 +31,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, AttemptOutcome, Candidate, DownloadJob, DownloadJobRequest, FileStatus, Hunt, HuntAttempt, HuntBatch,
-    HuntOption, HuntPick, HuntRequest, HuntStatus, HuntTrack, JobStatus, NotificationKind, PreferredQuality,
+    ApiError, AttemptOutcome, Candidate, DownloadJob, DownloadJobRequest, FileStatus, FreeSource, Hunt, HuntAttempt,
+    HuntBatch, HuntOption, HuntPick, HuntRequest, HuntStatus, HuntTrack, JobStatus, NotificationKind, PreferredQuality,
     QualityTier, RequestedFile, ReviewReport, ReviewState,
 };
 use delune_library::album_check::{self, Assessment, ExpectedTrack, OfferedTrack};
@@ -420,7 +424,10 @@ pub fn start(app: &AppState) {
         match hunt.status {
             HuntStatus::Searching => launch(app, &hunt.id),
             HuntStatus::Downloading => {
-                if let Some(job) = hunt.download_id.clone() {
+                // A free source's fetch ends on its own; see `job_changed`.
+                if let Some(job) = hunt.download_id.clone()
+                    && !fetching_free(&hunt)
+                {
                     watch_download(app, &hunt.id, &job);
                 }
             }
@@ -618,6 +625,58 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     if let Some(hunt) = hunt {
         settled(app, &hunt);
     }
+    let (app, id) = (app.clone(), id.to_owned());
+    tokio::spawn(async move { look_for_free(&app, &id).await });
+}
+
+/// The hunt's current download is from a free source.
+fn fetching_free(hunt: &Hunt) -> bool {
+    hunt.download_id
+        .as_deref()
+        .is_some_and(|job| hunt.attempts.iter().rev().any(|a| a.job_id == job && a.free.is_some()))
+}
+
+/// No complete FLAC on Soulseek: look for the album free elsewhere, now and then.
+/// A find is offered once, with one notification; nothing is fetched until someone
+/// asks.
+pub(crate) async fn look_for_free(app: &AppState, id: &str) {
+    let Some(hunt) = app.hunts.get(id) else { return };
+    let waiting = matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick);
+    if !waiting || hunt.free_offer.is_some() || hunt.download_id.is_some() || hunt.tracks.is_empty() {
+        return;
+    }
+    if !app.free.due(id) {
+        return;
+    }
+    let tracks = expected(&hunt);
+    let album = crate::free_flac::FreeAlbum { artist: &hunt.artist, title: &hunt.album, tracks: &tracks };
+    let Some(offer) = crate::free_flac::look(app, album, &hunt.free_declined).await else { return };
+    let source = offer.source;
+    let offered = app.hunts.update(id, |h| {
+        let still = matches!(h.status, HuntStatus::Watching | HuntStatus::NeedsPick)
+            && h.free_offer.is_none()
+            && h.download_id.is_none()
+            && !h.free_declined.contains(&source);
+        if still {
+            h.free_offer = Some(offer);
+        }
+    });
+    let Some(hunt) = offered.filter(|h| h.free_offer.as_ref().is_some_and(|o| o.source == source)) else { return };
+    tracing::info!(%id, source = crate::free_flac::source_name(source), "found the album free");
+    let title = match source {
+        FreeSource::InternetArchive => format!("Free FLAC of {} on Internet Archive", hunt.album),
+        FreeSource::Bandcamp => format!("{} is free on Bandcamp", hunt.album),
+    };
+    app.notifications.notify_about(
+        &hunt.requested_by,
+        NotificationKind::FreeFlac,
+        title,
+        None,
+        "/downloads",
+        hunt_about(&hunt).hunt(id),
+    );
+    crate::events::changed(app, crate::events::Topic::Notifications);
+    changed(app);
 }
 
 /// Download `candidate` for hunt `id`. `picked` when someone chose it themselves.
@@ -639,6 +698,7 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
         reason,
         picked,
         started_at: now(),
+        free: None,
     };
     match crate::downloads::begin_with(app, request, &hunt.requested_by, Some(id.to_owned())) {
         Ok(job) => {
@@ -649,6 +709,7 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
                 h.no_flac = false;
                 h.download_id = Some(job.id.clone());
                 h.options.clear();
+                h.free_offer = None;
                 h.last_searched = Some(now());
                 h.message = None;
             });
@@ -798,7 +859,9 @@ fn next_source(app: &AppState, id: &str) {
 /// True when the download may go on to be imported automatically.
 pub async fn checked(app: &AppState, job_id: &str) -> bool {
     let Some(hunt) = app.hunts.by_job(job_id) else { return true };
-    let picked = hunt.attempts.iter().rev().find(|a| a.job_id == job_id).is_some_and(|a| a.picked);
+    let attempt = hunt.attempts.iter().rev().find(|a| a.job_id == job_id);
+    let picked = attempt.is_some_and(|a| a.picked);
+    let free = attempt.and_then(|a| a.free);
     let review = app.downloads.review(job_id);
     let faults = match &review {
         Some((_, ReviewState::Ready, Some(checked))) => checked.report.faults.clone(),
@@ -834,13 +897,28 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     if let Some(hunt) = app.hunts.get(&hunt.id) {
         playlist_done(app, &hunt);
     }
-    true
+    // A free source's copy always waits in Review for someone to look at.
+    free.is_none()
 }
 
 /// A download's status changed: a hunt's copy that was imported is done, and one
 /// removed from Review ends the hunt.
 pub fn job_changed(app: &AppState, job: &DownloadJob) {
     let Some(hunt) = app.hunts.by_job(&job.id) else { return };
+    // A free source's fetch that didn't work out: back to waiting for Soulseek.
+    if fetching_free(&hunt)
+        && hunt.status == HuntStatus::Downloading
+        && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
+    {
+        let reason = job.error.clone().unwrap_or_else(|| "Stopped.".to_owned());
+        app.hunts.update(&hunt.id, |h| {
+            finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
+            h.download_id = None;
+            h.status = HuntStatus::Watching;
+        });
+        changed(app);
+        return;
+    }
     let status = match (hunt.status, job.status) {
         (_, JobStatus::Imported) => HuntStatus::Done,
         // Every file is here; the review check decides whether it's the album.
@@ -1032,6 +1110,8 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         no_flac: false,
         deezer_id: request.deezer_id,
         tracks_guessed: false,
+        free_offer: None,
+        free_declined: Vec::new(),
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1279,6 +1359,123 @@ pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): 
     Json(hunt).into_response()
 }
 
+/// The hunt, when `user` asked for it or is an admin: only they may act on a free
+/// copy. 404 for a hunt they can't see, 403 for one they can but didn't ask for.
+fn requested(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<Response>> {
+    let hunt = owned(app, user, id)?;
+    if user.admin || hunt.requested_by == user.username {
+        Ok(hunt)
+    } else {
+        Err(Box::new(error(
+            StatusCode::FORBIDDEN,
+            "not-allowed",
+            "Only whoever asked for it, or an admin, can do that.",
+        )))
+    }
+}
+
+/// `POST /api/v1/hunts/{id}/free`: get the free copy on offer. It goes through the
+/// album check and waits in Review, like any other copy.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_get_free",
+    path = "/api/v1/hunts/{id}/free",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, description = "Downloading it", body = delune_core::api::Hunt),
+        (status = 403, description = "Not whoever asked for it nor an admin, or over quota", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Nothing to get, or already downloading", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn get_free(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let hunt = match requested(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    if hunt.download_id.is_some() {
+        return error(StatusCode::CONFLICT, "already-downloading", "A copy of this is already downloading.");
+    }
+    let Some(offer) = hunt.free_offer.clone() else {
+        return error(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
+    };
+    if offer.source != FreeSource::InternetArchive {
+        return error(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
+    }
+    if hunt.requested_by == user.username
+        && let Some(refused) = crate::quotas::refuse(&app, &user.username, false)
+    {
+        return refused;
+    }
+    let tracks = expected(&hunt);
+    let album = crate::free_flac::FreeAlbum { artist: &hunt.artist, title: &hunt.album, tracks: &tracks };
+    let job = match crate::free_flac::get(&app, &offer, album, &hunt.requested_by, Some(&id)) {
+        Ok(job) => job,
+        Err(crate::free_flac::NotFetchable::OpenItThere) => {
+            return error(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
+        }
+        Err(crate::free_flac::NotFetchable::Unknown) => {
+            return error(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
+        }
+    };
+    tracing::info!(%id, job = %job.id, by = %user.username, "getting the free copy");
+    let updated = app.hunts.update(&id, |h| {
+        h.attempts.push(HuntAttempt {
+            username: crate::free_flac::source_name(offer.source).to_owned(),
+            folder: offer.url.clone(),
+            quality_label: Some("FLAC".to_owned()),
+            job_id: job.id.clone(),
+            outcome: AttemptOutcome::Running,
+            reason: None,
+            picked: true,
+            started_at: now(),
+            free: Some(offer.source),
+        });
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some(job.id.clone());
+        h.free_offer = None;
+        h.message = None;
+    });
+    changed(&app);
+    Json(updated).into_response()
+}
+
+/// `DELETE /api/v1/hunts/{id}/free`: not now. That source isn't offered for this
+/// album again; another one may be, and the hunt keeps watching Soulseek.
+#[utoipa::path(
+    delete,
+    operation_id = "hunts_decline_free",
+    path = "/api/v1/hunts/{id}/free",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, description = "Declined", body = delune_core::api::Hunt),
+        (status = 403, description = "Not whoever asked for it nor an admin", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Nothing on offer", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn decline_free(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let hunt = match requested(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    let Some(offer) = hunt.free_offer else {
+        return error(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
+    };
+    let updated = app.hunts.update(&id, |h| {
+        h.free_offer = None;
+        if !h.free_declined.contains(&offer.source) {
+            h.free_declined.push(offer.source);
+        }
+    });
+    changed(&app);
+    Json(updated).into_response()
+}
+
 /// `DELETE /api/v1/hunts/{id}`: stop looking. A copy downloading is stopped and
 /// thrown away; one already in Review stays there.
 #[utoipa::path(
@@ -1352,6 +1549,8 @@ mod tests {
             no_flac: false,
             deezer_id: None,
             tracks_guessed: false,
+            free_offer: None,
+            free_declined: Vec::new(),
         }
     }
 
@@ -1634,6 +1833,7 @@ mod tests {
             reason: None,
             picked: false,
             started_at: now(),
+            free: None,
         });
         app.hunts.lock().push(h);
         let mut three = crate::review::tests::checked_with(&["A", "B", "C"]);
@@ -1785,6 +1985,7 @@ mod tests {
             reason: None,
             picked,
             started_at: now(),
+            free: None,
         };
         h.attempts = vec![
             attempt(AttemptOutcome::Failed, false),
@@ -1939,5 +2140,242 @@ mod tests {
             (StatusCode::CONFLICT, Some("in-library")),
             "lossless for lossless"
         );
+    }
+
+    /// A stand-in for the Internet Archive with one netlabel album, which says "slow
+    /// down" to the first search. Counts searches and keeps the User-Agent last seen.
+    async fn fake_archive() -> (String, Arc<std::sync::atomic::AtomicUsize>, Arc<Mutex<String>>) {
+        use axum::routing::get;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let searches = Arc::new(AtomicUsize::new(0));
+        let agent = Arc::new(Mutex::new(String::new()));
+        let (counted, seen) = (searches.clone(), agent.clone());
+        let router = axum::Router::new()
+            .route(
+                "/advancedsearch.php",
+                get(move |headers: axum::http::HeaderMap| {
+                    let (counted, seen) = (counted.clone(), seen.clone());
+                    async move {
+                        let ua = headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or_default();
+                        *seen.lock().unwrap() = ua.to_owned();
+                        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                            return (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "0")], "slow down")
+                                .into_response();
+                        }
+                        Json(serde_json::json!({"response": {"docs": [
+                            {"identifier": "other", "title": "Seaboard", "creator": "Someone Else"},
+                            {"identifier": "kt001", "title": "Kite Theory - Seaboard", "creator": ["Kite Theory"]},
+                        ]}}))
+                        .into_response()
+                    }
+                }),
+            )
+            .route(
+                "/metadata/kt001",
+                get(|| async {
+                    Json(serde_json::json!({"files": [
+                        {"name": "01 Tide.flac", "format": "Flac", "title": "Tide", "track": "1", "length": "201.2"},
+                        {"name": "02 Hymn.flac", "format": "Flac", "title": "Hymn", "track": "2", "length": "185"},
+                        {"name": "01 Tide.mp3", "format": "VBR MP3"},
+                    ]}))
+                }),
+            )
+            .route("/download/kt001/{file}", get(|| async { "fLaC not really" }));
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (base, searches, agent)
+    }
+
+    fn seaboard(by: &str) -> Hunt {
+        Hunt {
+            artist: "Kite Theory".into(),
+            album: "Seaboard".into(),
+            requested_by: by.into(),
+            status: HuntStatus::Watching,
+            ..hunt(&[("Tide", 201), ("Hymn", 185)])
+        }
+    }
+
+    /// A free FLAC is offered once, with one notification, never fetched on its own,
+    /// and only got or declined by whoever asked for the album or an admin.
+    #[tokio::test]
+    #[allow(clippy::too_many_lines, reason = "one story: offer, refuse strangers, get, decline")]
+    async fn free_flac_is_offered_once_and_only_got_by_who_asked() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let (base, searches, agent) = fake_archive().await;
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        let (vals, _) = accounts.signed_in("val", false);
+        let (boss, _) = accounts.signed_in("boss", true);
+        accounts.set_person_permissions(
+            "val",
+            delune_core::api::Permissions {
+                search: true,
+                download: true,
+                skip_approval: false,
+                request: true,
+                approve: true,
+                delete: false,
+                people: false,
+                settings: false,
+                soulseek: false,
+                manage: false,
+            },
+        );
+        let data_dir = std::env::temp_dir().join(format!("delune-free-flac-{}", std::process::id()));
+        let app = AppState {
+            accounts,
+            free: Arc::new(crate::free_flac::FreeSources::with_archive(&base)),
+            // Nowhere: Bandcamp is never reached in this test.
+            bandcamp: Arc::new(crate::bandcamp::Bandcamp::with_client(
+                None,
+                delune_bandcamp::Client::new("http://127.0.0.1:9"),
+            )),
+            data_dir: data_dir.clone(),
+            ..AppState::default()
+        };
+        app.hunts.lock().push(seaboard("sam"));
+
+        look_for_free(&app, "h1").await;
+        let offered = app.hunts.get("h1").unwrap();
+        let offer = offered.free_offer.clone().expect("offered");
+        assert_eq!(offer.source, FreeSource::InternetArchive);
+        assert_eq!(offer.url, format!("{base}/details/kt001"));
+        assert_eq!(offered.status, HuntStatus::Watching, "offered, not fetched");
+        assert!(offered.download_id.is_none() && app.downloads.list().is_empty(), "nothing downloads on its own");
+        assert!(searches.load(std::sync::atomic::Ordering::SeqCst) >= 2, "a 429 is waited out and tried again");
+        assert!(agent.lock().unwrap().starts_with("delune/"), "says who it is");
+        app.free.looked.lock().unwrap().clear();
+        look_for_free(&app, "h1").await;
+        let inbox = app.notifications.inbox("sam").items;
+        assert_eq!(inbox.len(), 1, "one notification");
+        assert_eq!(inbox[0].kind, NotificationKind::FreeFlac);
+        assert_eq!(inbox[0].title, "Free FLAC of Seaboard on Internet Archive");
+        assert_eq!(inbox[0].hunt.as_deref(), Some("h1"));
+
+        let router = crate::router(app.clone());
+        let call = |method: &str, token: &str| {
+            let request = Request::builder()
+                .method(method)
+                .uri("/api/v1/hunts/h1/free")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        for method in ["POST", "DELETE"] {
+            assert_eq!(call(method, &anns).await, StatusCode::NOT_FOUND, "a stranger can't see it");
+            assert_eq!(call(method, &vals).await, StatusCode::FORBIDDEN, "seeing it isn't asking for it");
+        }
+        assert!(app.hunts.get("h1").unwrap().free_offer.is_some(), "untouched");
+
+        assert_eq!(call("POST", &sams).await, StatusCode::OK);
+        let getting = app.hunts.get("h1").unwrap();
+        assert_eq!(getting.status, HuntStatus::Downloading);
+        assert!(getting.free_offer.is_none());
+        assert_eq!(getting.attempts.last().unwrap().free, Some(FreeSource::InternetArchive));
+        let job = getting.download_id.clone().unwrap();
+        assert_eq!(app.downloads.get(&job).unwrap().hunt_id.as_deref(), Some("h1"));
+        assert_eq!(call("POST", &sams).await, StatusCode::CONFLICT, "already getting it");
+        let mut status = HuntStatus::Downloading;
+        for _ in 0..100 {
+            status = app.hunts.get("h1").unwrap().status;
+            if status == HuntStatus::Review {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(status, HuntStatus::Review, "through the album check to Review");
+        let staging = crate::downloads::staging_dir(&data_dir, &job);
+        assert!(staging.join("01 Tide.flac").exists() && staging.join("02 Hymn.flac").exists());
+        assert!(!staging.join("01 Tide.mp3").exists(), "lossless only");
+        assert_ne!(app.downloads.get(&job).unwrap().status, JobStatus::Imported, "never imported on its own");
+
+        // Not now, by an admin: that source isn't offered for this album again.
+        let mut other = seaboard("sam");
+        other.id = "h2".into();
+        other.free_offer = Some(offer);
+        app.hunts.lock().push(other);
+        let decline = |token: &str| {
+            let request = Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/hunts/h2/free")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        assert_eq!(decline(&boss).await, StatusCode::OK);
+        let declined = app.hunts.get("h2").unwrap();
+        assert!(declined.free_offer.is_none());
+        assert_eq!(declined.free_declined, vec![FreeSource::InternetArchive]);
+        assert_eq!(declined.status, HuntStatus::Watching, "still watching Soulseek");
+        let tracks = expected(&declined);
+        let album = crate::free_flac::FreeAlbum { artist: &declined.artist, title: &declined.album, tracks: &tracks };
+        assert!(crate::free_flac::look(&app, album, &declined.free_declined).await.is_none(), "not offered again");
+        assert_eq!(decline(&boss).await, StatusCode::CONFLICT, "nothing left on offer");
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    /// A free source's copy goes to Review even when clean: never imported on its own.
+    #[tokio::test]
+    async fn a_free_copy_always_waits_in_review() {
+        let app = AppState::default();
+        let mut h = hunt(&[("A", 200), ("B", 200)]);
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        h.attempts.push(HuntAttempt {
+            username: "Internet Archive".into(),
+            folder: "kt001".into(),
+            quality_label: Some("FLAC".into()),
+            job_id: "j".into(),
+            outcome: AttemptOutcome::Running,
+            reason: None,
+            picked: true,
+            started_at: now(),
+            free: Some(FreeSource::InternetArchive),
+        });
+        app.hunts.lock().push(h);
+        app.downloads.insert_checked(
+            job(JobStatus::Ready, &[FileStatus::Done], 10),
+            Some(crate::review::tests::checked_with(&["A", "B"])),
+        );
+        assert!(!checked(&app, "j").await, "not imported automatically");
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::Review);
+    }
+
+    /// A free fetch that fails puts the hunt back to watching Soulseek.
+    #[test]
+    fn a_failed_free_fetch_goes_back_to_watching() {
+        let app = AppState::default();
+        let mut h = hunt(&[("A", 200)]);
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        h.attempts.push(HuntAttempt {
+            username: "Internet Archive".into(),
+            folder: "kt001".into(),
+            quality_label: None,
+            job_id: "j".into(),
+            outcome: AttemptOutcome::Running,
+            reason: None,
+            picked: true,
+            started_at: now(),
+            free: Some(FreeSource::InternetArchive),
+        });
+        app.hunts.lock().push(h);
+        let mut failed = job(JobStatus::Failed, &[], 0);
+        failed.error = Some("The download was cut off.".into());
+        job_changed(&app, &failed);
+        let after = app.hunts.get("h1").unwrap();
+        assert_eq!(after.status, HuntStatus::Watching);
+        assert!(after.download_id.is_none());
+        assert_eq!(after.attempts[0].outcome, AttemptOutcome::Failed);
     }
 }

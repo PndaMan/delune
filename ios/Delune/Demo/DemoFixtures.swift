@@ -389,6 +389,9 @@ enum DemoFixtures {
 
     /// Something from each part of the week, with people, covers and the kinds that have neither.
     static let inbox = Inbox(unread: 5, items: [
+        InboxItem(id: "n-free", kind: "free-flac", at: ago(minutes: 1), title: "Free FLAC of \(DemoCatalogue.rounds.title) on Internet Archive",
+                  link: "/downloads", read: false, artist: DemoCatalogue.rounds.artist, album: DemoCatalogue.rounds.title,
+                  cover: DemoCatalogue.rounds.cover, hunt: "hunt-free"),
         InboxItem(id: "n0", kind: "review-ready", at: ago(minutes: 1),
                   title: "Music Has the Right to Children (20th Anniversary Deluxe Remaster) by Boards of Canada is ready",
                   link: "/review", read: false, artist: "Boards of Canada", album: "Music Has the Right to Children",

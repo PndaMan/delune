@@ -553,6 +553,7 @@ mod tests {
             cover: None,
             actor: None,
             actor_avatar: None,
+            hunt: None,
         };
         app.alerts.send("sam", &note(NotificationKind::Imported, "muted one"));
         app.alerts.send("sam", &note(NotificationKind::ReviewReady, "USB is ready for review"));

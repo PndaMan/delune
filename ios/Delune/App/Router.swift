@@ -247,7 +247,7 @@ final class Router {
         case .history: go(.history)
         case .searchOwned, .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
-             .reviewDetail, .reviewDeleted, .downloadSheet: openLibraryDemoScreen(screen)
+             .reviewDetail, .reviewDeleted, .downloadSheet, .huntFree: openLibraryDemoScreen(screen)
         case .downloadsOffline: go(.tab(.downloads))
         case .historyEmpty: go(.history)
         case .wishlistFailed: go(.wishlist)

@@ -182,6 +182,8 @@ fn main() {
         AttemptOutcome,
         HuntAttempt,
         HuntOption,
+        FreeSource,
+        FreeOffer,
         Hunt,
         HuntRequest,
         HuntPick,

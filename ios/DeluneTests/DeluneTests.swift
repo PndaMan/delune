@@ -381,6 +381,27 @@ import Testing
         #expect(hunt.isActive && !hunt.isBusy && hunt.canRetry)
     }
 
+    @Test func freeOfferDecodesAndOnlyTheAskerOrAnAdminMayGetIt() throws {
+        var json = Self.hunt(status: "watching")
+        json.removeLast()
+        json += #","free_offer":{"source":"internet-archive","url":"https://archive.org/details/x","found_at":1},"free_declined":["bandcamp"]}"#
+        let hunt = try decode(Hunt.self, json)
+        #expect(hunt.freeOffer?.fetchable == true)
+        #expect(hunt.freeOffer?.label == "Free FLAC on Internet Archive")
+        func me(_ name: String, admin: Bool) throws -> Me {
+            try decode(Me.self, """
+            {"username":"\(name)","admin":\(admin),"permissions":{"search":true,"download":true,"skip_approval":false,
+             "manage":false,"request":true},"can_import":false,"mode":"navidrome","avatar":null}
+            """)
+        }
+        #expect(hunt.mayGetFree(try me("aidan", admin: false)))
+        #expect(hunt.mayGetFree(try me("boss", admin: true)))
+        #expect(!hunt.mayGetFree(try me("ann", admin: false)))
+        #expect(!hunt.mayGetFree(nil))
+        let item = try decode(InboxItem.self, #"{"id":"n","kind":"free-flac","at":1,"title":"t","detail":null,"link":null,"read":false,"hunt":"h1"}"#)
+        #expect(item.hunt == "h1")
+    }
+
     @Test func unknownStatusStillDecodes() throws {
         let hunt = try decode([Hunt].self, "[\(Self.hunt(status: "teleporting"))]").first
         #expect(hunt?.status == .unknown)

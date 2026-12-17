@@ -961,6 +961,8 @@ pub enum NotificationKind {
     /// Every album hunt from a playlist has finished: how many are ready, need a pick or
     /// couldn't be found.
     PlaylistDone,
+    /// An album hunt found the album free and lossless outside Soulseek.
+    FreeFlac,
 }
 
 /// Something that happened that someone should know about.
@@ -992,6 +994,9 @@ pub struct Notification {
     /// Filled in when the inbox is read, never stored.
     #[serde(default)]
     pub actor_avatar: Option<u64>,
+    /// The album hunt it's about, so a client can act on it from the inbox.
+    #[serde(default)]
+    pub hunt: Option<String>,
 }
 
 /// `GET /api/v1/notifications`
@@ -2159,6 +2164,9 @@ pub struct HuntAttempt {
     pub picked: bool,
     /// Unix seconds.
     pub started_at: u64,
+    /// Fetched from a free source instead of Soulseek.
+    #[serde(default)]
+    pub free: Option<FreeSource>,
 }
 
 /// A copy someone can pick when there's no complete one, and what's wrong with it.
@@ -2215,6 +2223,37 @@ pub struct Hunt {
     /// it once found.
     #[serde(default)]
     pub tracks_guessed: bool,
+    /// A free, legal lossless copy found outside Soulseek. Nothing is fetched until
+    /// someone asks (`POST /api/v1/hunts/{id}/free`).
+    #[serde(default)]
+    pub free_offer: Option<FreeOffer>,
+    /// Sources someone said "not now" to; they aren't offered for this album again.
+    #[serde(default)]
+    pub free_declined: Vec<FreeSource>,
+}
+
+/// Where a free, legal lossless copy of an album was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum FreeSource {
+    /// The Internet Archive's netlabel and live-music collections. delune can fetch it.
+    InternetArchive,
+    /// Free or name-your-price on Bandcamp. Only ever opened there, never fetched.
+    Bandcamp,
+}
+
+/// A hunt's album, whole and lossless, free from somewhere other than Soulseek.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct FreeOffer {
+    pub source: FreeSource,
+    /// Its page there.
+    pub url: String,
+    /// Unix seconds.
+    pub found_at: u64,
 }
 
 /// `POST /api/v1/hunts`: get the best complete copy of an album.

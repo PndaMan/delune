@@ -528,12 +528,26 @@ pub(crate) fn is_external(job: &DownloadJob) -> bool {
 }
 
 /// Begin a fetch job. The receiver turns `true` when someone stops it.
+#[must_use]
 pub fn begin_external(
     app: &AppState,
     source: &str,
     title: &str,
     artist: Option<&str>,
     requested_by: &str,
+) -> (DownloadJob, watch::Receiver<bool>) {
+    begin_fetch(app, source, title, artist, requested_by, None)
+}
+
+/// [`begin_external`], tied to album hunt `hunt_id` when there is one: the hunt then
+/// checks and speaks for the job.
+pub(crate) fn begin_fetch(
+    app: &AppState,
+    source: &str,
+    title: &str,
+    artist: Option<&str>,
+    requested_by: &str,
+    hunt_id: Option<String>,
 ) -> (DownloadJob, watch::Receiver<bool>) {
     let id = app.downloads.new_id();
     // Just the program's name; the full path would read oddly in "Downloading from…".
@@ -556,7 +570,7 @@ pub fn begin_external(
         priority: 0,
         waiting_for_slot: None,
         error: None,
-        hunt_id: None,
+        hunt_id,
         faults_accepted: false,
     };
     let (cancel, cancelled) = watch::channel(false);

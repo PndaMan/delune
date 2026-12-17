@@ -15,6 +15,7 @@ export type NotificationKind =
   | "pick-a-copy"
   | "server-problem"
   | "playlist-done"
+  | "free-flac"
 
 export type Notification = {
   id: string
@@ -29,6 +30,7 @@ export type Notification = {
   cover: string | null
   actor: string | null
   actor_avatar: number | null
+  hunt: string | null
 }
 
 export type Notifications = { unread: number; items: Notification[] }

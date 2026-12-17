@@ -64,14 +64,30 @@ struct InboxView: View {
         }
     }
 
+    /// The hunt a free FLAC notification offers, while it's still on offer to you.
+    private func freeOffer(_ item: InboxItem) -> (Hunt, FreeOffer)? {
+        guard item.kind == "free-flac", let id = item.hunt, let hunt = app.hunts.hunt(id: id),
+              let offer = hunt.freeOffer, offer.fetchable, hunt.mayGetFree(app.me) else { return nil }
+        return (hunt, offer)
+    }
+
     private func row(_ item: InboxItem) -> some View {
-        Button {
-            Haptics.light()
-            model.open(item)
-        } label: {
-            InboxRow(item: item)
+        let free = freeOffer(item)
+        // Get sits beside the row's button, so each takes its own taps.
+        return HStack(spacing: Spacing.xs) {
+            Button {
+                Haptics.light()
+                model.open(item)
+            } label: {
+                InboxRow(item: item, showsDot: free == nil)
+            }
+            .buttonStyle(.plain)
+            if let free {
+                FreeGetButton(hunt: free.0, offer: free.1) {
+                    Task { await model.markRead(item) }
+                }
+            }
         }
-        .buttonStyle(.plain)
         .flatListRow()
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button("Delete", systemImage: "trash", role: .destructive) {
@@ -112,6 +128,7 @@ struct InboxView: View {
 /// One notification: the person or the album, what happened, and when.
 struct InboxRow: View {
     let item: InboxItem
+    var showsDot = true
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -132,8 +149,10 @@ struct InboxRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            UnreadDot()
-                .opacity(item.read ? 0 : 1)
+            if showsDot {
+                UnreadDot()
+                    .opacity(item.read ? 0 : 1)
+            }
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
@@ -249,7 +268,7 @@ enum InboxText {
     static func tint(_ kind: String) -> Color {
         switch kind {
         case "download-failed", "request-declined", "server-problem": .danger
-        case "imported", "request-approved": .statusGood
+        case "imported", "request-approved", "free-flac": .statusGood
         case "pick-a-copy": .qualityHiRes
         default: .brand
         }
@@ -267,6 +286,7 @@ enum InboxText {
         case "pick-a-copy": "checklist"
         case "playlist-done": "music.note.list"
         case "server-problem": "exclamationmark.icloud"
+        case "free-flac": "arrow.down.circle"
         default: "bell"
         }
     }

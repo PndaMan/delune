@@ -228,6 +228,7 @@ mod tests {
             cover: None,
             actor: None,
             actor_avatar: None,
+            hunt: None,
         }
     }
 

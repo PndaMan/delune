@@ -111,6 +111,8 @@ use utoipa::OpenApi;
         crate::hunts::create_many,
         crate::hunts::pick,
         crate::hunts::retry,
+        crate::hunts::get_free,
+        crate::hunts::decline_free,
         crate::hunts::remove,
         crate::playlists::albums,
         crate::mirrors::create,

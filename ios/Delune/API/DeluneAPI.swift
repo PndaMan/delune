@@ -263,6 +263,17 @@ extension DeluneAPI {
         try await send("POST", "/hunts/\(id.pathEscaped)/pick", body: HuntPick(candidateId: candidateID))
     }
 
+    /// Get the free copy on offer: 409 `no-free-copy`, `open-it-there` or `already-downloading`;
+    /// 403 for anyone but whoever asked for it or an admin.
+    func getFree(_ id: String) async throws -> Hunt {
+        try await send("POST", "/hunts/\(id.pathEscaped)/free")
+    }
+
+    /// Not now: that source isn't offered for this album again.
+    func declineFree(_ id: String) async throws -> Hunt {
+        try await send("DELETE", "/hunts/\(id.pathEscaped)/free")
+    }
+
     /// Search again now. 409 `busy` while it's already searching or downloading.
     func retryHunt(_ id: String) async throws -> Hunt {
         try await send("POST", "/hunts/\(id.pathEscaped)/retry")

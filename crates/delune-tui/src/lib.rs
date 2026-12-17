@@ -614,6 +614,8 @@ mod tests {
             no_flac: false,
             deezer_id: None,
             tracks_guessed: false,
+            free_offer: None,
+            free_declined: Vec::new(),
         }
     }
 

@@ -4,7 +4,9 @@ import {
   CheckCheck,
   CircleAlert,
   CircleCheck,
+  Disc3,
   Inbox,
+  LoaderCircle,
   ListChecks,
   ListMusic,
   MessageSquarePlus,
@@ -13,8 +15,11 @@ import {
   X,
 } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { type NotificationKind, useClearNotifications, useMarkRead, useNotifications } from "@/lib/notifications"
+import { mayGetFree, useGetFree, useHunts } from "@/lib/hunts"
+import { type Notification, type NotificationKind, useClearNotifications, useMarkRead, useNotifications } from "@/lib/notifications"
+import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 const ICONS: Record<NotificationKind, typeof Bell> = {
@@ -28,6 +33,7 @@ const ICONS: Record<NotificationKind, typeof Bell> = {
   "pick-a-copy": ListChecks,
   "server-problem": ServerCrash,
   "playlist-done": ListMusic,
+  "free-flac": Disc3,
 }
 
 function ago(at: number) {
@@ -118,7 +124,11 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                     {n.detail && <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{n.detail}</span>}
                     <span className="mt-0.5 block text-[12px] text-muted-foreground/80">{ago(n.at)}</span>
                   </span>
-                  {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />}
+                  {n.kind === "free-flac" && n.hunt ? (
+                    <FreeGet notification={n} onDone={() => !n.read && markRead.mutate([n.id])} />
+                  ) : (
+                    !n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
+                  )}
                 </DropdownMenuItem>
               )
             })
@@ -126,5 +136,31 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** Get, on a free FLAC's notification, while that copy is still on offer to you. */
+function FreeGet({ notification, onDone }: { notification: Notification; onDone: () => void }) {
+  const me = useMe()
+  const hunts = useHunts()
+  const getFree = useGetFree()
+  const hunt = hunts.data?.find((h) => h.id === notification.hunt)
+  const offered = hunt?.free_offer?.source === "internet-archive" && mayGetFree(me, hunt)
+  if (!offered && !getFree.isPending) {
+    return notification.read ? null : <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
+  }
+  return (
+    <Button
+      size="sm"
+      className="self-center"
+      disabled={getFree.isPending}
+      onClick={(event) => {
+        event.stopPropagation()
+        event.preventDefault()
+        if (hunt) getFree.mutate(hunt.id, { onSuccess: onDone })
+      }}
+    >
+      {getFree.isPending && <LoaderCircle className="animate-spin" />} Get
+    </Button>
   )
 }

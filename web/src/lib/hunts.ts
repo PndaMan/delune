@@ -4,6 +4,8 @@ import { toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type {
+  FreeOffer,
+  FreeSource,
   Hunt,
   HuntBatch,
   HuntRequest,
@@ -14,6 +16,8 @@ import { useRemoval, withoutId } from "@/lib/removal"
 
 export type {
   AttemptOutcome,
+  FreeOffer,
+  FreeSource,
   Hunt,
   HuntAttempt,
   HuntBatch,
@@ -131,6 +135,40 @@ export function useRetryHunt() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => call<Hunt>("POST", `/hunts/${encodeURIComponent(id)}/retry`),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  })
+}
+
+/** Where a free copy is, as people know it. */
+export const FREE_SOURCES: Record<FreeSource, string> = { "internet-archive": "Internet Archive", bandcamp: "Bandcamp" }
+
+/** The free lossless copy on offer, in a few words. */
+export function freeLabel(offer: FreeOffer): string {
+  return offer.source === "bandcamp" ? "Free on Bandcamp" : `Free FLAC on ${FREE_SOURCES[offer.source]}`
+}
+
+/** Only whoever asked for the album, or an admin, may get or decline its free copy. */
+export function mayGetFree(me: { username: string; admin: boolean }, hunt: Hunt): boolean {
+  return me.admin || me.username === hunt.requested_by
+}
+
+/** Get the free copy on offer (Internet Archive): it goes to Review like any other copy. */
+export function useGetFree() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => call<Hunt>("POST", `/hunts/${encodeURIComponent(id)}/free`),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["hunts"] })
+      void client.invalidateQueries({ queryKey: ["downloads"] })
+    },
+  })
+}
+
+/** Not now: that source isn't offered for this album again. The hunt keeps watching Soulseek. */
+export function useDeclineFree() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => call<Hunt>("DELETE", `/hunts/${encodeURIComponent(id)}/free`),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
   })
 }

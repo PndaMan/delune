@@ -24,6 +24,7 @@ pub mod explore;
 pub mod external;
 pub mod favourites;
 pub mod finishing;
+pub mod free_flac;
 pub mod hunts;
 pub mod library;
 pub mod library_health;
@@ -178,6 +179,8 @@ pub struct AppState {
     pub server_settings: Arc<server_settings::Settings>,
     /// Navidrome API keys delune made people, for reading their plays.
     pub navidrome_keys: Arc<navidrome_keys::NavidromeKeys>,
+    /// Free, legal lossless copies outside Soulseek, for hunts.
+    pub free: Arc<free_flac::FreeSources>,
 }
 
 impl Default for AppState {
@@ -227,6 +230,7 @@ impl Default for AppState {
             explore: Arc::default(),
             server_settings: Arc::default(),
             navidrome_keys: Arc::default(),
+            free: Arc::default(),
         }
     }
 }
@@ -314,6 +318,7 @@ impl AppState {
             explore,
             server_settings: Arc::new(server_settings::Settings::open(&db)),
             navidrome_keys,
+            free: Arc::default(),
             db,
             ..Self::default()
         };
@@ -419,6 +424,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/hunts/{id}", delete(hunts::remove))
         .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
         .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
+        .route("/api/v1/hunts/{id}/free", post(hunts::get_free).delete(hunts::decline_free))
         .route("/api/v1/explore", get(explore::explore))
         .route("/api/v1/explore/refresh", post(explore::refresh))
         .route("/api/v1/explore/picks/{id}", get(explore::pick))

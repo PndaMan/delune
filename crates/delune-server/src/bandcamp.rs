@@ -249,7 +249,7 @@ impl Bandcamp {
     }
 
     /// The album on Bandcamp, if it's there. Remembered for a few hours either way.
-    async fn find(&self, artist: &str, title: &str) -> Result<Option<ReleaseDetail>, BandcampError> {
+    pub(crate) async fn find(&self, artist: &str, title: &str) -> Result<Option<ReleaseDetail>, BandcampError> {
         let key = format!("{}\u{0}{}", normalize(artist), normalize(title));
         if let Some((at, found)) = self.offers.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
             && at.elapsed() < OFFER_FOR

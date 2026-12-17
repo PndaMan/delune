@@ -18,6 +18,8 @@ final class DownloadsNavigation {
     var path: [DownloadsRoute] = []
     /// The download whose sheet is open.
     var openJob: DownloadJob?
+    /// The hunt whose sheet is open.
+    var openHunt: Hunt?
 }
 
 /// Ready to check, requests, best copies and every download on the way: covers first, progress
@@ -29,7 +31,6 @@ struct DownloadsView: View {
     @State private var navigation = DownloadsNavigation.shared
     @State private var confirmingRemove: DownloadJob?
     @State private var confirmingStop: Hunt?
-    @State private var openHunt: Hunt?
     @State private var declining: MusicRequest?
     @Namespace private var zoom
 
@@ -72,7 +73,7 @@ struct DownloadsView: View {
         } message: { _ in
             Text("The copy downloading now goes too.")
         }
-        .glassSheet(item: $openHunt, detents: [.medium, .large]) { hunt in
+        .glassSheet(item: $navigation.openHunt, detents: [.medium, .large]) { hunt in
             HuntDetailView(huntID: hunt.id, fallback: hunt)
         }
         .glassSheet(item: $navigation.openJob, detents: [.medium, .large]) { job in
@@ -155,13 +156,19 @@ struct DownloadsView: View {
                 if !hunts.isEmpty {
                     Section {
                         ForEach(hunts) { hunt in
-                            Button {
-                                Haptics.light()
-                                openHunt = hunt
-                            } label: {
-                                HuntRow(hunt: hunt)
+                            // Get sits beside the row's button, so each takes its own taps.
+                            HStack(spacing: Spacing.xs) {
+                                Button {
+                                    Haptics.light()
+                                    navigation.openHunt = hunt
+                                } label: {
+                                    HuntRow(hunt: hunt)
+                                }
+                                .buttonStyle(.plain)
+                                if let offer = hunt.freeOffer, hunt.mayGetFree(app.me) {
+                                    FreeGetButton(hunt: hunt, offer: offer)
+                                }
                             }
-                            .buttonStyle(.plain)
                             .id(hunt.id)
                             .flatListRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
