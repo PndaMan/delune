@@ -24,6 +24,18 @@ export function Toaster() {
         >
           {t.tone === "error" && <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />}
           <p className="min-w-0 flex-1">{t.message}</p>
+          {t.action && (
+            <button
+              type="button"
+              onClick={() => {
+                dismiss(t.id)
+                t.action?.run()
+              }}
+              className="-my-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-semibold text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t.action.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => dismiss(t.id)}

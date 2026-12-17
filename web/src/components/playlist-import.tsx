@@ -1,11 +1,12 @@
-import { useMutation } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { Check, ChevronDown, Gem, LoaderCircle } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { CatalogueMark } from "@/components/source-marks"
 import { EmptyState, ErrorState } from "@/components/empty-state"
+import { SavedPlaylistBody } from "@/components/saved-playlist"
 import { Button } from "@/components/ui/button"
 import { errorText, type ResolvedLink } from "@/lib/api"
 import { plural } from "@/lib/format"
@@ -17,7 +18,9 @@ import {
   usePlaylistAlbums,
   useStartHunts,
 } from "@/lib/hunts"
+import { useSavePlaylist, useSavedPlaylist } from "@/lib/playlists"
 import { useMe } from "@/lib/session"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
 /** The server takes this many albums per request. */
@@ -27,15 +30,20 @@ const keyOf = (album: PlaylistAlbum) => album.deezer_id?.toString() ?? `${album.
 
 /**
  * A pasted playlist, as the albums its songs are on. delune gets the best complete
- * copy of each, the same way as "Get best copy" on one album.
+ * copy of each, the same way as "Get best copy" on one album. Getting them saves the
+ * playlist too, and the screen turns into it: what's missing first, live.
  */
 export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string }) {
   const me = useMe()
   const albums = usePlaylistAlbums(url)
   const start = useStartHunts()
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
-  const [result, setResult] = useState<HuntBatch | null>(null)
   const mirror = useNavidromePlaylist()
+  const save = useSavePlaylist()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const [savedId, setSavedId] = useState<string | null>(null)
+  const saved = useSavedPlaylist(savedId)
   // Asked after every "Get all", unless they've chosen to always have it done.
   const [asking, setAsking] = useState(false)
 
@@ -66,14 +74,23 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
         total.already += batch.already
         total.in_library += batch.in_library
       }
-      return total
+      // Every album goes in, ticked or not, so what wasn't got now shows as missing.
+      const playlist = await save.mutateAsync({ url, albums: albums.data?.albums ?? [] })
+      return { total, playlist }
     },
-    onSuccess: (total) => {
-      setResult(total)
-      if (me.preferences.auto_playlists) mirror.mutate(url)
+    onSuccess: ({ playlist }) => {
+      setSavedId(playlist.id)
+      toast("Saved to Playlists", "info", {
+        label: "Open",
+        run: () => void navigate({ to: "/playlists/$id", params: { id: playlist.id } }),
+      })
+      if (me.preferences.auto_playlists) makePlaylist()
       else setAsking(true)
     },
   })
+  // The saved playlist learns its Navidrome playlist once that's made.
+  const makePlaylist = () =>
+    mirror.mutate(url, { onSettled: () => void client.invalidateQueries({ queryKey: ["playlists"] }) })
 
   if (albums.isPending) {
     return (
@@ -99,6 +116,46 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   }
   const owned = list.filter((a) => a.in_library).length
   const canGet = me.permissions.search && me.permissions.download
+
+  if (saved.data) {
+    return (
+      <div className="pb-28">
+        {(asking || mirror.isPending || mirror.data || mirror.isError) && (
+          <div className="mb-6 flex min-h-12 flex-wrap items-center justify-end gap-3 border-b px-2 pb-3">
+            {asking ? (
+              <>
+                <span className="min-w-0 flex-1 text-[15px] font-medium">Make it a Navidrome playlist?</span>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setAsking(false)
+                    makePlaylist()
+                  }}
+                >
+                  Yes
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+                  No
+                </Button>
+              </>
+            ) : (
+              <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px]">
+                {mirror.isPending && <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+                {mirror.data && (
+                  <>
+                    <Check className="size-4 shrink-0 text-q-lossless" />
+                    Navidrome playlist made
+                  </>
+                )}
+                {mirror.isError && <span className="text-destructive">{errorText(mirror.error)}</span>}
+              </p>
+            )}
+          </div>
+        )}
+        <SavedPlaylistBody playlist={saved.data} />
+      </div>
+    )
+  }
 
   return (
     <div className="pb-28">
@@ -140,55 +197,19 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
           className={cn(
             "sticky bottom-[calc(var(--chrome-bottom,0px)+var(--player-height,0px)+1rem)] mt-6 flex flex-wrap items-center justify-end gap-3",
             // Only a bar once there's something to say; before that, just the button.
-            (result || getAll.isError) && "rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md",
+            getAll.isError && "rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md",
           )}
         >
-          {result ? (
-            <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-q-lossless">
-              <Check className="size-4 shrink-0" />
-              {batchSummary(result)}
-              {mirror.isPending && <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" />}
-              {mirror.data && (
-                <span className="text-muted-foreground">
-                  {mirror.data.missing ? `Playlist made, ${mirror.data.missing} missing` : "Playlist made"}
-                </span>
-              )}
-              {mirror.isError && <span className="text-destructive">{errorText(mirror.error)}</span>}
-            </p>
-          ) : (
-            getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{errorText(getAll.error)}</p>
-          )}
-          {asking ? (
-            <span className="flex items-center gap-2">
-              <span className="text-[15px] font-medium">Make playlist?</span>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setAsking(false)
-                  mirror.mutate(url)
-                }}
-              >
-                Yes
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
-                No
-              </Button>
-            </span>
-          ) : result ? (
-            <Button variant="outline" nativeButton={false} render={<Link to="/downloads" />}>
-              See progress
-            </Button>
-          ) : (
-            <Button
-              size="lg"
-              className="h-11 rounded-xl px-5 font-semibold shadow-lg"
-              disabled={!wanted.length || getAll.isPending}
-              onClick={() => getAll.mutate()}
-            >
-              {getAll.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />}
-              {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Nothing to get"}
-            </Button>
-          )}
+          {getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{errorText(getAll.error)}</p>}
+          <Button
+            size="lg"
+            className="h-11 rounded-xl px-5 font-semibold shadow-lg"
+            disabled={getAll.isPending}
+            onClick={() => getAll.mutate()}
+          >
+            {getAll.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />}
+            {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Save playlist"}
+          </Button>
         </div>
       )}
     </div>
@@ -263,11 +284,4 @@ function Unmatched({ songs }: { songs: string[] }) {
       {open && <p className="mt-2 px-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
     </div>
   )
-}
-
-/** What "Get all" did, as short as it goes. */
-function batchSummary({ started, already, in_library }: HuntBatch): string {
-  const going = started + already
-  if (going === 0) return "All in library"
-  return in_library > 0 ? `Getting ${going}, ${in_library} in library` : `Getting ${going}`
 }

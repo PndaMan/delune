@@ -199,7 +199,7 @@ function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
   )
 }
 
-function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
+export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
   const pick = usePickCopy()
   const c = option.candidate
   return (

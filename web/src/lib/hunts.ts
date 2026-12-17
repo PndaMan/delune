@@ -127,6 +127,7 @@ export function usePickCopy() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["hunts"] })
       void client.invalidateQueries({ queryKey: ["downloads"] })
+      void client.invalidateQueries({ queryKey: ["playlists"] })
     },
   })
 }
