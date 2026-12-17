@@ -93,8 +93,15 @@ struct MainTabs: View {
         .task {
             if let screen = DemoMode.screen { router.openDemoScreen(screen) }
         }
-        .fullScreenCover(isPresented: .constant(DemoMode.screen == .components || DemoMode.screen == .coverStates)) {
-            if DemoMode.screen == .coverStates { CoverStatesScreen() } else { ComponentGallery() }
+        .fullScreenCover(item: $router.identify) { request in
+            IdentifyView(request: request)
+        }
+        .fullScreenCover(isPresented: .constant([DemoScreen.components, .coverStates, .widgets].contains { $0 == DemoMode.screen })) {
+            switch DemoMode.screen {
+            case .coverStates: CoverStatesScreen()
+            case .widgets: WidgetGallery()
+            default: ComponentGallery()
+            }
         }
     }
 }

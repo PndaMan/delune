@@ -75,6 +75,9 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case libraryCheck = "library-check", fileNaming = "file-naming", transferSettings = "transfer-settings",
          sharingSettings = "sharing-settings", follows, bandcamp, readyToCheck = "ready-to-check",
          reviewPlaying = "review-playing", reviewSpectrogram = "review-spectrogram"
+    // Identify (DemoFixtures+Identify.swift) and the widgets, drawn in the app.
+    case identify, identifyMatch = "identify-match", identifyOwned = "identify-owned", identifyNone = "identify-none",
+         identifyFailed = "identify-failed", searchIdentified = "search-identified", widgets
     // Empty, failed and offline screens (see `DemoScreen.failure`).
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",

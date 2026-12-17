@@ -1,0 +1,306 @@
+import SwiftUI
+import UIKit
+
+/// Identify, over everything: listening (a pulsing orb, like Shazam), then the song on its album's
+/// cover with a way to get the album. Opened from Search's home, the Control Center control, the
+/// Lock Screen widget and Siri (`delune://open/identify`), or with a past result from Search.
+struct IdentifyView: View {
+    @State private var model: IdentifyModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(request: IdentifyRequest) {
+        _model = State(initialValue: IdentifyModel(start: request.start))
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .toolbar {
+                    if model.phase != .listening {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { dismiss() } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel("Close")
+                        }
+                    }
+                }
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: SearchRoute.self) { route in
+                    switch route {
+                    case .album(let album): AlbumView(album: album)
+                    case .artist(let name): ArtistView(name: name)
+                    default: EmptyView()
+                    }
+                }
+        }
+        .task { model.begin() }
+        .onDisappear { model.cancel() }
+        .animation(.smooth(duration: 0.45), value: model.phase)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.phase {
+        case .listening:
+            ListeningScreen { dismiss() }
+                .transition(.opacity)
+        case .found(let song):
+            IdentifiedScreen(song: song, model: model)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        case .noMatch:
+            IdentifyStopped(symbol: "waveform", title: "No match", action: "Try again") { model.listen() }
+        case .failed(let problem):
+            if problem == .microphone {
+                IdentifyStopped(symbol: "mic.slash", title: problem.message, action: "Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            } else {
+                IdentifyStopped(symbol: "exclamationmark.circle", title: problem.message, action: "Try again") { model.listen() }
+            }
+        }
+    }
+}
+
+// MARK: - Listening
+
+/// The orb, its rings and one word. Cancel is the only control.
+private struct ListeningScreen: View {
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            ListeningOrb()
+            Text("Listening")
+                .plexStyle(.title)
+                .foregroundStyle(.ink)
+                .padding(.top, 56)
+            Spacer()
+            Spacer()
+            Button(action: cancel) {
+                Text("Cancel")
+                    .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                    .foregroundStyle(.ink)
+                    .padding(.horizontal, Spacing.l)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .padding(.bottom, Spacing.xl)
+        }
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                Color.ground
+                RadialGradient(colors: [Color.brand.opacity(0.35), .clear], center: UnitPoint(x: 0.5, y: 0.42),
+                               startRadius: 0, endRadius: 320)
+            }
+            .ignoresSafeArea()
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// A brand disc that breathes, with rings rippling out of it. Still rings with Reduce Motion.
+struct ListeningOrb: View {
+    var size: CGFloat = 150
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            TimelineView(.animation(paused: reduceMotion)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                ZStack {
+                    ForEach(0..<3, id: \.self) { ring in
+                        let phase = reduceMotion ? 0.25 + Double(ring) * 0.2
+                            : ((t + Double(ring) * 0.8).truncatingRemainder(dividingBy: 2.4)) / 2.4
+                        Circle()
+                            .stroke(Color.brand.opacity(0.5), lineWidth: 2)
+                            .frame(width: size + 20, height: size + 20)
+                            .scaleEffect(0.7 + 1.2 * phase)
+                            .opacity(reduceMotion ? 0.4 : 1 - phase)
+                    }
+                    Circle()
+                        .fill(Color.brand)
+                        .frame(width: size, height: size)
+                        .shadow(color: Color.brand.opacity(0.45), radius: 30, y: 20)
+                        .scaleEffect(reduceMotion ? 1 : 1 + 0.025 * sin(t * 2 * .pi / 1.2))
+                }
+            }
+            Image(systemName: "waveform")
+                .font(.system(size: size * 0.41, weight: .semibold))
+                .foregroundStyle(.onBrand)
+                .symbolEffect(.variableColor.iterative.reversing, options: .repeating, isActive: !reduceMotion)
+        }
+        .frame(width: size + 20, height: size + 20)
+        .accessibilityElement()
+        .accessibilityLabel("Listening")
+    }
+}
+
+// MARK: - Found
+
+/// The song on its album's cover, then the album's one action.
+private struct IdentifiedScreen: View {
+    let song: IdentifiedSong
+    let model: IdentifyModel
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                coverLink
+                    .frame(maxWidth: 300)
+                    .padding(.horizontal, Spacing.xxl)
+                    .padding(.top, Spacing.s)
+                Text(song.title)
+                    .font(.plex(size: 28, weight: .bold, relativeTo: .largeTitle))
+                    .tracking(-0.7)
+                    .foregroundStyle(.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .padding(.top, Spacing.xl)
+                if !song.artist.isEmpty {
+                    artistLink
+                        .padding(.top, 2)
+                }
+                if let line = song.albumLine {
+                    Text(line)
+                        .font(.plex(.detail))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xs)
+                }
+                if model.inLibrary {
+                    Label(model.album?.inLibrary?.qualityLabel.map { "In your library as \($0)" } ?? "In your library",
+                          systemImage: "checkmark.circle")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.qualityLossless)
+                        .padding(.top, Spacing.s)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Spacing.page)
+            .padding(.bottom, Spacing.xl)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .background { AlbumGlow(cover: song.cover, artist: song.artist, album: song.album) }
+        .nightSky()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            actions
+                .padding(.horizontal, Spacing.page)
+                .padding(.top, Spacing.s)
+                .padding(.bottom, Spacing.xs)
+                .bottomScrim()
+        }
+        .animation(.smooth, value: model.inLibrary)
+        .animation(.smooth, value: model.resolving)
+    }
+
+    private var hit: AlbumHit? { song.albumHit }
+
+    @ViewBuilder
+    private var coverLink: some View {
+        let cover = CoverArt.album(song.cover, artist: song.artist, album: song.album ?? song.title, cornerRadius: Radius.xxl,
+                                   state: song.album.flatMap { app.coverState(artist: song.artist, album: $0, inLibrary: model.inLibrary) })
+            .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
+        if let hit {
+            NavigationLink(value: SearchRoute.album(hit)) { cover }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(hit.title), open album")
+        } else {
+            cover
+        }
+    }
+
+    private var artistLink: some View {
+        NavigationLink(value: SearchRoute.artist(song.artist)) {
+            Text(song.artist)
+                .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                .foregroundStyle(.inkSecondary)
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        HStack(alignment: .top, spacing: Spacing.xs) {
+            if model.resolving {
+                ProgressView()
+                    .tint(.inkSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            } else if let hit, model.inLibrary {
+                NavigationLink(value: SearchRoute.album(hit)) {
+                    Label("Open album", systemImage: "square.stack")
+                        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+            } else if let hit, app.canHunt {
+                BestCopyButton(artist: hit.artist, album: hit.title, year: hit.year, cover: hit.cover)
+            } else {
+                Button { Router.shared.search(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery) } label: {
+                    Label("Find on Soulseek", systemImage: "magnifyingglass")
+                        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+            }
+            Button { model.listen() } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.brand)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .accessibilityLabel("Identify again")
+        }
+    }
+}
+
+// MARK: - Stopped
+
+/// No match, or something in the way: a quiet disc, what happened, and the one thing to do.
+private struct IdentifyStopped: View {
+    let symbol: String
+    let title: String
+    let action: String
+    let perform: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            ZStack {
+                Circle().fill(Color.washMuted)
+                Image(systemName: symbol)
+                    .font(.system(size: 54, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
+            }
+            .frame(width: 150, height: 150)
+            Text(title)
+                .plexStyle(.title)
+                .foregroundStyle(.ink)
+                .multilineTextAlignment(.center)
+                .padding(.top, 56)
+                .padding(.horizontal, Spacing.page)
+            Spacer()
+            Spacer()
+            StickyActionButton(title: action, action: perform)
+                .padding(.horizontal, Spacing.page)
+                .padding(.bottom, Spacing.xs)
+        }
+        .frame(maxWidth: .infinity)
+        .nightSky()
+    }
+}

@@ -4,5 +4,9 @@
 <dict>
 	<key>aps-environment</key>
 	<string>$(DELUNE_APS_ENVIRONMENT)</string>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(DELUNE_BUNDLE_ID)</string>
+	</array>
 </dict>
 </plist>

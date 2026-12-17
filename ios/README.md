@@ -56,6 +56,9 @@ demo too.
   `PageTitle`, `SectionHeader`, `StickyActionButton`, `EmptyState`/`LoadingState`/`ErrorState`,
   `AvatarView`, `glassSheet`.
 - `Screens/<Area>/`: one folder per tab or sheet. `API/`, `Connection/`, `Push/`, `Demo/`: the rest.
+- `Shared/` (built into the app and the widgets): the widget snapshot and its App Group store, `delune://open`
+  links, the widgets' faces and the Identify intent. `Widgets/` is the extension: Home and Lock Screen widgets
+  and the Identify control. The app writes the snapshot (`App/WidgetPublisher`); widgets never call the server.
 
 ## CI
 
@@ -77,6 +80,10 @@ demo too.
 
   The key is on the runner only while signing and is deleted afterwards. The throwaway development
   certificates automatic signing creates are revoked after each run.
+
+Identify uses ShazamKit. Automatic signing creates the App Group (`group.<bundle id>`) and the widget's App ID,
+but ShazamKit has to be switched on by hand once: Certificates, Identifiers & Profiles > Identifiers > the app's
+ID > App Services > ShazamKit. Until then Identify says Shazam isn't switched on.
 
 Push needs the server's APNs key for the same bundle id. Debug and `development` builds register for the
 sandbox APNs environment, everything else for production.

@@ -30,6 +30,10 @@ targets:
     platform: iOS
     sources:
       - path: Delune
+      # Snapshot models, deep links, widget faces and the Identify intent, shared with DeluneWidgets.
+      - path: Shared
+    dependencies:
+      - target: DeluneWidgets
     settings:
       base:
         PRODUCT_NAME: Delune
@@ -49,6 +53,30 @@ targets:
     scheme:
       testTargets:
         - DeluneTests
+
+  # Home and Lock Screen widgets and the Identify control. Reads the snapshot the app writes into the
+  # shared App Group (group.<bundle id>); never talks to the server.
+  DeluneWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+      - path: Delune/Resources/Fonts
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: DeluneWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID).widgets
+        INFOPLIST_FILE: Support/Widgets-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Support/DeluneWidgets.entitlements
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_EMIT_LOC_STRINGS: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   DeluneTests:
     type: bundle.unit-test

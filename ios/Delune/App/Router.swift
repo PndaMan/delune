@@ -35,6 +35,12 @@ enum Destination: Equatable, Sendable {
     case artist(String)
     /// The Diary in Profile, or one album's page in it (by Navidrome id).
     case diary(String?)
+    /// Identify, already listening (the Control Center control, widgets, shortcuts).
+    case identify
+    /// One Explore pick's page, by pick id.
+    case pick(String)
+    /// A catalogue album's page in Search.
+    case album(AlbumHit)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
@@ -58,6 +64,8 @@ enum Destination: Equatable, Sendable {
         if !path.hasPrefix("/") { path = "/" + path }
         let original = path
         path = path.lowercased()
+        if matches(path, "/identify") { return .identify }
+        if let linked = linkedPage(original) { return linked }
         if matches(path, "/review") { return .review }
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
         if matches(path, "/explore") { return .tab(.explore) }
@@ -78,6 +86,24 @@ enum Destination: Equatable, Sendable {
         // The web UI opens the wishlist as `/?wishlist=true`.
         if path.contains("wishlist=") { return .wishlist }
         return .tab(.search)
+    }
+
+    /// `/explore?pick=<id>` and `/album?artist=<a>&title=<t>` (DeluneLink), keeping their case.
+    private static func linkedPage(_ path: String) -> Destination? {
+        guard let components = URLComponents(string: path) else { return nil }
+        let items = components.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        switch components.path.lowercased() {
+        case "/explore", "/explore/":
+            return value("pick").map { .pick($0) }
+        case "/album", "/album/":
+            guard let title = value("title") else { return nil }
+            return .album(AlbumHit(title: title, artist: value("artist") ?? ""))
+        default:
+            return nil
+        }
     }
 
     private static func matches(_ path: String, _ prefix: String) -> Bool {
@@ -154,6 +180,10 @@ final class Router {
     var pendingSoulseek: SoulseekLink? = nil
     /// A `delune://connect` link opened while already paired: offer to switch.
     var pendingServer: String? = nil
+    /// Identify, over everything, while set.
+    var identify: IdentifyRequest? = nil
+    /// An album link waiting for the Search tab to open it.
+    var pendingAlbum: AlbumHit? = nil
 
     var showingWishlist: Bool {
         get { sheet == .wishlist }
@@ -179,6 +209,8 @@ final class Router {
     }
 
     func go(_ destination: Destination) {
+        // Anywhere else in the app is under Identify, so going there closes it.
+        if destination != .identify { identify = nil }
         switch destination {
         case .tab(let tab):
             sheet = nil
@@ -223,7 +255,25 @@ final class Router {
             var path = NavigationPath([SettingsRoute.diary])
             if let albumID { path.append(SettingsRoute.diaryAlbum(albumID)) }
             SettingsNavigation.shared.path = path
+        case .identify:
+            sheet = nil
+            identify = IdentifyRequest(start: .listen)
+        case .pick(let id):
+            sheet = nil
+            identify = nil
+            tab = .explore
+            ExploreNavigation.shared.path = NavigationPath([ExploreRoute.pick(id)])
+        case .album(let album):
+            sheet = nil
+            identify = nil
+            tab = .search
+            pendingAlbum = album
         }
+    }
+
+    /// A past identify's result, over everything.
+    func showIdentified(_ song: IdentifiedSong) {
+        identify = IdentifyRequest(start: .result(song))
     }
 
     /// One download's check, in Downloads.
@@ -254,6 +304,7 @@ final class Router {
     func search(_ query: String) {
         pendingSearch = query
         sheet = nil
+        identify = nil
         tab = .search
     }
 
@@ -318,6 +369,10 @@ final class Router {
         case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck,
              .reviewPlaying, .reviewSpectrogram:
             openRound3DemoScreen(screen)
+        case .identify, .identifyMatch, .identifyOwned, .identifyNone, .identifyFailed:
+            go(.tab(.search))
+            go(.identify)
+        case .searchIdentified, .widgets: go(.tab(.search))
         }
     }
 }
