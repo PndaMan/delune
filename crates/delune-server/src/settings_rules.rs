@@ -532,7 +532,7 @@ async fn signing_in_makes_a_key_that_never_leaves_delune() {
     let (status, body) = w.json("POST", "/api/v1/explore/refresh", &w.ann, None).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("needs-sign-in")));
 
-    let password = "correct horse battery";
+    let password = &crate::passwords::three_words();
     let sam = w.sign_in("sam", password).await;
     w.until(|w| w.app.navidrome_keys.has("sam")).await;
     let (player, owner, key) = w.fake.lock().unwrap().players[0].clone();
@@ -584,8 +584,8 @@ async fn signing_in_makes_a_key_that_never_leaves_delune() {
 #[tokio::test]
 async fn removing_or_signing_someone_out_drops_their_key() {
     let w = world().await;
-    w.sign_in("sam", "pw for sam").await;
-    w.sign_in("ann", "pw for ann").await;
+    w.sign_in("sam", &crate::passwords::three_words()).await;
+    w.sign_in("ann", &crate::passwords::three_words()).await;
     w.until(|w| w.app.navidrome_keys.has("sam") && w.app.navidrome_keys.has("ann")).await;
 
     assert_eq!(w.status("DELETE", "/api/v1/users/sam/sessions", &w.max, Value::Null).await, StatusCode::OK);
@@ -598,7 +598,7 @@ async fn removing_or_signing_someone_out_drops_their_key() {
 #[tokio::test]
 async fn a_revoked_key_asks_for_another_sign_in() {
     let w = world().await;
-    let sam = w.sign_in("sam", "pw for sam").await;
+    let sam = w.sign_in("sam", &crate::passwords::three_words()).await;
     w.until(|w| w.app.navidrome_keys.has("sam")).await;
     w.until(|w| !w.app.explore.is_building_for_tests("sam")).await;
     // Sam revokes it under "Players & API keys".
@@ -613,7 +613,7 @@ async fn a_revoked_key_asks_for_another_sign_in() {
 async fn a_navidrome_without_keys_leaves_no_player_behind() {
     let w = world().await;
     w.fake.lock().unwrap().no_keys = true;
-    let sam = w.sign_in("sam", "pw for sam").await;
+    let sam = w.sign_in("sam", &crate::passwords::three_words()).await;
     w.until(|w| w.fake.lock().unwrap().deleted_players.len() == 1).await;
     assert!(w.fake.lock().unwrap().players.is_empty(), "the player it made is gone again");
     assert!(!w.app.navidrome_keys.has("sam"));
