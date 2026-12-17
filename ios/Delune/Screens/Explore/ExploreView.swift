@@ -169,13 +169,14 @@ private struct HeroPick: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationLink(value: ExploreRoute.pick(pick.id)) {
-                CoverArt(pick.cover, cornerRadius: Radius.xxl, state: app.coverState(artist: pick.artist, album: pick.album))
+                CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, cornerRadius: Radius.xxl,
+                               state: app.coverState(artist: pick.artist, album: pick.album))
                     .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(pick.album) by \(pick.artist)")
             .background {
-                CoverArt(pick.cover, cornerRadius: Radius.xxl)
+                CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, cornerRadius: Radius.xxl)
                     .blur(radius: 60)
                     .opacity(0.45)
                     .scaleEffect(1.1)
@@ -238,8 +239,8 @@ struct PickCard: View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationLink(value: ExploreRoute.pick(pick.id)) {
                 VStack(alignment: .leading, spacing: 0) {
-                    CoverArt(pick.cover, size: width, cornerRadius: Radius.xl,
-                             state: app.coverState(artist: pick.artist, album: pick.album))
+                    CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, size: width, cornerRadius: Radius.xl,
+                                   state: app.coverState(artist: pick.artist, album: pick.album))
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     Text(pick.album)
                         .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))

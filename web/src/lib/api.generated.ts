@@ -1075,7 +1075,7 @@ export type Pick = {
   album: string
   year: number | null
   /**
-   * Deezer's large cover.
+   * The album's cover, served by delune.
    */
   cover: string | null
   deezer_album: number | null
