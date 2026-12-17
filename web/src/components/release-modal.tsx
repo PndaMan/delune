@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
   Check,
+  Eye,
+  EyeOff,
   Info,
   MessageSquarePlus,
   CircleCheck,
@@ -129,6 +131,14 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
             <p className={cn("flex flex-wrap items-center gap-x-2 text-[13.5px] font-semibold", TIER_TEXT[tier])}>
               <span className={cn("size-2 rounded-full", TIER_BG[tier])} aria-hidden />
               {c.quality_label ?? "Unknown quality"}
+              {c.mixed_quality && (
+                <span
+                  className="flex items-center gap-1 rounded-md bg-q-hires/15 px-1.5 text-[11.5px] font-medium text-q-hires"
+                  title="Not every file is the same quality"
+                >
+                  <TriangleAlert className="size-3" aria-hidden /> lowest
+                </span>
+              )}
               <span className="font-normal text-muted-foreground">{describeQuality(c.quality)}</span>
             </p>
             <Dialog.Title className="type-display mt-2 line-clamp-2 text-[26px] text-balance break-words sm:text-[32px] lg:text-[clamp(26px,3.6vh,38px)]">
@@ -150,35 +160,34 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           </div>
         </div>
 
-        <dl className="mt-6 grid grid-cols-3 gap-x-4 gap-y-3 text-sm">
-          <Stat label="Tracks" value={String(c.audio_files)} />
-          <Stat label="Length" value={formatRuntime(c.duration_secs) ?? "—"} />
-          <Stat label="Size" value={formatBytes(c.total_bytes)} />
-          <Stat
-            label="Availability"
-            value={c.free_slot ? "Ready" : c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
-            tone={c.free_slot ? "good" : undefined}
-          />
-          <Stat label="Speed" value={formatSpeed(c.avg_speed) ?? "—"} />
-          <div className="min-w-0">
-            <dt className="text-[12px] text-muted-foreground">From</dt>
-            <dd className="truncate text-[14.5px]">
-              <Link
-                to="/soulseek/users/$username"
-                params={{ username: c.username }}
-                className="underline-offset-4 hover:underline"
-                title={`Browse everything ${c.username} shares`}
-              >
-                {c.username}
-              </Link>
-            </dd>
-          </div>
-        </dl>
-        {c.peer && <TrackRecord peer={c.peer} username={c.username} />}
+        <p className="mt-6 text-[14px] text-muted-foreground">
+          {[
+            plural(c.audio_files, "track"),
+            formatRuntime(c.duration_secs),
+            formatBytes(c.total_bytes),
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          {", "}
+          <span className={cn(c.free_slot && "text-q-lossless")}>
+            {c.free_slot ? "ready now" : c.queue_length > 0 ? `${c.queue_length} ahead` : "queued"}
+          </span>
+          {formatSpeed(c.avg_speed) && <>, {formatSpeed(c.avg_speed)}</>}
+          {", from "}
+          <Link
+            to="/soulseek/users/$username"
+            params={{ username: c.username }}
+            className="text-foreground underline-offset-4 hover:underline"
+            title={`Browse everything ${c.username} shares`}
+          >
+            {c.username}
+          </Link>
+          {c.peer && <TrackRecord peer={c.peer} username={c.username} />}
+        </p>
 
         {owned && <LibraryNote owned={owned} library={library.data} />}
 
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {(artwork.data?.artist ?? artistFromFolder(c.parent)) && (
             <>
               <FollowButton artist={(artwork.data?.artist ?? artistFromFolder(c.parent))!} size="small" />
@@ -191,13 +200,6 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           )}
           <HideSharer username={c.username} />
         </div>
-
-        {c.mixed_quality && (
-          <p className="mt-4 flex gap-2 text-[13px] text-q-hires">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-            Not every file is the same quality; the label shows the lowest.
-          </p>
-        )}
 
         <div className="hidden lg:mt-auto lg:block lg:pt-6">
           <DownloadAction
@@ -397,13 +399,25 @@ function Tracklist({
 }
 
 function LibraryNote({ owned, library }: { owned: Ownership; library: LibraryMatch | undefined }) {
-  const quality = library?.quality_label ? ` as ${library.quality_label}` : ""
+  const quality = library?.quality_label ? `, ${library.quality_label}` : ""
+  const total = owned.owned + owned.missing.size
   return (
-    <p className={cn("mt-4 flex gap-2 text-[13.5px]", owned.complete ? "text-q-lossless" : "text-q-hires")}>
-      <CircleCheck className="mt-0.5 size-4 shrink-0" />
-      {owned.complete
-        ? `Already in your library${quality}.`
-        : `Your library has ${owned.owned} of these ${owned.owned + owned.missing.size} tracks${quality}. This copy fills in the ${owned.missing.size} missing.`}
+    <p
+      className={cn(
+        "mt-4 flex items-center gap-2 text-[13.5px]",
+        owned.complete ? "text-q-lossless" : "text-q-hires",
+      )}
+    >
+      <CircleCheck className="size-4 shrink-0" />
+      {owned.complete ? `In your library${quality}` : `${owned.owned} of ${total} in your library${quality}`}
+      {!owned.complete && (
+        <span
+          className="rounded-md bg-q-hires/15 px-1.5 text-[12px] font-semibold"
+          title={`This copy fills in ${plural(owned.missing.size, "missing track")}`}
+        >
+          +{owned.missing.size}
+        </span>
+      )}
     </p>
   )
 }
@@ -534,32 +548,24 @@ function DownloadAction({
             : "Download for review"}
       </Button>
       {picked && (
-        <button
-          type="button"
-          onClick={onPickAll}
-          className="mt-2 w-full rounded-lg py-1.5 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Pick every track again
-        </button>
+        <Button variant="outline" className="mt-2 h-10 w-full rounded-xl" onClick={onPickAll}>
+          Every track
+        </Button>
       )}
       {!picked && track && candidate.audio_files > 1 && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          className="mt-2 h-10 w-full rounded-xl"
           disabled={start.isPending}
           onClick={() => begin(undefined)}
-          className="mt-2 w-full rounded-lg py-1.5 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Or the whole folder, {plural(candidate.audio_files, "track")}
-        </button>
+          Whole folder, {plural(candidate.audio_files, "track")}
+        </Button>
       )}
       {!picked && !track && <BestCopyOf candidate={candidate} />}
-      {start.isError ? (
+      {start.isError && (
         <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
           {errorText(start.error)}
-        </p>
-      ) : (
-        <p className="mt-2 hidden text-center text-[12.5px] text-muted-foreground sm:block">
-          Nothing reaches your library until you approve it.
         </p>
       )}
     </div>
@@ -602,7 +608,7 @@ function RequestAction({
   if (!me.permissions.request) {
     return (
       <p className="rounded-xl border bg-background/40 px-4 py-3 text-[14px] text-muted-foreground">
-        Downloading isn't turned on for your account. Ask an admin if you'd like it.
+        Downloading isn't on for your account.
       </p>
     )
   }
@@ -659,11 +665,11 @@ function RequestAction({
         {create.isPending ? <LoaderCircle className="animate-spin" /> : <MessageSquarePlus />}
         {picked ? `Request ${plural(picked.length, "track")}` : "Request this album"}
       </Button>
-      <p className="mt-2 text-center text-[12.5px] text-muted-foreground">
-        {create.isError
-          ? errorText(create.error)
-          : "Someone who manages delune approves requests. You'll get a notification."}
-      </p>
+      {create.isError && (
+        <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
+          {errorText(create.error)}
+        </p>
+      )}
     </form>
   )
 }
@@ -674,39 +680,21 @@ function HideSharer({ username }: { username: string }) {
   const { hidden, hide, unhide } = useHiddenUsers()
   const isHidden = hidden.includes(username)
   return (
-    <button
-      type="button"
-      onClick={() => (isHidden ? unhide(username) : hide(username))}
-      className="text-[12.5px] text-muted-foreground/70 underline-offset-4 hover:text-foreground hover:underline"
-    >
-      {isHidden ? `Show ${username}'s results again` : `Hide results from ${username}`}
-    </button>
+    <Button variant="outline" size="sm" onClick={() => (isHidden ? unhide(username) : hide(username))}>
+      {isHidden ? <Eye /> : <EyeOff />}
+      {isHidden ? `Show ${username}` : `Hide ${username}`}
+    </Button>
   )
 }
 
-/** How downloading from this person has gone before. */
+/** A warning mark when most downloads from this person failed before. */
 function TrackRecord({ peer, username }: { peer: PeerHistory; username: string }) {
   const total = peer.files_done + peer.files_failed
-  const flaky = peer.files_failed > peer.files_done
-  const speed = formatSpeed(peer.average_speed)
+  if (peer.files_failed <= peer.files_done) return null
+  const why = `Most downloads from ${username} failed before (${peer.files_failed} of ${total} files)`
   return (
-    <p className={cn("mt-3 text-[13px]", flaky ? "text-destructive" : "text-muted-foreground")}>
-      {flaky
-        ? `Most downloads from ${username} failed before (${peer.files_failed} of ${total} files).`
-        : `You've downloaded ${plural(peer.files_done, "file")} from ${username} before${
-            peer.files_failed ? `, ${peer.files_failed} failed` : ""
-          }${speed ? `, at about ${speed}` : ""}.`}
-    </p>
-  )
-}
-
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "good" }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[12px] text-muted-foreground">{label}</dt>
-      <dd className={cn("truncate text-[14.5px]", tone === "good" && "text-q-lossless")} title={value}>
-        {value}
-      </dd>
-    </div>
+    <span role="img" aria-label={why} title={why} className="ml-1.5 inline-block align-[-3px] text-destructive">
+      <TriangleAlert className="size-4" />
+    </span>
   )
 }

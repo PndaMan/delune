@@ -1,12 +1,11 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { ArrowDownToLine, Bookmark, LoaderCircle, Sparkles, Undo2, X } from "lucide-react"
+import { ArrowDownToLine, Bookmark, History, LoaderCircle, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
 import { HomeFeed } from "@/components/home-feed"
 import { PurchasesButton, PurchasesSheet } from "@/components/bandcamp"
 import { EmptyState, ErrorState } from "@/components/empty-state"
-import { Moon } from "@/components/moon"
 import { PlaylistImport } from "@/components/playlist-import"
 import { ReleaseModal } from "@/components/release-modal"
 import { Cover } from "@/components/cover"
@@ -22,7 +21,6 @@ import {
 } from "@/components/results/search-kinds"
 import { SearchField, type SearchFieldHandle } from "@/components/search-field"
 import { WishlistSheet } from "@/components/wishlist-sheet"
-import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { type Candidate, type Codec, PROVIDER_NAMES, type ResolvedLink, errorText } from "@/lib/api"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
@@ -33,7 +31,6 @@ import { plural } from "@/lib/format"
 import { type HuntRequest, huntRequest } from "@/lib/hunts"
 import { type AlbumHit, useMusicSearch } from "@/lib/music"
 import { artistOfAlbums, namedArtist, trackHits } from "@/lib/search-kinds"
-import { moonPhase } from "@/lib/moon-phase"
 import { SORTS, type SortKey, tierOf, typicalTracks } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
 import { useAddToWishlist, useWishlist } from "@/lib/wishlist"
@@ -89,6 +86,7 @@ export function SearchPage() {
           search={search}
           onSubmit={submit}
           onUndoFix={(typed) => void navigate({ search: { q: typed, exact: true } })}
+          onClear={() => void navigate({ search: {} })}
         />
         <WishlistSheet open={!!wishlist} onClose={closeWishlist} />
         <PurchasesSheet open={!!purchases} onClose={closePurchases} />
@@ -139,95 +137,48 @@ function Idle({
   recent: string[]
   onForget: (q: string) => void
 }) {
-  const tonight = moonPhase()
   const me = useMe()
-  const status = useSoulseekStatus()
-  const soulseek = describeSoulseek(status.data, status.isError)
-
   return (
-    <div className="relative mx-auto flex min-h-[calc((100dvh-var(--chrome-top)-var(--chrome-bottom))*0.8)] max-w-[760px] flex-col items-center justify-center px-5 py-8 sm:py-14">
-      <div className="flex flex-col items-center text-center">
-        {/* Kept to the height it really occupies, so the page still fits a phone. */}
-        <div className="h-[135px] sm:h-[188px]">
-          <div className="origin-top scale-[0.72] sm:scale-100">
-            <Moon
-              illumination={tonight.illumination}
-              waxing={tonight.waxing}
-              size={188}
-              glow
-              label={`${tonight.name}, ${Math.round(tonight.illumination * 100)} percent lit`}
-            />
-          </div>
+    <div className="mx-auto w-full max-w-[1100px] px-5 pt-10 pb-10 sm:pt-14">
+      <div className="flex items-end justify-between gap-4 pb-4">
+        <h1 className="type-display text-[44px]">Search</h1>
+        <div className="flex shrink-0 items-center gap-1 pb-1.5">
+          <PurchasesButton />
+          <WishlistButton />
         </div>
-        <p className="mt-4 text-sm text-muted-foreground sm:mt-6">
-          Tonight's moon is a {tonight.name.toLowerCase()}, {Math.round(tonight.illumination * 100)}% lit
-        </p>
-        <h1 className="type-display mt-5 text-[clamp(2.1rem,7.5vw,4.4rem)] text-balance sm:mt-8">
-          Find something to listen to
-        </h1>
       </div>
-
-      <div className="mt-7 w-full sm:mt-10">
+      <div className="max-w-[760px]">
         {me.permissions.search ? (
           <SearchField size="lg" onSubmit={onSubmit} />
         ) : (
-          <p className="rounded-2xl border bg-card/60 px-5 py-4 text-[15px] text-muted-foreground">
-            Your account can't search yet. Ask whoever runs delune to give you search access.
-          </p>
+          <p className="py-4 text-[15px] text-muted-foreground">Your account can't search yet.</p>
+        )}
+        {recent.length > 0 && (
+          <ul className="mt-1">
+            {recent.slice(0, 4).map((query) => (
+              <li key={query} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSubmit(query)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left text-[15px] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="truncate">{recentLabel(query) ?? query}</span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => onForget(query)}
+                  aria-label={`Remove ${recentLabel(query) ?? query} from recent searches`}
+                  className="text-muted-foreground"
+                >
+                  <X />
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
-
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <WishlistButton withLabel />
-        <PurchasesButton />
-      </div>
-
-      {soulseek.tone === "bad" && (
-        <p className="mt-2 w-full rounded-xl border border-destructive/25 bg-destructive/8 px-4 py-3 text-sm">
-          {soulseek.text}.{" "}
-          {status.data?.state !== "not-configured" ? (
-            "Searches won't return anything until this is fixed."
-          ) : me.permissions.settings ? (
-            <Link
-              to="/settings/$section"
-              params={{ section: "connections" }}
-              className="font-medium underline underline-offset-4"
-            >
-              Connect a Soulseek account
-            </Link>
-          ) : (
-            "Ask whoever runs delune to connect a Soulseek account."
-          )}
-        </p>
-      )}
-
-      {recent.length > 0 && (
-        <div className="mt-6 flex w-full flex-wrap items-center gap-2 px-1">
-          <span className="mr-1 text-sm text-muted-foreground">Recent</span>
-          {recent.map((query) => (
-            <span
-              key={recentLabel(query) ?? query}
-              className="group flex items-center rounded-full border bg-card/50 text-sm transition-colors hover:bg-accent"
-            >
-              <button
-                type="button"
-                onClick={() => onSubmit(query)}
-                className="rounded-l-full py-1.5 pr-1 pl-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {query}
-              </button>
-              <button
-                type="button"
-                onClick={() => onForget(query)}
-                className="rounded-r-full py-1.5 pr-2.5 pl-1 text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`Remove ${query} from recent searches`}
-              >
-                <X className="size-3.5" />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
@@ -250,12 +201,15 @@ function Results({
   search,
   onSubmit,
   onUndoFix,
+  onClear,
 }: {
   query: string
   exact: boolean
   search: SearchState
   onSubmit: (q: string) => void
   onUndoFix: (typed: string) => void
+  /** The field's clear button: back to Search's start page. */
+  onClear: () => void
 }) {
   const [tier, setTier] = useState<TierFilter>("all")
   const [readyOnly, setReadyOnly] = useState(false)
@@ -373,6 +327,7 @@ function Results({
               ref={field}
               initialValue={search.correctedTo ?? query}
               onSubmit={onSubmit}
+              onClear={onClear}
               hideHint
               progress={search.status === "running" || search.status === "done" ? progress : null}
               onArrowDown={() => {
@@ -689,7 +644,7 @@ function KeepLooking({ query }: { query: string }) {
   return (
     <div className="flex flex-col items-center gap-2">
       <Button onClick={() => add.mutate({ query })} disabled={add.isPending}>
-        <Sparkles /> Keep looking for it
+        <Bookmark /> Keep looking for it
       </Button>
       {add.isError && <p className="text-sm text-destructive">{errorText(add.error)}</p>}
     </div>

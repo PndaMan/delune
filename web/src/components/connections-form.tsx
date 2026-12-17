@@ -31,11 +31,6 @@ export function ConnectionsForm({ status }: { status: SetupStatus }) {
       <LibraryCard status={status} applying={applying} onApply={setApplying} />
       <NavidromeCard status={status} applying={applying} onApply={setApplying} />
       <SoulseekCard status={status} applying={applying} onApply={setApplying} />
-      <p className="px-1 pt-1 text-[12.5px] break-words text-muted-foreground">
-        {status.locked.library && status.locked.navidrome && status.locked.soulseek
-          ? "All three come from the environment delune was started in, so there's nothing to change here."
-          : `Saved to ${status.config_path}. Each change is applied as soon as you save it; downloads carry on.`}
-      </p>
     </div>
   )
 }
@@ -86,9 +81,6 @@ function LibraryCard({ status, applying, onApply }: CardProps) {
       locked={status.locked.library && "DELUNE_LIBRARY_DIR"}
       startOpen={!saved}
     >
-      <p className="text-[13px] text-muted-foreground">
-        The folder Navidrome scans. Approved albums are moved here, named by your template.
-      </p>
       <Field label="Folder">
         <input
           value={dir}
@@ -150,7 +142,7 @@ function NavidromeCard({ status, applying, onApply }: CardProps) {
       title="Navidrome"
       summary={
         status.navidrome_url
-          ? `${hostOf(status.navidrome_url)}${status.navidrome_username ? ` · ${status.navidrome_username}` : ""}`
+          ? `${hostOf(status.navidrome_url)}${status.navidrome_username ? `, ${status.navidrome_username}` : ""}`
           : "Not connected — anyone who can reach delune can use it"
       }
       state={!status.navidrome_url ? "missing" : status.locked.navidrome ? "set" : liveState(connected)}
@@ -158,9 +150,6 @@ function NavidromeCard({ status, applying, onApply }: CardProps) {
       locked={status.locked.navidrome && "DELUNE_NAVIDROME_*"}
       startOpen={!status.navidrome_url}
     >
-      <p className="text-[13px] text-muted-foreground">
-        People sign in to delune with their Navidrome accounts, and imports trigger a rescan. Use an admin account.
-      </p>
       <Field label="Address">
         <input
           value={form.url}
@@ -238,7 +227,7 @@ function SoulseekCard({ status, applying, onApply }: CardProps) {
       title="Soulseek"
       summary={
         status.soulseek_username
-          ? `${status.soulseek_username}${status.soulseek_port ? ` · port ${status.soulseek_port}` : ""}`
+          ? `${status.soulseek_username}${status.soulseek_port ? `, port ${status.soulseek_port}` : ""}`
           : "Not signed in — searches won't return anything"
       }
       state={
@@ -252,15 +241,12 @@ function SoulseekCard({ status, applying, onApply }: CardProps) {
       }
       live={
         status.soulseek_username
-          ? `${live.text}${status.soulseek_port ? ` · port ${status.soulseek_port}` : ""}`
+          ? `${live.text}${status.soulseek_port ? `, port ${status.soulseek_port}` : ""}`
           : undefined
       }
       locked={status.locked.soulseek && "DELUNE_SLSK_*"}
       startOpen={!status.soulseek_username}
     >
-      <p className="text-[13px] text-muted-foreground">
-        delune signs in to Soulseek itself. A new username is registered the first time it signs in.
-      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Username">
           <input

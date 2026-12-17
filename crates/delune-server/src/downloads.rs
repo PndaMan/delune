@@ -24,7 +24,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, Candidate, DownloadJob, DownloadJobRequest, FileStatus, JobFile, JobStatus, RequestedFile, ReviewState,
+    ApiError, BulkResult, Candidate, ClearDownloads, ClearWhich, DownloadJob, DownloadJobRequest, FileStatus, JobFile,
+    JobStatus, RequestedFile, ReviewState,
 };
 use delune_library::album_check;
 use delune_library::import::ReleaseContext;
@@ -1038,6 +1039,69 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     };
     forget(&app, entry).await;
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// `POST /api/v1/downloads/clear`: forget every finished (imported) or every failed and
+/// stopped download this person may remove. Others' downloads stay unless they may delete.
+#[utoipa::path(
+    post,
+    operation_id = "downloads_clear",
+    path = "/api/v1/downloads/clear",
+    tag = "downloads",
+    request_body = delune_core::api::ClearDownloads,
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::BulkResult),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn clear(State(app): State<AppState>, user: CurrentUser, Json(body): Json<ClearDownloads>) -> Response {
+    let wanted = |status: JobStatus| match body.which {
+        ClearWhich::Finished => status == JobStatus::Imported,
+        ClearWhich::Failed => matches!(status, JobStatus::Failed | JobStatus::Cancelled),
+    };
+    let removed: Vec<Entry> = {
+        let mut jobs = app.downloads.lock();
+        let (gone, kept) = std::mem::take(&mut *jobs)
+            .into_iter()
+            .partition(|e| wanted(e.job.status) && user.can_remove(e.job.requested_by.as_deref()));
+        *jobs = kept;
+        gone
+    };
+    let count = u32::try_from(removed.len()).unwrap_or(u32::MAX);
+    for entry in removed {
+        forget(&app, entry).await;
+    }
+    tracing::info!(count, by = %user.username, which = ?body.which, "downloads cleared");
+    Json(BulkResult { count }).into_response()
+}
+
+/// `POST /api/v1/downloads/pause-all`: stop every running download this person may stop.
+/// Stopped downloads keep their files and can be resumed.
+#[utoipa::path(
+    post,
+    operation_id = "downloads_pause_all",
+    path = "/api/v1/downloads/pause-all",
+    tag = "downloads",
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::BulkResult),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn pause_all(State(app): State<AppState>, user: CurrentUser) -> Response {
+    let count = {
+        let jobs = app.downloads.lock();
+        jobs.iter()
+            .filter(|e| {
+                matches!(e.job.status, JobStatus::Queued | JobStatus::Downloading)
+                    && user.can_remove(e.job.requested_by.as_deref())
+            })
+            .inspect(|e| {
+                e.cancel.send_replace(true);
+            })
+            .count()
+    };
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    Json(BulkResult { count }).into_response()
 }
 
 /// Remove a job and its staged files: an album hunt is done with a copy it rejected.

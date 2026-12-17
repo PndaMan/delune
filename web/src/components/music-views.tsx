@@ -1,7 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
 import { CircleCheck, Copy, Quote, Search, X } from "lucide-react"
-import { createContext, use, useMemo, useState } from "react"
+import { createContext, use, useEffect, useMemo, useState } from "react"
 
 import { BandcampOfferLine } from "@/components/bandcamp"
 import { BestCopyButton } from "@/components/best-copy"
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
+import { useRememberOpened } from "@/lib/recent"
 import { cn } from "@/lib/utils"
 
 export type AlbumRef = { artist: string | null; title: string }
@@ -118,6 +119,11 @@ export function AlbumBody({
   const title = info.data?.title ?? album?.title ?? ""
   const artist = info.data?.artist ?? album?.artist ?? null
   const owned = info.data?.in_library.state === "in-library"
+  const remember = useRememberOpened()
+  const known = info.data
+  useEffect(() => {
+    if (known) remember({ kind: "album", title: known.title, artist: known.artist ?? null, cover: cover ?? null })
+  }, [known, cover, remember])
   const runtime = info.data?.tracks.reduce((total, track) => total + (track.duration_secs ?? 0), 0)
 
   return (
@@ -284,8 +290,8 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
                   {track.artist}
                 </Link>
               )}
-              {track.album && <span> · {track.album}</span>}
-              {track.durationSecs ? <span> · {formatTrackTime(track.durationSecs)}</span> : null}
+              {track.album && <span>, {track.album}</span>}
+              {track.durationSecs ? <span>, {formatTrackTime(track.durationSecs)}</span> : null}
             </p>
           </div>
         </div>

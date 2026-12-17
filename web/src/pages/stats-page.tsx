@@ -183,7 +183,7 @@ function Bars({
               <span className="min-w-0 flex-1 truncate">{label}</span>
               <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
                 {plural(item.count, unit)}
-                {showBytes && item.bytes > 0 ? ` · ${formatBytes(item.bytes)}` : ""}
+                {showBytes && item.bytes > 0 ? `, ${formatBytes(item.bytes)}` : ""}
               </span>
             </div>
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">

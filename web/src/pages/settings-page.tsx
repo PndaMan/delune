@@ -496,13 +496,9 @@ function AvatarPicker() {
         </span>
       </button>
       {me.avatar && (
-        <button
-          type="button"
-          onClick={() => setAvatar.mutate(null)}
-          className="text-[12px] text-muted-foreground hover:text-foreground"
-        >
+        <Button variant="ghost" size="sm" onClick={() => setAvatar.mutate(null)}>
           Remove
-        </button>
+        </Button>
       )}
       <input
         ref={input}

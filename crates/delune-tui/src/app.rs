@@ -12,8 +12,8 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use delune_core::EntityKind;
 use delune_core::api::{
     AlbumHit, AlbumInfo, ArtistHit, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntRequest, HuntStatus,
-    JobStatus, LibraryMatch, LibraryState, Me, MinQuality, MusicSearch, PlaylistAlbums, ResolvedLink, ReviewReport,
-    ReviewState, SearchEvent, SoulseekStatus,
+    JobStatus, LibraryMatch, LibraryState, Me, MinQuality, MusicRequest, MusicSearch, PlaylistAlbums, RequestStatus,
+    ResolvedLink, ReviewReport, ReviewState, SearchEvent, SoulseekStatus, WishlistItem,
 };
 use tokio::task::JoinHandle;
 
@@ -41,12 +41,28 @@ pub enum SearchState {
     Failed(String),
 }
 
-/// The three places the TUI can be, like the web app's first tabs.
+/// The places the TUI can be, like the web app's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Search,
     Downloads,
     Review,
+    Wishlist,
+    Requests,
+    History,
+}
+
+/// One line of History: something that happened to a download or a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryEntry {
+    /// Unix seconds.
+    pub at: u64,
+    pub title: String,
+    pub what: String,
+    pub who: Option<String>,
+    pub good: Option<bool>,
+    /// The download it's about, if any.
+    pub job: Option<String>,
 }
 
 /// Something fetched, as far as it has got.
@@ -243,6 +259,8 @@ pub enum Message {
     Album(String, Result<AlbumInfo, String>),
     Jobs(Vec<DownloadJob>),
     Hunts(Vec<Hunt>),
+    Wishlist(Vec<WishlistItem>),
+    Requests(Vec<MusicRequest>),
     Playlist(String, Result<PlaylistAlbums, String>),
     Report(String, Result<ReviewReport, String>),
     Picture(String, Option<image::DynamicImage>),
@@ -303,6 +321,15 @@ pub enum Action {
     PlaylistAlbums(String),
     /// Make a pasted playlist into a Navidrome playlist, or bring it up to date.
     NavidromePlaylist(String),
+    /// Take something off the wishlist.
+    RemoveWish(String),
+    /// Approve or decline someone's request.
+    Decide {
+        id: String,
+        approve: bool,
+    },
+    /// Withdraw a request.
+    RemoveRequest(String),
 }
 
 /// All state the UI renders from.
@@ -342,6 +369,10 @@ pub struct App {
     pub show_imported: bool,
     pub review_selected: usize,
     pub report_scroll: u16,
+    pub wishlist: Option<Vec<WishlistItem>>,
+    pub requests: Option<Vec<MusicRequest>>,
+    /// The selected row on Wishlist, Requests or History.
+    pub list_selected: usize,
     pub reports: HashMap<String, Loadable<Box<ReviewReport>>>,
     pub notice: Option<Notice>,
     pub confirm: Option<Confirm>,
@@ -411,6 +442,9 @@ impl App {
             show_imported: false,
             review_selected: 0,
             report_scroll: 0,
+            wishlist: None,
+            requests: None,
+            list_selected: 0,
             reports: HashMap::new(),
             notice: None,
             confirm: None,
@@ -586,6 +620,75 @@ impl App {
         waiting
     }
 
+    /// Requests waiting for this person to decide.
+    #[must_use]
+    pub fn requests_to_decide(&self) -> usize {
+        if !self.manages() {
+            return 0;
+        }
+        self.requests.iter().flatten().filter(|r| r.status == RequestStatus::Pending).count()
+    }
+
+    /// Requests, newest first.
+    #[must_use]
+    pub fn request_list(&self) -> Vec<&MusicRequest> {
+        let mut list: Vec<&MusicRequest> = self.requests.iter().flatten().collect();
+        list.sort_by_key(|r| (r.status != RequestStatus::Pending, std::cmp::Reverse(r.requested_at)));
+        list
+    }
+
+    /// The wishlist, waiting ones first.
+    #[must_use]
+    pub fn wishlist_list(&self) -> Vec<&WishlistItem> {
+        let mut list: Vec<&WishlistItem> = self.wishlist.iter().flatten().collect();
+        list.sort_by_key(|w| (w.download_id.is_some(), w.paused, std::cmp::Reverse(w.added_at)));
+        list
+    }
+
+    /// What happened lately, newest first: downloads and requests.
+    #[must_use]
+    pub fn history(&self) -> Vec<HistoryEntry> {
+        let mine = |who: Option<&str>| self.me.as_ref().is_some_and(|me| who == Some(me.username.as_str()));
+        let mut entries: Vec<HistoryEntry> = self
+            .jobs
+            .iter()
+            .map(|job| {
+                let (what, good) = match job.status {
+                    JobStatus::Imported => ("Added to the library", Some(true)),
+                    JobStatus::Ready => ("Ready for review", None),
+                    JobStatus::Failed => ("Failed", Some(false)),
+                    JobStatus::Cancelled => ("Stopped", Some(false)),
+                    JobStatus::Downloading | JobStatus::Queued => ("Downloading", None),
+                };
+                HistoryEntry {
+                    at: job.imported_at.unwrap_or(job.created_at),
+                    title: job.title.clone(),
+                    what: what.to_owned(),
+                    who: job.requested_by.clone().filter(|by| !mine(Some(by))),
+                    good,
+                    job: Some(job.id.clone()),
+                }
+            })
+            .collect();
+        for request in self.requests.iter().flatten() {
+            let (what, good) = match request.status {
+                RequestStatus::Pending => ("Asked for", None),
+                RequestStatus::Declined => ("Declined", Some(false)),
+                _ => ("Approved", Some(true)),
+            };
+            entries.push(HistoryEntry {
+                at: request.decided_at.unwrap_or(request.requested_at),
+                title: request.title.clone(),
+                what: what.to_owned(),
+                who: Some(request.requested_by.clone()).filter(|by| !mine(Some(by))),
+                good,
+                job: None,
+            });
+        }
+        entries.sort_by_key(|e| std::cmp::Reverse(e.at));
+        entries
+    }
+
     /// How many downloads wait for review.
     #[must_use]
     pub fn waiting_for_review(&self) -> usize {
@@ -637,11 +740,11 @@ impl App {
         if self.picking.is_some() {
             return self.on_pick_key(code);
         }
-        // F1–F3 and alt-1–3 switch screens even while typing.
+        // F1–F6 and alt-1–6 switch screens even while typing.
         let alt = modifiers.contains(KeyModifiers::ALT);
         let jump = match code {
-            KeyCode::F(n @ 1..=3) => Some(n),
-            KeyCode::Char(c @ '1'..='3') if alt => c.to_digit(10).and_then(|d| u8::try_from(d).ok()),
+            KeyCode::F(n @ 1..=6) => Some(n),
+            KeyCode::Char(c @ '1'..='6') if alt => c.to_digit(10).and_then(|d| u8::try_from(d).ok()),
             _ => None,
         };
         if let Some(n) = jump {
@@ -650,7 +753,7 @@ impl App {
         let typing = self.screen == Screen::Search && self.focus == Focus::Input;
         if !typing {
             match code {
-                KeyCode::Char(c @ '1'..='3') => {
+                KeyCode::Char(c @ '1'..='6') => {
                     return self.go_to(c.to_digit(10).and_then(|d| u8::try_from(d).ok()).unwrap_or(1));
                 }
                 KeyCode::Char('q') => {
@@ -673,10 +776,112 @@ impl App {
             Screen::Search => self.on_search_key(code, modifiers),
             Screen::Downloads => self.on_downloads_key(code),
             Screen::Review => self.on_review_key(code),
+            Screen::Wishlist => self.on_wishlist_key(code),
+            Screen::Requests => self.on_requests_key(code),
+            Screen::History => self.on_history_key(code),
         }
     }
 
+    /// Up, down, first and last on the Wishlist, Requests and History lists.
+    fn move_in_list(&mut self, code: KeyCode, len: usize) -> bool {
+        let last = len.saturating_sub(1);
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => self.list_selected = self.list_selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.list_selected = (self.list_selected + 1).min(last),
+            KeyCode::Char('g') | KeyCode::Home => self.list_selected = 0,
+            KeyCode::Char('G') | KeyCode::End => self.list_selected = last,
+            KeyCode::Esc => self.screen = Screen::Search,
+            _ => return false,
+        }
+        true
+    }
+
+    fn on_wishlist_key(&mut self, code: KeyCode) -> Action {
+        let items: Vec<WishlistItem> = self.wishlist_list().into_iter().cloned().collect();
+        if self.move_in_list(code, items.len()) {
+            return Action::None;
+        }
+        let Some(item) = items.get(self.list_selected) else { return Action::None };
+        match code {
+            KeyCode::Enter | KeyCode::Char('s') => {
+                self.screen = Screen::Search;
+                self.query.clone_from(&item.query);
+                return Action::StartSearch(item.query.clone());
+            }
+            KeyCode::Char('x' | 'D') | KeyCode::Delete => {
+                self.ask(format!("Take “{}” off the wishlist?", item.query), Action::RemoveWish(item.id.clone()));
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    fn on_requests_key(&mut self, code: KeyCode) -> Action {
+        let items: Vec<MusicRequest> = self.request_list().into_iter().cloned().collect();
+        if self.move_in_list(code, items.len()) {
+            return Action::None;
+        }
+        let Some(request) = items.get(self.list_selected) else { return Action::None };
+        let pending = request.status == RequestStatus::Pending;
+        match code {
+            KeyCode::Char('a') if pending && self.manages() => {
+                return Action::Decide { id: request.id.clone(), approve: true };
+            }
+            KeyCode::Char('d') if pending && self.manages() => {
+                self.ask(
+                    format!("Decline “{}” for {}?", request.title, request.requested_by),
+                    Action::Decide { id: request.id.clone(), approve: false },
+                );
+            }
+            KeyCode::Char('x' | 'D') | KeyCode::Delete => {
+                let own = self.me.as_ref().is_some_and(|me| me.username == request.requested_by);
+                if own || self.manages() {
+                    self.ask(
+                        format!("Withdraw the request for “{}”?", request.title),
+                        Action::RemoveRequest(request.id.clone()),
+                    );
+                }
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    fn on_history_key(&mut self, code: KeyCode) -> Action {
+        let entries = self.history();
+        if self.move_in_list(code, entries.len()) {
+            return Action::None;
+        }
+        if code == KeyCode::Enter
+            && let Some(id) = entries.get(self.list_selected).and_then(|e| e.job.clone())
+        {
+            if let Some(at) = self.review_list().iter().position(|j| j.id == id) {
+                self.review_selected = at;
+                self.screen = Screen::Review;
+                return self.report_to_load();
+            }
+            if let Some(at) = self.download_rows().iter().position(|row| row_id(*row) == id) {
+                self.job_selected = at;
+                self.screen = Screen::Downloads;
+            }
+        }
+        Action::None
+    }
+
     fn go_to(&mut self, screen: u8) -> Action {
+        let next = match screen {
+            4 => Some(Screen::Wishlist),
+            5 => Some(Screen::Requests),
+            6 => Some(Screen::History),
+            _ => None,
+        };
+        if let Some(next) = next {
+            if self.screen != next {
+                self.list_selected = 0;
+            }
+            self.screen = next;
+            return Action::None;
+        }
         match screen {
             2 => self.screen = Screen::Downloads,
             3 => {
@@ -1474,6 +1679,14 @@ impl App {
             }
             Message::Jobs(jobs) => self.on_jobs(jobs),
             Message::Hunts(hunts) => self.on_hunts(hunts),
+            Message::Wishlist(items) => {
+                self.wishlist = Some(items);
+                self.clamp_list();
+            }
+            Message::Requests(items) => {
+                self.requests = Some(items);
+                self.clamp_list();
+            }
             Message::Playlist(url, result) => {
                 for page in &mut self.pages {
                     if let Page::Playlist { url: u, info, .. } = page
@@ -1498,6 +1711,16 @@ impl App {
             Message::Notice(Err(text)) => self.say(text, true),
             Message::SignedOut => self.signed_out = true,
         }
+    }
+
+    fn clamp_list(&mut self) {
+        let len = match self.screen {
+            Screen::Wishlist => self.wishlist_list().len(),
+            Screen::Requests => self.request_list().len(),
+            Screen::History => self.history().len(),
+            _ => return,
+        };
+        self.list_selected = self.list_selected.min(len.saturating_sub(1));
     }
 
     fn on_jobs(&mut self, jobs: Vec<DownloadJob>) {

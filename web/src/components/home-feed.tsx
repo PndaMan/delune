@@ -1,120 +1,172 @@
-import { Link } from "@tanstack/react-router"
-import { ArrowRight, Inbox } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
-import type { DownloadJob } from "@/lib/api"
-import { useArtwork } from "@/lib/artwork"
-import { describeJob, useDownloads } from "@/lib/downloads"
-import { formatBytes, plural } from "@/lib/format"
-import { formatListeningTime, useLibraryStats, useRecentAlbums } from "@/lib/library-stats"
+import { SectionHeader } from "@/components/section-header"
+import { useSoulseekStatus } from "@/components/soulseek-indicator"
+import { Button } from "@/components/ui/button"
+import { api } from "@/lib/api"
+import { useLibraryStats, useRecentAlbums } from "@/lib/library-stats"
+import { useRecentlyOpened } from "@/lib/recent"
 import { useMe } from "@/lib/session"
-import { albumFromFolder, artistFromFolder } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 import { RadarStrip } from "@/pages/radar-page"
 
 /**
- * The home screen below the search box: what's on its way, what's waiting for you,
- * what arrived lately, and the library at a glance. Each part hides when empty.
+ * Search's start page below the field: what you opened lately, the library and the server as
+ * plain rows, then new releases and what arrived lately. Each part hides when empty.
  */
 export function HomeFeed() {
   const me = useMe()
-  const downloads = useDownloads()
-  const jobs = downloads.data ?? []
-  const active = jobs.filter((j) => j.status === "downloading" || j.status === "queued")
-  const waiting = jobs.filter((j) => j.status === "ready")
-
   return (
     <div className="mx-auto w-full max-w-[1100px] space-y-10 px-5 pb-16">
-      {waiting.length > 0 && (
-        <Link
-          to="/review"
-          className="flex items-center gap-4 rounded-2xl border border-q-hires/30 bg-q-hires/8 px-5 py-4 outline-none transition-colors hover:bg-q-hires/12 focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-q-hires/15 text-q-hires">
-            <Inbox className="size-5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15.5px] font-medium">
-              {plural(waiting.length, "album")} waiting for review
-            </span>
-            <span className="block truncate text-[13.5px] text-muted-foreground">
-              {waiting
-                .slice(0, 3)
-                .map((j) => albumFromFolder(j.title))
-                .join(", ")}
-              {waiting.length > 3 ? " and more" : ""}
-            </span>
-          </span>
-          <ArrowRight className="size-5 shrink-0 text-muted-foreground" />
-        </Link>
-      )}
-
-      {active.length > 0 && (
-        <section>
-          <Heading title="On the way" to="/downloads" link="All downloads" />
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {active.slice(0, 6).map((job) => (
-              <ActiveCard key={job.id} job={job} />
-            ))}
-          </ul>
-        </section>
-      )}
-
+      <RecentlyOpened />
+      {me.permissions.search && <LibraryRows />}
+      <ServerRows />
       <RadarStrip />
       <RecentlyAdded />
-      {me.permissions.search && <LibraryGlance />}
     </div>
   )
 }
 
-function Heading({ title, to, link }: { title: string; to?: string; link?: string }) {
+function RecentlyOpened() {
+  const opened = useRecentlyOpened()
+  const views = useMusicViews()
+  const navigate = useNavigate()
+  if (!opened.length) return null
   return (
-    <div className="mb-3 flex items-baseline justify-between gap-3">
-      <h2 className="type-title text-[20px]">{title}</h2>
-      {to && link && (
-        <Link
-          to={to}
-          className="flex items-center gap-1 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {link} <ArrowRight className="size-3.5" />
-        </Link>
-      )}
-    </div>
+    <section>
+      <SectionHeader title="Recent" />
+      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+        {opened.map((item) => {
+          const artist = item.kind === "artist"
+          return (
+            <li key={`${item.kind}:${item.artist ?? ""}:${item.title}`} className="w-[150px] shrink-0 snap-start">
+              <button
+                type="button"
+                onClick={() =>
+                  artist
+                    ? void navigate({ to: "/artist/$name", params: { name: item.title } })
+                    : views.openAlbum({ artist: item.artist, title: item.title })
+                }
+                className={cn(
+                  "group w-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  artist ? "text-center" : "text-left",
+                )}
+              >
+                <Cover
+                  src={item.cover ?? undefined}
+                  alt=""
+                  className={cn(
+                    "aspect-square w-full shadow-md transition-transform group-hover:scale-[1.03]",
+                    artist ? "rounded-full" : "rounded-xl",
+                  )}
+                />
+                <span className="mt-2 block truncate text-[14px] font-medium">{item.title}</span>
+                <span className="block truncate text-[12.5px] text-muted-foreground">
+                  {artist ? "Artist" : item.artist}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
-function ActiveCard({ job }: { job: DownloadJob }) {
-  const artist = artistFromFolder(job.parent)
-  const artwork = useArtwork(artist, job.title)
-  const progress = job.total_bytes ? job.bytes / job.total_bytes : 0
+function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "good" | "bad" }) {
   return (
-    <li>
-      <Link
-        to="/downloads"
-        className="flex items-center gap-3 rounded-2xl border bg-card/60 p-3 outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+    <li className="flex items-baseline justify-between gap-4 border-b border-border/60 py-3 text-[15.5px] last:border-b-0">
+      <span>{label}</span>
+      <span
+        className={cn(
+          "truncate tabular-nums",
+          tone === "good" ? "text-q-lossless" : tone === "bad" ? "text-destructive" : "text-muted-foreground",
+        )}
       >
-        <Cover
-          src={artwork.data?.thumb}
-          pending={artwork.isPending}
-          status={{ kind: "downloading", progress }}
-          alt=""
-          className="size-14 rounded-xl"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium">
-            {artwork.data?.album ?? albumFromFolder(job.title)}
-          </span>
-          <span className="block truncate text-[13px] text-muted-foreground">{describeJob(job)}</span>
-          <span className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
-            <span
-              className="block h-full bg-primary transition-[width] duration-700"
-              style={{ width: `${Math.max(progress * 100, 2)}%` }}
-            />
-          </span>
-        </span>
-      </Link>
+        {value}
+      </span>
     </li>
+  )
+}
+
+/** "2026-12" for this month, as the stats label imports by month. */
+function thisMonth() {
+  const now = new Date()
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
+function LibraryRows() {
+  const stats = useLibraryStats()
+  const s = stats.data
+  if (!s || s.songs === 0) return null
+  const added = s.imports.find((m) => m.label === thisMonth())?.count ?? 0
+  return (
+    <section className="max-w-[760px]">
+      <SectionHeader title="Library" to="/stats" />
+      <ul>
+        <Row label="Albums" value={s.albums.toLocaleString()} />
+        <Row label="Artists" value={s.artists.toLocaleString()} />
+        <Row label="Songs" value={s.songs.toLocaleString()} />
+        {s.hires_albums > 0 && <Row label="Hi-res albums" value={s.hires_albums.toLocaleString()} />}
+        {added > 0 && <Row label="Added this month" value={added.toLocaleString()} />}
+      </ul>
+    </section>
+  )
+}
+
+function ServerRows() {
+  const me = useMe()
+  const soulseek = useSoulseekStatus()
+  const stats = useLibraryStats()
+  const runsServer = me.permissions.settings
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: ({ signal }) => api.health(signal),
+    staleTime: 60 * 60_000,
+    enabled: runsServer,
+  })
+  const state = soulseek.data?.state
+  const notSetUp = state === "not-configured"
+  const down = soulseek.isError || notSetUp || state === "stopped"
+  const soulseekValue = soulseek.isError
+    ? "Can't reach delune"
+    : state === "online"
+      ? "Online"
+      : state === "connecting" || state === "reconnecting"
+        ? "Connecting"
+        : notSetUp
+          ? "Not set up"
+          : state === "stopped"
+            ? "Offline"
+            : null
+  // Everyone sees when Soulseek is down; the rest is for whoever runs the server.
+  if (!runsServer && !down) return null
+  return (
+    <section className="max-w-[760px]">
+      <SectionHeader title="Server" />
+      <ul>
+        {soulseekValue && (
+          <Row label="Soulseek" value={soulseekValue} tone={state === "online" ? "good" : down ? "bad" : undefined} />
+        )}
+        {runsServer && stats.data?.navidrome_version && (
+          <Row label="Navidrome" value={stats.data.navidrome_version.split(" ")[0]} />
+        )}
+        {runsServer && health.data && <Row label="delune" value={health.data.version} />}
+      </ul>
+      {notSetUp && runsServer && (
+        <Button
+          variant="outline"
+          className="mt-3"
+          nativeButton={false}
+          render={<Link to="/settings/$section" params={{ section: "connections" }} />}
+        >
+          Connect Soulseek
+        </Button>
+      )}
+    </section>
   )
 }
 
@@ -125,7 +177,7 @@ function RecentlyAdded() {
   if (!albums.length) return null
   return (
     <section>
-      <Heading title="Recently added" />
+      <SectionHeader title="Recently added" />
       <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
         {albums.map((album) => (
           <li key={album.id} className="w-[132px] shrink-0 snap-start sm:w-[152px]">
@@ -141,66 +193,12 @@ function RecentlyAdded() {
               />
               <span className="mt-2 block truncate text-[14px] font-medium">{album.title}</span>
               <span className="block truncate text-[12.5px] text-muted-foreground">
-                {[album.artist, album.year].filter(Boolean).join(" · ")}
+                {[album.artist, album.year].filter(Boolean).join(", ")}
               </span>
             </button>
           </li>
         ))}
       </ul>
     </section>
-  )
-}
-
-const TIER_COLOUR: Record<string, string> = {
-  hires: "bg-q-hires",
-  lossless: "bg-q-lossless",
-  lossy: "bg-muted-foreground/50",
-}
-
-/** The library in one card: how much, and how much of it is lossless. */
-function LibraryGlance() {
-  const stats = useLibraryStats()
-  const s = stats.data
-  if (!s || s.songs === 0) return null
-  const byTier = (tier: string) => s.qualities.filter((q) => q.tier === tier).reduce((n, q) => n + q.count, 0)
-  const tiers = ["hires", "lossless", "lossy"].map((tier) => ({ tier, count: byTier(tier) }))
-  const lossless = Math.round(((tiers[0].count + tiers[1].count) / s.songs) * 100)
-  return (
-    <section>
-      <Heading title="Your library" to="/stats" link="All stats" />
-      <Link
-        to="/stats"
-        className="block rounded-3xl border bg-card/60 p-5 outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring sm:p-6"
-      >
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-          <Figure label="Albums" value={s.albums.toLocaleString()} />
-          <Figure label="Songs" value={s.songs.toLocaleString()} />
-          <Figure label="Listening" value={formatListeningTime(s.seconds)} />
-          <Figure label="Size" value={formatBytes(s.bytes)} />
-        </dl>
-        <div className="mt-5 flex h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-          {tiers.map((t) => (
-            <span
-              key={t.tier}
-              className={cn("h-full", TIER_COLOUR[t.tier])}
-              style={{ width: `${(t.count / s.songs) * 100}%` }}
-            />
-          ))}
-        </div>
-        <p className="mt-2 text-[13.5px] text-muted-foreground">
-          {lossless}% lossless
-          {tiers[0].count > 0 && <> · {plural(tiers[0].count, "hi-res song")}</>}
-        </p>
-      </Link>
-    </section>
-  )
-}
-
-function Figure({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
-      <dd className="type-title mt-0.5 text-[24px] tabular-nums">{value}</dd>
-    </div>
   )
 }

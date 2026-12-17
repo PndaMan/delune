@@ -171,10 +171,9 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
               <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-q-lossless">
                 <Check className="size-4" />
                 In your library
-                {inLibrary?.quality_label && (
-                  <span className="text-muted-foreground">as {inLibrary.quality_label}</span>
-                )}
-                <span className="text-muted-foreground">· added {importedWhen(job.imported_at)}</span>
+                <span className="text-muted-foreground">
+                  {[inLibrary?.quality_label, `added ${importedWhen(job.imported_at)}`].filter(Boolean).join(", ")}
+                </span>
               </p>
             </div>
           </div>
@@ -221,7 +220,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
               {job.username}
             </Link>
             {requester && <>, for {requester}</>}
-            {!tracks.length && !library.isPending && " · Navidrome lists the songs once its scan finishes"}
+            {!tracks.length && !library.isPending && ", Navidrome lists the songs once its scan finishes"}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 border-t px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -442,7 +441,6 @@ function Verdict({ job, report }: { job: DownloadJob; report: ReviewReport | nul
 }
 
 function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) {
-  const folder = report.tracks[0]?.destination.split("/").slice(0, -1).join("/")
   return (
     <div className="border-t">
       {(report.faults.length > 0 || report.warnings.length > 0 || report.conflicts.length > 0) && (
@@ -465,12 +463,6 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
         </ul>
       )}
 
-      <p className="px-6 pt-4 text-[13px] text-muted-foreground">
-        Will be saved to <span className="text-foreground">{folder}</span>
-        {report.library_dir ? <span className="text-muted-foreground/60"> in {report.library_dir}</span> : null}
-        {report.cover ? ", with cover art" : ""}
-      </p>
-
       <ol className="grid gap-x-6 px-3 py-3 sm:px-4 lg:grid-cols-2">
         {report.tracks.map((track) => (
           <TrackRow key={track.file} track={track} jobId={jobId} album={report.album} />
@@ -488,7 +480,7 @@ function TrackRow({ track, jobId, album }: { track: ReviewTrack; jobId: string; 
     jobId,
     file: track.file,
     title: track.title,
-    subtitle: `${track.artist} · ${album} · ${track.quality_label ?? ""}`,
+    subtitle: [track.artist, album, track.quality_label].filter(Boolean).join(", "),
     cutoffHz: track.cutoff_hz,
     sampleRate: track.quality?.sample_rate,
   }

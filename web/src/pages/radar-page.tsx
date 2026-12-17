@@ -4,6 +4,7 @@ import { Bookmark, CalendarClock, Check, CircleCheck } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { SectionHeader } from "@/components/section-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
@@ -84,12 +85,7 @@ export function RadarStrip() {
   if (!me.permissions.search || !releases.length) return null
   return (
     <section>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="type-title text-[20px]">New from artists you follow</h2>
-        <Link to="/radar" className="text-[13.5px] text-muted-foreground hover:text-foreground">
-          All releases →
-        </Link>
-      </div>
+      <SectionHeader title="New from artists you follow" to="/radar" />
       <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
         {releases.map((release) => (
           <ReleaseCard key={release.id} release={release} compact />
@@ -138,7 +134,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
         </div>
         <span className="mt-2 block truncate text-[14px] font-medium">{release.title}</span>
         <span className="block truncate text-[12.5px] text-muted-foreground">
-          {release.artist} · {release.kind === "ep" ? "EP" : release.kind === "single" ? "Single" : "Album"}
+          {release.artist}, {release.kind === "ep" ? "EP" : release.kind === "single" ? "Single" : "Album"}
         </span>
         <span className="block text-[12.5px] text-muted-foreground">{when(release)}</span>
       </button>

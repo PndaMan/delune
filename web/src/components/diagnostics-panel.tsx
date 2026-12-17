@@ -82,7 +82,7 @@ export function DiagnosticsPanel() {
         <div className="min-w-0 flex-1">
           <p className="text-[18px] font-semibold">{headline}</p>
           <p className="text-[13px] text-muted-foreground">
-            delune {data.version} · checked {formatAgo(data.checked_at)}
+            delune {data.version}, checked {formatAgo(data.checked_at)}
           </p>
         </div>
         <Button

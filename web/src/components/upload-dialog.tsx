@@ -221,8 +221,8 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                     pictures && plural(pictures, "picture"),
                   ]
                     .filter(Boolean)
-                    .join(", ")}{" "}
-                  <span className="text-muted-foreground">· {formatBytes(size)}</span>
+                    .join(", ")}
+                  <span className="text-muted-foreground">, {formatBytes(size)}</span>
                 </p>
                 <Button variant="ghost" size="sm" onClick={() => setFiles([])} disabled={busy}>
                   Clear

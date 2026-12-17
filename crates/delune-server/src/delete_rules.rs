@@ -112,6 +112,43 @@ async fn downloads_go_with_their_files_and_only_for_their_owner() {
 }
 
 #[tokio::test]
+async fn bulk_clear_and_pause_only_touch_what_the_caller_may_remove() {
+    let data = scratch("bulk-downloads");
+    let w = world(data.clone());
+    let with = |id: &str, owner: &str, status: JobStatus| DownloadJob { status, ..job(id, owner) };
+    w.app.downloads.insert_checked(with("sam-failed", "sam", JobStatus::Failed), None);
+    w.app.downloads.insert_checked(with("sam-stopped", "sam", JobStatus::Cancelled), None);
+    w.app.downloads.insert_checked(with("sam-done", "sam", JobStatus::Imported), None);
+    w.app.downloads.insert_checked(with("ann-failed", "ann", JobStatus::Failed), None);
+    w.app.downloads.insert_checked(with("ann-done", "ann", JobStatus::Imported), None);
+    w.app.downloads.insert_checked(with("ann-ready", "ann", JobStatus::Ready), None);
+
+    let clear = |which: &str| serde_json::json!({ "which": which });
+    let (status, body) = w.call("POST", "/api/v1/downloads/clear", &w.sam, Some(clear("failed"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["count"], 2);
+    assert!(w.app.downloads.get("sam-failed").is_none() && w.app.downloads.get("sam-stopped").is_none());
+    assert!(w.app.downloads.get("ann-failed").is_some(), "a member can't clear someone else's");
+    assert!(w.app.downloads.get("sam-done").is_some(), "finished ones stay when clearing failed");
+
+    let (_, body) = w.call("POST", "/api/v1/downloads/clear", &w.sam, Some(clear("finished"))).await;
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["count"], 1);
+    assert!(w.app.downloads.get("ann-done").is_some(), "Ann's finished one stays");
+
+    let (status, body) = w.call("POST", "/api/v1/downloads/pause-all", &w.sam, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["count"], 0, "nothing of Sam's runs");
+
+    // Someone who manages delune tidies everyone's.
+    let (_, body) = w.call("POST", "/api/v1/downloads/clear", &w.admin, Some(clear("failed"))).await;
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["count"], 1);
+    assert!(w.app.downloads.get("ann-ready").is_some(), "waiting for review is neither");
+    let (status, _) = w.call("POST", "/api/v1/downloads/clear", &w.sam, Some(clear("everything"))).await;
+    assert!(status.is_client_error(), "only finished or failed");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test]
 async fn wishlist_items_are_their_owners_to_remove() {
     let w = world(scratch("delete-wishlist"));
     let wish = |query: &str| WishlistRequest {

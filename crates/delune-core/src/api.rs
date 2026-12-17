@@ -1795,6 +1795,12 @@ pub struct LibraryStats {
     pub importers: Vec<StatShare>,
     /// The Soulseek users delune has downloaded most from; `count` is files.
     pub top_peers: Vec<StatShare>,
+    /// Albums with at least one hi-res song.
+    #[serde(default)]
+    pub hires_albums: u32,
+    /// What Navidrome says its version is, when it says.
+    #[serde(default)]
+    pub navidrome_version: Option<String>,
 }
 
 /// One slice of a statistic.
@@ -2471,6 +2477,33 @@ pub struct HealthIgnoreRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct HealthFixRequest {
     pub id: String,
+}
+
+/// Which downloads `POST /api/v1/downloads/clear` forgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ClearWhich {
+    /// Imported into the library.
+    Finished,
+    /// Failed or stopped.
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ClearDownloads {
+    pub which: ClearWhich,
+}
+
+/// How many downloads a bulk action touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct BulkResult {
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

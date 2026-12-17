@@ -110,7 +110,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
       <BandcampGlyph className="text-[#1da0c3]" />
       <span className="min-w-0 flex-1 truncate">
         Buy on Bandcamp
-        {price && <span className="text-muted-foreground"> · {price}</span>}
+        {price && <span className="text-muted-foreground">, {price}</span>}
       </span>
       <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
     </a>
@@ -146,7 +146,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
               {a.syncing
                 ? "Fetching your purchases…"
                 : `${a.purchases.toLocaleString()} ${a.purchases === 1 ? "purchase" : "purchases"}${
-                    a.synced_at ? ` · checked ${ago(a.synced_at)}` : ""
+                    a.synced_at ? `, checked ${ago(a.synced_at)}` : ""
                   }`}
             </p>
           </div>
@@ -214,13 +214,9 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
       </form>
       {link.isError && <p className="px-5 pt-2 text-[13.5px] text-destructive">{errorText(link.error)}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-3 pb-4 text-[13.5px]">
-        <button
-          type="button"
-          className="flex items-center gap-1.5 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          onClick={() => file.current?.click()}
-        >
-          <FileUp className="size-3.5" /> Use a cookies.txt file
-        </button>
+        <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
+          <FileUp /> Use a cookies.txt file
+        </Button>
         <input
           ref={file}
           type="file"
@@ -232,14 +228,9 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
             e.target.value = ""
           }}
         />
-        <button
-          type="button"
-          aria-expanded={help}
-          className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          onClick={() => setHelp((v) => !v)}
-        >
+        <Button variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp((v) => !v)}>
           Where do I find it?
-        </button>
+        </Button>
       </div>
       {help && (
         <ol className="list-decimal space-y-1.5 border-t bg-background/30 py-4 pr-5 pl-10 text-[13.5px] text-muted-foreground">
@@ -415,7 +406,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
         <p className="truncate text-[15px]">{p.title}</p>
         <p className="truncate text-[13px] text-muted-foreground">
           {p.artist}
-          {p.purchased_at ? ` · ${new Date(p.purchased_at * 1000).getFullYear()}` : ""}
+          {p.purchased_at ? `, ${new Date(p.purchased_at * 1000).getFullYear()}` : ""}
         </p>
       </div>
       {state ? (

@@ -83,7 +83,7 @@ export function UploadsPage() {
         <p className="text-[14px] text-muted-foreground">
           {sharing.data?.settings.enabled
             ? `Sharing ${plural(sharing.data.files, "file")} from your library`
-            : "Sharing is off; nothing new goes out"}
+            : "Sharing is off"}
         </p>
         <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
           {PERIODS.map((p) => (
@@ -128,16 +128,6 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
   const up = h.uploaded_bytes
   const down = h.downloaded_bytes
   const ratio = down > 0 ? up / down : up > 0 ? Infinity : null
-  const verdict =
-    ratio === null
-      ? "Nothing has moved yet in this period."
-      : ratio >= 1
-        ? "You've given back more than you've taken. Thank you."
-        : ratio >= 0.5
-          ? "You're giving back a fair share."
-          : "You've taken more than you've given. Sharing more, or longer, evens it out."
-  const upShare = up + down > 0 ? up / (up + down) : 0.5
-
   return (
     <section className="overflow-hidden rounded-3xl border bg-card/60">
       <div className="grid gap-6 p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:gap-10">
@@ -153,20 +143,14 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
               {ratio === null ? "—" : ratio === Infinity ? "∞" : ratio.toFixed(2)}
             </span>
           </p>
-          <p className="mt-2 max-w-[34ch] text-[14px] text-pretty text-muted-foreground">{verdict}</p>
-
-          <div className="mt-6" aria-hidden>
-            <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-              <div className="h-full bg-primary" style={{ width: `${upShare * 100}%` }} />
-              <div className="h-full bg-foreground/25" style={{ width: `${(1 - upShare) * 100}%` }} />
-            </div>
-          </div>
-          <dl className="mt-4 grid grid-cols-2 gap-4">
-            <Figure icon={<ArrowUp className="size-3.5 text-primary" />} label="Uploaded" value={formatBytes(up)} />
-            <Figure icon={<ArrowDown className="size-3.5" />} label="Downloaded" value={formatBytes(down)} />
-            <Figure label="Files sent" value={h.files_sent.toLocaleString()} />
-            <Figure label="People" value={h.people.toLocaleString()} />
-          </dl>
+          <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-[15px] tabular-nums">
+            <span className="flex items-center gap-1.5">
+              <ArrowUp className="size-4 text-primary" aria-label="Sent" /> {formatBytes(up)}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <ArrowDown className="size-4" aria-label="Received" /> {formatBytes(down)}
+            </span>
+          </p>
           {period !== "all" && (
             <p className="mt-4 text-[12.5px] text-muted-foreground">
               All time: {formatBytes(h.all_time_uploaded_bytes)} up, {formatBytes(h.all_time_downloaded_bytes)} down
@@ -176,18 +160,6 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
         <Chart hours={h.hours} days={period === "7d" ? 7 : period === "30d" ? 30 : 90} />
       </div>
     </section>
-  )
-}
-
-function Figure({ icon, label, value }: { icon?: React.ReactNode; label: string; value: string }) {
-  return (
-    <div>
-      <dt className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-        {icon}
-        {label}
-      </dt>
-      <dd className="mt-0.5 text-[18px] font-medium tabular-nums">{value}</dd>
-    </div>
   )
 }
 
@@ -358,7 +330,7 @@ function LiveRow({
   const progress = u.size ? Math.min(1, u.bytes / u.size) : 0
   const detail =
     u.status === "transferring"
-      ? [`${formatBytes(u.bytes)} of ${formatBytes(u.size)}`, formatSpeed(u.speed)].filter(Boolean).join(" · ")
+      ? [`${formatBytes(u.bytes)} of ${formatBytes(u.size)}`, formatSpeed(u.speed)].filter(Boolean).join(", ")
       : u.status === "connecting"
         ? "Connecting"
         : formatBytes(u.size)
@@ -376,7 +348,7 @@ function LiveRow({
             >
               {u.username}
             </Link>
-            {album && <span> · {album}</span>}
+            {album && <span>, {album}</span>}
           </p>
         </div>
         <span className="hidden shrink-0 text-[13px] text-muted-foreground tabular-nums sm:block">{detail}</span>
@@ -474,7 +446,7 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
                   <div className="h-full rounded-full bg-primary/70" style={{ width: `${(p.bytes / most) * 100}%` }} />
                 </div>
                 <p className="mt-1 text-[12.5px] text-muted-foreground">
-                  {plural(p.files, "file")} · last {formatAgo(p.last_at)}
+                  {plural(p.files, "file")}, last {formatAgo(p.last_at)}
                 </p>
               </div>
               <BlockButton
@@ -520,7 +492,7 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
       <div className="shrink-0 text-right">
         <p className="text-[13px] tabular-nums">{plural(a.people, "person", "people")}</p>
         <p className="text-[12.5px] text-muted-foreground tabular-nums">
-          {plural(a.files, "file")} · {formatBytes(a.bytes)}
+          {plural(a.files, "file")}, {formatBytes(a.bytes)}
         </p>
       </div>
     </li>
@@ -560,8 +532,8 @@ function Recent({ records }: { records: UploadRecord[] }) {
                   >
                     {r.username}
                   </Link>
-                  {album && <span> · {album}</span>}
-                  {!sent && <span> · {r.reason ?? (r.status === "failed" ? "failed" : "stopped")}</span>}
+                  {album && <span>, {album}</span>}
+                  {!sent && <span>, {r.reason ?? (r.status === "failed" ? "failed" : "stopped")}</span>}
                 </p>
               </div>
               <div className="shrink-0 text-right text-[12.5px] text-muted-foreground tabular-nums">

@@ -30,10 +30,12 @@ type SearchFieldProps = {
   onArrowDown?: () => void
   /** Hide the hint line under the field until the text is edited. */
   hideHint?: boolean
+  /** Called when the clear button empties the field. */
+  onClear?: () => void
 }
 
 export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(function SearchField(
-  { initialValue = "", onSubmit, progress = null, size = "md", onArrowDown, hideHint = false },
+  { initialValue = "", onSubmit, progress = null, size = "md", onArrowDown, hideHint = false, onClear },
   ref,
 ) {
   const input = useRef<HTMLInputElement>(null)
@@ -123,6 +125,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
             onClick={() => {
               setValue("")
               input.current?.focus()
+              onClear?.()
             }}
             className="rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             aria-label="Clear search"

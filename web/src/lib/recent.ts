@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { useMe } from "@/lib/session"
 
@@ -72,4 +72,67 @@ export function rememberLabel(query: string, label: string) {
   } catch {
     // Storage unavailable: the URL shows instead.
   }
+}
+
+/** An album or artist someone opened, for the row of covers on Search's start page. */
+export type Opened = { kind: "album" | "artist"; title: string; artist: string | null; cover: string | null }
+
+const OPENED = "delune.recent-opened"
+const OPENED_LIMIT = 12
+const OPENED_EVENT = "delune:recent-opened"
+
+function loadOpened(key: string): Opened[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? "[]")
+    if (!Array.isArray(value)) return []
+    return value
+      .filter(
+        (v): v is Opened =>
+          !!v && (v.kind === "album" || v.kind === "artist") && typeof v.title === "string" && v.title !== "",
+      )
+      .slice(0, OPENED_LIMIT)
+  } catch {
+    return []
+  }
+}
+
+const sameItem = (a: Opened, b: Opened) =>
+  a.kind === b.kind &&
+  a.title.toLowerCase() === b.title.toLowerCase() &&
+  (a.artist ?? "").toLowerCase() === (b.artist ?? "").toLowerCase()
+
+/** Remembers an opened album or artist, newest first, in this browser for this person. */
+export function useRememberOpened() {
+  const key = `${OPENED}:${useMe().username}`
+  return useCallback(
+    (item: Opened) => {
+      const current = loadOpened(key)
+      const next = [item, ...current.filter((o) => !sameItem(o, item))].slice(0, OPENED_LIMIT)
+      if (current[0] && sameItem(current[0], item) && current[0].cover === item.cover) return
+      try {
+        localStorage.setItem(key, JSON.stringify(next))
+        window.dispatchEvent(new Event(OPENED_EVENT))
+      } catch {
+        // Storage unavailable: the row just stays as it was.
+      }
+    },
+    [key],
+  )
+}
+
+/** Albums and artists this person opened lately, newest first. */
+export function useRecentlyOpened(): Opened[] {
+  const key = `${OPENED}:${useMe().username}`
+  const [opened, setOpened] = useState(() => loadOpened(key))
+  useEffect(() => {
+    const reload = () => setOpened(loadOpened(key))
+    reload()
+    window.addEventListener(OPENED_EVENT, reload)
+    window.addEventListener("storage", reload)
+    return () => {
+      window.removeEventListener(OPENED_EVENT, reload)
+      window.removeEventListener("storage", reload)
+    }
+  }, [key])
+  return opened
 }

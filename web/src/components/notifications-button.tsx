@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { type NotificationKind, useClearNotifications, useMarkRead, useNotifications } from "@/lib/notifications"
 import { cn } from "@/lib/utils"
@@ -68,22 +69,14 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <p className="flex-1 text-[15px] font-semibold">Notifications</p>
           {unread > 0 && (
-            <button
-              type="button"
-              onClick={() => markRead.mutate(undefined)}
-              className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground"
-            >
-              <CheckCheck className="size-3.5" /> Mark all read
-            </button>
+            <Button variant="ghost" size="sm" onClick={() => markRead.mutate(undefined)}>
+              <CheckCheck /> Mark all read
+            </Button>
           )}
           {items.length > 0 && unread === 0 && (
-            <button
-              type="button"
-              onClick={() => clear.mutate()}
-              className="text-[12.5px] text-muted-foreground hover:text-foreground"
-            >
+            <Button variant="ghost" size="sm" onClick={() => clear.mutate()}>
               Clear
-            </button>
+            </Button>
           )}
         </div>
         <div className="max-h-[min(28rem,70vh)] overflow-y-auto p-1.5">

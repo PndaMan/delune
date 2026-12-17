@@ -3,6 +3,7 @@ import {
   ArrowUpToLine,
   ChevronDown,
   CircleAlert,
+  Ellipsis,
   CircleCheck,
   History,
   LoaderCircle,
@@ -22,9 +23,19 @@ import { useMusicViews } from "@/components/music-views"
 import { HuntsSection } from "@/components/hunts-section"
 import { RequestsSection } from "@/components/requests-section"
 import { Button } from "@/components/ui/button"
-import type { DownloadJob, JobFile } from "@/lib/api"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { SectionHeader } from "@/components/section-header"
+import { type DownloadJob, errorText, type JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
-import { describeJob, useAnotherSource, useDownloads, useRemoveDownload, useToggleDownload } from "@/lib/downloads"
+import {
+  describeJob,
+  useAnotherSource,
+  useBulkDownloads,
+  useDownloads,
+  useRemoveDownload,
+  useToggleDownload,
+} from "@/lib/downloads"
+import { toast } from "@/lib/toast"
 import { isActive, useHunts } from "@/lib/hunts"
 import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
@@ -37,7 +48,10 @@ import { PageFrame } from "@/pages/placeholder-pages"
 export function DownloadsPage() {
   const downloads = useDownloads()
   // Imported albums are done; they're listed under Review's "Recently imported".
-  const jobs = (downloads.data ?? []).filter((job) => job.status !== "imported")
+  const all = downloads.data ?? []
+  const jobs = all.filter((job) => job.status !== "imported")
+  const going = jobs.filter((job) => job.status !== "failed" && job.status !== "cancelled")
+  const failed = jobs.filter((job) => job.status === "failed" || job.status === "cancelled")
   const hunting = (useHunts().data ?? []).some(isActive)
 
   return (
@@ -50,6 +64,11 @@ export function DownloadsPage() {
             <History />
           </Button>
           <UploadButton />
+          <BulkMenu
+            running={jobs.some((j) => j.status === "queued" || j.status === "downloading")}
+            finished={all.some((j) => j.status === "imported")}
+            failed={failed.length > 0}
+          />
         </div>
       }
     >
@@ -74,13 +93,56 @@ export function DownloadsPage() {
           }
         />
       ) : (
-        <ul className="mt-6 space-y-3">
-          {jobs.map((job) => (
-            <JobCard key={job.id} job={job} />
-          ))}
-        </ul>
+        <>
+          {going.length > 0 && (
+            <ul className="mt-6 space-y-3">
+              {going.map((job) => (
+                <JobCard key={job.id} job={job} />
+              ))}
+            </ul>
+          )}
+          {failed.length > 0 && (
+            <section className="mt-10">
+              <SectionHeader title="Failed" />
+              <ul className="space-y-3">
+                {failed.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </PageFrame>
+  )
+}
+
+/** Everything at once: pause what's running, clear what's done or failed. */
+function BulkMenu({ running, finished, failed }: { running: boolean; finished: boolean; failed: boolean }) {
+  const bulk = useBulkDownloads()
+  if (!running && !finished && !failed) return null
+  const run = (action: "clear-finished" | "clear-failed" | "pause-all") =>
+    bulk.mutate(action, { onError: (error) => toast(errorText(error), "error") })
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label="More"
+        render={<Button variant="ghost" size="icon" disabled={bulk.isPending} />}
+      >
+        {bulk.isPending ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={!running} onClick={() => run("pause-all")}>
+          <Pause /> Pause all
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!finished} onClick={() => run("clear-finished")}>
+          <CircleCheck /> Clear finished
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!failed} onClick={() => run("clear-failed")}>
+          <Trash2 /> Clear failed
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
