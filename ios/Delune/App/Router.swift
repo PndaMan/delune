@@ -255,6 +255,7 @@ final class Router {
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))
+        case .song, .hiddenPeople, .linkBandcamp, .linkSoundcloud: go(.tab(.search))
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources:
             openPeopleDemoScreen(screen)
