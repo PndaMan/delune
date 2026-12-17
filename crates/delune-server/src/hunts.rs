@@ -663,15 +663,15 @@ pub(crate) async fn look_for_free(app: &AppState, id: &str) {
     });
     let Some(hunt) = offered.filter(|h| h.free_offer.as_ref().is_some_and(|o| o.source == source)) else { return };
     tracing::info!(%id, source = crate::free_flac::source_name(source), "found the album free");
-    let title = match source {
-        FreeSource::InternetArchive => format!("Free FLAC of {} on Internet Archive", hunt.album),
-        FreeSource::Bandcamp => format!("{} is free on Bandcamp", hunt.album),
+    let detail = match source {
+        FreeSource::InternetArchive => "Free FLAC on Internet Archive",
+        FreeSource::Bandcamp => "Free on Bandcamp",
     };
     app.notifications.notify_about(
         &hunt.requested_by,
         NotificationKind::FreeFlac,
-        title,
-        None,
+        hunt.album.clone(),
+        Some(detail.to_owned()),
         "/downloads",
         hunt_about(&hunt).hunt(id),
     );
@@ -2255,7 +2255,8 @@ mod tests {
         let inbox = app.notifications.inbox("sam").items;
         assert_eq!(inbox.len(), 1, "one notification");
         assert_eq!(inbox[0].kind, NotificationKind::FreeFlac);
-        assert_eq!(inbox[0].title, "Free FLAC of Seaboard on Internet Archive");
+        assert_eq!(inbox[0].title, "Seaboard");
+        assert_eq!(inbox[0].detail.as_deref(), Some("Free FLAC on Internet Archive"));
         assert_eq!(inbox[0].hunt.as_deref(), Some("h1"));
 
         let router = crate::router(app.clone());
