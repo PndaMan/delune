@@ -105,21 +105,21 @@ struct InboxView: View {
         .accessibilityAction(named: "Delete") { Task { await model.delete(item) } }
     }
 
+    /// Mark all read and Clear all, under ⋯.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if model.unread > 0 {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Mark all read", systemImage: "checkmark") {
-                    Task { await model.markAllRead() }
-                }
-                .labelStyle(.iconOnly)
-            }
-        }
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Clear all") { confirmingClear = true }
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .body))
-                    .buttonStyle(.glass)
+                MoreMenu {
+                    if model.unread > 0 {
+                        Button { Task { await model.markAllRead() } } label: {
+                            Label("Mark all read", systemImage: "envelope.open")
+                        }
+                    }
+                    Button(role: .destructive) { confirmingClear = true } label: {
+                        Label("Clear all", systemImage: "trash")
+                    }
+                }
             }
         }
     }

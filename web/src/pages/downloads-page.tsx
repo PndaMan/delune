@@ -1,6 +1,7 @@
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowUpToLine,
+  Bookmark,
   ChevronDown,
   CircleAlert,
   Ellipsis,
@@ -23,7 +24,13 @@ import { useMusicViews } from "@/components/music-views"
 import { HuntsSection } from "@/components/hunts-section"
 import { RequestsSection } from "@/components/requests-section"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { SectionHeader } from "@/components/section-header"
 import { type DownloadJob, errorText, type JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
@@ -60,9 +67,6 @@ export function DownloadsPage() {
       wide
       action={
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="History" nativeButton={false} render={<Link to="/history" />}>
-            <History />
-          </Button>
           <UploadButton />
           <BulkMenu
             running={jobs.some((j) => j.status === "queued" || j.status === "downloading")}
@@ -118,11 +122,14 @@ export function DownloadsPage() {
 }
 
 /** Everything at once: pause what's running, clear what's done or failed. */
+/** The page's ⋯: Wishlist and History, then the bulk actions that apply. */
 function BulkMenu({ running, finished, failed }: { running: boolean; finished: boolean; failed: boolean }) {
   const bulk = useBulkDownloads()
-  if (!running && !finished && !failed) return null
+  const navigate = useNavigate()
+  const me = useMe()
   const run = (action: "clear-finished" | "clear-failed" | "pause-all") =>
     bulk.mutate(action, { onError: (error) => toast(errorText(error), "error") })
+  const anyBulk = running || finished || failed
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -132,15 +139,28 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
         {bulk.isPending ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!running} onClick={() => run("pause-all")}>
-          <Pause /> Pause all
+        {me.permissions.search && me.permissions.download && (
+          <DropdownMenuItem onClick={() => void navigate({ to: "/", search: { wishlist: true } })}>
+            <Bookmark /> Wishlist
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => void navigate({ to: "/history" })}>
+          <History /> History
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!finished} onClick={() => run("clear-finished")}>
-          <CircleCheck /> Clear finished
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!failed} onClick={() => run("clear-failed")}>
-          <Trash2 /> Clear failed
-        </DropdownMenuItem>
+        {anyBulk && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={!running} onClick={() => run("pause-all")}>
+              <Pause /> Pause all
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!finished} onClick={() => run("clear-finished")}>
+              <CircleCheck /> Clear finished
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!failed} onClick={() => run("clear-failed")}>
+              <Trash2 /> Clear failed
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

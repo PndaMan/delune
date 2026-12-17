@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
-import { Check, CircleCheck, Inbox, LoaderCircle, Pause, Play, Search, Trash2, X } from "lucide-react"
+import { ArrowDownToLine, Check, CircleCheck, CircleMinus, LoaderCircle, Pause, Play, Search, X } from "lucide-react"
 import { useDeferredValue, useState } from "react"
 
 import { Choice } from "@/components/choice"
@@ -338,7 +338,7 @@ function WishRow({ item }: { item: WishlistItem }) {
           render={<Link to="/downloads" />}
           aria-label="See the download"
         >
-          <Inbox />
+          <ArrowDownToLine />
         </Button>
       ) : (
         <Button
@@ -358,7 +358,7 @@ function WishRow({ item }: { item: WishlistItem }) {
           aria-label={`Remove ${item.query}`}
           onClick={() => remove.mutate(item.id)}
         >
-          <Trash2 />
+          <CircleMinus />
         </Button>
       )}
     </li>

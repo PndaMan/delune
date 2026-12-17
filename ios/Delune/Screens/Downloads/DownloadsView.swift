@@ -44,7 +44,7 @@ struct DownloadsView: View {
         NavigationStack(path: $navigation.path) {
             list
                 .nightSky()
-                .deluneTopBar("Downloads")
+                .deluneTopBar("Downloads") { moreMenu }
                 .navigationDestination(for: DownloadsRoute.self) { route in
                     switch route {
                     case .requests: RequestsView()
@@ -105,7 +105,7 @@ struct DownloadsView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             List {
-                PageTitle("Downloads") { titleButtons }.titleRow()
+                PageTitle("Downloads").titleRow()
 
                 if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
                     Group {
@@ -243,28 +243,16 @@ struct DownloadsView: View {
         }
     }
 
-    /// History and the wishlist (with a dot while it's still looking for something).
-    private var titleButtons: some View {
-        HStack(spacing: Spacing.xs) {
-            Button { router.present(.history) } label: {
-                Image(systemName: "clock.arrow.circlepath")
+    /// Wishlist and History, under ⋯ in the top bar.
+    @ViewBuilder
+    private var moreMenu: some View {
+        if app.canDownload {
+            Button { router.showingWishlist = true } label: {
+                Label("Wishlist", systemImage: "bookmark")
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .accessibilityLabel("History")
-            if app.canDownload {
-                Button { router.showingWishlist = true } label: {
-                    Image(systemName: "list.star")
-                        .overlay(alignment: .topTrailing) {
-                            if app.wishlist.waiting > 0 { UnreadDot(size: 7).offset(x: 5, y: -4) }
-                        }
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("Wishlist")
-            }
+        }
+        Button { router.present(.history) } label: {
+            Label("History", systemImage: "clock.arrow.circlepath")
         }
     }
 
@@ -331,7 +319,7 @@ struct JobActions: ViewModifier {
                         .tint(.brand)
                 } else if !fetched {
                     Button { Task { await model.anotherSource(job) } } label: {
-                        Label("Someone else", systemImage: "person.crop.circle.badge.questionmark")
+                        Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                     }
                     .tint(.wash)
                 }
@@ -354,7 +342,7 @@ struct JobMenu: View {
         }
         if job.isRunning {
             Button { Task { await model.stop(job) } } label: {
-                Label("Pause, keeping what's arrived", systemImage: "pause")
+                Label("Pause", systemImage: "pause.fill")
             }
             if let place = job.waitingForSlot, place > 1 {
                 Button { Task { await model.prioritise(job) } } label: {
@@ -362,7 +350,7 @@ struct JobMenu: View {
                 }
             }
         } else if job.isStopped, !fetched {
-            Button { Task { await model.resume(job) } } label: { Label("Resume", systemImage: "play") }
+            Button { Task { await model.resume(job) } } label: { Label("Resume", systemImage: "play.fill") }
             Button { Task { await model.anotherSource(job) } } label: {
                 Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
             }
@@ -539,39 +527,54 @@ struct JobSheet: View {
         .padding(.top, Spacing.l)
     }
 
+    /// One button for the next step; everything else under ⋯.
     private var actions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: Spacing.xs) {
-                HStack(spacing: Spacing.xs) {
-                    if job.status == .ready {
-                        action("Review", "tray", prominent: true) {
-                            dismiss()
-                            Router.shared.openReview(job.id)
+        GlassEffectContainer(spacing: Spacing.xs) {
+            HStack(spacing: Spacing.xs) {
+                if job.status == .ready {
+                    action("Review", "tray", prominent: true) {
+                        dismiss()
+                        Router.shared.openReview(job.id)
+                    }
+                } else if job.isRunning {
+                    action("Pause", "pause.fill") { Task { await model.stop(job) } }
+                } else if job.isStopped, !fetched {
+                    action("Resume", "play.fill", prominent: true) { Task { await model.resume(job) } }
+                }
+                Menu {
+                    if job.isRunning, let place = job.waitingForSlot, place > 1 {
+                        Button { Task { await model.prioritise(job) } } label: {
+                            Label("Start next", systemImage: "arrow.up.to.line")
                         }
                     }
-                    if job.isRunning {
-                        action("Pause", "pause.fill") { Task { await model.stop(job) } }
-                        if let place = job.waitingForSlot, place > 1 {
-                            action("Start next", "arrow.up.to.line") { Task { await model.prioritise(job) } }
-                        }
-                    } else if job.isStopped, !fetched {
-                        action("Resume", "play.fill", prominent: true) { Task { await model.resume(job) } }
-                        action("Someone else", "person.crop.circle.badge.questionmark") {
-                            Task { await model.anotherSource(job) }
+                    if job.isStopped, !fetched {
+                        Button { Task { await model.anotherSource(job) } } label: {
+                            Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                         }
                     }
                     if job.isStopped {
-                        action("Find another", "magnifyingglass") {
+                        Button {
                             dismiss()
                             Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))")
+                        } label: {
+                            Label("Find another copy", systemImage: "magnifyingglass")
                         }
                     }
-                    action("Delete", "trash") { confirmingDelete = job }
+                    Divider()
+                    Button(role: .destructive) { confirmingDelete = job } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 22, height: 22)
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .accessibilityLabel("More")
+                Spacer(minLength: 0)
             }
             .padding(.vertical, Spacing.xxs)
         }
-        .scrollClipDisabled()
     }
 
     @ViewBuilder
@@ -585,6 +588,7 @@ struct JobSheet: View {
             }
             .buttonStyle(.glassProminent)
             .tint(.brand)
+            .controlSize(.large)
             .font(.plex(.bodyMedium))
         } else {
             Button {
@@ -594,6 +598,7 @@ struct JobSheet: View {
                 Label(title, systemImage: systemImage)
             }
             .buttonStyle(.glass)
+            .controlSize(.large)
             .font(.plex(.bodyMedium))
         }
     }

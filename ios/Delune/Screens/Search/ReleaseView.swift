@@ -30,7 +30,6 @@ struct ReleaseView: View {
                 hero
                 facts
                 notes
-                followRow
                 tracklist
                 otherFiles
             }
@@ -42,6 +41,7 @@ struct ReleaseView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
+        .task { await FollowsModel.shared.refreshIfStale() }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar.bottomScrim() }
         .repeatDownloadConfirm($repeatDownload)
         .task(id: candidate.id) { await load() }
@@ -170,20 +170,6 @@ struct ReleaseView: View {
         return text + "."
     }
 
-    @ViewBuilder
-    private var followRow: some View {
-        if let artistName, app.canHunt {
-            GlassEffectContainer(spacing: Spacing.xs) {
-                HStack(spacing: Spacing.xs) {
-                    FollowButton(target: .artist(artistName))
-                    FollowButton(target: .album(artist: artistName, title: albumTitle))
-                }
-            }
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.l)
-        }
-    }
-
     // MARK: Tracks
 
     /// Audio the library doesn't have yet (all of it when the album isn't there).
@@ -263,9 +249,11 @@ struct ReleaseView: View {
                     Button {
                         wish(artist: artistName)
                     } label: {
-                        Label(wished ? "On your wishlist" : "Add to wishlist", systemImage: wished ? "checkmark" : "bookmark")
+                        Label(wished ? "On your wishlist" : "Add to wishlist", systemImage: wished ? "bookmark.fill" : "bookmark")
                     }
                     .disabled(wished)
+                    FollowMenuItems(artist: artistName, album: albumTitle)
+                    Divider()
                 }
                 if model.hidden.contains(candidate.username) {
                     Button {

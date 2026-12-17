@@ -80,7 +80,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
           )}
           {items.length > 0 && unread === 0 && (
             <Button variant="ghost" size="sm" onClick={() => clear.mutate()}>
-              Clear
+              Clear all
             </Button>
           )}
         </div>

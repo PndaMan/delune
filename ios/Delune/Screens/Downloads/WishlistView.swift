@@ -37,7 +37,7 @@ struct WishlistView: View {
                                 Button(role: .destructive) {
                                     Task { await model.remove(item) }
                                 } label: {
-                                    Label("Remove", systemImage: "trash")
+                                    Label("Remove", systemImage: "minus.circle")
                                 }
                                 Button {
                                     Haptics.light()
@@ -49,13 +49,13 @@ struct WishlistView: View {
                             }
                             .contextMenu {
                                 Button { Router.shared.search(item.query) } label: {
-                                    Label("Search now", systemImage: "magnifyingglass")
+                                    Label("Search for it", systemImage: "magnifyingglass")
                                 }
                                 Button { Task { await model.setPaused(item, !item.paused) } } label: {
-                                    Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play" : "pause")
+                                    Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
                                 }
                                 Button(role: .destructive) { Task { await model.remove(item) } } label: {
-                                    Label("Remove", systemImage: "trash")
+                                    Label("Remove", systemImage: "minus.circle")
                                 }
                             }
                     }

@@ -45,6 +45,20 @@ struct PickView: View {
             }
         }
         .animation(.smooth, value: notForMe)
+        .toolbar {
+            if let pick, !notForMe {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenu {
+                        Button {
+                            Task { await model.dismiss(pick) }
+                            leaveSoon()
+                        } label: {
+                            Label("Not for me", systemImage: "hand.thumbsdown")
+                        }
+                    }
+                }
+            }
+        }
         .task { await load() }
         .task {
             guard DemoMode.screen == .pickDismissed, !notForMe, let pick else { return }
@@ -96,19 +110,6 @@ struct PickView: View {
                     .padding(.top, 4)
             }
             HStack(spacing: Spacing.s) {
-                Button {
-                    Task { await model.dismiss(pick) }
-                    leaveSoon()
-                } label: {
-                    Image(systemName: notForMe ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .disabled(notForMe)
-                .accessibilityLabel("Not for me")
                 PickButton(pick: pick).fixedSize()
             }
             .padding(.top, Spacing.l)

@@ -20,18 +20,6 @@ struct AlbumView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
-                if !artist.isEmpty, app.canHunt {
-                    GlassEffectContainer(spacing: Spacing.xs) {
-                        HStack(spacing: Spacing.xs) {
-                            FollowButton(target: .artist(artist))
-                            if !(info?.tracks.isEmpty ?? true) {
-                                FollowButton(target: .album(artist: artist, title: title))
-                            }
-                        }
-                    }
-                    .padding(.horizontal, Spacing.page)
-                    .padding(.top, Spacing.l)
-                }
                 tracks
             }
             .padding(.bottom, Spacing.xl)
@@ -42,22 +30,27 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            if app.canHunt, !artist.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+            ToolbarItem(placement: .topBarTrailing) {
+                MoreMenu {
+                    if app.canHunt, !artist.isEmpty {
                         Button {
                             wish()
                         } label: {
-                            Label(wished ? "On your wishlist" : "Add to wishlist", systemImage: wished ? "checkmark" : "bookmark")
+                            Label(wished ? "On your wishlist" : "Add to wishlist", systemImage: wished ? "bookmark.fill" : "bookmark")
                         }
                         .disabled(wished)
-                    } label: {
-                        Image(systemName: "ellipsis")
+                        FollowMenuItems(artist: artist, album: (info?.tracks.isEmpty ?? true) ? nil : title)
                     }
-                    .accessibilityLabel("More")
+                    if huntsHere {
+                        Divider()
+                        Button(action: find) {
+                            Label("Find on Soulseek", systemImage: "magnifyingglass")
+                        }
+                    }
                 }
             }
         }
+        .task { await FollowsModel.shared.refreshIfStale() }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions.bottomScrim() }
         .task {
             let (artist, title) = (album.artist, album.title)
@@ -169,33 +162,20 @@ struct AlbumView: View {
 
     // MARK: Actions
 
+    /// Get best copy when delune can hunt for it, else Find on Soulseek (then it's under ⋯).
+    private var huntsHere: Bool { app.canHunt && !owned && !artist.isEmpty }
+
     private var actions: some View {
-        VStack(spacing: Spacing.xs) {
-            if app.canHunt, !owned, !artist.isEmpty {
+        Group {
+            if huntsHere {
                 BestCopyButton(artist: artist, album: title, year: info?.year ?? album.year, cover: info?.cover ?? album.cover)
-                findButton(prominent: false)
             } else {
-                findButton(prominent: true)
+                StickyActionButton(title: "Find on Soulseek", systemImage: "magnifyingglass") { find() }
             }
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.xs)
-    }
-
-    @ViewBuilder
-    private func findButton(prominent: Bool) -> some View {
-        if prominent {
-            StickyActionButton(title: "Find on Soulseek", systemImage: "magnifyingglass") { find() }
-        } else {
-            Button(action: find) {
-                Label("Find on Soulseek", systemImage: "magnifyingglass")
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
-                    .foregroundStyle(.ink)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glass)
-        }
     }
 
     private func find() {

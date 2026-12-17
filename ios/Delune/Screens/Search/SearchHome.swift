@@ -364,7 +364,7 @@ struct RadarCard: View {
         } else if release.downloading {
             Text("Downloading").foregroundStyle(.brand)
         } else if release.wished || wished {
-            Label("On your wishlist", systemImage: "checkmark")
+            Label("On your wishlist", systemImage: "bookmark.fill")
                 .foregroundStyle(.inkSecondary)
         } else if app.canHunt {
             Button(action: wish) {

@@ -237,7 +237,7 @@ struct PlaylistImportView: View {
                     HStack(spacing: Spacing.xs) {
                         StickyActionButton(
                             title: wanted.isEmpty ? "Nothing to get" : "Get \(Format.plural(wanted.count, "album"))",
-                            systemImage: "diamond", isEnabled: !wanted.isEmpty, isWorking: working, action: getAll)
+                            systemImage: "arrow.down.to.line", isEnabled: !wanted.isEmpty, isWorking: working, action: getAll)
                         Menu {
                             Picker("Lowest quality", selection: $quality) {
                                 ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }

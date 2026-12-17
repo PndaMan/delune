@@ -149,20 +149,14 @@ struct RoomChatView: View {
         .toolbar {
             if let room, room.joined {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingPeople = true } label: {
-                        Image(systemName: "person.2")
-                    }
-                    .accessibilityLabel("People here")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
+                    MoreMenu {
+                        Button { showingPeople = true } label: {
+                            Label("People here", systemImage: "person.2")
+                        }
                         Button(role: .destructive) { Task { await leave() } } label: {
                             Label("Leave \(name)", systemImage: "rectangle.portrait.and.arrow.right")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis")
                     }
-                    .accessibilityLabel("More")
                 }
             }
         }

@@ -146,7 +146,7 @@ struct ArtistView: View {
                     if gettingMissing {
                         ProgressView().controlSize(.small).tint(.onBrand)
                     } else {
-                        Image(systemName: "arrow.down")
+                        Image(systemName: "arrow.down.to.line")
                     }
                     Text("Download missing")
                 }

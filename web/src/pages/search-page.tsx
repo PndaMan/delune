@@ -644,7 +644,7 @@ function KeepLooking({ query }: { query: string }) {
   return (
     <div className="flex flex-col items-center gap-2">
       <Button onClick={() => add.mutate({ query })} disabled={add.isPending}>
-        <Bookmark /> Keep looking for it
+        <Bookmark /> Add to wishlist
       </Button>
       {add.isError && <p className="text-sm text-destructive">{errorText(add.error)}</p>}
     </div>
