@@ -140,8 +140,11 @@ extension DeluneAPI {
     func pick(_ id: String) async throws -> PickDetail { try await get("/explore/picks/\(id.pathEscaped)") }
 
     /// Get best copy (or, without download, ask for it). 403 over quota, 409 already in the library.
-    func getPick(_ id: String) async throws -> PickGot {
-        try await send("POST", "/explore/picks/\(id.pathEscaped)/get")
+    /// `again`: get it even though the library already has it (409 `in-library` otherwise).
+    func getPick(_ id: String, again: Bool = false) async throws -> PickGot {
+        let query = again ? [URLQueryItem(name: "again", value: "true")] : []
+        let (_, data) = try await exchange("POST", "/explore/picks/\(id.pathEscaped)/get", query: query, body: nil, slow: false)
+        do { return try APIClient.decoder.decode(PickGot.self, from: data) } catch { throw APIError.from(error) }
     }
 
     /// Not for me: never again, and fewer like it.

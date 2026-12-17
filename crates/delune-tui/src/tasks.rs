@@ -148,6 +148,7 @@ pub fn perform(action: Action, cx: &Context) {
                     year: None,
                     tracks: Vec::new(),
                     quality_label: None,
+                    quality: None,
                 });
                 let _ = cx.tx.send(Message::Library(key, found));
                 return;

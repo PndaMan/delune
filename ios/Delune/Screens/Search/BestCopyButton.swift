@@ -14,6 +14,7 @@ struct BestCopyButton: View {
     @State private var quality: MinQuality = .lossless
     @State private var starting = false
     @State private var problem: String?
+    @State private var repeatDownload: RepeatDownload?
     @Namespace private var glass
 
     var body: some View {
@@ -37,6 +38,7 @@ struct BestCopyButton: View {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
                 }
             }
+            .repeatDownloadConfirm($repeatDownload)
         }
     }
 
@@ -88,15 +90,23 @@ struct BestCopyButton: View {
         .accessibilityValue(quality.label)
     }
 
-    private func start() {
+    private func start() { start(again: false) }
+
+    /// The server says 409 `in-library` when the library already has every track at this quality
+    /// or better: ask, then go again with `again`.
+    private func start(again: Bool) {
         starting = true
         problem = nil
-        let request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: quality)
+        var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: quality)
+        request.again = again
         Task {
             defer { starting = false }
             do {
                 _ = try await app.hunts.start(request)
                 Haptics.success()
+            } catch let error as APIError where error.code == "in-library" && !again {
+                let holding = await app.holding(artist: artist, album: album, context: nil)
+                repeatDownload = RepeatDownload(album: album, fact: LibraryCopy.fact(holding)) { start(again: true) }
             } catch {
                 problem = APIError.message(error)
                 Haptics.error()

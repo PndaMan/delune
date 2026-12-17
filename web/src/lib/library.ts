@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useContext } from "react"
 
 import type { CoverStatus } from "@/components/cover"
-import type { Candidate, DownloadJob } from "@/lib/api"
+import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
 import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
 
@@ -14,6 +14,7 @@ export type LibraryMatch = {
   year: number | null
   tracks: LibraryTrack[]
   quality_label: string | null
+  quality: Quality | null
 }
 
 /** What your Navidrome library already holds of this release. Cached briefly, like the server. */

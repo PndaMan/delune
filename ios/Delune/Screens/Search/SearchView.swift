@@ -109,12 +109,25 @@ struct SearchView: View {
             model.text = ""
         case .playlistImport:
             submit(DemoFixtures.demoPlaylistLink)
+        case .searchOwned:
+            // Just the Soulseek copies, each marked as in the library.
+            submit(DemoFixtures.demoOwnedQuery)
+            try? await Task.sleep(for: .milliseconds(500))
+            model.kind = .albums
         case .releaseSheet:
             submit("radiohead ok computer")
             for _ in 0..<40 where model.visible.isEmpty {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if let first = model.visible.first { path = [.release(first)] }
+        case .releaseRepeat:
+            // A CD-quality copy of an album the library has in CD quality: the confirm shows.
+            submit(DemoFixtures.demoOwnedQuery)
+            let wanted = { (c: Candidate) in c.tier == .lossless && c.audioFiles == DemoCatalogue.kidA.tracks.count }
+            for _ in 0..<40 where !model.visible.contains(where: wanted) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if let copy = model.visible.first(where: wanted) { path = [.release(copy)] }
         case .album:
             try? await Task.sleep(for: .milliseconds(300))
             let album = DemoCatalogue.okComputer

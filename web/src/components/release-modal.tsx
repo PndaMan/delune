@@ -24,7 +24,7 @@ import { useAccentColour, useArtwork } from "@/lib/artwork"
 import { describeJob, jobForCandidate, useDownloads, useStartDownload } from "@/lib/downloads"
 import { coverStatus, type LibraryMatch, type Ownership, ownership, useLibraryAlbum } from "@/lib/library"
 import { formatBytes, formatRuntime, formatSpeed, formatTrackTime, plural } from "@/lib/format"
-import { describeQuality, TIER_BG, TIER_TEXT, tierOf } from "@/lib/quality"
+import { describeQuality, isRepeat, TIER_BG, TIER_TEXT, tierOf } from "@/lib/quality"
 import { albumFromFolder, artistFromFolder, parseTrackName } from "@/lib/track-name"
 import { matchLink, useResolved } from "@/lib/tracklist"
 import { useHiddenUsers } from "@/lib/hidden-users"
@@ -200,7 +200,14 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         )}
 
         <div className="hidden lg:mt-auto lg:block lg:pt-6">
-          <DownloadAction candidate={c} owned={owned} picked={picked} onPickAll={() => setExcluded(new Set())} />
+          <DownloadAction
+            candidate={c}
+            title={artwork.data?.album ?? albumFromFolder(c.title)}
+            owned={owned}
+            library={library.data}
+            picked={picked}
+            onPickAll={() => setExcluded(new Set())}
+          />
         </div>
       </aside>
 
@@ -237,7 +244,14 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
 
       {/* Phones: the one action stays in reach while the tracklist scrolls. */}
       <div className="sticky bottom-0 z-10 mt-auto border-t bg-card/90 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
-        <DownloadAction candidate={c} owned={owned} picked={picked} onPickAll={() => setExcluded(new Set())} />
+        <DownloadAction
+          candidate={c}
+          title={artwork.data?.album ?? albumFromFolder(c.title)}
+          owned={owned}
+          library={library.data}
+          picked={picked}
+          onPickAll={() => setExcluded(new Set())}
+        />
       </div>
     </div>
   )
@@ -396,12 +410,16 @@ function LibraryNote({ owned, library }: { owned: Ownership; library: LibraryMat
 
 function DownloadAction({
   candidate,
+  title,
   owned,
+  library,
   picked,
   onPickAll,
 }: {
   candidate: Candidate
+  title: string
   owned: Ownership | null
+  library: LibraryMatch | undefined
   /** The tracks chosen, when not all of them are. */
   picked: CandidateFile[] | null
   onPickAll: () => void
@@ -423,7 +441,8 @@ function DownloadAction({
       : files
         ? owned !== null && !!track && !owned.missing.has(track.name)
         : owned?.complete
-    if (alreadyOwned) return setConfirming(files ?? "folder")
+    // Ask first only when this copy is no better than the library's; a better one is an upgrade.
+    if (alreadyOwned && isRepeat(library?.quality, candidate.quality)) return setConfirming(files ?? "folder")
     start.mutate({ candidate, files })
   }
   const downloads = useDownloads()
@@ -472,12 +491,9 @@ function DownloadAction({
   if (confirming) {
     return (
       <div className="rounded-xl border border-q-hires/40 bg-q-hires/10 px-4 py-3">
-        <p className="text-[14px]">
-          {confirming === "folder"
-            ? "You already have every track on this album. Download another copy anyway?"
-            : picked && picked.length > 1
-              ? "You already have these tracks. Download another copy anyway?"
-              : "You already have this track. Download another copy anyway?"}
+        <p className="truncate text-[15px] font-semibold">{title}</p>
+        <p className="text-[13.5px] text-muted-foreground">
+          {library?.quality_label ? `In library, ${library.quality_label}` : "In library"}
         </p>
         <div className="mt-3 flex gap-2">
           <Button
@@ -490,7 +506,7 @@ function DownloadAction({
             Download anyway
           </Button>
           <Button variant="outline" className="h-10 flex-1 rounded-lg" onClick={() => setConfirming(null)}>
-            Keep mine
+            Cancel
           </Button>
         </div>
       </div>

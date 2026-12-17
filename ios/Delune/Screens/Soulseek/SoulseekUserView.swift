@@ -18,6 +18,8 @@ struct SoulseekUserView: View {
     @State private var filter = ""
     @State private var opening: String?
     @State private var openError: String?
+    /// What the library holds of each album folder, by path.
+    @State private var holdings: [String: LibraryHolding] = [:]
 
     private var rows: [ShareNode] { ShareTreeIndex.visibleRows(nodes, open: open, filter: filter) }
 
@@ -274,13 +276,14 @@ struct SoulseekUserView: View {
         let title = name.disc.map { "\(name.album), \($0)" } ?? name.album
         let job = app.downloads.jobs.first { $0.username == username && $0.folder == node.path && $0.status != .cancelled }
         let tier = QualityTier(label: folder.qualityLabel)
+        let state = folderState(job: job, holding: holdings[node.path], audioFiles: folder.audioFiles)
         return Button {
             Task { await openFolder(node) }
         } label: {
             HStack(spacing: Spacing.s) {
                 CoverArt.folder(
                     artist: name.artist, album: name.album, context: SoulseekPath.context(node.path), size: CoverSize.small,
-                    progress: job?.isRunning == true ? job?.progress : nil)
+                    state: state)
                     .overlay {
                         if opening == node.path {
                             ZStack {
@@ -305,7 +308,7 @@ struct SoulseekUserView: View {
                 Spacer(minLength: Spacing.xs)
                 VStack(alignment: .trailing, spacing: 3) {
                     QualityMark(label: folder.qualityLabel ?? "Unknown", tier: tier)
-                    if job?.importedTo != nil {
+                    if state == .inLibrary {
                         Text("In library").foregroundStyle(.qualityLossless)
                     } else if job?.isRunning == true {
                         Text("Downloading").foregroundStyle(.brand)
@@ -324,6 +327,19 @@ struct SoulseekUserView: View {
         .disabled(opening != nil)
         .listRowSeparator(.hidden)
         .flatListRow()
+        .task(id: node.path) {
+            guard holdings[node.path] == nil else { return }
+            let found = await app.holding(artist: name.artist, album: name.album, context: SoulseekPath.context(node.path))
+            if let found { withAnimation(.smooth) { holdings[node.path] = found } }
+        }
+    }
+
+    /// Its download first, then what the library holds: every track, or some.
+    private func folderState(job: DownloadJob?, holding: LibraryHolding?, audioFiles: Int) -> CoverState? {
+        if let job, job.isRunning { return .downloading(job.progress) }
+        if job?.importedTo != nil { return .inLibrary }
+        guard let holding, holding.owned else { return nil }
+        return holding.tracks.count >= audioFiles ? .inLibrary : .partial
     }
 
     private func indent(_ node: ShareNode) -> CGFloat { CGFloat(min(node.depth, 8)) * 12 }

@@ -21,6 +21,8 @@ final class ExploreModel {
     private(set) var problems: [String: String] = [:]
     /// Not for me, until Undo or the next build drops them.
     private(set) var dismissed: Set<String> = []
+    /// A Get the library already has, waiting on "Download anyway", by pick.
+    private var repeats: [String: RepeatDownload] = [:]
 
     private var app: AppModel { AppModel.shared }
 
@@ -47,6 +49,8 @@ final class ExploreModel {
     }
 
     func state(of pick: Pick) -> PickState? { states[pick.id] ?? pick.state }
+    func repeatDownload(for pick: Pick) -> RepeatDownload? { repeats[pick.id] }
+    func clearRepeat(for pick: Pick) { repeats[pick.id] = nil }
     func problem(for pick: Pick) -> String? { problems[pick.id] }
     func isStarting(_ pick: Pick) -> Bool { starting.contains(pick.id) }
 
@@ -96,14 +100,15 @@ final class ExploreModel {
         await refresh()
     }
 
-    /// Get best copy, or Ask for it without download. One tap, no confirm.
-    func get(_ pick: Pick) async {
+    /// Get best copy, or Ask for it without download. One tap; a confirm only when the library
+    /// already has it at this quality (the server's 409 `in-library`).
+    func get(_ pick: Pick, again: Bool = false) async {
         guard !starting.contains(pick.id) else { return }
         starting.insert(pick.id)
         problems[pick.id] = nil
         defer { starting.remove(pick.id) }
         do {
-            let got = try await app.api { try await $0.getPick(pick.id) }
+            let got = try await app.api { try await $0.getPick(pick.id, again: again) }
             if let hunt = got.hunt {
                 app.hunts.upsert(hunt)
                 states[pick.id] = .getting
@@ -112,6 +117,11 @@ final class ExploreModel {
                 Task { await RequestsModel.shared.refresh() }
             }
             Haptics.success()
+        } catch let error as APIError where error.code == "in-library" && !again {
+            let holding = await app.holding(artist: pick.artist, album: pick.album, context: nil)
+            repeats[pick.id] = RepeatDownload(album: pick.album, fact: LibraryCopy.fact(holding)) {
+                _ = Task { await self.get(pick, again: true) }
+            }
         } catch {
             problems[pick.id] = APIError.message(error)
             Haptics.error()
@@ -151,6 +161,7 @@ final class ExploreModel {
         states = [:]
         problems = [:]
         dismissed = []
+        repeats = [:]
     }
 
     private func pickState(_ id: String, in explore: Explore) -> PickState? {

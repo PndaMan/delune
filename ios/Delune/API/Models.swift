@@ -632,9 +632,11 @@ struct HuntRequest: Encodable, Sendable, Equatable {
     var tracks: [HuntTrack] = []
     var minQuality: MinQuality = .any
     var playlist: String? = nil
+    /// Get it even though the library already has every track (409 `in-library` otherwise).
+    var again = false
 
     private enum CodingKeys: String, CodingKey {
-        case artist, album, year, cover, deezerId, tracks, minQuality, playlist
+        case artist, album, year, cover, deezerId, tracks, minQuality, playlist, again
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -647,6 +649,7 @@ struct HuntRequest: Encodable, Sendable, Equatable {
         try c.encode(tracks, forKey: .tracks)
         try c.encode(minQuality, forKey: .minQuality)
         if let playlist { try c.encode(playlist, forKey: .playlist) } else { try c.encodeNil(forKey: .playlist) }
+        if again { try c.encode(again, forKey: .again) }
     }
 }
 

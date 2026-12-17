@@ -1038,16 +1038,19 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
     Ok((true, hunt))
 }
 
-/// Whether the library already has every track of the album asked for, unless the
-/// request says to get it again. If the library can't be checked, it doesn't; if
-/// no tracklist can be found, having the album at all counts.
+/// Whether the library already has every track of the album asked for, at the
+/// quality asked for or better, unless the request says to get it again. If the
+/// library can't be checked, it doesn't; if no tracklist can be found, having the
+/// album at all counts. A copy below the quality asked for is worth upgrading.
 pub(crate) async fn in_library(app: &AppState, request: &HuntRequest) -> bool {
     if request.again || request.artist.trim().is_empty() || request.album.trim().is_empty() {
         return false;
     }
     let (artist, album) = (request.artist.trim(), request.album.trim());
     let found = crate::library::lookup(app, Some(artist), album, None).await;
-    if found.state != delune_core::api::LibraryState::InLibrary {
+    if found.state != delune_core::api::LibraryState::InLibrary
+        || !crate::library::good_enough(&found, request.min_quality.at_least_lossless())
+    {
         return false;
     }
     if request.tracks.is_empty()
@@ -1860,6 +1863,7 @@ mod tests {
             year: None,
             tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
             quality_label: None,
+            quality: None,
         };
         crate::library::remember(&app, "Burial", "Untrue", has(&["Archangel", "Near Dark"]));
         crate::library::remember(&app, "Burial", "Kindred", has(&["Kindred"]));
@@ -1908,5 +1912,32 @@ mod tests {
         assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")));
         let (status, _) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], true)).await;
         assert_eq!(status, StatusCode::CREATED, "unless asked to get it again");
+
+        // What the library has, at what quality, against the quality asked for.
+        let at = |title: &str, quality: delune_core::Quality| LibraryMatch {
+            quality_label: Some(quality.to_string()),
+            quality: Some(quality),
+            ..has(&[title])
+        };
+        let flac = delune_core::Quality::lossless(delune_core::Codec::Flac, 16, 44_100);
+        let mp3 = delune_core::Quality::lossy(delune_core::Codec::Mp3, 320);
+        crate::library::remember(&app, "Burial", "Street Halo", at("Street Halo", mp3));
+        crate::library::remember(&app, "Burial", "Antidawn", at("Antidawn", flac));
+        crate::library::remember(&app, "Burial", "Tunes", at("Tunes", flac));
+        let wanting = |album: &str, min: &str| {
+            let mut body = request(album, &[album], false);
+            body["min_quality"] = min.into();
+            body
+        };
+        let (status, _) = call("/api/v1/hunts", wanting("Street Halo", "lossless")).await;
+        assert_eq!(status, StatusCode::CREATED, "an MP3 in the library is worth a lossless copy");
+        let (status, _) = call("/api/v1/hunts", wanting("Antidawn", "hi-res")).await;
+        assert_eq!(status, StatusCode::CREATED, "CD quality is worth a hi-res copy");
+        let (status, body) = call("/api/v1/hunts", wanting("Tunes", "lossless")).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("in-library")),
+            "lossless for lossless"
+        );
     }
 }

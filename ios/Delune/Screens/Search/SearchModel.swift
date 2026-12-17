@@ -78,6 +78,9 @@ final class SearchModel {
     /// Formats among all results, most common first.
     private(set) var codecCounts: [Codec] = []
 
+    /// A copy's download waiting on "Download anyway".
+    var repeatDownload: RepeatDownload?
+
     var filtersActive: Bool { tier != nil || readyOnly || !codecs.isEmpty || sort != .quality || !filterText.isEmpty }
 
     @ObservationIgnored private var task: Task<Void, Never>? = nil

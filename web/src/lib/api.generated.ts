@@ -696,6 +696,10 @@ export type LibraryMatch = {
    * Quality of the library copy (the lowest across its tracks).
    */
   quality_label: string | null
+  /**
+   * The same, to compare with a copy about to be downloaded.
+   */
+  quality: Quality | null
 }
 
 export type LibraryState = "unknown" | "not-in-library" | "in-library"

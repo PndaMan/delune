@@ -33,14 +33,13 @@ extension AppModel {
         return nil
     }
 
-    /// A Soulseek folder's state: its own download, then what the library holds.
-    func coverState(for candidate: Candidate, holding: LibraryHolding? = nil, missing: Int = 0) -> CoverState? {
+    /// A Soulseek folder's state: its own download, then what the library holds of its tracks.
+    func coverState(for candidate: Candidate, holding: LibraryHolding? = nil) -> CoverState? {
         if let job = downloads.job(for: candidate) {
             if job.status == .queued || job.status == .downloading { return .downloading(job.progress) }
             if job.status == .imported { return .inLibrary }
         }
-        guard let holding, holding.owned else { return nil }
-        return missing > 0 ? .partial : .inLibrary
+        return LibraryCopy.state(holding, audio: candidate.audio)
     }
 
     nonisolated static func coverKey(_ text: String) -> String {
