@@ -337,7 +337,7 @@ struct HuntDetailView: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
-                if let message = hunt.message {
+                if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
