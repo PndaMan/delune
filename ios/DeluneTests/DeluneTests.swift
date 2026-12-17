@@ -660,6 +660,7 @@ import Testing
         #expect(InboxText.note(item("a", at: 0, kind: "request-new", detail: "for the road trip!")) == "\u{201C}for the road trip!\u{201D}")
         #expect(InboxText.note(item("b", at: 0, kind: "playlist-done", detail: "6 albums ready for review.")) == "6 albums ready for review")
         #expect(InboxText.note(item("c", at: 0, kind: "review-ready", detail: "All 11 files arrived from u.")) == nil)
+        #expect(InboxText.note(item("d", at: 0, kind: "free-flac", detail: "Free FLAC on Internet Archive")) == "Free FLAC on Internet Archive")
         #expect(InboxText.note(item("d", at: 0, kind: "request-new", detail: "  ")) == nil)
     }
 

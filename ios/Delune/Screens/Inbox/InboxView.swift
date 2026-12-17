@@ -226,13 +226,14 @@ enum InboxText {
     }
 
     /// A second line only when it's something only the server knows and someone wrote or
-    /// counted: a request's note, a decline's reason, a playlist's tally.
+    /// counted: a request's note, a decline's reason, a playlist's tally, where a free copy is.
     static func note(_ item: InboxItem) -> String? {
         guard let detail = item.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty else {
             return nil
         }
         switch item.kind {
         case "request-new", "request-declined": return "\u{201C}\(detail)\u{201D}"
+        case "free-flac": return detail
         case "playlist-done": return detail.hasSuffix(".") ? String(detail.dropLast()).capitalisedFirst : detail.capitalisedFirst
         default: return nil
         }
