@@ -37,6 +37,9 @@ use crate::accounts::CurrentUser;
 #[derive(Debug, Deserialize)]
 pub struct SearchParams {
     q: String,
+    /// Search for exactly what was typed, without fixing typos.
+    #[serde(default)]
+    exact: bool,
 }
 
 /// `GET /api/v1/search?q=…` — a stream of [`SearchEvent`]s. Closing the connection
@@ -47,6 +50,10 @@ pub struct SearchParams {
 /// follow: without edition noise and filler words, and for links the title alone.
 /// Soulseek requires every word, so store titles and typed queries often carry one
 /// that shared folders don't.
+///
+/// Typed words that find nothing or little are then searched again with their
+/// typos fixed, unless `exact`; that search's
+/// `started` event carries `corrected_from`, what was typed.
 #[utoipa::path(
     get,
     operation_id = "search_stream",
@@ -54,6 +61,7 @@ pub struct SearchParams {
     tag = "search",
     params(
         ("q" = String, Query, description = "Words or a link"),
+        ("exact" = Option<bool>, Query, description = "Don't fix typos: search for exactly the words typed"),
     ),
     responses(
         (status = 200, description = "Server-sent events until the search finishes", body = delune_core::api::SearchEvent, content_type = "text/event-stream"),
@@ -80,8 +88,13 @@ pub async fn stream(State(app): State<AppState>, user: CurrentUser, Query(params
         input => input,
     };
 
+    let exact = params.exact;
     let (tx, rx) = mpsc::channel::<SearchEvent>(64);
     tokio::spawn(async move {
+        let typed = match &input {
+            delune_resolve::Query::Text(query) if !exact => Some(query.clone()),
+            _ => None,
+        };
         let (query, fallback) = match input {
             delune_resolve::Query::Text(query) => {
                 let fallback = broader_queries(&query);
@@ -142,7 +155,15 @@ pub async fn stream(State(app): State<AppState>, user: CurrentUser, Query(params
             if total > 0 {
                 break;
             }
-            let Some((p, t)) = run(&app, &client, query, &tx).await else { return };
+            let Some((p, t)) = run(&app, &client, query, None, &tx).await else { return };
+            peers += p;
+            total += t;
+        }
+        // Little or nothing: maybe a typo. Search again for the words fixed.
+        if total < THIN
+            && let Some(typed) = typed
+        {
+            let Some((p, t)) = search_corrected(&app, &client, &typed, &tx).await else { return };
             peers += p;
             total += t;
         }
@@ -157,11 +178,41 @@ pub async fn stream(State(app): State<AppState>, user: CurrentUser, Query(params
     Sse::new(events).keep_alive(KeepAlive::default()).into_response()
 }
 
-/// One Soulseek search, streamed. `None` when the client went away or the search couldn't start.
+/// Search for `typed` with its typos fixed, if there's a fix: the fixed words, then
+/// broader forms of them until one finds something. `None` when the client went away.
+async fn search_corrected(
+    app: &AppState,
+    client: &delune_soulseek::Client,
+    typed: &str,
+    tx: &mpsc::Sender<SearchEvent>,
+) -> Option<(u32, u32)> {
+    let (mut peers, mut found) = (0, 0);
+    let Some(fixed) = crate::music::correction(app, typed).await else { return Some((0, 0)) };
+    if client.excluded_phrase(&fixed).is_some() {
+        return Some((0, 0));
+    }
+    for query in std::iter::once(fixed.clone()).chain(broader_queries(&fixed)) {
+        if found > 0 {
+            break;
+        }
+        let (p, t) = run(app, client, query, Some(typed), tx).await?;
+        peers += p;
+        found += t;
+    }
+    Some((peers, found))
+}
+
+/// Fewer folders than this is little enough that a search for the typed words with
+/// their typos fixed follows.
+const THIN: u32 = 3;
+
+/// One Soulseek search, streamed. `corrected_from` is what was typed, when `query`
+/// is it with typos fixed. `None` when the client went away or the search couldn't start.
 async fn run(
     app: &AppState,
     client: &delune_soulseek::Client,
     query: String,
+    corrected_from: Option<&str>,
     tx: &mpsc::Sender<SearchEvent>,
 ) -> Option<(u32, u32)> {
     let mut search = match client.search(&query).await {
@@ -173,7 +224,8 @@ async fn run(
         }
     };
     let timeout_secs = u32::try_from(app.search_timeout.as_secs()).unwrap_or(u32::MAX);
-    tx.send(SearchEvent::Started { query, timeout_secs }).await.ok()?;
+    let corrected_from = corrected_from.map(str::to_owned);
+    tx.send(SearchEvent::Started { query, timeout_secs, corrected_from }).await.ok()?;
 
     let (mut peers, mut total) = (0u32, 0u32);
     loop {

@@ -1575,7 +1575,7 @@ impl App {
                 }
                 self.resolved = Some(*link);
             }
-            SearchEvent::Started { query, timeout_secs } => {
+            SearchEvent::Started { query, timeout_secs, .. } => {
                 let peers = match self.search {
                     SearchState::Running { peers, .. } => peers,
                     _ => 0,

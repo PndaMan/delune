@@ -524,7 +524,7 @@ mod tests {
         ready.review = ReviewState::Ready;
         app.on_message(Message::Jobs(vec![job("a", JobStatus::Downloading), ready, job("i", JobStatus::Imported)]));
         app.on_message(Message::Report("r".into(), Ok(report())));
-        app.on_search_event(SearchEvent::Started { query: "twoism".into(), timeout_secs: 20 });
+        app.on_search_event(SearchEvent::Started { query: "twoism".into(), timeout_secs: 20, corrected_from: None });
         app.on_search_event(SearchEvent::Candidates {
             items: vec![candidate("Twoism", Quality::lossless(Codec::Flac, 24, 96_000))],
         });

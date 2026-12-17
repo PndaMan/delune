@@ -96,7 +96,7 @@ export type AlbumHit = {
   cover: string | null
   track_count: number | null
 }
-export type MusicSearch = { artists: ArtistHit[]; albums: AlbumHit[] }
+export type MusicSearch = { artists: ArtistHit[]; albums: AlbumHit[]; corrected_from?: string | null }
 
 /** Type-ahead over artists and albums. Empty until there's something to go on. */
 export function useMusicSearch(query: string) {

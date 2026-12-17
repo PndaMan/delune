@@ -32,7 +32,7 @@ use delune_core::api::{
     QualityTier, RequestedFile, ReviewReport, ReviewState,
 };
 use delune_library::album_check::{self, Assessment, ExpectedTrack, OfferedTrack};
-use delune_resolve::query::{broader_queries, search_query};
+use delune_resolve::query::{album_queries, without_phrase};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
@@ -456,13 +456,49 @@ async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
         .unwrap_or_else(|| hunt.clone())
 }
 
+/// The searches a hunt makes, best first ([`album_queries`]). A search holding a
+/// phrase Soulseek won't search for is made without it, when enough is left.
+fn hunt_queries(hunt: &Hunt, excluded: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for query in album_queries(&hunt.artist, &hunt.album) {
+        let query = match excluded(&query) {
+            None => Some(query),
+            Some(phrase) => without_phrase(&query, &phrase).filter(|q| excluded(q).is_none()),
+        };
+        if let Some(query) = query
+            && !out.iter().any(|q| q.eq_ignore_ascii_case(&query))
+        {
+            out.push(query);
+        }
+    }
+    out
+}
+
+/// Folders a search turned up that could be the hunt's album: from the artist, or
+/// with every length reported so the tracklist check can tell a cover from the
+/// real thing. Searches without the artist's name also find tributes and covers.
+fn from_the_artist(hunt: &Hunt, candidate: &Candidate) -> bool {
+    let lower = hunt.artist.to_lowercase();
+    if lower.is_empty() || lower == "various artists" || lower == "various" {
+        return true;
+    }
+    let audio = || candidate.files.iter().filter(|f| f.audio);
+    audio().any(|f| album_check::names_artist(&f.path, &hunt.artist)) || audio().all(|f| f.duration_secs.is_some())
+}
+
 /// Search Soulseek for the hunt's album: the normal way, or with the wishlist's
 /// allowance when it's a hunt that's been waiting.
+///
+/// Searches go from exact to broad ([`hunt_queries`]) until one turns up a complete
+/// copy; what each finds is kept, so the closest copies can still be offered.
 async fn search(app: &AppState, client: &delune_soulseek::Client, hunt: &Hunt, wishlist: bool) -> Vec<Candidate> {
-    let first = search_query(Some(&hunt.artist), &hunt.album);
-    let queries: Vec<String> =
-        if wishlist { vec![first] } else { std::iter::once(first.clone()).chain(broader_queries(&first)).collect() };
-    let mut found = Vec::new();
+    let mut queries = hunt_queries(hunt, |q| client.excluded_phrase(q));
+    if wishlist {
+        queries.truncate(1);
+    }
+    let expected = expected(hunt);
+    let preferred = app.automation.preferred_quality();
+    let mut found: Vec<Candidate> = Vec::new();
     for query in queries {
         let search = if wishlist { client.wishlist_search(&query) } else { client.search(&query).await };
         let mut search = match search {
@@ -473,11 +509,21 @@ async fn search(app: &AppState, client: &delune_soulseek::Client, hunt: &Hunt, w
             }
         };
         while let Some(response) = search.next().await {
-            found.extend(crate::search::candidates(&response));
+            for candidate in crate::search::candidates(&response) {
+                if from_the_artist(hunt, &candidate) && !found.iter().any(|c| c.id == candidate.id) {
+                    found.push(candidate);
+                }
+            }
         }
-        if !found.is_empty() {
+        // Without a tracklist there's no telling what's complete: anything will do.
+        if expected.is_empty() && !found.is_empty() {
             break;
         }
+        let joined = join_discs(found.clone());
+        if choose(hunt, &expected, &joined, &tried(hunt), preferred).best.is_some() {
+            break;
+        }
+        tracing::debug!(%query, found = found.len(), "no complete copy yet; searching more broadly");
     }
     let mut found = join_discs(found);
     let names: Vec<&str> = found.iter().map(|c| c.username.as_str()).collect();
@@ -1414,6 +1460,29 @@ mod tests {
             peer: None,
             files,
         }
+    }
+
+    #[test]
+    fn searches_leave_out_phrases_soulseek_refuses() {
+        let mut h = hunt(&[]);
+        h.album = "Wish You Were Here (2011 Remaster)".into();
+        assert_eq!(
+            hunt_queries(&h, |_| None),
+            ["Pink Floyd Wish You Were Here", "Wish You Were Here", "Pink Floyd Wish You"]
+        );
+        let refused = |q: &str| q.to_lowercase().contains("pink floyd").then(|| "pink floyd".to_owned());
+        assert_eq!(hunt_queries(&h, refused), ["Wish You Were Here", "Wish You"], "without the refused artist");
+    }
+
+    #[test]
+    fn folders_from_someone_else_need_lengths_to_be_checked() {
+        let h = hunt(ANIMALS);
+        let ours = folder("u", "Music\\Pink Floyd - Animals", WHOLE, CD);
+        assert!(from_the_artist(&h, &ours));
+        let mut cover = folder("u", "Music\\Tribute Band - Animals", WHOLE, CD);
+        assert!(from_the_artist(&h, &cover), "every length is there to check");
+        cover.files[0].duration_secs = None;
+        assert!(!from_the_artist(&h, &cover));
     }
 
     const WHOLE: &[&str] = &[

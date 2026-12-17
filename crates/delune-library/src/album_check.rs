@@ -39,11 +39,20 @@ pub struct OfferedTrack {
 
 impl OfferedTrack {
     /// What a shared file's name and reported details say about it. "103 - Time.flac"
-    /// on a two-disc release is disc 1, track 3.
+    /// on a two-disc release is disc 1, track 3; "Track04.flac" is track 4.
     #[must_use]
     pub fn from_file_name(name: &str, duration_secs: Option<u32>, quality: Option<Quality>) -> Self {
         let (number, _) = crate::import::parse_file_name(Path::new(name));
-        Self { title: file_title(name), number, disc: None, duration_secs, quality }
+        let title = file_title(name);
+        // "Track01.flac", "Track 07.flac": the number is all the name says.
+        let number = number.or_else(|| {
+            let lower = title.to_lowercase();
+            let digits = lower.strip_prefix("track")?.trim_start_matches([' ', '_', '-']);
+            (digits.len() <= 3 && !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+                .then(|| digits.parse().ok())
+                .flatten()
+        });
+        Self { title, number, disc: None, duration_secs, quality }
     }
 }
 
@@ -136,8 +145,19 @@ fn lengths_differ(expected: Option<u32>, offered: Option<u32>) -> bool {
 }
 
 /// Match files to the release's tracks and say what's missing, extra or off.
+///
+/// Files pair with tracks by title (exactly, then allowing extra words that don't
+/// make another version), then by near titles (typos, accents,
+/// "&" for "and", a leading artist), then by place and length for files whose
+/// names say nothing.
 #[must_use]
 pub fn assess(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Assessment {
+    assess_with(expected, offered, true)
+}
+
+/// [`assess`], with or without near titles. Without is how hunts matched before
+/// near titles counted, kept to measure what they add.
+pub(crate) fn assess_with(expected: &[ExpectedTrack], offered: &[OfferedTrack], near: bool) -> Assessment {
     let discs = expected.iter().map(|t| t.disc).max().unwrap_or(1);
     let keys: Vec<String> = offered.iter().map(|o| title_key(&o.title)).collect();
     let mut used = vec![false; offered.len()];
@@ -159,6 +179,18 @@ pub fn assess(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Assessmen
         pairs[i] = best_unused(&used, offered, |j| same_song(&keys[j], &wanted), track);
         if let Some(j) = pairs[i] {
             used[j] = true;
+        }
+    }
+    if near {
+        for (i, track) in expected.iter().enumerate() {
+            if pairs[i].is_some() {
+                continue;
+            }
+            let fits = |j: usize| near_title(track, &offered[j]);
+            pairs[i] = best_unused(&used, offered, fits, track);
+            if let Some(j) = pairs[i] {
+                used[j] = true;
+            }
         }
     }
     // Then by position, for folders whose names say little ("Track 03.flac"), as long
@@ -200,6 +232,111 @@ pub fn assess(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Assessmen
     }
     out.extras = used.iter().filter(|u| !**u).count();
     out
+}
+
+/// How alike two titles must be to pair a file with a track: lower when its place
+/// or length agrees, higher when nothing else backs it up.
+const NEAR_BACKED: f32 = 0.8;
+const NEAR_ALONE: f32 = 0.9;
+
+/// Whether a file is a track under a slightly different name: a typo ("Paranoid
+/// Andriod"), "Pt." for "Part", accents, or the artist in front ("Pink Floyd -
+/// Time"). Never when its length is clearly another, or when one name says it's
+/// another version (live, remix, demo...) and the other doesn't.
+fn near_title(track: &ExpectedTrack, file: &OfferedTrack) -> bool {
+    if lengths_differ(track.duration_secs, file.duration_secs) {
+        return false;
+    }
+    let words = delune_core::text::words;
+    // Versions count wherever they're written, brackets too: "Time (Live)" isn't "Time".
+    if version_of(&words(&track.title)) != version_of(&words(&file.title)) {
+        return false;
+    }
+    let (want, have) = (words(&strip_notes(&track.title)), words(&strip_notes(&file.title)));
+    if want.is_empty() || have.is_empty() {
+        return false;
+    }
+    let length_agrees = track.duration_secs.is_some() && file.duration_secs.is_some();
+    let at_place = file.number.is_some_and(|n| n == track.position || n % 100 == track.position);
+    // The file's name ends with the track's ("Pink Floyd - Time"), backed by its length.
+    if length_agrees && have.len() > want.len() && have.ends_with(&want) {
+        return true;
+    }
+    let score = delune_core::text::similarity(&want.join(" "), &have.join(" "));
+    score >= if length_agrees || at_place { NEAR_BACKED } else { NEAR_ALONE }
+}
+
+/// A title without bracketed parts: "Breathe (In the Air)" is "Breathe", which is
+/// how folders often shorten it.
+fn strip_notes(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut depth = 0usize;
+    for c in title.chars() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    // "Time - 2011 Remaster", "Money - Mono": a note after a dash, not a version.
+    if let Some((name, note)) = out.rsplit_once(" - ") {
+        let note = note.to_lowercase();
+        if !name.trim().is_empty() && DASH_NOTES.iter().any(|w| note.contains(w)) {
+            out.truncate(name.len());
+        }
+    }
+    if out.trim().is_empty() { title.to_owned() } else { out }
+}
+
+/// Words that make a part after " - " a note about the recording.
+const DASH_NOTES: &[&str] = &["remaster", "mono", "stereo", "album version", "bonus", "explicit"];
+
+/// Whether a shared file's path names the artist (any one of several credited),
+/// allowing accents and a typo. A search for an album's title alone also finds
+/// covers and tributes; this keeps the artist's own.
+#[must_use]
+pub fn names_artist(path: &str, artist: &str) -> bool {
+    let path: Vec<String> = delune_core::text::words(path);
+    let skip = |w: &&str| !matches!(*w, "the" | "and");
+    let lower = artist.to_lowercase();
+    let mut credited: Vec<&str> = vec![artist];
+    for sep in [" & ", ", ", " x ", " feat. ", " feat ", " ft. ", " with ", " vs. ", " / ", " and "] {
+        if let Some(at) = lower.find(sep) {
+            credited.push(&artist[..at]);
+            credited.push(&artist[at + sep.len()..]);
+        }
+    }
+    credited.iter().any(|name| {
+        let words = delune_core::text::words(name);
+        let wanted: Vec<&str> = words.iter().map(String::as_str).filter(skip).collect();
+        // One typo at most, in longer words: "Radiodread" isn't "Radiohead".
+        let close =
+            |w: &str, p: &str| w == p || (w.chars().count() >= 5 && delune_core::text::edit_distance(w, p) <= 1);
+        !wanted.is_empty() && wanted.iter().all(|w| path.iter().any(|p| close(w, p)))
+    })
+}
+
+/// The words in a title that make it another version of a song.
+fn version_of(words: &[String]) -> Vec<&str> {
+    const VERSIONS: &[&str] = &[
+        "live",
+        "remix",
+        "mix",
+        "edit",
+        "acoustic",
+        "instrumental",
+        "demo",
+        "rework",
+        "dub",
+        "extended",
+        "reprise",
+        "unplugged",
+    ];
+    let mut found: Vec<&str> = words.iter().map(String::as_str).filter(|w| VERSIONS.contains(w)).collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// The unused file that satisfies `fits`, preferring one at the track's own place,
@@ -471,6 +608,39 @@ mod tests {
     }
 
     #[test]
+    fn near_titles_count_but_other_versions_do_not() {
+        let files = [
+            file("01 - Speak to Me.flac", None, CD),
+            file("02 - Breath.flac", None, CD),
+            file("03 - On teh Run.flac", None, CD),
+            file("Pink Floyd - Time.flac", Some(413), CD),
+        ];
+        assert!(assess(&dark_side(), &files).complete(), "{:?}", assess(&dark_side(), &files));
+        assert!(!assess_with(&dark_side(), &files, false).complete(), "exact titles alone miss these");
+
+        let live = [
+            file("01 - Speak to Me (Live).flac", None, CD),
+            file("02 - Breathe (Live).flac", None, CD),
+            file("03 - On the Run (Live).flac", None, CD),
+            file("04 - Time (Live).flac", None, CD),
+        ];
+        assert_eq!(assess(&dark_side(), &live).matched, 0, "a live take is another recording");
+        let numbered = [file("01 - Speak to Me.flac", None, CD), file("02 - Part 2.flac", None, CD)];
+        let parts = release(&[("Speak to Me", 67), ("Part 1", 100)]);
+        assert_eq!(assess(&parts, &numbered).missing, ["Part 1"], "numbers in titles must agree");
+    }
+
+    #[test]
+    fn the_artist_must_be_in_the_path() {
+        assert!(names_artist("Music\\Bjork - Homogenic\\01 Hunter.flac", "Björk"));
+        assert!(names_artist("Rap\\Jay-Z - Watch The Throne\\01.flac", "JAY-Z & Kanye West"));
+        assert!(names_artist("National - High Violet\\01.flac", "The National"));
+        assert!(names_artist("Radiohaed - Kid A\\01.flac", "Radiohead"), "one typo");
+        assert!(!names_artist("Easy Star All-Stars - Radiodread\\01 Airbag.flac", "Radiohead"));
+        assert!(!names_artist("Various - Hits 97\\01.flac", "Radiohead"));
+    }
+
+    #[test]
     fn track_numbers_match_when_names_say_nothing() {
         let files = [
             file("Track01.flac", Some(67), CD),
@@ -478,8 +648,14 @@ mod tests {
             file("Track03.flac", Some(225), CD),
             file("Track04.flac", Some(413), CD),
         ];
-        // "Track01" parses as a title, not a number, so these need real numbers.
-        assert!(!assess(&dark_side(), &files).complete());
+        assert!(assess(&dark_side(), &files).complete(), "\"Track01\" is track 1");
+        let wrong_lengths = [
+            file("Track01.flac", Some(67), CD),
+            file("Track02.flac", Some(170), CD),
+            file("Track03.flac", Some(300), CD),
+            file("Track04.flac", Some(413), CD),
+        ];
+        assert!(!assess(&dark_side(), &wrong_lengths).complete(), "a number alone needs the length to agree");
         let files = [
             file("01.flac", Some(67), CD),
             file("02.flac", Some(170), CD),

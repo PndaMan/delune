@@ -28,6 +28,8 @@ const CACHE_FOR: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub struct LibraryCache {
     entries: Mutex<HashMap<String, (Instant, LibraryMatch)>>,
+    /// The library's artists and albums, for fixing typos in searches.
+    names: Mutex<Option<(Instant, std::sync::Arc<Vec<String>>)>>,
 }
 
 impl LibraryCache {
@@ -47,7 +49,48 @@ impl LibraryCache {
     /// Forget everything, e.g. after an import changed the library.
     pub fn clear(&self) {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        *self.names.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
+}
+
+/// How long the library's names are kept before they're read again.
+const NAMES_FOR: Duration = Duration::from_secs(30 * 60);
+/// Albums read per request, and the most read in all, for the names.
+const NAMES_PAGE: u32 = 500;
+const NAMES_MOST: u32 = 20_000;
+
+/// Every artist in the library, and each album as "artist album", for fixing
+/// typos in what people search for. Read from Navidrome at most every half hour.
+pub async fn known_names(app: &AppState) -> std::sync::Arc<Vec<String>> {
+    let cached = app.library_cache.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some((at, names)) = cached
+        && at.elapsed() < NAMES_FOR
+    {
+        return names;
+    }
+    let Some(navidrome) = &app.navidrome else { return std::sync::Arc::default() };
+    let mut artists: Vec<String> = Vec::new();
+    let mut albums: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut offset = 0;
+    while offset < NAMES_MOST {
+        let Ok(page) = navidrome.albums(offset, NAMES_PAGE).await else { break };
+        for album in &page {
+            let artist = album.artist.as_deref().unwrap_or_default().trim();
+            if !artist.is_empty() && seen.insert(artist.to_owned()) {
+                artists.push(artist.to_owned());
+            }
+            albums.push(format!("{artist} {}", album.name.trim()).trim().to_owned());
+        }
+        if u32::try_from(page.len()).unwrap_or(u32::MAX) < NAMES_PAGE {
+            break;
+        }
+        offset += NAMES_PAGE;
+    }
+    artists.extend(albums);
+    let names = std::sync::Arc::new(artists);
+    *app.library_cache.names.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), names.clone()));
+    names
 }
 
 #[derive(Debug, Deserialize)]
