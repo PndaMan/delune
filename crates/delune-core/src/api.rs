@@ -2632,6 +2632,145 @@ pub enum SearchEvent {
     },
 }
 
+// ---------------------------------------------------------------------------------
+// Explore: album suggestions built from what each person plays
+
+/// Where someone's Explore has got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ExploreStatus {
+    /// Picks are ready.
+    Ready,
+    /// Picks are being worked out; any earlier ones are still shown.
+    Building,
+    /// delune can't see this person's plays yet.
+    NeedsPlays,
+    /// Too little played, or nothing new turned up.
+    NotEnough,
+}
+
+/// What a row of picks is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ExploreRowKind {
+    /// "Because you play {album}": artists like that album's.
+    Because,
+    /// More albums by artists the person already plays.
+    MoreFrom,
+}
+
+/// Where a pick is, once someone acted on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum PickState {
+    /// A hunt for it is going.
+    Getting,
+    /// Asked for, waiting on someone who may approve.
+    Requested,
+}
+
+/// One of a person's most played albums, which their picks are built from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Seed {
+    /// Stable id: the album's id in Navidrome.
+    pub key: String,
+    pub artist: String,
+    pub album: String,
+    pub plays: u32,
+    /// The album's cover, served by delune.
+    pub cover: Option<String>,
+    /// The person asked for this album not to shape their picks.
+    pub left_out: bool,
+}
+
+/// An album suggested to someone. Never one the library has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Pick {
+    /// Stable id, like `deezer:302127`.
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    /// Deezer's large cover.
+    pub cover: Option<String>,
+    pub deezer_album: Option<u64>,
+    /// Titles of the person's albums that led here, most telling first.
+    pub because: Vec<String>,
+    pub tracks: Option<u32>,
+    pub duration_secs: Option<u32>,
+    pub state: Option<PickState>,
+}
+
+/// A row of picks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExploreRow {
+    pub kind: ExploreRowKind,
+    /// The album a `because` row is about.
+    pub seed: Option<Seed>,
+    pub picks: Vec<Pick>,
+}
+
+/// `GET /api/v1/explore`: the caller's own album suggestions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Explore {
+    pub status: ExploreStatus,
+    /// Unix seconds; 0 before the first build.
+    pub generated_at: u64,
+    pub hero: Option<Pick>,
+    pub rows: Vec<ExploreRow>,
+    pub seeds: Vec<Seed>,
+}
+
+/// One song of a pick, from Deezer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PickSong {
+    pub title: String,
+    pub duration_secs: Option<u32>,
+}
+
+/// `GET /api/v1/explore/picks/{id}`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PickDetail {
+    pub pick: Pick,
+    pub songs: Vec<PickSong>,
+}
+
+/// `PUT /api/v1/explore/seeds/{key}`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SeedUpdate {
+    pub left_out: bool,
+}
+
+/// `POST /api/v1/explore/picks/{id}/get`: the hunt started for the pick, or, for
+/// someone who can't download, the request filed for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PickGot {
+    pub hunt: Option<Hunt>,
+    pub request: Option<MusicRequest>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

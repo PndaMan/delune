@@ -32,6 +32,7 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   "import-options": [["import-options"]],
   external: [["external"]],
   hunts: [["hunts"]],
+  explore: [["explore"]],
 }
 
 /** The queries to refresh for `topic`, or "all" when the server says it lost track. */

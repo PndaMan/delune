@@ -170,7 +170,14 @@ use utoipa::OpenApi;
         crate::naming::update,
         crate::naming::detect,
         crate::naming::tokens,
-        crate::naming::preview
+        crate::naming::preview,
+        crate::explore::explore,
+        crate::explore::refresh,
+        crate::explore::pick,
+        crate::explore::dismiss,
+        crate::explore::undismiss,
+        crate::explore::get,
+        crate::explore::set_seed
     ),
     tags(
         (name = "session", description = "Signing in, your devices and how delune looks for you"),
@@ -182,6 +189,7 @@ use utoipa::OpenApi;
         (name = "notifications", description = "What people should know about"),
         (name = "wishlist", description = "Searches repeated until something good turns up"),
         (name = "hunts", description = "The best complete copy of an album, tried from one person after another"),
+        (name = "explore", description = "New albums picked for you from what you play"),
         (name = "automation", description = "Followed artists and quality upgrades"),
         (name = "library", description = "What's in Navidrome, and artwork"),
         (name = "soulseek", description = "The Soulseek connection and its users"),

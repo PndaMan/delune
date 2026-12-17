@@ -355,6 +355,30 @@ export type DownloadJobRequest = {
 
 export type EntityKind = "track" | "album" | "artist" | "playlist"
 
+export type Explore = {
+  status: ExploreStatus
+  /**
+   * Unix seconds; 0 before the first build.
+   */
+  generated_at: number
+  hero: Pick | null
+  rows: Array<ExploreRow>
+  seeds: Array<Seed>
+}
+
+export type ExploreRow = {
+  kind: ExploreRowKind
+  /**
+   * The album a `because` row is about.
+   */
+  seed: Seed | null
+  picks: Array<Pick>
+}
+
+export type ExploreRowKind = "because" | "more-from"
+
+export type ExploreStatus = "ready" | "building" | "needs-plays" | "not-enough"
+
 export type FavouriteUser = {
   username: string
   /**
@@ -991,6 +1015,36 @@ export type Person = {
   sessions: number
 }
 
+export type Pick = {
+  /**
+   * Stable id, like `deezer:302127`.
+   */
+  id: string
+  artist: string
+  album: string
+  year: number | null
+  /**
+   * Deezer's large cover.
+   */
+  cover: string | null
+  deezer_album: number | null
+  /**
+   * Titles of the person's albums that led here, most telling first.
+   */
+  because: Array<string>
+  tracks: number | null
+  duration_secs: number | null
+  state: PickState | null
+}
+
+export type PickDetail = { pick: Pick; songs: Array<PickSong> }
+
+export type PickGot = { hunt: Hunt | null; request: MusicRequest | null }
+
+export type PickSong = { title: string; duration_secs: number | null }
+
+export type PickState = "getting" | "requested"
+
 export type PlaylistAlbum = {
   artist: string
   album: string
@@ -1295,6 +1349,26 @@ export type SearchEvent =
   | { type: "candidates"; items: Array<Candidate> }
   | { type: "finished"; peers: number; candidates: number }
   | { type: "failed"; error: ApiError }
+
+export type Seed = {
+  /**
+   * Stable id: the album's id in Navidrome.
+   */
+  key: string
+  artist: string
+  album: string
+  plays: number
+  /**
+   * The album's cover, served by delune.
+   */
+  cover: string | null
+  /**
+   * The person asked for this album not to shape their picks.
+   */
+  left_out: boolean
+}
+
+export type SeedUpdate = { left_out: boolean }
 
 export type SessionInfo = {
   /**
