@@ -435,12 +435,12 @@ extension View {
             LinearGradient(
                 stops: [
                     .init(color: Color.ground.opacity(0), location: 0),
-                    .init(color: Color.ground.opacity(0.92), location: 0.45),
-                    .init(color: Color.ground, location: 1),
+                    .init(color: Color.ground.opacity(0.96), location: 0.3),
+                    .init(color: Color.ground, location: 0.45),
                 ],
                 startPoint: .top, endPoint: .bottom
             )
-            .padding(.top, -28)
+            .padding(.top, -36)
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
         }

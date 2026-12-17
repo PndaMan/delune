@@ -84,6 +84,21 @@ struct DownloadsView: View {
     }
 
     private var ready: [DownloadJob] { model.readyForReview }
+
+    private func openPendingReview(_ proxy: ScrollViewProxy) {
+        guard router.pendingReview else { return }
+        let album = router.reviewAlbum.map { Format.albumName($0).lowercased() }
+        if let album, let job = ready.first(where: { Format.albumName($0.title).lowercased() == album }) {
+            navigation.path = [.review(job.id)]
+        } else if ready.count == 1 {
+            navigation.path = [.review(ready[0].id)]
+        } else if !ready.isEmpty {
+            withAnimation { proxy.scrollTo("ready-to-check", anchor: .top) }
+        } else if !model.loaded {
+            return  // Wait for the list.
+        }
+        router.reviewOpened()
+    }
     private var isEmpty: Bool { jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty }
 
     private var list: some View {
@@ -213,10 +228,11 @@ struct DownloadsView: View {
                 guard let first = hunts.first else { return }
                 withAnimation { proxy.scrollTo(first.id, anchor: .top) }
             }
-            .onChange(of: router.reviewFocus) {
-                guard !ready.isEmpty else { return }
-                withAnimation { proxy.scrollTo("ready-to-check", anchor: .top) }
-            }
+            // A review link (push, inbox, delune://open/review) opens the check it means, even at
+            // a cold launch before the list has loaded.
+            .onChange(of: router.reviewFocus, initial: true) { openPendingReview(proxy) }
+            .onChange(of: ready.map(\.id)) { openPendingReview(proxy) }
+            .onChange(of: model.loaded) { openPendingReview(proxy) }
         }
     }
 

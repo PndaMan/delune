@@ -45,7 +45,7 @@ final class InboxModel {
 
     /// A tap: go where it points, and it's read.
     func open(_ item: InboxItem) {
-        Router.shared.open(link: item.link)
+        Router.shared.open(link: item.link, album: item.album)
         Task { await markRead(item) }
     }
 

@@ -221,21 +221,6 @@ struct Diagnostics: Decodable, Sendable, Equatable {
     var checks: [DiagnosticCheck]
 }
 
-struct Person: Codable, Sendable, Equatable, Identifiable {
-    var username: String
-    var admin: Bool
-    var permissions: Permissions
-    var lastLogin: Int64
-    var avatar: Int?
-    var sessions: Int
-    var id: String { username }
-}
-
-struct People: Codable, Sendable, Equatable {
-    var requireApproval: Bool
-    var people: [Person]
-}
-
 private struct ApprovalUpdate: Encodable, Sendable { var requireApproval: Bool }
 private struct PermissionsUpdate: Encodable, Sendable { var permissions: Permissions }
 

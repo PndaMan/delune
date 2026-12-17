@@ -31,6 +31,10 @@ struct AccountSettings: View {
                 .padding(.vertical, Spacing.s)
                 .titleRow()
 
+                if me.permissions.download || me.permissions.request {
+                    SourcePreferences()
+                }
+
                 Section {
                     ForEach(abilities(me), id: \.self) { ability in
                         HStack(spacing: 14) {
@@ -150,7 +154,7 @@ struct AccountSettings: View {
 
     private func role(_ me: Me) -> String {
         if me.mode == .open { return "Open mode, no sign-in" }
-        return me.admin ? "Admin" : "Member"
+        return (me.role ?? Role.of(admin: me.admin, me.permissions)).label
     }
 
     private func abilities(_ me: Me) -> [String] {
@@ -475,6 +479,9 @@ struct ServerSettings: View {
                 }
                 .flatListRow()
             }
+            if let me = app.me, let access = PeopleRules.serverAccess(me) {
+                ServerAddressRows(access: access)
+            }
             Section {
                 Button { Task { await app.startPairing() } } label: {
                     SettingsLabel(title: "Switch server", systemImage: "arrow.left.arrow.right")
@@ -647,5 +654,96 @@ struct PairPhoneSheet: View {
               let cg = CIContext().createCGImage(output, from: output.extent)
         else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+// MARK: - Quality and sources
+
+/// The quality you'd rather have, and where delune looks for it, in order: drag to reorder, a switch
+/// each, at least one on. Saved to your account; a refusal shows the server's reason.
+struct SourcePreferences: View {
+    @Environment(AppModel.self) private var app
+    @State private var problem: String?
+
+    private var preferences: Preferences { app.me?.preferences ?? Preferences() }
+    private var sources: [SourceChoice] { preferences.sources ?? [] }
+
+    var body: some View {
+        Section {
+            HStack {
+                Text("Quality").font(.plex(.rowTitle)).foregroundStyle(.ink)
+                Spacer(minLength: Spacing.m)
+                Picker("Quality", selection: Binding(
+                    get: { preferences.quality ?? .lossless },
+                    set: { quality in update { $0.quality = quality } }
+                )) {
+                    ForEach(MinQuality.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(.inkSecondary)
+                .font(.plex(.detail))
+            }
+            .padding(.vertical, 6)
+            .flatListRow()
+            if sources.isEmpty, let problem {
+                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).flatListRow()
+            }
+        } header: {
+            SettingsHeader("Getting albums")
+        }
+
+        if !sources.isEmpty {
+            Section {
+                ForEach(sources) { choice in
+                    let lastOn = choice.enabled && sources.filter(\.enabled).count == 1
+                    HStack(spacing: 14) {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.inkTertiary)
+                            .frame(width: 26)
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { choice.enabled }, set: { on in
+                            update { prefs in
+                                prefs.sources = sources.map { $0.source == choice.source ? SourceChoice(source: $0.source, enabled: on) : $0 }
+                            }
+                        })) {
+                            Text(choice.label)
+                                .font(.plex(.rowTitle))
+                                .foregroundStyle(choice.enabled ? Color.ink : .inkSecondary)
+                        }
+                        .tint(.brand)
+                        .disabled(lastOn)
+                    }
+                    .padding(.vertical, 6)
+                    .flatListRow()
+                }
+                .onMove { from, to in
+                    var next = sources
+                    next.move(fromOffsets: from, toOffset: to)
+                    update { $0.sources = next }
+                }
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).flatListRow()
+                }
+            } header: {
+                SettingsHeader("Sources")
+            }
+        }
+    }
+
+    private func update(_ change: (inout Preferences) -> Void) {
+        var next = preferences
+        change(&next)
+        problem = nil
+        Haptics.light()
+        Task {
+            do {
+                try await app.setPreferences(next)
+            } catch {
+                Haptics.error()
+                problem = APIError.message(error)
+            }
+        }
     }
 }

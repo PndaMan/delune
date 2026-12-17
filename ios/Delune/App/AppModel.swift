@@ -189,6 +189,19 @@ final class AppModel {
         }
     }
 
+    /// Shows `next` at once and saves it; on failure puts the saved ones back and throws the
+    /// server's reason (such as every source being off).
+    func setPreferences(_ next: Preferences) async throws {
+        let before = me?.preferences
+        me?.preferences = next
+        do {
+            me?.preferences = try await api { [next] in try await $0.setPreferences(next) }
+        } catch {
+            me?.preferences = before
+            throw error
+        }
+    }
+
     /// Change the look at once, then save it to the account; put it back if that fails.
     func setAppearance(_ next: AppearanceChoice) async throws {
         let previous = Look.shared.choice

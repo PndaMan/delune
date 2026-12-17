@@ -55,13 +55,6 @@ struct MainTabs: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         // Brand purple badges on every tab, whichever tab opened first.
         .background(TabBadgeTint(count: app.downloads.readyForReview.count).frame(width: 0, height: 0).accessibilityHidden(true))
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if app.connection.showsBanner {
-                OfflineBanner()
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.smooth, value: app.connection.showsBanner)
         .glassSheet(item: $router.sheet, detentsFor: { $0 == .inbox ? [.medium, .large] : [.large] }) { sheet in
             switch sheet {
             case .inbox: InboxView()
@@ -106,8 +99,9 @@ struct MainTabs: View {
     }
 }
 
-/// Thin, quiet, never blocking: a glass capsule under the top bar.
-private struct OfflineBanner: View {
+/// Thin, quiet, never blocking: a glass capsule under the top bar (each tab's `.deluneTopBar`
+/// shows it, so it sits below the logo instead of over it).
+struct OfflineBanner: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {

@@ -3,7 +3,7 @@ import SwiftUI
 /// Where Settings can push. Admin groups only show for people who manage delune.
 enum SettingsRoute: Hashable, Sendable {
     case account, notifications, appearance, server
-    case health, people, person(String), transfers, sharing, automation, library, connections, sources
+    case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
     case soulseek
 }
 

@@ -95,6 +95,11 @@ struct Me: Codable, Sendable, Equatable {
     var username: String
     var admin: Bool
     var permissions: Permissions
+    /// Older servers leave the role, limits and today's use out.
+    var role: Role? = nil
+    var quota: Quota? = nil
+    var albumsToday: Int? = nil
+    var active: Int? = nil
     var canImport: Bool
     var mode: AuthMode
     /// Older servers leave it out.
@@ -110,6 +115,10 @@ struct Me: Codable, Sendable, Equatable {
 struct Preferences: Codable, Sendable, Equatable {
     /// Make a pasted playlist into a Navidrome playlist without asking.
     var autoPlaylists: Bool = false
+    /// The quality they'd rather have. Older servers leave it out.
+    var quality: MinQuality? = nil
+    /// Where to look, in order. Older servers leave it out.
+    var sources: [SourceChoice]? = nil
 }
 
 struct LoginRequest: Encodable, Sendable {
