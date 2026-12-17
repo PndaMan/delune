@@ -14,13 +14,20 @@ extension DemoFixtures {
                 if DemoMode.screen == .exploreNeedsPlays {
                     return .ok(Explore(status: .needsPlays, generatedAt: 0, hero: nil, rows: [], seeds: []))
                 }
+                if DemoMode.screen == .exploreNeedsSignIn {
+                    return .ok(Explore(status: .needsSignIn, generatedAt: 0, hero: nil, rows: [], seeds: []))
+                }
                 return .ok(explore)
             },
             exploreRoute("POST", "/explore/refresh") { _ in
-                DemoMode.screen == .exploreNeedsPlays
-                    ? .failure(409, "needs-plays", "delune can't see what you play yet.")
-                    : Response(status: 202, data: Data())
+                switch DemoMode.screen {
+                case .exploreNeedsPlays: return .failure(409, "needs-plays", "delune can't see what you play yet.")
+                case .exploreNeedsSignIn: return .failure(409, "needs-sign-in", "Sign in again so delune can see what you play.")
+                default: return Response(status: 202, data: Data())
+                }
             },
+            exploreRoute("POST", "/explore/picks/:id/dismiss") { _ in .empty },
+            exploreRoute("POST", "/explore/picks/:id/undismiss") { _ in .empty },
             exploreRoute("GET", "/explore/picks/:id") { request in
                 guard let found = explorePick(request.segments[2]) else { return .failure(404, "no-such-pick") }
                 return .ok(PickDetail(pick: found, songs: songs(for: found)))

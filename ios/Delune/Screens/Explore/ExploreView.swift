@@ -76,6 +76,12 @@ struct ExploreView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, Spacing.section)
+        } else if model.status == .needsSignIn {
+            EmptyState("Explore can't see your plays", illumination: 0.1, actionTitle: "Sign in again") {
+                Task { await app.signOut() }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.section)
         } else if model.status == .needsPlays {
             EmptyState("Explore can't see your plays yet", illumination: 0.1, actionTitle: "Try again") {
                 Task { await model.refresh() }
