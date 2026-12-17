@@ -686,10 +686,10 @@ mod tests {
         assert_eq!(app.screen, app::Screen::Requests);
 
         // Only someone who manages delune approves.
-        app.me = Some(Me {
+        app.me = Some(delune_core::api::Me {
             username: "sam".into(),
             admin: false,
-            permissions: Permissions::MEMBER,
+            permissions: delune_core::api::Permissions::MEMBER,
             role: delune_core::api::Role::Member,
             quota: delune_core::api::Quota::default(),
             albums_today: 0,
