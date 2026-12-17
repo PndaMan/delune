@@ -17,6 +17,7 @@ pub mod chat;
 #[cfg(test)]
 mod delete_rules;
 pub mod diagnostics;
+pub mod diary;
 pub mod digest;
 pub mod downloads;
 pub mod events;
@@ -189,6 +190,8 @@ pub struct AppState {
     pub free: Arc<free_flac::FreeSources>,
     /// New releases, concerts and quality upgrades being watched for.
     pub watch: Arc<watch::Watch>,
+    /// Each person's album diary, and the file rating sync.
+    pub diaries: Arc<diary::Diaries>,
 }
 
 impl Default for AppState {
@@ -240,6 +243,7 @@ impl Default for AppState {
             navidrome_keys: Arc::default(),
             free: Arc::default(),
             watch: Arc::default(),
+            diaries: Arc::default(),
         }
     }
 }
@@ -329,6 +333,7 @@ impl AppState {
             navidrome_keys,
             free: Arc::default(),
             watch: Arc::new(watch::Watch::open(&db)),
+            diaries: Arc::new(diary::Diaries::open(&db)),
             db,
             ..Self::default()
         };
@@ -374,6 +379,7 @@ impl AppState {
         explore::start(&state);
         navidrome_keys::start(&state);
         watch::start(&state);
+        diary::start(&state);
         Ok(state)
     }
 }
@@ -452,6 +458,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/upgrades", get(watch::upgrades::list))
         .route("/api/v1/library/upgrades/all", post(watch::upgrades::upgrade_all))
         .route("/api/v1/library/upgrades/{id}", post(watch::upgrades::upgrade))
+        .route("/api/v1/diary", get(diary::list).post(diary::add))
+        .route("/api/v1/diary/{id}", patch(diary::note).delete(diary::remove))
+        .route("/api/v1/diary/album", get(diary::album_by_name))
+        .route("/api/v1/diary/albums/{id}", get(diary::album))
+        .route("/api/v1/diary/albums/{id}/rating", put(diary::rate_album))
+        .route("/api/v1/diary/songs/{id}/rating", put(diary::rate_song))
+        .route("/api/v1/diary/conflicts", get(diary::conflicts))
+        .route("/api/v1/diary/conflicts/{id}/resolve", post(diary::resolve))
         .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/playlists/navidrome", post(mirrors::create))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))

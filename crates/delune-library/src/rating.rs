@@ -22,12 +22,11 @@ use std::path::Path;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType};
 use lofty::flac::FlacFile;
-use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag, Id3v2Version, PopularimeterFrame};
+use lofty::id3::v2::{Frame, Id3v2Tag, Id3v2Version, PopularimeterFrame};
 use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::mpeg::MpegFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OpusFile, VorbisFile};
-use lofty::TextEncoding;
 
 /// The email Windows Media Player writes in `POPM`, which most players read.
 const POPM_EMAIL: &str = "Windows Media Player 9 Series";
@@ -369,6 +368,8 @@ pub fn replace(path: &Path, stars: u8) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lofty::TextEncoding;
+    use lofty::id3::v2::ExtendedTextFrame;
     use lofty::ogg::OggPictureStorage as _;
     use lofty::picture::{MimeType, Picture, PictureInformation, PictureType};
     use lofty::tag::Accessor;
@@ -389,7 +390,10 @@ mod tests {
         }
         file.set_vorbis_comments(tag);
         file.insert_picture(
-            Picture::unchecked(vec![0x89, b'P', b'N', b'G']).mime_type(MimeType::Png).pic_type(PictureType::CoverFront).build(),
+            Picture::unchecked(vec![0x89, b'P', b'N', b'G'])
+                .mime_type(MimeType::Png)
+                .pic_type(PictureType::CoverFront)
+                .build(),
             Some(PictureInformation::default()),
         )
         .unwrap();
@@ -509,7 +513,8 @@ mod tests {
         let after = id3(&path);
         assert_eq!(after.original_version(), Id3v2Version::V3, "still ID3v2.3");
         assert_eq!(read(&path).unwrap(), Some(2));
-        let others = |t: &Id3v2Tag| t.into_iter().filter(|f| !matches!(f, Frame::Popularimeter(_))).cloned().collect::<Vec<_>>();
+        let others =
+            |t: &Id3v2Tag| t.into_iter().filter(|f| !matches!(f, Frame::Popularimeter(_))).cloned().collect::<Vec<_>>();
         assert_eq!(others(&after), others(&before), "every other frame is as it was");
         assert_eq!(after.title().as_deref(), Some("Archangel"));
         let tags = track_tags(&path).unwrap();
