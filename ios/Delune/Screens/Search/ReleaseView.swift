@@ -487,7 +487,11 @@ struct JobProgressCard: View {
                 .lineLimit(2)
             Spacer(minLength: Spacing.xs)
             Button(job.status == .ready ? "Review" : (job.status == .imported ? "Done" : "Progress")) {
-                Router.shared.go(.tab(job.status == .ready || job.status == .imported ? .review : .downloads))
+                if job.status == .ready { Router.shared.openReview(job.id) } else if job.status == .imported {
+                    Router.shared.go(.review)
+                } else {
+                    Router.shared.go(.tab(.downloads))
+                }
             }
             .font(.plex(.bodyMedium))
             // Already on glass: no second layer of it.

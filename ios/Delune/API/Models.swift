@@ -67,7 +67,8 @@ struct Permissions: Codable, Sendable, Equatable {
         skipApproval = try c.decodeIfPresent(Bool.self, forKey: .skipApproval) ?? false
         let split = [CodingKeys.approve, .delete, .people, .settings, .soulseek].map { try? c.decodeIfPresent(Bool.self, forKey: $0) }
         // A server from before the split: `manage` meant all five.
-        let legacy = split.allSatisfy { $0 == nil } && (try c.decodeIfPresent(Bool.self, forKey: .manage) ?? false)
+        let manage = try c.decodeIfPresent(Bool.self, forKey: .manage) ?? false
+        let legacy = split.allSatisfy { $0 == nil } && manage
         approve = legacy || (split[0] ?? false)
         delete = legacy || (split[1] ?? false)
         people = legacy || (split[2] ?? false)
