@@ -707,6 +707,7 @@ version = "0.1.1"
 dependencies = [
  "crc32fast",
  "delune-core",
+ "delune-resolve",
  "flate2",
  "hex",
  "lofty",

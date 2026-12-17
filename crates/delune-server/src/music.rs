@@ -351,27 +351,34 @@ pub(crate) async fn find_album_checked(
         queries.push(title.to_owned());
     }
     let wanted = normalize(title);
+    let wanted_title = delune_resolve::query::strip_edition(title);
     let wanted_artist = artist.map(normalize);
     let mut best = None;
     for query in queries {
         let found = deezer_checked(app, "/search/album", &[("q", query.as_str()), ("limit", "10")]).await?;
         best = found.as_ref().and_then(|v| v.get("data")?.as_array()).and_then(|albums| {
             // Some albums keep growing (and get listed again when they do): prefer the
-            // exact title, then the edition with the most tracks.
+            // exact title, then the closest, then the edition with the most tracks.
             albums
                 .iter()
                 .filter(|album| {
-                    let title_ok = str_at(album, "/title").is_some_and(|t| names_match(&normalize(t), &wanted));
-                    let artist_ok = wanted_artist
-                        .as_ref()
-                        .is_none_or(|a| str_at(album, "/artist/name").is_some_and(|n| names_match(&normalize(n), a)));
+                    let title_ok = str_at(album, "/title")
+                        .is_some_and(|t| names_match(&normalize(t), &wanted) || same_album(t, title));
+                    let artist_ok = artist.is_none_or(|a| {
+                        str_at(album, "/artist/name").is_some_and(|n| {
+                            wanted_artist.as_ref().is_some_and(|w| names_match(&normalize(n), w))
+                                || delune_core::text::similarity(n, a) >= NEAR_NAME
+                        })
+                    });
                     title_ok && artist_ok
                 })
                 .enumerate()
                 .max_by_key(|(index, album)| {
-                    let exact = str_at(album, "/title").is_some_and(|t| normalize(t) == wanted);
+                    let title = str_at(album, "/title").unwrap_or_default();
+                    let exact = normalize(title) == wanted;
+                    let close = closeness_score(title, &wanted_title);
                     let tracks = album.get("nb_tracks").and_then(Value::as_u64).unwrap_or(0);
-                    (exact, tracks, std::cmp::Reverse(*index))
+                    (exact, close, tracks, std::cmp::Reverse(*index))
                 })
                 .map(|(_, album)| album.clone())
         });
@@ -410,6 +417,36 @@ pub(crate) async fn find_album_checked(
     Ok(Some((best, full, tracks)))
 }
 
+/// How alike two names must be to count as one despite a typo or two.
+const NEAR_NAME: f32 = 0.9;
+
+/// Words that make a listing a bigger edition than the plain album.
+const BIGGER_EDITION: &[&str] = &["deluxe", "expanded", "anniversary", "bonus", "edition", "super", "collector"];
+
+/// Whether Deezer's `listed` title is the album someone `asked` for, allowing typos,
+/// accents and edition notes, but never swapping a plain album for a deluxe one: its
+/// extra tracks would make every ordinary copy look incomplete.
+fn same_album(listed: &str, asked: &str) -> bool {
+    let bigger = |s: &str| {
+        let folded = delune_core::text::fold(s);
+        BIGGER_EDITION.iter().any(|w| folded.contains(w))
+    };
+    if bigger(listed) && !bigger(asked) {
+        return false;
+    }
+    let (listed, asked) = (delune_resolve::query::strip_edition(listed), delune_resolve::query::strip_edition(asked));
+    delune_core::text::similarity(&listed, &asked) >= NEAR_NAME
+}
+
+/// [`delune_core::text::similarity`] of the titles without editions, in hundredths,
+/// for ranking.
+fn closeness_score(listed: &str, wanted_title: &str) -> u32 {
+    let score = delune_core::text::similarity(&delune_resolve::query::strip_edition(listed), wanted_title);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 100")]
+    let hundredths = (score * 100.0).round() as u32;
+    hundredths
+}
+
 /// The album's current tracklist, for numbering tracks added to it. Empty when unknown,
 /// and for albums on several discs, whose positions start again on each.
 pub async fn tracklist(app: &AppState, artist: Option<&str>, title: &str) -> Vec<delune_library::merge::ListedTrack> {
@@ -444,15 +481,26 @@ pub(crate) async fn tracklist_of(app: &AppState, id: u64) -> Option<(Vec<delune_
 #[derive(Debug, Deserialize)]
 pub struct SearchParams {
     q: String,
+    /// Search for exactly what was typed, without fixing typos.
+    #[serde(default)]
+    exact: bool,
 }
 
 /// `GET /api/v1/music/search?q=…`: artists and albums for a wishlist type-ahead.
+///
+/// When a typed word is in none of the names found, it may be a typo: the words are
+/// corrected from those names and the library's ([`delune_resolve::correct`]). When
+/// what was typed found nothing, or little and the correction much more, the
+/// results are the correction's and `corrected_from` holds what was typed.
 #[utoipa::path(
     get,
     operation_id = "music_search",
     path = "/api/v1/music/search",
     tag = "library",
-    params(("q" = String, Query, description = "What someone has typed so far")),
+    params(
+        ("q" = String, Query, description = "What someone has typed so far"),
+        ("exact" = Option<bool>, Query, description = "Don't fix typos: search for exactly this"),
+    ),
     responses(
         (status = 200, description = "OK", body = delune_core::api::MusicSearch),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
@@ -463,12 +511,64 @@ pub async fn search(State(app): State<AppState>, _user: CurrentUser, Query(param
     if query.chars().count() < 2 {
         return Json(MusicSearch::default()).into_response();
     }
+    let (artists, albums) = catalogue(&app, query).await;
+    if params.exact {
+        return Json(MusicSearch { artists, albums, corrected_from: None }).into_response();
+    }
+    let mut names: Vec<String> = artists.iter().map(|a| a.name.clone()).collect();
+    names.extend(albums.iter().map(|a| format!("{} {}", a.artist, a.title)));
+    if !explains(query, &names) {
+        names.extend(crate::library::known_names(&app).await.iter().cloned());
+        if let Some(fixed) = delune_resolve::correct::correct(query, &names) {
+            let found = artists.len() + albums.len();
+            let (fixed_artists, fixed_albums) = catalogue(&app, &fixed).await;
+            if better_fixed(found, fixed_artists.len() + fixed_albums.len()) {
+                return Json(MusicSearch {
+                    artists: fixed_artists,
+                    albums: fixed_albums,
+                    corrected_from: Some(query.to_owned()),
+                })
+                .into_response();
+            }
+        }
+    }
+    Json(MusicSearch { artists, albums, corrected_from: None }).into_response()
+}
+
+/// Fewer results than this is thin: a correction with many more replaces them.
+const THIN: usize = 4;
+
+/// Whether a correction's results should replace what was typed's: always when
+/// nothing was found, and when little was and the correction finds at least twice
+/// as much.
+const fn better_fixed(found: usize, fixed: usize) -> bool {
+    (found == 0 && fixed > 0) || (found < THIN && fixed >= 2 * found && fixed > found)
+}
+
+/// Whether every word typed is in the names found: if one isn't, it may be a typo.
+fn explains(typed: &str, names: &[String]) -> bool {
+    let found: std::collections::HashSet<String> = names.iter().flat_map(|n| delune_core::text::words(n)).collect();
+    delune_core::text::words(typed).iter().all(|w| found.contains(w))
+}
+
+/// Typed words with their typos fixed, from what Deezer finds for them and the
+/// library's names. `None` when nothing needs fixing or no fix is safe.
+pub(crate) async fn correction(app: &AppState, typed: &str) -> Option<String> {
+    let (artists, albums) = catalogue(app, typed).await;
+    let mut names: Vec<String> = artists.iter().map(|a| a.name.clone()).collect();
+    names.extend(albums.iter().map(|a| format!("{} {}", a.artist, a.title)));
+    names.extend(crate::library::known_names(app).await.iter().cloned());
+    delune_resolve::correct::correct(typed, &names).filter(|fixed| !fixed.eq_ignore_ascii_case(typed))
+}
+
+/// Artists and albums on Deezer for some words, best first.
+async fn catalogue(app: &AppState, query: &str) -> (Vec<ArtistHit>, Vec<AlbumHit>) {
     // Both lists at once: people type an artist as often as an album.
     // Deezer's own order buries well-known acts under same-named obscure ones, so ask
     // for plenty and rank them by how many people follow them.
     let (artist_query, album_query) = ([("q", query), ("limit", "25")], [("q", query), ("limit", "12")]);
     let (artists, albums) =
-        tokio::join!(deezer(&app, "/search/artist", &artist_query), deezer(&app, "/search/album", &album_query),);
+        tokio::join!(deezer(app, "/search/artist", &artist_query), deezer(app, "/search/album", &album_query),);
     let artists = artists
         .as_ref()
         .and_then(|v| v.get("data")?.as_array())
@@ -515,7 +615,7 @@ pub async fn search(State(app): State<AppState>, _user: CurrentUser, Query(param
                 .collect()
         })
         .unwrap_or_default();
-    Json(MusicSearch { artists, albums }).into_response()
+    (artists, albums)
 }
 
 /// How close a name is to what someone typed: 0 the same, 1 starts with it, 2 contains
@@ -624,6 +724,31 @@ mod tests {
         assert_eq!(str_at(&album, "/title"), Some("Untrue"));
         assert_eq!(year_of(str_at(&album, "/release_date")), Some(2007));
         assert_eq!(year_of(Some("nope")), None);
+    }
+
+    #[test]
+    fn a_correction_replaces_nothing_or_little() {
+        assert!(better_fixed(0, 3), "nothing found");
+        assert!(better_fixed(1, 6), "thin, and the fix finds much more");
+        assert!(!better_fixed(1, 1), "no better");
+        assert!(!better_fixed(5, 20), "plenty found as typed");
+        assert!(!better_fixed(0, 0));
+    }
+
+    #[test]
+    fn a_word_in_no_name_found_may_be_a_typo() {
+        let names = ["Radiohead".to_owned(), "Radiohead OK Computer".to_owned()];
+        assert!(explains("radiohead ok computer", &names));
+        assert!(!explains("radiohed", &names));
+    }
+
+    #[test]
+    fn lookups_allow_typos_but_never_a_bigger_edition() {
+        assert!(same_album("OK Computer", "OK Computr"));
+        assert!(same_album("Homogenic", "Homogénic"));
+        assert!(same_album("Discovery (Deluxe)", "Discovery Deluxe Edition"));
+        assert!(!same_album("Discovery (Deluxe)", "Discovery"), "a plain album never gets the deluxe tracklist");
+        assert!(!same_album("Kid A", "Kid B"));
     }
 
     #[test]

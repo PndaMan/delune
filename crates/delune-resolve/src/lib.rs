@@ -6,7 +6,9 @@
 //! - [`resolve`]: what a link points at (title, artist, tracklist), fetched from
 //!   each service's public metadata. See `docs/adr/0003-link-resolution.md`.
 //! - [`query`]: the Soulseek search a resolved release turns into.
+//! - [`correct`]: fixing typos in a search from names delune knows.
 
+pub mod correct;
 mod html;
 pub mod link;
 mod matching;

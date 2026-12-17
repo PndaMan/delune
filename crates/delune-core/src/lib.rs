@@ -7,11 +7,13 @@
 //! - [`provider`] — known services and the Soulseek-first [`SourcePolicy`].
 //! - [`media`] — releases, tracks and the identifiers that link them across services.
 //! - [`api`] — request/response types shared by the server and its clients.
+//! - [`text`] — folding and comparing names (accents, punctuation, typos).
 
 pub mod api;
 pub mod media;
 pub mod provider;
 pub mod quality;
+pub mod text;
 
 pub use media::{EntityKind, ExternalIds, Release, ReleaseKind, Track};
 pub use provider::{Provider, ProviderRole, SourcePolicy};

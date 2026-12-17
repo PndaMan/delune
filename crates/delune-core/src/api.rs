@@ -2523,6 +2523,11 @@ pub struct LibraryAlbum {
 pub struct MusicSearch {
     pub artists: Vec<ArtistHit>,
     pub albums: Vec<AlbumHit>,
+    /// What was typed, when the results are for it with its typos fixed instead
+    /// ("radiohed" finds Radiohead). `None` when the results are for what was typed.
+    /// Ask again with `exact=true` to search for it as typed.
+    #[serde(default)]
+    pub corrected_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2618,6 +2623,11 @@ pub enum SearchEvent {
     Started {
         query: String,
         timeout_secs: u32,
+        /// What was typed, when this search is for it with its typos fixed (`query`)
+        /// because as typed it found nothing or little. Search again with
+        /// `exact=true` for it as typed.
+        #[serde(default)]
+        corrected_from: Option<String>,
     },
     /// New candidates from one peer. Clients merge and sort.
     Candidates {

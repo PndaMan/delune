@@ -213,7 +213,7 @@ export type MusicBrainzMatch = {
 
 export type SearchEvent =
   | { type: "resolved"; link: ResolvedLink }
-  | { type: "started"; query: string; timeout_secs: number }
+  | { type: "started"; query: string; timeout_secs: number; corrected_from: string | null }
   | { type: "candidates"; items: Candidate[] }
   | { type: "finished"; peers: number; candidates: number }
   | { type: "failed"; error: ApiErrorBody }

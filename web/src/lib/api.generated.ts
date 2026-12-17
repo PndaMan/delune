@@ -1345,7 +1345,17 @@ export type RoomView = { name: string; joined: boolean; members: Array<RoomPerso
 
 export type SearchEvent =
   | { type: "resolved"; link: ResolvedLink }
-  | { type: "started"; query: string; timeout_secs: number }
+  | {
+      type: "started"
+      query: string
+      timeout_secs: number
+      /**
+       * What was typed, when this search is for it with its typos fixed (`query`)
+       * because as typed it found nothing or little. Search again with
+       * `exact=true` for it as typed.
+       */
+      corrected_from: string | null
+    }
   | { type: "candidates"; items: Array<Candidate> }
   | { type: "finished"; peers: number; candidates: number }
   | { type: "failed"; error: ApiError }

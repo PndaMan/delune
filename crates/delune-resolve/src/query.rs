@@ -137,6 +137,202 @@ pub fn broader_queries(query: &str) -> Vec<String> {
     out
 }
 
+/// Words that, at the end of an album title, name an edition rather than the album:
+/// "Discovery Deluxe Edition", "Rumours 35th Anniversary Expanded Edition".
+const EDITION_TAIL: &[&str] = &[
+    "deluxe",
+    "edition",
+    "expanded",
+    "anniversary",
+    "remaster",
+    "remastered",
+    "super",
+    "special",
+    "collectors",
+    "limited",
+    "bonus",
+    "tracks",
+    "version",
+    "explicit",
+    "reissue",
+];
+/// The words among [`EDITION_TAIL`] that are enough on their own to call it an edition.
+const EDITION_CORE: &[&str] = &["deluxe", "edition", "expanded", "anniversary", "remaster", "remastered", "reissue"];
+
+/// [`clean_title`], then without an edition named outside brackets and a disc
+/// marker: "Discovery Deluxe Edition" is "Discovery", "Mellon Collie CD1" is
+/// "Mellon Collie". A title that is nothing but such words stays as it is.
+#[must_use]
+pub fn strip_edition(title: &str) -> String {
+    let cleaned = clean_title(title);
+    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
+    let folded = |w: &str| delune_core::text::fold(w);
+
+    // "CD1", "CD 2", "Disc 3", "Disk Two".
+    let is_disc = |w: &str| {
+        let f = folded(w);
+        f.strip_prefix("cd").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    let is_disc_word = |w: &str| matches!(folded(w).as_str(), "cd" | "disc" | "disk");
+    let is_count = |w: &str| {
+        let f = folded(w);
+        !f.is_empty()
+            && (f.chars().all(|c| c.is_ascii_digit()) || matches!(f.as_str(), "one" | "two" | "three" | "four"))
+    };
+    if words.len() > 1 && words.last().is_some_and(|w| is_disc(w)) {
+        words.pop();
+    } else if words.len() > 2 && words.last().is_some_and(|w| is_count(w)) && is_disc_word(words[words.len() - 2]) {
+        words.truncate(words.len() - 2);
+    }
+
+    let is_tail = |w: &str| {
+        let f = folded(w);
+        EDITION_TAIL.contains(&f.as_str())
+            || (f.len() == 4 && f.starts_with(['1', '2']) && f.chars().all(|c| c.is_ascii_digit()))
+            || ["st", "nd", "rd", "th"]
+                .iter()
+                .any(|s| f.strip_suffix(s).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))
+    };
+    let tail = words.iter().rev().take_while(|w| is_tail(w)).count();
+    if tail > 0
+        && tail < words.len()
+        && words[words.len() - tail..].iter().any(|w| EDITION_CORE.contains(&folded(w).as_str()))
+    {
+        words.truncate(words.len() - tail);
+    }
+    let out = words.join(" ");
+    out.trim_end_matches([' ', '-', ':', ',']).to_owned()
+}
+
+/// Album titles too common to search for alone.
+const GENERIC_TITLES: &[&str] = &[
+    "greatest hits",
+    "the best of",
+    "best of",
+    "live",
+    "untitled",
+    "remixes",
+    "the remixes",
+    "demos",
+    "singles",
+    "the singles",
+    "collection",
+    "the collection",
+    "anthology",
+    "unplugged",
+    "self titled",
+    "ep",
+    "the ep",
+    "lp",
+    "rarities",
+    "b sides",
+];
+
+/// Whether a title says enough on its own to search for: two real words or one
+/// long one, and not "Greatest Hits".
+fn distinctive(title: &str) -> bool {
+    let folded = delune_core::text::fold(title);
+    if GENERIC_TITLES.contains(&folded.as_str()) {
+        return false;
+    }
+    let real: Vec<&str> = folded.split_whitespace().filter(|w| w.len() > 1 && !FILLER.contains(w)).collect();
+    let letters: usize = real.iter().map(|w| w.len()).sum();
+    (real.len() >= 2 && letters >= 8) || real.iter().any(|w| w.len() >= 7)
+}
+
+/// The first of several credited artists: "Jay-Z & Kanye West" is "Jay-Z".
+fn primary_artist(artist: &str) -> Option<&str> {
+    let lower = artist.to_lowercase();
+    [" & ", ", ", " x ", " feat. ", " feat ", " ft. ", " with ", " vs. ", " vs ", " / "]
+        .iter()
+        .filter_map(|sep| lower.find(sep))
+        .min()
+        .map(|at| artist[..at].trim())
+        .filter(|a| !a.is_empty())
+}
+
+/// Words Soulseek can use: no lone letters (peers ignore them), no filler, no
+/// punctuation around words.
+fn bare(query: &str) -> String {
+    query
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|w| w.chars().count() > 1 && !FILLER.contains(&w.to_lowercase().as_str()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Most searches one album hunt makes before waiting to try again.
+pub const MOST_ALBUM_QUERIES: usize = 6;
+
+/// The Soulseek searches for an album, best first, each a different way shared
+/// folders name it. Every search requires all its words, so later ones drop words
+/// folders often lack:
+///
+/// 1. artist and title, as [`search_query`] makes it;
+/// 2. without an edition named outside brackets ("Deluxe Edition", "CD1");
+/// 3. without accents ("Bjork Homogenic"), when there are any;
+/// 4. without filler words and lone letters;
+/// 5. the title alone, when it's distinctive enough;
+/// 6. the first of several credited artists with the title;
+/// 7. the artist and the title's first two words, for long titles that folders shorten.
+///
+/// No two the same, none shorter than 3 characters, at most [`MOST_ALBUM_QUERIES`].
+#[must_use]
+pub fn album_queries(artist: &str, album: &str) -> Vec<String> {
+    let title = strip_edition(album);
+    let title = if title.is_empty() { clean_title(album) } else { title };
+    let first = search_query(Some(artist), album);
+    let plain = search_query(Some(artist), &title);
+    let mut candidates = vec![first, plain.clone()];
+    if delune_core::text::has_accents(&plain) {
+        candidates.push(delune_core::text::fold(&plain));
+    }
+    candidates.push(bare(&delune_core::text::fold(&plain)));
+    if distinctive(&title) {
+        candidates.push(search_query(None, &title));
+    }
+    if let Some(primary) = primary_artist(artist) {
+        candidates.push(bare(&search_query(Some(primary), &title)));
+    }
+    let title_words: Vec<&str> =
+        title.split_whitespace().filter(|w| !FILLER.contains(&w.to_lowercase().as_str())).collect();
+    if title_words.len() >= 3 {
+        candidates.push(bare(&search_query(Some(artist), &title_words[..2].join(" "))));
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for candidate in candidates {
+        let candidate = collapse(&candidate);
+        // Peers compare case-insensitively, but not always without accents.
+        let key = candidate.to_lowercase();
+        let usable = candidate.chars().count() >= 3 && candidate.split_whitespace().any(|w| w.chars().count() > 1);
+        if usable && !out.iter().any(|q| q.to_lowercase() == key) {
+            out.push(candidate);
+        }
+    }
+    out.truncate(MOST_ALBUM_QUERIES);
+    out
+}
+
+/// `query` without the words of a phrase Soulseek won't search for, when what's
+/// left is still worth searching: "Artist Album" with a banned artist becomes
+/// "Album". `None` when too little is left.
+#[must_use]
+pub fn without_phrase(query: &str, phrase: &str) -> Option<String> {
+    let banned = delune_core::text::words(phrase);
+    let kept: Vec<&str> = query
+        .split_whitespace()
+        .filter(|w| {
+            let f = delune_core::text::fold(w);
+            !f.split_whitespace().all(|part| banned.iter().any(|b| b == part))
+        })
+        .collect();
+    let out = kept.join(" ");
+    let letters: usize = kept.iter().map(|w| w.chars().filter(|c| c.is_alphanumeric()).count()).sum();
+    (letters >= 4 && out != query.trim()).then_some(out)
+}
+
 /// Split a video title like "Radiohead - No Surprises (Official Video)" into artist
 /// and title, using the channel name to decide which side is the artist.
 ///
@@ -162,6 +358,56 @@ pub fn split_video_title(title: &str, channel: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strips_editions_outside_brackets_and_disc_markers() {
+        assert_eq!(strip_edition("Discovery Deluxe Edition"), "Discovery");
+        assert_eq!(strip_edition("Rumours 35th Anniversary Expanded Edition"), "Rumours");
+        assert_eq!(
+            strip_edition("Mellon Collie and the Infinite Sadness CD1"),
+            "Mellon Collie and the Infinite Sadness"
+        );
+        assert_eq!(strip_edition("Physical Graffiti Disc 2"), "Physical Graffiti");
+        assert_eq!(strip_edition("In Rainbows (Explicit) [2016 Remaster]"), "In Rainbows");
+        assert_eq!(strip_edition("1999"), "1999", "a year that is the title stays");
+        assert_eq!(strip_edition("Deluxe"), "Deluxe", "a title of nothing but edition words stays");
+        assert_eq!(strip_edition("Special Herbs"), "Special Herbs", "not an edition without an edition word");
+        assert_eq!(strip_edition("Abbey Road - Remastered 2009"), "Abbey Road");
+    }
+
+    #[test]
+    fn album_queries_go_from_exact_to_broad() {
+        assert_eq!(
+            album_queries("Fleetwood Mac", "Rumours 35th Anniversary Expanded Edition"),
+            ["Fleetwood Mac Rumours 35th Anniversary Expanded Edition", "Fleetwood Mac Rumours", "Rumours"]
+        );
+        assert_eq!(album_queries("Björk", "Homogenic"), ["Björk Homogenic", "bjork homogenic", "Homogenic"]);
+        assert_eq!(
+            album_queries("Pink Floyd", "The Dark Side of the Moon (2011 Remaster)"),
+            [
+                "Pink Floyd The Dark Side of the Moon",
+                "pink floyd dark side moon",
+                "The Dark Side of the Moon",
+                "Pink Floyd Dark Side"
+            ]
+        );
+        let jay = album_queries("JAY-Z & Kanye West", "Watch The Throne (Deluxe)");
+        assert_eq!(jay[0], "JAY-Z Kanye West Watch The Throne");
+        assert!(jay.contains(&"JAY-Z Watch Throne".to_owned()), "{jay:?}");
+        assert_eq!(album_queries("Burial", "Untrue"), ["Burial Untrue"], "short single words aren't searched alone");
+        assert!(!album_queries("Queen", "Greatest Hits").contains(&"Greatest Hits".to_owned()), "too common alone");
+        for queries in [album_queries("A", "B"), album_queries("Sigur Rós", "( )")] {
+            assert!(queries.len() <= MOST_ALBUM_QUERIES);
+            assert!(queries.iter().all(|q| q.chars().count() >= 3), "{queries:?}");
+        }
+    }
+
+    #[test]
+    fn banned_phrases_are_left_out_when_enough_is_left() {
+        assert_eq!(without_phrase("Some Artist Great Album", "some artist").as_deref(), Some("Great Album"));
+        assert_eq!(without_phrase("Some Artist EP", "some artist"), None, "too little left");
+        assert_eq!(without_phrase("Burial Untrue", "nothing"), None, "nothing to leave out");
+    }
 
     #[test]
     fn broader_queries_drop_noise_then_filler() {
