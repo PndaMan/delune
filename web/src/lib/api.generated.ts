@@ -174,9 +174,6 @@ export type BandcampPurchase = {
   job: string | null
 }
 
-/**
- * How many downloads a bulk action touched.
- */
 export type BulkResult = { count: number }
 
 export type Candidate = {
@@ -274,9 +271,6 @@ export type CheckState = "problem" | "warning" | "ok" | "info"
 
 export type ClearDownloads = { which: ClearWhich }
 
-/**
- * Which downloads `POST /api/v1/downloads/clear` forgets.
- */
 export type ClearWhich = "finished" | "failed"
 
 export type Codec = "flac" | "alac" | "wav" | "aiff" | "mp3" | "aac" | "opus" | "vorbis"
