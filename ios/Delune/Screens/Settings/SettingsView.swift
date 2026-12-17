@@ -28,7 +28,8 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
-    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek }
+    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || canDelete }
+    private var canDelete: Bool { app.me?.permissions.delete ?? false }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -62,6 +63,8 @@ struct SettingsView: View {
                 Section {
                     link(.notifications, "Notifications", "bell")
                     link(.appearance, "Appearance", "paintpalette")
+                    if app.me?.permissions.search ?? false { link(.follows, "Artists you follow", "person.wave.2") }
+                    link(.bandcamp, "Bandcamp", "bag")
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
                             get: { app.autoPlaylists },
@@ -89,6 +92,9 @@ struct SettingsView: View {
                             link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
                             link(.automation, "Automation", "gearshape.2")
                             link(.library, "Library and imports", "books.vertical")
+                        }
+                        if canDelete { link(.libraryCheck, "Library check", "checkmark.seal") }
+                        if app.canSettings {
                             link(.connections, "Connections", "powerplug")
                             link(.sources, "Other sources", "globe")
                         }
@@ -177,6 +183,10 @@ struct SettingsView: View {
         case .library: LibrarySettings()
         case .connections: ConnectionSettings()
         case .sources: SourcesSettings()
+        case .libraryCheck: LibraryCheckSettings()
+        case .naming: NamingSettingsView()
+        case .follows: FollowsSettings()
+        case .bandcamp: BandcampSettingsView()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

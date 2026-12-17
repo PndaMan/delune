@@ -1,8 +1,7 @@
 import SwiftUI
 
 // The groups people who manage delune see (spec D §1.5 to §1.14). What this app doesn't edit
-// natively (file naming, the library check, connection passwords, your own downloader) opens on
-// the web.
+// natively (connection passwords, your own downloader) opens on the web.
 
 // MARK: - Health
 
@@ -197,9 +196,7 @@ struct TransferSettings: View {
                 SettingsNumberField(title: "Albums at once", value: model.number("downloads_at_once")).flatListRow()
                 SettingsNumberField(title: "Download limit, KiB/s", value: model.number("download_limit_kib")).flatListRow()
                 SettingsNumberField(title: "Upload limit, KiB/s", value: model.number("speed_limit_kib")).flatListRow()
-                if model.document?.settings["schedule"].map({ $0 != .null }) == true {
-                    WebSettingsLink(title: "Schedule", section: "transfers")
-                }
+                ScheduleSection(model: model)
                 if let error = model.error {
                     Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
@@ -260,7 +257,7 @@ struct SharingSettings: View {
                 } header: {
                     SettingsHeader("Uploads")
                 }
-                WebSettingsLink(title: "Profile and blocked people", section: "sharing")
+                SharingProfileSection(model: model)
                 if let error = model.error {
                     Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
@@ -369,12 +366,10 @@ struct LibrarySettings: View {
                     })
                 )
                 .flatListRow()
-                Section {
-                    WebSettingsLink(title: "File naming", section: "library")
-                    WebSettingsLink(title: "Library check", section: "library")
-                } header: {
-                    SettingsHeader("On the web")
+                NavigationLink(value: SettingsRoute.naming) {
+                    SettingsLabel(title: "File naming", systemImage: "folder")
                 }
+                .flatListRow()
             }
         }
         .task { await load() }

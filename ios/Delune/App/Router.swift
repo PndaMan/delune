@@ -258,6 +258,9 @@ final class Router {
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources:
             openPeopleDemoScreen(screen)
+        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck,
+             .reviewPlaying, .reviewSpectrogram:
+            openRound3DemoScreen(screen)
         }
     }
 }

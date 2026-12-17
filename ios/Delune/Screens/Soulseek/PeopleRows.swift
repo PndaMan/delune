@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The People part: this node on the network, looking someone up, favourites and the people
-/// browsed lately.
+/// The People part: one line for this node, looking someone up, favourites and the people browsed
+/// lately.
 struct PeopleRows: View {
     @Environment(AppModel.self) private var app
     @Environment(SoulseekModel.self) private var model
@@ -18,7 +18,6 @@ struct PeopleRows: View {
             connection
                 .listRowSeparator(.hidden)
                 .flatListRow()
-            figures
             lookupRow
                 .listRowSeparator(.hidden)
                 .flatListRow()
@@ -35,48 +34,14 @@ struct PeopleRows: View {
         return HStack(spacing: Spacing.s) {
             MoonView(illumination: online ? 1 : (status?.state == .connecting || status?.state == .reconnecting ? 0.4 : 0.08),
                      size: 34, glow: online)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status?.summary ?? "Checking")
-                    .font(.plex(.headline))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                if let status, online, let port = status.listenPort {
-                    Text(status.reachable ? "Reachable on port \(String(port))" : "Port \(String(port)) isn't reachable from outside")
-                        .font(.plex(.detail))
-                        .foregroundStyle(status.reachable ? Color.inkSecondary : Color.statusWait)
-                }
-            }
+            Text(status?.summary ?? "Checking")
+                .font(.plex(.headline))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.xs)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var figures: some View {
-        if let stats = model.stats {
-            figure("Sharing", stats.sharedFiles > 0 ? "\(stats.sharedFiles.formatted()) files" : "Nothing yet")
-            figure("Uploading", stats.uploadsRunning + stats.uploadsWaiting > 0
-                ? "\(stats.uploadsRunning) now, \(stats.uploadsWaiting) waiting" : "Idle")
-            figure("Downloading", stats.downloadsRunning > 0 ? Format.plural(stats.downloadsRunning, "release") : "Idle")
-            figure("Sent", Format.bytes(stats.uploadedBytes))
-            figure("Received", Format.bytes(stats.downloadedBytes))
-            if let children = stats.distributedChildren, children > 0 {
-                figure("Relaying searches to", Format.plural(children, "client"))
-            }
-        }
-    }
-
-    private func figure(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundStyle(.inkSecondary)
-            Spacer(minLength: Spacing.s)
-            Text(value).foregroundStyle(.ink).monospacedDigit().lineLimit(1)
-        }
-        .font(.plex(.body))
-        .padding(.vertical, 11)
-        .flatListRow()
         .accessibilityElement(children: .combine)
     }
 
