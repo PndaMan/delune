@@ -556,7 +556,7 @@ fn finish(
         let named = s.named_seeds();
         let id = rank::pick_id(s.album.deezer_id);
         let fact = facts.get(&s.album.deezer_id);
-        let pick = Pick {
+        let mut pick = Pick {
             id: id.clone(),
             artist: s.album.artist.clone(),
             album: s.album.title.clone(),
@@ -568,6 +568,7 @@ fn finish(
             duration_secs: fact.and_then(|f| f.duration_secs),
             state: None,
         };
+        pick.cover = Some(served_cover(&pick));
         behind.insert(id, named);
         pick
     };
@@ -606,13 +607,22 @@ fn finish(
 // ---------------------------------------------------------------------------------
 // What a person sees
 
-/// Mark picks the person is already getting or asked for.
+/// A pick's cover as clients load it: Deezer's through delune's proxy, else delune's
+/// lookup for the album. Never a third-party address, and never none.
+fn served_cover(pick: &Pick) -> String {
+    crate::artwork::safe_cover(pick.cover.as_deref())
+        .unwrap_or_else(|| crate::artwork::album_address(Some(&pick.artist), &pick.album))
+}
+
+/// Mark picks the person is already getting or asked for, and give each a cover
+/// delune serves (picks saved before covers were proxied included).
 fn mark(app: &AppState, username: &str, picks: &mut [&mut Pick]) {
     let hunts: Vec<_> =
         app.hunts.snapshot().into_iter().filter(|h| h.requested_by == username && hunt_active(h.status)).collect();
     let requests: Vec<_> =
         app.requests.snapshot().into_iter().filter(|r| r.requested_by == username && request_open(r.status)).collect();
     for pick in picks.iter_mut() {
+        pick.cover = Some(served_cover(pick));
         let key = album_key(&pick.artist, &pick.album);
         let getting = hunts.iter().any(|h| {
             (h.deezer_id.is_some() && h.deezer_id == pick.deezer_album) || album_key(&h.artist, &h.album) == key
@@ -912,7 +922,7 @@ pub async fn get(
             artist: pick.artist.clone(),
             album: pick.album.clone(),
             year: pick.year,
-            cover: pick.cover.clone(),
+            cover: Some(served_cover(&pick)),
             deezer_id: pick.deezer_album,
             tracks,
             min_quality: MinQuality::Lossless,
@@ -943,7 +953,7 @@ pub async fn get(
             download: None,
             quality_label: None,
             note: None,
-            cover: pick.cover.clone(),
+            cover: Some(served_cover(&pick)),
         };
         match crate::requests::file(&app, &user, new) {
             Ok((fresh, request)) => {

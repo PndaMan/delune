@@ -35,7 +35,7 @@ struct PickView: View {
                 LoadingState().frame(maxWidth: .infinity).padding(.top, Spacing.section)
             }
         }
-        .background { AlbumGlow(cover: pick?.cover) }
+        .background { AlbumGlow(cover: pick?.cover, artist: pick?.artist, album: pick?.album) }
         .nightSky()
         .detailPage(pick?.album ?? "")
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -70,7 +70,8 @@ struct PickView: View {
 
     private func header(_ pick: Pick) -> some View {
         VStack(spacing: 0) {
-            CoverArt(pick.cover, size: 250, cornerRadius: Radius.xl, state: app.coverState(artist: pick.artist, album: pick.album))
+            CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, size: 250, cornerRadius: Radius.xl,
+                           state: app.coverState(artist: pick.artist, album: pick.album))
                 .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
                 .padding(.top, Spacing.xs)
             Text(pick.album)
@@ -170,7 +171,7 @@ struct PickView: View {
 
     private func undoBar(_ pick: Pick) -> some View {
         HStack(spacing: Spacing.s) {
-            CoverArt(pick.cover, size: 40, cornerRadius: Radius.md)
+            CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, size: 40, cornerRadius: Radius.md)
             Text("Fewer like this")
                 .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
                 .foregroundStyle(.ink)
