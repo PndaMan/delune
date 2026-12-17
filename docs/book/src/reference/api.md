@@ -41,7 +41,8 @@ curl -s -X POST -H 'content-type: application/json' \
 ```
 
 `server` is the address the device will use. Leave it out and delune uses
-`DELUNE_PUBLIC_URL`, or else the address the request came to; a `localhost` address
+`DELUNE_PUBLIC_URL` (or the public address saved in server settings when that isn't
+set), or else the address the request came to; a `localhost` address
 answers 400 `server-address-needed`, since a phone can't reach it.
 
 A code lasts ten minutes and works once. A wrong or used code answers 401

@@ -64,13 +64,6 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
-fn describe(request: &MusicRequest) -> String {
-    match &request.artist {
-        Some(artist) => format!("{} by {artist}", request.title),
-        None => request.title.clone(),
-    }
-}
-
 /// Where a download leaves the request that asked for it.
 const fn status_for(job: JobStatus) -> RequestStatus {
     match job {
@@ -103,21 +96,19 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         available
     });
     for request in now_available {
+        // Their own download: the import already told them, or they did it themselves.
+        if job.requested_by.as_deref() == Some(request.requested_by.as_str()) {
+            continue;
+        }
         app.notifications.notify_about(
             &request.requested_by,
             NotificationKind::Imported,
-            format!("{} is in the library", describe(&request)),
-            None,
+            request.title.clone(),
+            Some("In the library".to_owned()),
             "/review",
             About::album(request.artist.as_deref(), &request.title).cover(request.cover.as_deref()),
         );
     }
-}
-
-/// Whether download `job_id` was started for a request.
-#[must_use]
-pub fn asked_for(app: &AppState, job_id: &str) -> bool {
-    app.requests.snapshot().iter().any(|r| r.download_id.as_deref() == Some(job_id))
 }
 
 /// `GET /api/v1/requests`: your requests, or everyone's if you may approve.
@@ -251,8 +242,11 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
             app.notifications.notify_about(
                 &manager,
                 NotificationKind::RequestNew,
-                format!("{} asked for {}", user.username, describe(&request)),
-                request.note.clone(),
+                request.title.clone(),
+                Some(match request.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                    Some(note) => format!("{}: {note}", user.username),
+                    None => format!("{} asked for it", user.username),
+                }),
                 "/downloads",
                 About::album(request.artist.as_deref(), &request.title)
                     .cover(request.cover.as_deref())
@@ -339,17 +333,14 @@ pub async fn decide(
 
     if request.requested_by != user.username {
         let (kind, title, detail) = if decision.approve {
-            let detail = if request.download_id.is_some() { "Downloading" } else { "Looking for a copy" };
-            (
-                NotificationKind::RequestApproved,
-                format!("{} approved your request for {}", user.username, describe(&request)),
-                Some(detail.to_owned()),
-            )
+            let detail =
+                if request.download_id.is_some() { "Approved, downloading" } else { "Approved, looking for a copy" };
+            (NotificationKind::RequestApproved, request.title.clone(), Some(detail.to_owned()))
         } else {
             (
                 NotificationKind::RequestDeclined,
-                format!("{} declined your request for {}", user.username, describe(&request)),
-                reason,
+                request.title.clone(),
+                Some(reason.map_or_else(|| "Declined".to_owned(), |reason| format!("Declined: {reason}"))),
             )
         };
         let about =

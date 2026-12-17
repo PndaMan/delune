@@ -261,7 +261,7 @@ export type Permissions = {
 export type Role = "admin" | "manager" | "member" | "listener" | "custom"
 
 /** `null` means no limit. */
-export type Quota = { albums_per_week: number | null; at_once: number | null }
+export type Quota = { albums_per_day: number | null; at_once: number | null }
 
 export type MemberDefaults = { role: Role; permissions: Permissions; quota: Quota }
 
@@ -271,7 +271,7 @@ export type Me = {
   permissions: Permissions
   role: Role
   quota: Quota
-  albums_this_week: number
+  albums_today: number
   active: number
   can_import: boolean
   mode: "navidrome" | "open"
@@ -287,7 +287,7 @@ export type Person = {
   permissions: Permissions
   role: Role
   quota: Quota
-  albums_this_week: number
+  albums_today: number
   active: number
   last_login: number
   avatar: number | null

@@ -12,6 +12,7 @@
 //! | Forget files delune moved         | Navidrome's own `/api/missing` |
 //! | Mirror a pasted playlist          | `createPlaylist`, Navidrome's own `/api/playlist` |
 //! | List, invite, change, remove people | Navidrome's own `/api/user` (admin only) |
+//! | Read someone's plays without their password | Navidrome's own `/api/player` API keys (0.65+) |
 //!
 //! Navidrome has no upload endpoint, so delune runs on the same host and writes to
 //! the music folder directly; this client only *tells* Navidrome about it.
@@ -19,6 +20,12 @@
 //! Authentication uses the Subsonic token scheme: `t = md5(password + salt)` with a
 //! fresh random salt per request, so the password itself is never sent. It is still
 //! a password-equivalent secret — always use HTTPS for remote servers.
+//!
+//! A client can instead sign in with a Navidrome API key ([`Client::with_api_key`]):
+//! OpenSubsonic's `apiKey` parameter, which Navidrome 0.65 and later accept. Navidrome
+//! keeps keys on players, made by their owner through its own API
+//! ([`Client::create_api_key`]); they never expire and the owner can revoke them under
+//! "Players & API keys".
 
 use md5::{Digest, Md5};
 use serde::Deserialize;
@@ -58,6 +65,12 @@ impl Error {
         matches!(self, Self::Api { code: 40, .. })
     }
 
+    /// OpenSubsonic error 44: the API key isn't (or is no longer) valid.
+    #[must_use]
+    pub const fn is_invalid_api_key(&self) -> bool {
+        matches!(self, Self::Api { code: 44, .. })
+    }
+
     /// Subsonic error 70: what was asked for doesn't exist.
     #[must_use]
     pub const fn is_not_found(&self) -> bool {
@@ -65,18 +78,49 @@ impl Error {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A username and password. Its `Debug` hides the password.
+#[derive(Clone)]
 pub struct Credentials {
     pub username: String,
     pub password: String,
 }
 
-/// A Navidrome server connection for one user.
-#[derive(Debug, Clone)]
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials").field("username", &self.username).field("password", &"<hidden>").finish()
+    }
+}
+
+/// The prefix every Navidrome API key starts with.
+pub const API_KEY_PREFIX: &str = "nds_";
+/// Characters after the prefix, as Navidrome checks them.
+const API_KEY_LENGTH: usize = 22;
+
+/// Whether `key` looks like a Navidrome API key: `nds_` and 22 letters and digits.
+#[must_use]
+pub fn is_api_key(key: &str) -> bool {
+    key.strip_prefix(API_KEY_PREFIX)
+        .is_some_and(|rest| rest.len() == API_KEY_LENGTH && rest.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+/// A Navidrome server connection for one user. Its `Debug` hides the password and key.
+#[derive(Clone)]
 pub struct Client {
     base: Url,
     creds: Credentials,
+    /// Signs in with this API key instead of the password when set.
+    api_key: Option<String>,
     http: reqwest::Client,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("base", &self.base.as_str())
+            .field("username", &self.creds.username)
+            .field("auth", &if self.api_key.is_some() { "api key" } else { "password" })
+            .finish_non_exhaustive()
+    }
 }
 
 impl Client {
@@ -92,7 +136,27 @@ impl Client {
             .connect_timeout(std::time::Duration::from_secs(5))
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
-        Ok(Self { base, creds, http })
+        Ok(Self { base, creds, api_key: None, http })
+    }
+
+    /// A connection for `username` that signs in with a Navidrome API key. Only the
+    /// Subsonic API works this way; Navidrome's own API needs a password.
+    pub fn with_api_key(base_url: &str, username: &str, key: &str) -> Result<Self, Error> {
+        let mut client = Self::new(base_url, Credentials { username: username.to_owned(), password: String::new() })?;
+        client.api_key = Some(key.to_owned());
+        Ok(client)
+    }
+
+    /// How this client signs in to the Subsonic API: a fresh salted token, or the key.
+    fn auth(&self) -> Vec<(&'static str, String)> {
+        let mut auth = if let Some(key) = &self.api_key {
+            vec![("apiKey", key.clone())]
+        } else {
+            let salt = random_salt();
+            vec![("u", self.creds.username.clone()), ("t", auth_token(&self.creds.password, &salt)), ("s", salt)]
+        };
+        auth.extend([("v", API_VERSION.to_owned()), ("c", CLIENT_NAME.to_owned())]);
+        auth
     }
 
     /// Check that the URL points at a Subsonic server and the credentials work.
@@ -177,21 +241,12 @@ impl Client {
     /// Cover art for an album or song, and its content type.
     pub async fn cover_art(&self, id: &str, size: u32) -> Result<(Vec<u8>, String), Error> {
         let url = self.base.join("rest/getCoverArt")?;
-        let salt = random_salt();
-        let token = auth_token(&self.creds.password, &salt);
         let size = size.to_string();
         let response = self
             .http
             .get(url)
-            .query(&[
-                ("u", self.creds.username.as_str()),
-                ("t", token.as_str()),
-                ("s", salt.as_str()),
-                ("v", API_VERSION),
-                ("c", CLIENT_NAME),
-                ("id", id),
-                ("size", size.as_str()),
-            ])
+            .query(&self.auth())
+            .query(&[("id", id), ("size", size.as_str())])
             .send()
             .await?
             .error_for_status()?;
@@ -360,11 +415,56 @@ impl Client {
         checked(response).await.map(|_| ())
     }
 
+    /// Give this client's user a new API key, named `name` in their "Players & API
+    /// keys". `key` must pass [`is_api_key`]; Navidrome keeps only its hash. Returns
+    /// the player's id, for [`Self::delete_player`]. Navidrome lets only a key's owner
+    /// make it, so this needs the user's own password, not an admin's.
+    pub async fn create_api_key(&self, name: &str, key: &str) -> Result<String, Error> {
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        if !is_api_key(key) {
+            return Err(Error::Api { code: 10, message: "not an API key".into() });
+        }
+        let token = self.native_token().await?;
+        let body = serde_json::json!({
+            "name": name,
+            "client": CLIENT_NAME,
+            "userAgent": CLIENT_NAME,
+            "apiKey": key,
+        });
+        let response = self
+            .http
+            .post(self.base.join("api/player")?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await?;
+        let created: Created = checked(response).await?.json().await.map_err(|_| Error::Unexpected)?;
+        Ok(created.id)
+    }
+
+    /// Remove a player, and with it its API key. Needs its owner or an admin.
+    pub async fn delete_player(&self, id: &str) -> Result<(), Error> {
+        let token = self.native_token().await?;
+        let response = self
+            .http
+            .delete(self.base.join(&format!("api/player/{}", segment(id)))?)
+            .header(NATIVE_AUTH, format!("Bearer {token}"))
+            .send()
+            .await?;
+        checked(response).await.map(|_| ())
+    }
+
     /// A session on Navidrome's own API, which has what Subsonic lacks.
     async fn native_token(&self) -> Result<String, Error> {
         #[derive(Deserialize)]
         struct Login {
             token: String,
+        }
+        if self.api_key.is_some() {
+            return Err(Error::Api { code: 40, message: "Navidrome's own API needs a password".into() });
         }
         let url = self.base.join("auth/login")?;
         let body = serde_json::json!({ "username": self.creds.username, "password": self.creds.password });
@@ -413,16 +513,8 @@ impl Client {
     /// ids don't fit in a URL.
     async fn post<T: for<'de> Deserialize<'de>>(&self, endpoint: &str, form: &[(&str, &str)]) -> Result<T, Error> {
         let url = self.base.join(&format!("rest/{endpoint}"))?;
-        let salt = random_salt();
-        let token = auth_token(&self.creds.password, &salt);
-        let auth = [
-            ("u", self.creds.username.as_str()),
-            ("t", token.as_str()),
-            ("s", salt.as_str()),
-            ("v", API_VERSION),
-            ("c", CLIENT_NAME),
-            ("f", "json"),
-        ];
+        let mut auth = self.auth();
+        auth.push(("f", "json".to_owned()));
         let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(form).finish();
         let response = self
             .http
@@ -438,16 +530,8 @@ impl Client {
 
     async fn get<T: for<'de> Deserialize<'de>>(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<T, Error> {
         let url = self.base.join(&format!("rest/{endpoint}"))?;
-        let salt = random_salt();
-        let token = auth_token(&self.creds.password, &salt);
-        let auth = [
-            ("u", self.creds.username.as_str()),
-            ("t", token.as_str()),
-            ("s", salt.as_str()),
-            ("v", API_VERSION),
-            ("c", CLIENT_NAME),
-            ("f", "json"),
-        ];
+        let mut auth = self.auth();
+        auth.push(("f", "json".to_owned()));
         let response = self.http.get(url).query(&auth).query(params).send().await?.error_for_status()?;
         response.json::<T>().await.map_err(|_| Error::Unexpected)
     }
@@ -901,6 +985,30 @@ mod tests {
         assert_eq!(native_message(&plain).as_deref(), Some("Permission denied"));
         assert_eq!(native_message(&serde_json::Value::Null), None);
         assert_eq!(segment("a/../b"), "a%2F..%2Fb");
+    }
+
+    #[test]
+    fn api_keys_look_like_navidromes() {
+        assert!(is_api_key("nds_0123456789abcdefghijKL"));
+        assert!(!is_api_key("nds_0123456789abcdefghijK"), "too short");
+        assert!(!is_api_key("nds_0123456789abcdefghij-L"));
+        assert!(!is_api_key("abc_0123456789abcdefghijKL"));
+    }
+
+    #[test]
+    fn debug_never_shows_secrets() {
+        let creds = Credentials { username: "sam".into(), password: "hunter22".into() };
+        assert!(!format!("{creds:?}").contains("hunter22"));
+        let client = Client::new("http://nd.invalid", creds).unwrap();
+        assert!(!format!("{client:?}").contains("hunter22"));
+        let keyed = Client::with_api_key("http://nd.invalid", "sam", "nds_0123456789abcdefghijKL").unwrap();
+        assert!(!format!("{keyed:?}").contains("nds_"));
+        let auth = keyed.auth();
+        assert!(auth.iter().any(|(k, v)| *k == "apiKey" && v.starts_with("nds_")));
+        assert!(
+            !auth.iter().any(|(k, _)| ["u", "p", "t", "s"].contains(k)),
+            "Navidrome refuses a key with other credentials"
+        );
     }
 
     #[test]

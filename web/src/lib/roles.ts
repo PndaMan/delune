@@ -119,7 +119,7 @@ export function personLine(person: Person): string {
   if (!person.last_login) return "Not signed in yet"
   const role = ROLE_LABELS[person.role]
   if (person.active > 0) return `${role}, ${person.active} on the way`
-  if (person.albums_this_week > 0) return `${role}, ${person.albums_this_week} this week`
+  if (person.albums_today > 0) return `${role}, ${person.albums_today} today`
   return role
 }
 

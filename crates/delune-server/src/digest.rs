@@ -130,22 +130,23 @@ fn compose(items: &[Notification], since: u64) -> Option<(String, String)> {
         .filter(|n| matches!(n.kind, NotificationKind::RequestApproved | NotificationKind::RequestDeclined))
         .count();
 
+    // One short line: the albums by name, everything else by count.
     let mut lines = Vec::new();
     if !added.is_empty() {
-        lines.push(format!("{} added: {}.", plural(added.len(), "album", "albums"), names(&added)));
+        lines.push(names(&added));
     }
     if !releases.is_empty() {
-        lines.push(format!("{}: {}.", plural(releases.len(), "new release", "new releases"), names(&releases)));
+        lines.push(plural(releases.len(), "new release", "new releases"));
     }
     if answered > 0 {
-        lines.push(format!("{} answered.", plural(answered, "request", "requests")));
+        lines.push(plural(answered, "request reply", "request replies"));
     }
     let title = match (added.len(), releases.len()) {
         (0, 0) => "Your week in delune".to_owned(),
         (0, r) => format!("{} this week", plural(r, "new release", "new releases")),
         (a, _) => format!("{} added this week", plural(a, "album", "albums")),
     };
-    Some((title, lines.join(" ")))
+    Some((title, crate::notifications::fit(lines.join(", "), crate::notifications::DETAIL_CHARS)))
 }
 
 fn sunday_evening() -> bool {
@@ -257,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_reads_like_a_sentence() {
+    fn the_digest_fits_one_line() {
         let items = vec![
             note(NotificationKind::Imported, "Kid A", 20),
             note(NotificationKind::Imported, "Amnesiac", 21),
@@ -269,10 +270,7 @@ mod tests {
         ];
         let (title, detail) = compose(&items, 10).unwrap();
         assert_eq!(title, "3 albums added this week");
-        assert_eq!(
-            detail,
-            "3 albums added: Kid A, Amnesiac and 1 more. 1 new release: Burial: Dreamfear. 1 request answered."
-        );
+        assert_eq!(detail, "Kid A, Amnesiac and 1 more, 1 new release, 1 request reply");
         assert!(compose(&items, 100).is_none(), "a quiet week sends nothing");
     }
 }

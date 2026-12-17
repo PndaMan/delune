@@ -36,6 +36,10 @@ pub type Plays<'a> = Pin<Box<dyn Future<Output = Result<Option<Vec<PlayedAlbum>>
 pub trait PlaySource: Send + Sync + fmt::Debug {
     /// Whether this source can see `username`'s plays.
     fn serves(&self, username: &str) -> bool;
+    /// Whether `username` signing in again would let this source see their plays.
+    fn sign_in_helps(&self, _username: &str) -> bool {
+        false
+    }
     /// Everyone this source can see plays for, for the nightly rebuild.
     fn people(&self) -> Vec<String>;
     /// `username`'s played, starred and rated albums.
@@ -71,35 +75,90 @@ impl PlaySource for NavidromeAccount {
             if !self.serves(username) {
                 return Ok(None);
             }
-            let mut out: Vec<PlayedAlbum> = Vec::new();
-            for kind in ["frequent", "recent", "starred", "highest"] {
-                for page in 0..PAGES {
-                    let albums = self.client.album_list(kind, page * PAGE, PAGE).await.map_err(|e| e.to_string())?;
-                    let short = albums.len() < usize::try_from(PAGE).unwrap_or(usize::MAX);
-                    for a in albums {
-                        if out.iter().any(|o| o.key == a.id) {
-                            continue;
-                        }
-                        out.push(PlayedAlbum {
-                            artist: a.artist.clone().unwrap_or_default(),
-                            artist_id: a.artist_id.clone(),
-                            album: a.name.clone(),
-                            plays: a.play_count.map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
-                            last_played: seconds(a.played.as_deref()),
-                            starred: a.starred.is_some(),
-                            rating: a.user_rating.unwrap_or(0),
-                            cover: a.cover_art.clone(),
-                            key: a.id,
-                        });
-                    }
-                    if short {
-                        break;
-                    }
-                }
-            }
-            Ok(Some(out))
+            played(&self.client).await.map(Some).map_err(|e| e.to_string())
         })
     }
+}
+
+/// Everyone's plays: delune's own Navidrome account by its password, and anyone else
+/// by the Navidrome API key delune made them when they signed in.
+#[derive(Debug, Clone)]
+pub struct NavidromePlays {
+    pub url: String,
+    pub keys: std::sync::Arc<crate::navidrome_keys::NavidromeKeys>,
+    pub account: Option<NavidromeAccount>,
+}
+
+impl PlaySource for NavidromePlays {
+    fn serves(&self, username: &str) -> bool {
+        self.account.as_ref().is_some_and(|a| a.serves(username)) || self.keys.has(username)
+    }
+
+    fn sign_in_helps(&self, username: &str) -> bool {
+        !self.serves(username) && self.keys.support() != crate::navidrome_keys::Support::No
+    }
+
+    fn people(&self) -> Vec<String> {
+        let mut people = self.keys.people();
+        if let Some(account) = &self.account
+            && !people.iter().any(|p| account.serves(p))
+        {
+            people.push(account.username.clone());
+        }
+        people
+    }
+
+    fn albums_for<'a>(&'a self, username: &'a str) -> Plays<'a> {
+        Box::pin(async move {
+            if let Some(account) = self.account.as_ref().filter(|a| a.serves(username)) {
+                return account.albums_for(username).await;
+            }
+            let Some(key) = self.keys.key(username) else { return Ok(None) };
+            let client =
+                delune_navidrome::Client::with_api_key(&self.url, username, &key).map_err(|e| e.to_string())?;
+            match played(&client).await {
+                Ok(albums) => Ok(Some(albums)),
+                // Revoked in Navidrome: forget it, and they're asked to sign in again.
+                Err(e) if e.is_invalid_api_key() || e.is_bad_credentials() => {
+                    self.keys.remove(username);
+                    tracing::info!(%username, "their Navidrome API key stopped working");
+                    Ok(None)
+                }
+                Err(e) => Err(e.to_string()),
+            }
+        })
+    }
+}
+
+/// The signed-in user's played, starred and rated albums.
+async fn played(client: &delune_navidrome::Client) -> Result<Vec<PlayedAlbum>, delune_navidrome::Error> {
+    let mut out: Vec<PlayedAlbum> = Vec::new();
+    for kind in ["frequent", "recent", "starred", "highest"] {
+        for page in 0..PAGES {
+            let albums = client.album_list(kind, page * PAGE, PAGE).await?;
+            let short = albums.len() < usize::try_from(PAGE).unwrap_or(usize::MAX);
+            for a in albums {
+                if out.iter().any(|o| o.key == a.id) {
+                    continue;
+                }
+                out.push(PlayedAlbum {
+                    artist: a.artist.clone().unwrap_or_default(),
+                    artist_id: a.artist_id.clone(),
+                    album: a.name.clone(),
+                    plays: a.play_count.map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+                    last_played: seconds(a.played.as_deref()),
+                    starred: a.starred.is_some(),
+                    rating: a.user_rating.unwrap_or(0),
+                    cover: a.cover_art.clone(),
+                    key: a.id,
+                });
+            }
+            if short {
+                break;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Where each service lives. Tests point these at a stand-in.

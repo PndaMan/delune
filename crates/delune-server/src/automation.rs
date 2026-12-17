@@ -71,6 +71,36 @@ impl Automation {
         Self { store: Some(db.clone()), state: Mutex::new(state), http: crate::music::http_client() }
     }
 
+    /// Everyone following `artist` (by name, ignoring case and punctuation).
+    #[must_use]
+    pub fn followers(&self, artist: &str) -> Vec<String> {
+        let key = crate::artwork::normalize(artist);
+        let mut people: Vec<String> = self
+            .lock()
+            .follows
+            .iter()
+            .filter(|f| !key.is_empty() && crate::artwork::normalize(&f.artist) == key)
+            .map(|f| f.added_by.clone())
+            .collect();
+        people.sort();
+        people.dedup();
+        people
+    }
+
+    /// `by` follows `artist`, for tests.
+    #[cfg(test)]
+    pub(crate) fn follow_for_tests(&self, artist: &str, by: &str) {
+        self.lock().follows.push(Follow {
+            artist: artist.to_owned(),
+            deezer_id: 1,
+            picture: None,
+            added_by: by.to_owned(),
+            since: 0,
+            last_checked: None,
+            seen: Vec::new(),
+        });
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Stored> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -212,8 +242,8 @@ async fn check_follows(app: &AppState) {
             app.notifications.notify_about(
                 &follow.added_by,
                 delune_core::api::NotificationKind::NewRelease,
-                format!("New {kind_name} from {}: {title}", follow.artist),
-                Some("On your wishlist".into()),
+                title.to_owned(),
+                Some(format!("New {kind_name} from {}", follow.artist)),
                 "/radar",
                 crate::notifications::About::album(Some(&follow.artist), title).cover(cover),
             );

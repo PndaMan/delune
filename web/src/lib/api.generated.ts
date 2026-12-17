@@ -377,7 +377,7 @@ export type ExploreRow = {
 
 export type ExploreRowKind = "because" | "more-from"
 
-export type ExploreStatus = "ready" | "building" | "needs-plays" | "not-enough"
+export type ExploreStatus = "ready" | "building" | "needs-plays" | "needs-sign-in" | "not-enough"
 
 export type FavouriteUser = {
   username: string
@@ -741,9 +741,9 @@ export type Me = {
    */
   quota: Quota
   /**
-   * Albums started in the last seven days.
+   * New albums started in the last 24 hours.
    */
-  albums_this_week: number
+  albums_today: number
   /**
    * Albums downloading or being looked for now.
    */
@@ -860,6 +860,8 @@ export type NavidromePlaylistRequest = {
   url: string
 }
 
+export type NewPassword = { username: string; password: string }
+
 export type NewRequest = {
   title: string
   artist: string | null
@@ -921,6 +923,13 @@ export type NotificationKind =
   | "playlist-done"
 
 export type Notifications = { unread: number; items: Array<Notification> }
+
+export type PasswordReset = {
+  /**
+   * At least 8 characters.
+   */
+  password: string | null
+}
 
 export type PeerHistory = {
   files_done: number
@@ -1006,9 +1015,9 @@ export type Person = {
   role: Role
   quota: Quota
   /**
-   * Albums started in the last seven days.
+   * New albums started in the last 24 hours.
    */
-  albums_this_week: number
+  albums_today: number
   /**
    * Albums downloading or being looked for now.
    */
@@ -1111,6 +1120,20 @@ export type Preferences = {
    * Make a pasted playlist into a Navidrome playlist without asking.
    */
   auto_playlists: boolean
+  /**
+   * The quality they'd rather have.
+   */
+  quality: MinQuality
+  /**
+   * Where to look, in order. Each source the server knows appears once.
+   */
+  sources: Array<SourceChoice>
+}
+
+export type PreferencesUpdate = {
+  auto_playlists: boolean | null
+  quality: MinQuality | null
+  sources: Array<SourceChoice> | null
 }
 
 export type PreferredQuality = "highest" | "cd"
@@ -1163,9 +1186,9 @@ export type QualityTier = "unknown" | "lossy" | "lossless" | "hi-res"
 
 export type Quota = {
   /**
-   * Albums started in any seven days.
+   * New albums started in any 24 hours.
    */
-  albums_per_week: number | null
+  albums_per_day: number | null
   /**
    * Albums downloading or being looked for at once.
    */
@@ -1388,6 +1411,36 @@ export type Seed = {
 }
 
 export type SeedUpdate = { left_out: boolean }
+
+export type ServerSettings = {
+  /**
+   * delune's address from anywhere, like `https://delune.example.ts.net`.
+   */
+  public_url: string | null
+  /**
+   * Set by `DELUNE_PUBLIC_URL`, which wins over the saved setting.
+   */
+  public_url_locked: boolean
+  /**
+   * What people type into a Navidrome app.
+   */
+  navidrome_url: string | null
+  /**
+   * Where to get the iPhone app.
+   */
+  ios_app_url: string | null
+  /**
+   * Days files wait in the library's trash.
+   */
+  trash_days: number
+}
+
+export type ServerSettingsUpdate = {
+  public_url: string | null
+  navidrome_url: string | null
+  ios_app_url: string | null
+  trash_days: number | null
+}
 
 export type SessionInfo = {
   /**
@@ -1636,6 +1689,8 @@ export type SoundcloudTrackDetail = {
    */
   free_download: string | null
 }
+
+export type SourceChoice = { source: Provider; enabled: boolean }
 
 export type SpeedSchedule = {
   /**

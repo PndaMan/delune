@@ -1,8 +1,8 @@
-//! Per-person download limits: albums in any seven days, and albums on the way at once.
+//! Per-person download limits: new albums in any 24 hours, and albums on the way at once.
 //!
 //! Usage is counted from the download jobs and album hunts delune keeps, so there's no
 //! second ledger to drift out of step. An album hunt and the downloads it starts count
-//! as one album; a failed or cancelled download doesn't count towards the week (trying
+//! as one album; a failed or cancelled download doesn't count towards the day (trying
 //! it again does). Admins have no limits.
 //!
 //! Limits apply to whoever's account starts something: their own downloads, hunts,
@@ -22,14 +22,14 @@ use delune_core::api::{ApiError, DownloadJob, Hunt, HuntStatus, JobStatus, Quota
 
 use crate::AppState;
 
-/// The rolling window `albums_per_week` counts over.
-pub const WEEK: u64 = 7 * 24 * 60 * 60;
+/// The rolling window `albums_per_day` counts over.
+pub const DAY: u64 = 24 * 60 * 60;
 
 /// How much of their quota someone has used.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// Albums started in the last seven days.
-    pub albums_this_week: u32,
+    /// Albums started in the last 24 hours.
+    pub albums_today: u32,
     /// Albums downloading or being looked for now.
     pub active: u32,
 }
@@ -46,7 +46,7 @@ fn is_upload(job: &DownloadJob) -> bool {
 /// `username`'s usage at `now`, from these jobs and hunts.
 #[must_use]
 pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) -> Usage {
-    let since = now.saturating_sub(WEEK);
+    let since = now.saturating_sub(DAY);
     let mut albums: HashSet<String> = HashSet::new();
     let mut active = 0u32;
     for hunt in hunts.iter().filter(|h| h.requested_by == username) {
@@ -67,21 +67,21 @@ pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) 
             active += 1;
         }
     }
-    Usage { albums_this_week: u32::try_from(albums.len()).unwrap_or(u32::MAX), active }
+    Usage { albums_today: u32::try_from(albums.len()).unwrap_or(u32::MAX), active }
 }
 
 /// What starting something would break, as the message to show. `new_album` is false
-/// for things already counted this week, such as picking a copy for a hunt.
+/// for things already counted today, such as picking a copy for a hunt.
 #[must_use]
 pub fn check(quota: &Quota, usage: Usage, new_album: bool) -> Option<String> {
     if new_album
-        && let Some(limit) = quota.albums_per_week
-        && usage.albums_this_week >= limit
+        && let Some(limit) = quota.albums_per_day
+        && usage.albums_today >= limit
     {
         return Some(format!(
-            "You've had {} {} this week.",
-            usage.albums_this_week,
-            if usage.albums_this_week == 1 { "album" } else { "albums" }
+            "You've had {} new {} today.",
+            usage.albums_today,
+            if usage.albums_today == 1 { "album" } else { "albums" }
         ));
     }
     if let Some(limit) = quota.at_once
@@ -135,7 +135,7 @@ pub(crate) mod tests {
     use super::*;
     use delune_core::api::{MinQuality, ReviewState};
 
-    const DAY: u64 = 24 * 60 * 60;
+    const HOUR: u64 = 60 * 60;
     const NOW: u64 = 100 * DAY;
 
     pub(crate) fn job(id: &str, owner: &str, at: u64, status: JobStatus, hunt: Option<&str>) -> DownloadJob {
@@ -187,17 +187,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn counts_a_rolling_seven_days() {
+    fn counts_a_rolling_day() {
         let jobs = [
-            job("old", "sam", NOW - 8 * DAY, JobStatus::Imported, None),
-            job("edge", "sam", NOW - WEEK, JobStatus::Imported, None),
-            job("new", "sam", NOW - DAY, JobStatus::Downloading, None),
-            job("failed", "sam", NOW - DAY, JobStatus::Failed, None),
-            job("ann", "ann", NOW - DAY, JobStatus::Queued, None),
+            job("old", "sam", NOW - 25 * HOUR, JobStatus::Imported, None),
+            job("edge", "sam", NOW - DAY, JobStatus::Imported, None),
+            job("new", "sam", NOW - HOUR, JobStatus::Downloading, None),
+            job("failed", "sam", NOW - HOUR, JobStatus::Failed, None),
+            job("ann", "ann", NOW - HOUR, JobStatus::Queued, None),
         ];
         let usage = usage_at(&jobs, &[], "sam", NOW);
-        assert_eq!(usage, Usage { albums_this_week: 2, active: 1 });
-        assert_eq!(usage_at(&jobs, &[], "sam", NOW + DAY).albums_this_week, 1, "the window moves on");
+        assert_eq!(usage, Usage { albums_today: 2, active: 1 });
+        assert_eq!(usage_at(&jobs, &[], "sam", NOW + 2 * HOUR).albums_today, 1, "the window moves on");
     }
 
     #[test]
@@ -205,12 +205,12 @@ pub(crate) mod tests {
         let hunts =
             [hunt("h1", "sam", NOW - DAY, HuntStatus::Downloading), hunt("h2", "sam", NOW, HuntStatus::NeedsPick)];
         let jobs = [
-            job("a", "sam", NOW - DAY, JobStatus::Failed, Some("h1")),
-            job("b", "sam", NOW - DAY, JobStatus::Downloading, Some("h1")),
+            job("a", "sam", NOW - HOUR, JobStatus::Failed, Some("h1")),
+            job("b", "sam", NOW - HOUR, JobStatus::Downloading, Some("h1")),
             // The hunt was removed but its copy stayed: still an album.
-            job("c", "sam", NOW - DAY, JobStatus::Ready, Some("gone")),
+            job("c", "sam", NOW - HOUR, JobStatus::Ready, Some("gone")),
         ];
-        assert_eq!(usage_at(&jobs, &hunts, "sam", NOW), Usage { albums_this_week: 3, active: 1 });
+        assert_eq!(usage_at(&jobs, &hunts, "sam", NOW), Usage { albums_today: 3, active: 1 });
     }
 
     #[test]
@@ -223,17 +223,17 @@ pub(crate) mod tests {
 
     #[test]
     fn refuses_with_what_was_used() {
-        let quota = Quota { albums_per_week: Some(10), at_once: Some(3) };
-        assert_eq!(check(&quota, Usage { albums_this_week: 9, active: 2 }, true), None);
+        let quota = Quota { albums_per_day: Some(10), at_once: Some(3) };
+        assert_eq!(check(&quota, Usage { albums_today: 9, active: 2 }, true), None);
         assert_eq!(
-            check(&quota, Usage { albums_this_week: 10, active: 0 }, true).as_deref(),
-            Some("You've had 10 albums this week.")
+            check(&quota, Usage { albums_today: 10, active: 0 }, true).as_deref(),
+            Some("You've had 10 new albums today.")
         );
-        assert_eq!(check(&quota, Usage { albums_this_week: 10, active: 0 }, false), None, "already counted");
+        assert_eq!(check(&quota, Usage { albums_today: 10, active: 0 }, false), None, "already counted");
         assert_eq!(
-            check(&quota, Usage { albums_this_week: 0, active: 3 }, false).as_deref(),
+            check(&quota, Usage { albums_today: 0, active: 3 }, false).as_deref(),
             Some("3 already on the way.")
         );
-        assert_eq!(check(&Quota::default(), Usage { albums_this_week: 999, active: 999 }, true), None);
+        assert_eq!(check(&Quota::default(), Usage { albums_today: 999, active: 999 }, true), None);
     }
 }

@@ -63,6 +63,7 @@ export type Contract = [
   Expect<Same<Web1.Accent, Server.Accent>>,
   Expect<Same<Web1.Appearance, Server.Appearance>>,
   Expect<Same<Web1.Preferences, Server.Preferences>>,
+  Expect<Same<Web1.SourceChoice, Server.SourceChoice>>,
   Expect<Same<Web1.Theme, Server.Theme>>,
   Expect<Same<Web2.AutomationSettings, Server.AutomationSettings>>,
   Expect<Same<Web2.PreferredQuality, Server.PreferredQuality>>,
