@@ -180,7 +180,7 @@ function Idle({
           {soulseek.text}.{" "}
           {status.data?.state !== "not-configured" ? (
             "Searches won't return anything until this is fixed."
-          ) : me.permissions.manage ? (
+          ) : me.permissions.settings ? (
             <Link
               to="/settings/$section"
               params={{ section: "connections" }}
@@ -526,7 +526,7 @@ function Results({ query, search, onSubmit }: { query: string; search: SearchSta
 /** Fetch a link with the program someone set up, when nobody on Soulseek has it. */
 function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
   const me = useMe()
-  const source = useExternalSource(me.permissions.manage)
+  const source = useExternalSource(me.permissions.settings)
   const fetchIt = useFetchWithCommand()
   if (!source.data?.enabled || !source.data.program) return null
   if (fetchIt.isSuccess) {

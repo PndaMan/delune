@@ -165,7 +165,7 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
 function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: string }) {
   const me = useMe()
   const detail = useSoundcloudTrack(track.url)
-  const external = useExternalSource(me.permissions.manage)
+  const external = useExternalSource(me.permissions.settings)
   const fetch = useFetchWithCommand()
   const free = detail.data?.free_download
   // SoundCloud's own download button can be fetched by an admin's command; other

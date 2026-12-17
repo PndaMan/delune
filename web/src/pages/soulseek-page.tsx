@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * The Soulseek network beyond search: people and their shares, and, for the people
- * who manage delune, messages and rooms on its account.
+ * who may use delune's account, messages, rooms and uploads.
  */
 export function SoulseekLayout() {
   const me = useMe()
@@ -32,7 +32,7 @@ export function SoulseekLayout() {
     >
       <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-8 pb-5 sm:pt-12">
         <h1 className="type-display text-[40px] sm:text-[44px]">Soulseek</h1>
-        {me.permissions.manage && <Tabs />}
+        {me.permissions.soulseek && <Tabs />}
       </header>
       <div className={cn("flex min-h-0 flex-col", fill && "flex-1")}>
         <Outlet />

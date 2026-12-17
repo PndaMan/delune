@@ -36,6 +36,24 @@ export function useSaveAlertSettings() {
   })
 }
 
+const DIGEST_KEY = ["notifications", "digest"]
+
+/** Whether the quieter kinds of notification wait for one message on Sunday evening. */
+export function useWeeklyDigest() {
+  return useQuery({ queryKey: DIGEST_KEY, queryFn: () => call<{ weekly: boolean }>("GET", "/notifications/digest") })
+}
+
+export function useSetWeeklyDigest() {
+  const client = useQueryClient()
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: (weekly: boolean) => call<{ weekly: boolean }>("PUT", "/notifications/digest", { weekly }),
+    onMutate: (weekly) => client.setQueryData(DIGEST_KEY, { weekly }),
+    onSuccess: (next) => client.setQueryData(DIGEST_KEY, next),
+    onError: () => void client.invalidateQueries({ queryKey: DIGEST_KEY }),
+  })
+}
+
 export function useTestAlerts() {
   return useMutation({
     meta: { quiet: true },

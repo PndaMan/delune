@@ -454,6 +454,13 @@ export const api = {
     get<Candidate>(`/soulseek/users/${encodeURIComponent(username)}/folder?path=${encodeURIComponent(path)}`, signal),
   setPermissions: (username: string, permissions: Permissions) =>
     send<People>("PUT", `/users/${encodeURIComponent(username)}/permissions`, { permissions }),
+  setRole: (username: string, role: Exclude<Role, "admin" | "custom">) =>
+    send<People>("PUT", `/users/${encodeURIComponent(username)}/role`, { role }),
+  setNavidromeAdmin: (username: string, admin: boolean) =>
+    send<People>("PUT", `/users/${encodeURIComponent(username)}/navidrome-admin`, { admin }),
+  removePerson: (username: string) => send<People>("DELETE", `/users/${encodeURIComponent(username)}`),
+  setMemberDefaults: (role: Exclude<Role, "admin" | "custom">, quota: Quota) =>
+    send<MemberDefaults>("PUT", "/users/defaults", { role, permissions: null, quota }),
   setRequireApproval: (require_approval: boolean) => send<People>("PUT", "/users/approval", { require_approval }),
   signOutPerson: (username: string) => send<People>("DELETE", `/users/${encodeURIComponent(username)}/sessions`),
   devices: (signal?: AbortSignal) => get<SessionInfo[]>("/session/devices", signal),

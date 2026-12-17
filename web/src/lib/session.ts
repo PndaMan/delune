@@ -78,9 +78,9 @@ export function useSignOut() {
   })
 }
 
-/** Someone else's name when a manager is looking at another person's download. */
+/** Someone else's name when someone who approves is looking at another person's download. */
 export function requesterLabel(me: Me, requestedBy: string | null): string | null {
-  return me.permissions.manage && requestedBy && requestedBy !== me.username ? requestedBy : null
+  return me.permissions.approve && requestedBy && requestedBy !== me.username ? requestedBy : null
 }
 
 /** "sam" → "S", for avatars. */

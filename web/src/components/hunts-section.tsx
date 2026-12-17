@@ -19,6 +19,7 @@ import {
   useStopHunt,
 } from "@/lib/hunts"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
+import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
@@ -101,14 +102,16 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
               <RotateCw /> Search again
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Stop getting ${hunt.album}`}
-            onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
-          >
-            <X />
-          </Button>
+          {canRemove(me, hunt.requested_by) && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Stop getting ${hunt.album}`}
+              onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
+            >
+              <X />
+            </Button>
+          )}
         </div>
       </div>
       {confirmingStop && (

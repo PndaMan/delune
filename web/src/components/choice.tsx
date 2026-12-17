@@ -12,6 +12,7 @@ export function Choice<T extends string>({
   label,
   className,
   size = "default",
+  disabled,
 }: {
   value: T
   onChange: (value: T) => void
@@ -20,6 +21,7 @@ export function Choice<T extends string>({
   label: string
   className?: string
   size?: "sm" | "default"
+  disabled?: boolean
 }) {
   return (
     <Select
@@ -28,6 +30,7 @@ export function Choice<T extends string>({
         if (next !== null) onChange(next as T)
       }}
       items={options}
+      disabled={disabled}
     >
       <SelectTrigger aria-label={label} size={size} className={cn("bg-background/50", className)}>
         <SelectValue />
