@@ -220,11 +220,11 @@ final class Router {
         case .review: go(.review)
         case .soulseek, .soulseekMessages, .soulseekConversation, .soulseekRooms, .soulseekRoom, .soulseekUploads, .soulseekUser:
             go(.soulseek(.home))
-        case .settings, .profile: go(.settings)
+        case .settings, .profile, .profileExplore: go(.settings)
         case .appearance:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])
-        case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .pick, .pickDismissed: go(.tab(.explore))
+        case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .exploreLibrary, .exploreEmpty, .exploreOutdated, .pick, .pickDismissed: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)

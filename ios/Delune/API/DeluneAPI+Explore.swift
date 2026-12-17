@@ -8,11 +8,13 @@ enum ExploreStatus: String, Codable, Sendable {
     case ready
     /// Picks are being worked out; any earlier ones still show.
     case building
-    /// delune can't see this person's plays yet.
+    /// delune can't see this person's plays yet. Only older servers send this: newer ones build
+    /// from the library instead.
     case needsPlays = "needs-plays"
-    /// delune's key to this person's plays is gone; signing in again makes a new one.
+    /// delune's key to this person's plays is gone; signing in again makes a new one. Picks from
+    /// the library still come with it.
     case needsSignIn = "needs-sign-in"
-    /// Too little played, or nothing new turned up.
+    /// The library is empty, or nothing new turned up.
     case notEnough = "not-enough"
     case unknown
 
@@ -93,6 +95,15 @@ struct Explore: Codable, Sendable, Equatable {
     var hero: Pick?
     var rows: [ExploreRow]
     var seeds: [Seed]
+    /// Built from the library (starred, best rated, newest) because your plays can't be seen or
+    /// are too few. Missing from older servers.
+    var fromLibrary: Bool? = nil
+    /// Why it's built from the library, like `navidrome-too-old`. For diagnosis only.
+    var reason: String? = nil
+    /// The step that failed and what Navidrome said, like `ping-failed: ...`.
+    var reasonDetail: String? = nil
+    /// Unix seconds of the last try at making a key.
+    var reasonAt: Int64? = nil
 }
 
 struct PickSong: Codable, Sendable, Equatable, Hashable {
@@ -121,8 +132,8 @@ extension DeluneAPI {
     /// Your own picks. 403 without search or request.
     func explore() async throws -> Explore { try await get("/explore") }
 
-    /// Build your picks again. 409 `needs-plays` when delune can't see your plays, 429 `too-soon`
-    /// within ten minutes of the last time.
+    /// Build your picks again. 429 `too-soon` within ten minutes of the last time; older servers
+    /// answer 409 when they can't see your plays.
     func refreshExplore() async throws { try await call("POST", "/explore/refresh") }
 
     /// One pick with its songs. 404 when it's no longer one of yours, 502 when Deezer can't be asked.

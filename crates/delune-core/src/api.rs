@@ -2803,12 +2803,40 @@ pub enum ExploreStatus {
     Ready,
     /// Picks are being worked out; any earlier ones are still shown.
     Building,
-    /// delune can't see this person's plays yet.
+    /// delune can't see this person's plays yet. Only older servers send this:
+    /// newer ones build from the library instead.
     NeedsPlays,
-    /// Signing in again lets delune see their plays.
+    /// Signing in again lets delune see their plays. Picks from the library still
+    /// come with it.
     NeedsSignIn,
-    /// Too little played, or nothing new turned up.
+    /// The library is empty, or nothing new turned up.
     NotEnough,
+}
+
+/// Why someone's Explore is built from the library, for diagnosis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ExploreReason {
+    /// delune has no Navidrome connection.
+    NoNavidrome,
+    /// Navidrome is older than 0.65, which makes API keys.
+    NavidromeTooOld,
+    /// Navidrome wouldn't make them a key at their last sign-in.
+    KeyCreateFailed,
+    /// The key was made but didn't work when tried.
+    KeyCheckFailed,
+    /// The key worked, then Navidrome turned it down reading their plays.
+    KeyRejectedOnRead,
+    /// No key yet: they haven't signed in with a password since keys came in.
+    NoKey,
+    /// Their plays couldn't be read just now.
+    PlaysUnreadable,
+    /// Their plays can be seen, but there are too few.
+    NoPlaysYet,
+    /// They're delune's own Navidrome account, which has too few plays.
+    OwnAccountNoPlays,
 }
 
 /// What a row of picks is.
@@ -2817,7 +2845,8 @@ pub enum ExploreStatus {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ExploreRowKind {
-    /// "Because you play {album}": artists like that album's.
+    /// "Because you play {album}" (or "have", when built from the library):
+    /// artists like that album's.
     Because,
     /// More albums by artists the person already plays.
     MoreFrom,
@@ -2893,6 +2922,20 @@ pub struct Explore {
     pub hero: Option<Pick>,
     pub rows: Vec<ExploreRow>,
     pub seeds: Vec<Seed>,
+    /// Built from the library (starred, best rated, then newest albums) because
+    /// this person's plays can't be seen or are too few.
+    #[serde(default)]
+    pub from_library: bool,
+    /// Why it's built from the library.
+    #[serde(default)]
+    pub reason: Option<ExploreReason>,
+    /// The step that failed and what Navidrome said, like `ping-failed: (44) ...`.
+    /// Never holds a key, password or address. For admins diagnosing.
+    #[serde(default)]
+    pub reason_detail: Option<String>,
+    /// Unix seconds of the last try at making this person a key.
+    #[serde(default)]
+    pub reason_at: Option<u64>,
 }
 
 /// One song of a pick, from Deezer.

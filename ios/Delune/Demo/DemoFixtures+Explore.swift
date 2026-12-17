@@ -1,6 +1,7 @@
 import Foundation
 
-// The demo server's Explore: picks built from the demo library's most played albums.
+// The demo server's Explore: picks built from the demo library's most played albums, or from the
+// library itself for someone whose plays can't be seen.
 extension DemoFixtures {
     private static func exploreRoute(
         _ method: String, _ path: String, _ answer: @escaping @Sendable (DemoRequest) -> Response
@@ -11,13 +12,20 @@ extension DemoFixtures {
     static var exploreRoutes: [Route] {
         [
             exploreRoute("GET", "/explore") { _ in
-                if DemoMode.screen == .exploreNeedsPlays {
+                switch DemoMode.screen {
+                case .exploreNeedsPlays:
                     return .ok(Explore(status: .needsPlays, generatedAt: 0, hero: nil, rows: [], seeds: []))
+                case .exploreNeedsSignIn:
+                    var picks = libraryExplore
+                    picks.status = .needsSignIn
+                    return .ok(picks)
+                case .exploreLibrary, .profileExplore: return .ok(libraryExplore)
+                case .exploreEmpty:
+                    return .ok(Explore(status: .notEnough, generatedAt: now - 60, hero: nil, rows: [], seeds: [],
+                                       fromLibrary: true))
+                case .exploreOutdated: return .failure(404, "http")
+                default: return .ok(explore)
                 }
-                if DemoMode.screen == .exploreNeedsSignIn {
-                    return .ok(Explore(status: .needsSignIn, generatedAt: 0, hero: nil, rows: [], seeds: []))
-                }
-                return .ok(explore)
             },
             exploreRoute("POST", "/explore/refresh") { _ in
                 switch DemoMode.screen {
@@ -101,6 +109,22 @@ extension DemoFixtures {
             ]),
         ],
         seeds: exploreSeeds)
+
+    /// The same picks, built from the library: starred, best rated and newest albums, no plays.
+    static let libraryExplore: Explore = {
+        var library = explore
+        library.fromLibrary = true
+        library.reason = "key-check-failed"
+        library.reasonDetail = "ping-failed: Navidrome rejected the request (44): invalid API key"
+        library.reasonAt = now - 60 * 20
+        library.seeds = exploreSeeds.map { var seed = $0; seed.plays = 0; return seed }
+        library.rows = library.rows.map { row in
+            var row = row
+            row.seed = row.seed.flatMap { seed in library.seeds.first { $0.key == seed.key } }
+            return row
+        }
+        return library
+    }()
 
     static func explorePick(_ id: String) -> Pick? {
         if explore.hero?.id == id { return explore.hero }

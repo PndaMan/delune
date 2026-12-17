@@ -11,6 +11,8 @@ final class ExploreModel {
     private(set) var explore: Explore?
     private(set) var loaded = false
     private(set) var error: String?
+    /// The server is from before Explore (it answered 404).
+    private(set) var outdated = false
     /// Picks whose Get best copy is on its way to the server.
     private(set) var starting: Set<String> = []
     /// What happened to picks acted on here, before the server's next answer says so.
@@ -24,6 +26,10 @@ final class ExploreModel {
 
     var status: ExploreStatus { explore?.status ?? .building }
     var seeds: [Seed] { explore?.seeds ?? [] }
+    /// Picks built from the library, not plays: "Because you have".
+    var fromLibrary: Bool { explore?.fromLibrary == true }
+    /// A build has finished at least once.
+    var built: Bool { (explore?.generatedAt ?? 0) > 0 }
     var hero: Pick? { explore?.hero.flatMap { dismissed.contains($0.id) ? nil : $0 } }
     var rows: [ExploreRow] {
         (explore?.rows ?? []).compactMap { row in
@@ -57,10 +63,17 @@ final class ExploreModel {
             // The server now knows what it knows; local guesses give way.
             states = states.filter { id, _ in pickState(id, in: fresh) == nil }
             loaded = true
+            outdated = false
             error = nil
         } catch {
             let failed = APIError.from(error)
             if failed.isCancelled { return }
+            if case .server(404, _, _) = failed {
+                outdated = true
+                loaded = true
+                self.error = nil
+                return
+            }
             if !loaded { self.error = failed.localizedDescription }
         }
     }
@@ -133,6 +146,7 @@ final class ExploreModel {
         explore = nil
         loaded = false
         error = nil
+        outdated = false
         starting = []
         states = [:]
         problems = [:]

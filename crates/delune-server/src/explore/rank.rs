@@ -120,7 +120,7 @@ pub fn seeds<S: std::hash::BuildHasher>(
     penalties: &Penalties,
 ) -> Vec<SeedAlbum> {
     let mut seen = HashSet::new();
-    let mut ranked: Vec<SeedAlbum> = played
+    let ranked: Vec<SeedAlbum> = played
         .iter()
         .filter(|a| seen.insert(a.key.clone()))
         .map(|a| SeedAlbum {
@@ -130,6 +130,35 @@ pub fn seeds<S: std::hash::BuildHasher>(
         })
         .filter(|s| s.weight > 0.0)
         .collect();
+    top(ranked)
+}
+
+/// Seeds from the library, for someone whose plays can't be seen or are too few:
+/// `albums` in the order they matter (starred, best rated, then newest), each
+/// counting a little less than the one before.
+#[must_use]
+pub fn library_seeds<S: std::hash::BuildHasher>(
+    albums: &[PlayedAlbum],
+    left_out: &HashSet<String, S>,
+    penalties: &Penalties,
+) -> Vec<SeedAlbum> {
+    let mut seen = HashSet::new();
+    #[allow(clippy::cast_precision_loss, reason = "a list position, far below f64's exact range")]
+    let ranked = albums
+        .iter()
+        .filter(|a| seen.insert(a.key.clone()))
+        .enumerate()
+        .map(|(i, a)| SeedAlbum {
+            weight: 1.0 / (1.0 + i as f64 / 10.0) * penalties.seed(&a.key),
+            left_out: left_out.contains(&a.key),
+            album: a.clone(),
+        })
+        .collect();
+    top(ranked)
+}
+
+/// The heaviest [`SEEDS`] that aren't left out, and the left-out ones among them.
+fn top(mut ranked: Vec<SeedAlbum>) -> Vec<SeedAlbum> {
     ranked.sort_by(|a, b| b.weight.total_cmp(&a.weight).then_with(|| a.album.key.cmp(&b.album.key)));
     let mut active = 0;
     ranked
@@ -666,6 +695,18 @@ mod tests {
     }
 
     const BOTH: Link = Link { listenbrainz: Some(1.0), deezer: Some(1.0) };
+
+    #[test]
+    fn library_seeds_keep_their_order_and_never_need_plays() {
+        let albums: Vec<PlayedAlbum> =
+            ["starred", "rated", "newest", "starred"].iter().map(|k| played(k, "Burial", 0, 0)).collect();
+        let left_out: HashSet<String> = HashSet::from(["rated".to_owned()]);
+        let seeds = library_seeds(&albums, &left_out, &Penalties::default());
+        let keys: Vec<&str> = seeds.iter().map(|s| s.album.key.as_str()).collect();
+        assert_eq!(keys, ["starred", "rated", "newest"], "each once, in order");
+        assert!(seeds.iter().all(|s| s.weight > 0.0));
+        assert!(seeds[1].left_out && !seeds[0].left_out);
+    }
 
     #[test]
     fn weight_grows_with_plays_and_fades_with_time() {

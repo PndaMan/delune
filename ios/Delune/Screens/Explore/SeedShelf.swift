@@ -31,7 +31,7 @@ struct SeedShelf: View {
                 .foregroundStyle(.ink)
                 .lineLimit(1)
                 .padding(.top, Spacing.xs)
-            Text(seed.leftOut ? "Left out" : Format.plural(seed.plays, "play"))
+            Text(seed.leftOut ? "Left out" : seed.plays > 0 ? Format.plural(seed.plays, "play") : seed.artist)
                 .font(.plex(size: 12, weight: .regular, relativeTo: .caption))
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)

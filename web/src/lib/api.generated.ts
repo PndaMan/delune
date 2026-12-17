@@ -364,7 +364,36 @@ export type Explore = {
   hero: Pick | null
   rows: Array<ExploreRow>
   seeds: Array<Seed>
+  /**
+   * Built from the library (starred, best rated, then newest albums) because
+   * this person's plays can't be seen or are too few.
+   */
+  from_library: boolean
+  /**
+   * Why it's built from the library.
+   */
+  reason: ExploreReason | null
+  /**
+   * The step that failed and what Navidrome said, like `ping-failed: (44) ...`.
+   * Never holds a key, password or address. For admins diagnosing.
+   */
+  reason_detail: string | null
+  /**
+   * Unix seconds of the last try at making this person a key.
+   */
+  reason_at: number | null
 }
+
+export type ExploreReason =
+  | "no-navidrome"
+  | "navidrome-too-old"
+  | "key-create-failed"
+  | "key-check-failed"
+  | "key-rejected-on-read"
+  | "no-key"
+  | "plays-unreadable"
+  | "no-plays-yet"
+  | "own-account-no-plays"
 
 export type ExploreRow = {
   kind: ExploreRowKind

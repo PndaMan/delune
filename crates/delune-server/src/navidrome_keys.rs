@@ -12,13 +12,14 @@
 //! or a backup of it, doesn't reveal them; a backup restored elsewhere just means
 //! everyone signs in again. Keys never appear in logs, `Debug` output or responses.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use delune_core::api::ExploreReason;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -45,7 +46,7 @@ pub enum Support {
     #[default]
     Unknown,
     Yes,
-    /// Older than 0.65, or the key didn't work once made.
+    /// Older than 0.65, by the version Navidrome reports.
     No,
 }
 
@@ -62,6 +63,36 @@ pub struct NavidromeKeys {
     store: Option<Arc<Database>>,
     cipher: LessSafeKey,
     saved: Mutex<Saved>,
+    /// The last try at making each person a key, or using it.
+    attempts: Mutex<HashMap<String, Attempt>>,
+}
+
+/// How the last try at making someone a key, or reading with it, went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attempt {
+    /// `None` when it worked.
+    pub failure: Option<ExploreReason>,
+    /// The step and what Navidrome said, like `create-failed: ...`.
+    pub detail: String,
+    /// Unix seconds.
+    pub at: u64,
+}
+
+/// What an error says, safe to show: no address (the client drops it), no key, and
+/// not too long.
+#[must_use]
+pub fn sanitize(error: &impl std::fmt::Display) -> String {
+    let text = error.to_string();
+    let text: String = text
+        .split_whitespace()
+        .map(|w| if w.contains(delune_navidrome::API_KEY_PREFIX) { "[key]" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ");
+    text.chars().take(200).collect()
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 impl std::fmt::Debug for NavidromeKeys {
@@ -131,7 +162,7 @@ impl NavidromeKeys {
     fn with_secret(store: Option<Arc<Database>>, secret: &[u8; 32]) -> Self {
         let saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, secret).expect("32 bytes is an AES-256 key"));
-        Self { store, cipher, saved: Mutex::new(saved) }
+        Self { store, cipher, saved: Mutex::new(saved), attempts: Mutex::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Saved> {
@@ -191,6 +222,10 @@ impl NavidromeKeys {
         let old = saved.keys.insert(username.to_owned(), Sealed { player: player.to_owned(), key: sealed });
         saved.support = Support::Yes;
         self.save(&saved);
+        self.attempts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(username.to_owned(), Attempt { failure: None, detail: "key-made".into(), at: now() });
         old.map(|o| o.player).filter(|p| p != player)
     }
 
@@ -215,6 +250,26 @@ impl NavidromeKeys {
         }
     }
 
+    /// Why the last try at making `username` a key, or reading with it, failed.
+    #[must_use]
+    pub fn failure(&self, username: &str) -> Option<ExploreReason> {
+        self.attempt(username).and_then(|a| a.failure)
+    }
+
+    /// The last try at making `username` a key, or reading with it.
+    #[must_use]
+    pub fn attempt(&self, username: &str) -> Option<Attempt> {
+        self.attempts.lock().unwrap_or_else(PoisonError::into_inner).get(username).cloned()
+    }
+
+    /// Keep why it failed: `detail` names the step and what Navidrome said.
+    pub fn failed(&self, username: &str, reason: ExploreReason, detail: String) {
+        self.attempts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(username.to_owned(), Attempt { failure: Some(reason), detail, at: now() });
+    }
+
     /// What's stored, for tests checking no key is readable in it.
     #[cfg(test)]
     pub(crate) fn stored_json(&self) -> String {
@@ -222,10 +277,46 @@ impl NavidromeKeys {
     }
 }
 
+/// Whether a Navidrome reporting `version` (like `0.64.0 (abc)`) makes API keys:
+/// 0.65 or later. `None` when the version can't be read.
+#[must_use]
+pub fn takes_keys(version: &str) -> Option<bool> {
+    let mut parts = version.trim().split(|c: char| !c.is_ascii_digit());
+    let major: u32 = parts.next()?.parse().ok()?;
+    let minor: u32 = parts.next()?.parse().ok()?;
+    Some(major > 0 || minor >= 65)
+}
+
+/// Ask Navidrome its version once at startup, log it, and settle whether it makes
+/// keys. Only a version older than 0.65 says no; a no from an earlier failure is
+/// forgotten, so the next sign-in tries again.
+pub fn start(app: &AppState) {
+    let Some(navidrome) = app.navidrome.clone() else { return };
+    let app = app.clone();
+    tokio::spawn(async move {
+        match navidrome.ping().await {
+            Ok(info) => {
+                let version = info.server_version.unwrap_or_default();
+                let takes = takes_keys(&version);
+                tracing::info!(%version, ?takes, "Navidrome version");
+                match takes {
+                    Some(false) => app.navidrome_keys.set_support(Support::No),
+                    _ if app.navidrome_keys.support() == Support::No => {
+                        app.navidrome_keys.set_support(Support::Unknown);
+                    }
+                    _ => {}
+                }
+            }
+            Err(error) => tracing::warn!(%error, "couldn't ask Navidrome its version"),
+        }
+    });
+}
+
 /// Make `username` a key with the password they just signed in with, in the
-/// background so signing in doesn't wait. Does nothing when delune already holds one
-/// or they're delune's own Navidrome account, whose plays it reads anyway. The password
-/// is dropped once Navidrome has answered.
+/// background so signing in doesn't wait. Tried at every password sign-in until one
+/// works. Does nothing when delune already holds one or they're delune's own
+/// Navidrome account, whose plays it reads anyway. The password is dropped once
+/// Navidrome has answered.
 pub fn mint(app: &AppState, url: &str, username: &str, password: String) {
     let own = app.navidrome_account.as_ref().is_some_and(|(_, own)| own.eq_ignore_ascii_case(username));
     if own || app.navidrome_keys.has(username) {
@@ -235,23 +326,41 @@ pub fn mint(app: &AppState, url: &str, username: &str, password: String) {
     tokio::spawn(async move {
         let credentials = delune_navidrome::Credentials { username: username.clone(), password };
         let Ok(client) = delune_navidrome::Client::new(&url, credentials) else { return };
+        // Only a version older than 0.65 settles that keys can't be made.
+        let version = client.ping().await.ok().and_then(|i| i.server_version).unwrap_or_default();
+        match takes_keys(&version) {
+            Some(false) => {
+                app.navidrome_keys.set_support(Support::No);
+                let detail = format!("navidrome-too-old: {}", sanitize(&version));
+                app.navidrome_keys.failed(&username, ExploreReason::NavidromeTooOld, detail);
+                tracing::warn!(%username, %version, "Navidrome doesn't make API keys (it needs 0.65 or later)");
+                changed(&app);
+                return;
+            }
+            Some(true) => app.navidrome_keys.set_support(Support::Yes),
+            None => {}
+        }
         let key = new_key();
         let player = match client.create_api_key(PLAYER_NAME, &key).await {
             Ok(player) => player,
             Err(error) => {
-                tracing::warn!(%username, %error, "couldn't make a Navidrome API key; Explore can't see their plays");
+                let detail = format!("create-failed: {}", sanitize(&error));
+                app.navidrome_keys.failed(&username, ExploreReason::KeyCreateFailed, detail);
+                tracing::warn!(%username, %version, %error, "couldn't make a Navidrome API key; Explore can't see their plays");
+                changed(&app);
                 return;
             }
         };
-        // A Navidrome older than 0.65 takes the player but not the key: check it works.
-        let works = match delune_navidrome::Client::with_api_key(&url, &username, &key) {
-            Ok(keyed) => keyed.ping().await.is_ok(),
-            Err(_) => false,
+        let checked = match delune_navidrome::Client::with_api_key(&url, &username, &key) {
+            Ok(keyed) => keyed.ping().await.map(|_| ()),
+            Err(error) => Err(error),
         };
-        if !works {
-            app.navidrome_keys.set_support(Support::No);
+        if let Err(error) = checked {
+            tracing::warn!(%username, %version, %error, "the new Navidrome API key didn't work");
+            let detail = format!("ping-failed: {}", sanitize(&error));
+            app.navidrome_keys.failed(&username, ExploreReason::KeyCheckFailed, detail);
             let _ = client.delete_player(&player).await;
-            tracing::warn!(%username, "Navidrome doesn't take API keys (it needs 0.65 or later); Explore can't see their plays");
+            changed(&app);
             return;
         }
         if let Some(old) = app.navidrome_keys.set(&username, &player, &key) {
@@ -260,6 +369,10 @@ pub fn mint(app: &AppState, url: &str, username: &str, password: String) {
         tracing::info!(%username, "made a Navidrome API key for Explore");
         crate::explore::rebuild(&app, &username);
     });
+}
+
+fn changed(app: &AppState) {
+    crate::events::changed(app, crate::events::Topic::Explore);
 }
 
 /// Forget `username`'s key and revoke it in Navidrome, in the background. Revoking
@@ -283,6 +396,24 @@ pub fn drop_key(app: &AppState, username: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitized_errors_hold_no_key() {
+        let error = delune_navidrome::Error::Api { code: 44, message: "bad key nds_0123456789abcdefghijKL".into() };
+        let shown = sanitize(&error);
+        assert!(shown.contains("(44)") && shown.contains("[key]") && !shown.contains("nds_"), "{shown}");
+        assert!(sanitize(&"x".repeat(500)).len() <= 200);
+    }
+
+    #[test]
+    fn only_navidrome_0_65_and_later_takes_keys() {
+        assert_eq!(takes_keys("0.64.0 (abc)"), Some(false));
+        assert_eq!(takes_keys("0.65.0"), Some(true));
+        assert_eq!(takes_keys("0.66.1 (d3adb33f)"), Some(true));
+        assert_eq!(takes_keys("1.0.0"), Some(true));
+        assert_eq!(takes_keys(""), None);
+        assert_eq!(takes_keys("dev"), None);
+    }
 
     #[test]
     fn keys_look_like_navidromes_and_differ() {

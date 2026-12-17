@@ -357,6 +357,7 @@ impl AppState {
         soundcloud::start(&state);
         watchdog::start(&state);
         explore::start(&state);
+        navidrome_keys::start(&state);
         Ok(state)
     }
 }

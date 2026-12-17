@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::extract::{Path, Query};
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
-use delune_core::api::{Explore as ExploreView, ExploreRowKind, ExploreStatus, Permissions, PickState};
+use delune_core::api::{Explore as ExploreView, ExploreReason, ExploreRowKind, ExploreStatus, Permissions, PickState};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -38,13 +38,13 @@ fn deezer_album(id: u64, title: &str, record_type: &str, fans: u64) -> Value {
 
 /// Everything Explore asks, in one server. Records the paths asked.
 #[allow(clippy::too_many_lines, reason = "one route per outside call, with its fixtures")]
-async fn stand_in() -> (String, Asked) {
+async fn stand_in(library: bool) -> (String, Asked) {
     let asked: Asked = Arc::default();
     let log = asked.clone();
     let router = axum::Router::new()
         .route(
             "/rest/getAlbumList2",
-            get(|Query(q): Query<Vec<(String, String)>>| async move {
+            get(move |Query(q): Query<Vec<(String, String)>>| async move {
                 let kind = q.iter().find(|(k, _)| k == "type").map(|(_, v)| v.as_str()).unwrap_or_default();
                 let offset = q.iter().find(|(k, _)| k == "offset").map_or("0", |(_, v)| v.as_str());
                 let plays = vec![
@@ -55,6 +55,14 @@ async fn stand_in() -> (String, Asked) {
                 ];
                 let album = match (kind, offset) {
                     ("frequent", "0") => plays,
+                    // The library as delune's own account sees it.
+                    ("starred", "0") if library => {
+                        let mut starred = plays[0].clone();
+                        starred["starred"] = json!("2026-01-01T00:00:00Z");
+                        vec![starred]
+                    }
+                    ("highest", "0") if library => vec![plays[2].clone()],
+                    ("newest", "0") if library => plays,
                     ("alphabeticalByName", "0") => {
                         let mut all = plays;
                         all.push(json!({ "id": "nd-motf", "name": "Memories of the Future", "artist": "Kode9" }));
@@ -173,11 +181,41 @@ struct World {
     asked: Asked,
 }
 
+/// Plays for the account in the config; anyone else's key is gone, so signing in
+/// again would help them.
+#[derive(Debug)]
+struct KeyGone(NavidromeAccount);
+
+impl PlaySource for KeyGone {
+    fn serves(&self, username: &str) -> bool {
+        self.0.serves(username)
+    }
+
+    fn sign_in_helps(&self, username: &str) -> bool {
+        !self.0.serves(username)
+    }
+
+    fn people(&self) -> Vec<String> {
+        self.0.people()
+    }
+
+    fn albums_for<'a>(&'a self, username: &'a str) -> super::sources::Plays<'a> {
+        self.0.albums_for(username)
+    }
+}
+
 async fn world() -> World {
-    let (url, asked) = stand_in().await;
+    world_with(false, false).await
+}
+
+/// `library`: delune's Navidrome account has starred, rated and new albums.
+/// `key_gone`: signing in again would let delune see sam's plays.
+async fn world_with(library: bool, key_gone: bool) -> World {
+    let (url, asked) = stand_in(library).await;
     let credentials = delune_navidrome::Credentials { username: "ada".into(), password: "x".into() };
     let navidrome = delune_navidrome::Client::new(&url, credentials).unwrap();
-    let plays: Arc<dyn PlaySource> = Arc::new(NavidromeAccount { client: navidrome.clone(), username: "ada".into() });
+    let account = NavidromeAccount { client: navidrome.clone(), username: "ada".into() };
+    let plays: Arc<dyn PlaySource> = if key_gone { Arc::new(KeyGone(account)) } else { Arc::new(account) };
     let db = Arc::new(crate::store::Database::in_memory());
     let endpoints = Endpoints { deezer: url.clone(), listenbrainz_labs: url.clone(), musicbrainz: url.clone() };
     let accounts = Arc::new(Accounts::in_memory(Some(url)));
@@ -215,6 +253,20 @@ impl World {
             assert_eq!(status, StatusCode::OK, "{body}");
             let view: ExploreView = serde_json::from_value(body).unwrap();
             if view.status != ExploreStatus::Building {
+                return view;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the build never finished");
+    }
+
+    /// `username`'s Explore once no build is going, whatever its status.
+    async fn settled(&self, token: &str, username: &str) -> ExploreView {
+        for _ in 0..600 {
+            let (status, body) = self.call("GET", "/api/v1/explore", token, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let view: ExploreView = serde_json::from_value(body).unwrap();
+            if view.status != ExploreStatus::Building && !self.app.explore.is_building_for_tests(username) {
                 return view;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -296,8 +348,10 @@ async fn nobody_can_read_or_change_someone_elses_explore() {
 
     let (status, body) = w.call("GET", "/api/v1/explore", &w.sam, None).await;
     assert_eq!(status, StatusCode::OK);
-    let sam: ExploreView = serde_json::from_value(body).unwrap();
-    assert_eq!(sam.status, ExploreStatus::NeedsPlays);
+    let _: ExploreView = serde_json::from_value(body).unwrap();
+    let sam = w.settled(&w.sam, "sam").await;
+    assert_eq!(sam.status, ExploreStatus::NotEnough, "an empty library leaves Explore empty");
+    assert!(sam.from_library);
     assert!(sam.hero.is_none() && sam.rows.is_empty() && sam.seeds.is_empty(), "none of ada's");
 
     let pick_uri = format!("/api/v1/explore/picks/{}", pick.id);
@@ -311,7 +365,6 @@ async fn nobody_can_read_or_change_someone_elses_explore() {
         let (status, _) = w.call(method, &uri, &w.sam, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
     }
-    assert_eq!(w.call("POST", "/api/v1/explore/refresh", &w.sam, None).await.0, StatusCode::CONFLICT);
     assert!(w.app.hunts.snapshot().is_empty() && w.app.requests.snapshot().is_empty(), "nothing started");
 
     let after = w.built(&w.ada).await;
@@ -410,4 +463,51 @@ async fn a_pick_shows_its_songs() {
         detail["songs"],
         json!([{ "title": "One", "duration_secs": 200 }, { "title": "Two", "duration_secs": 300 }])
     );
+}
+
+#[tokio::test]
+async fn with_no_plays_the_library_seeds_the_picks() {
+    let w = world_with(true, false).await;
+    let sam = w.settled(&w.sam, "sam").await;
+    assert_eq!(sam.status, ExploreStatus::Ready);
+    assert!(sam.from_library);
+    assert_eq!(sam.reason, Some(ExploreReason::NoKey));
+    let keys: Vec<&str> = sam.seeds.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(&keys[..2], ["nd-untrue", "nd-rounds"], "starred first, then best rated: {keys:?}");
+    assert!(sam.seeds.iter().all(|s| s.plays == 0));
+    let titles: Vec<&str> = all_picks(&sam).iter().map(|p| p.album.as_str()).collect();
+    assert!(titles.contains(&"Elaenia") && titles.contains(&"Dedication"), "the same pipeline: {titles:?}");
+    for owned in ["Untrue", "Rounds", "Memories of the Future"] {
+        assert!(!titles.contains(&owned), "the same filters: {owned} is in the library");
+    }
+    assert!(sam.rows.iter().any(|r| r.kind == ExploreRowKind::Because && r.seed.is_some()));
+
+    // Someone whose plays delune sees gets picks from plays, not the library.
+    let ada = w.built(&w.ada).await;
+    assert!(!ada.from_library && ada.reason.is_none());
+    assert_eq!(ada.seeds[0].plays, 50);
+}
+
+#[tokio::test]
+async fn needing_to_sign_in_again_still_shows_library_picks() {
+    let w = world_with(true, true).await;
+    let sam = w.settled(&w.sam, "sam").await;
+    assert_eq!(sam.status, ExploreStatus::NeedsSignIn);
+    assert!(sam.from_library);
+    assert!(sam.hero.is_some() && !sam.rows.is_empty(), "picks come along");
+    let id = sam.hero.unwrap().id;
+    assert_eq!(w.call("GET", &format!("/api/v1/explore/picks/{id}"), &w.sam, None).await.0, StatusCode::OK);
+    assert_eq!(w.call("POST", "/api/v1/explore/refresh", &w.sam, None).await.0, StatusCode::ACCEPTED);
+}
+
+#[test]
+fn delunes_own_account_with_few_plays_says_so() {
+    let client = delune_navidrome::Client::new(
+        "http://127.0.0.1:9",
+        delune_navidrome::Credentials { username: "ada".into(), password: "x".into() },
+    )
+    .unwrap();
+    let account = NavidromeAccount { client, username: "ada".into() };
+    assert_eq!(account.reason("ada"), ExploreReason::OwnAccountNoPlays);
+    assert_eq!(account.reason("sam"), ExploreReason::NoKey);
 }

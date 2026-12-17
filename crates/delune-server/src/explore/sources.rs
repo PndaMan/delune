@@ -11,7 +11,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use delune_core::api::HuntTrack;
+use delune_core::api::{ExploreReason, HuntTrack};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -40,6 +40,14 @@ pub trait PlaySource: Send + Sync + fmt::Debug {
     fn sign_in_helps(&self, _username: &str) -> bool {
         false
     }
+    /// Why `username`'s Explore has to be built from the library.
+    fn reason(&self, username: &str) -> ExploreReason {
+        if self.serves(username) { ExploreReason::NoPlaysYet } else { ExploreReason::NoKey }
+    }
+    /// The last try at making `username` a key, or reading with it.
+    fn attempt(&self, _username: &str) -> Option<crate::navidrome_keys::Attempt> {
+        None
+    }
     /// Everyone this source can see plays for, for the nightly rebuild.
     fn people(&self) -> Vec<String>;
     /// `username`'s played, starred and rated albums.
@@ -64,6 +72,10 @@ fn seconds(stamp: Option<&str>) -> Option<u64> {
 impl PlaySource for NavidromeAccount {
     fn serves(&self, username: &str) -> bool {
         self.username.eq_ignore_ascii_case(username)
+    }
+
+    fn reason(&self, username: &str) -> ExploreReason {
+        if self.serves(username) { ExploreReason::OwnAccountNoPlays } else { ExploreReason::NoKey }
     }
 
     fn people(&self) -> Vec<String> {
@@ -98,6 +110,27 @@ impl PlaySource for NavidromePlays {
         !self.serves(username) && self.keys.support() != crate::navidrome_keys::Support::No
     }
 
+    fn attempt(&self, username: &str) -> Option<crate::navidrome_keys::Attempt> {
+        self.keys.attempt(username)
+    }
+
+    fn reason(&self, username: &str) -> ExploreReason {
+        if let Some(account) = self.account.as_ref().filter(|a| a.serves(username)) {
+            return account.reason(username);
+        }
+        if self.keys.has(username) {
+            return ExploreReason::NoPlaysYet;
+        }
+        if let Some(failure) = self.keys.failure(username) {
+            return failure;
+        }
+        if self.keys.support() == crate::navidrome_keys::Support::No {
+            ExploreReason::NavidromeTooOld
+        } else {
+            ExploreReason::NoKey
+        }
+    }
+
     fn people(&self) -> Vec<String> {
         let mut people = self.keys.people();
         if let Some(account) = &self.account
@@ -121,6 +154,8 @@ impl PlaySource for NavidromePlays {
                 // Revoked in Navidrome: forget it, and they're asked to sign in again.
                 Err(e) if e.is_invalid_api_key() || e.is_bad_credentials() => {
                     self.keys.remove(username);
+                    let detail = format!("key-rejected-on-read: {}", crate::navidrome_keys::sanitize(&e));
+                    self.keys.failed(username, ExploreReason::KeyRejectedOnRead, detail);
                     tracing::info!(%username, "their Navidrome API key stopped working");
                     Ok(None)
                 }
