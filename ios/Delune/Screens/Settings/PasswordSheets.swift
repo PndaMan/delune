@@ -151,6 +151,7 @@ struct InviteSheet: View {
             }
             Spacer(minLength: 0)
         }
+        .nightSky()
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .inviteDone, done == nil {
@@ -321,6 +322,7 @@ struct ResetPasswordSheet: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.page)
+        .nightSky()
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .resetPassword, done == nil { await reset() }

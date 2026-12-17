@@ -218,6 +218,17 @@ struct PersonSettings: View {
         .padding(.vertical, Spacing.xs)
         .titleRow()
 
+        if !person.admin {
+            Section {
+                LimitRows(
+                    quota: person.quota ?? .none, editable: editable, today: person.albumsToday, active: person.active,
+                    save: { quota in run { try await $0.setQuota($1, quota) } }
+                )
+            } header: {
+                SettingsHeader("Limits")
+            }
+        }
+
         Section {
             ForEach(PermissionKey.allCases) { key in
                 SettingsToggle(
@@ -234,17 +245,6 @@ struct PersonSettings: View {
             }
         } header: {
             SettingsHeader("\(person.firstName) can")
-        }
-
-        if !person.admin {
-            Section {
-                LimitRows(
-                    quota: person.quota ?? .none, editable: editable, today: person.albumsToday, active: person.active,
-                    save: { quota in run { try await $0.setQuota($1, quota) } }
-                )
-            } header: {
-                SettingsHeader("Limits")
-            }
         }
 
         let canReset = PeopleRules.mayResetPassword(me, person)
@@ -285,6 +285,12 @@ struct PersonSettings: View {
 
     private func roleChoices(_ person: Person, _ me: Me, adminControl: Bool) -> [Role] {
         var roles: [Role] = []
+        if !PeopleRules.mayEdit(me, person) && !adminControl {
+            // Read-only: the whole scale, greyed, so the current role reads in context.
+            roles = [.admin] + Role.presets
+            if !roles.contains(person.currentRole) { roles.append(person.currentRole) }
+            return roles
+        }
         if person.admin || adminControl { roles.append(.admin) }
         roles += Role.presets.filter { person.admin || PeopleRules.mayPick(me, from: person.permissions, to: $0) }
         if !roles.contains(person.currentRole) { roles.append(person.currentRole) }
