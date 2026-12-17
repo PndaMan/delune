@@ -69,8 +69,13 @@ final class ExploreModel {
     func rebuild() async {
         do {
             try await app.api { try await $0.refreshExplore() }
-        } catch APIError.server(409, _, _) {
-            explore?.status = .needsPlays
+        } catch APIError.server(409, let code, _) {
+            let status: ExploreStatus = code == "needs-sign-in" ? .needsSignIn : .needsPlays
+            if explore == nil {
+                explore = Explore(status: status, generatedAt: 0, hero: nil, rows: [], seeds: [])
+            } else {
+                explore?.status = status
+            }
             return
         } catch {
             // 429 too soon, or offline: what's showing stays.

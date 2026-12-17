@@ -10,6 +10,8 @@ enum ExploreStatus: String, Codable, Sendable {
     case building
     /// delune can't see this person's plays yet.
     case needsPlays = "needs-plays"
+    /// delune's key to this person's plays is gone; signing in again makes a new one.
+    case needsSignIn = "needs-sign-in"
     /// Too little played, or nothing new turned up.
     case notEnough = "not-enough"
     case unknown

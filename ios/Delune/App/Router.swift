@@ -224,7 +224,7 @@ final class Router {
         case .appearance:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])
-        case .explore, .exploreNeedsPlays, .pick, .pickDismissed: go(.tab(.explore))
+        case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .pick, .pickDismissed: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
