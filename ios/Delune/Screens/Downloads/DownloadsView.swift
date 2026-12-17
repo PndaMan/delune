@@ -4,6 +4,10 @@ import SwiftUI
 /// Screens pushed inside the Downloads tab.
 enum DownloadsRoute: Hashable, Sendable {
     case requests
+    /// Everything ready to check, and what was imported lately.
+    case readyToCheck
+    /// One download's check, by job id.
+    case review(String)
 }
 
 /// The Downloads tab's navigation, so links (and demo screenshots) can push into it.
@@ -16,8 +20,9 @@ final class DownloadsNavigation {
     var openJob: DownloadJob?
 }
 
-/// Requests, best copies and every download on the way: covers first, progress as a ring over
-/// the cover, speed and place in line as plain words (web: downloads page, spec B §1).
+/// Ready to check, requests, best copies and every download on the way: covers first, progress
+/// as a ring over the cover, speed and place in line as plain words (web: downloads page, spec B
+/// §1). Review lives here, at the top, as Ready to check.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -26,11 +31,13 @@ struct DownloadsView: View {
     @State private var confirmingStop: Hunt?
     @State private var openHunt: Hunt?
     @State private var declining: MusicRequest?
+    @Namespace private var zoom
 
     private var model: DownloadsModel { app.downloads }
     private var hunts: [Hunt] { app.hunts.active }
     private var requests: RequestsModel { RequestsModel.shared }
-    private var jobs: [DownloadJob] { model.active }
+    /// Ready ones show under Ready to check instead.
+    private var jobs: [DownloadJob] { model.active.filter { $0.status != .ready } }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -40,9 +47,17 @@ struct DownloadsView: View {
                 .navigationDestination(for: DownloadsRoute.self) { route in
                     switch route {
                     case .requests: RequestsView()
+                    case .readyToCheck: ReadyToCheckView()
+                    case .review(let id):
+                        // Always a screen, even once the download is gone: an empty destination is
+                        // a black page. The detail view keeps what it first saw and goes back by itself.
+                        ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
+                            .navigationTransition(.zoom(sourceID: id, in: zoom))
                     }
                 }
         }
+        .environment(\.reviewZoom, zoom)
+        .reviewDiscardDialog()
         .confirmDeleteDownload($confirmingRemove) { job in
             Task { await model.remove(job) }
         }
@@ -68,7 +83,8 @@ struct DownloadsView: View {
         .onChange(of: model.jobs.count) { Task { await requests.refresh() } }
     }
 
-    private var isEmpty: Bool { jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty }
+    private var ready: [DownloadJob] { model.readyForReview }
+    private var isEmpty: Bool { jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty }
 
     private var list: some View {
         ScrollViewReader { proxy in
@@ -94,6 +110,19 @@ struct DownloadsView: View {
                     .titleRow()
                 }
 
+                if let problem = ReviewActions.shared.problem {
+                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                }
+
+                if !ready.isEmpty {
+                    Section {
+                        ReadyToCheckRows(jobs: ready)
+                    } header: {
+                        SectionHeader("Ready to check") { navigation.path.append(.readyToCheck) }
+                            .id("ready-to-check")
+                    }
+                }
+
                 if !requests.current.isEmpty {
                     Section {
                         ForEach(requests.current) { request in
@@ -102,7 +131,7 @@ struct DownloadsView: View {
                                 .flatListRow()
                         }
                     } header: {
-                        SectionHeader(app.canManage ? "Requests" : "Your requests", actionTitle: "All") {
+                        SectionHeader(app.canApprove ? "Requests" : "Your requests") {
                             navigation.path.append(.requests)
                         }
                     }
@@ -145,7 +174,7 @@ struct DownloadsView: View {
                             .modifier(JobActions(job: job, confirmRemove: { confirmingRemove = $0 }))
                         }
                     } header: {
-                        if !hunts.isEmpty || !requests.current.isEmpty { SectionHeader("On the way") }
+                        if !hunts.isEmpty || !requests.current.isEmpty || !ready.isEmpty { SectionHeader("On the way") }
                     }
                 }
 
@@ -183,6 +212,10 @@ struct DownloadsView: View {
             .onChange(of: router.huntsFocus) {
                 guard let first = hunts.first else { return }
                 withAnimation { proxy.scrollTo(first.id, anchor: .top) }
+            }
+            .onChange(of: router.reviewFocus) {
+                guard !ready.isEmpty else { return }
+                withAnimation { proxy.scrollTo("ready-to-check", anchor: .top) }
             }
         }
     }
@@ -271,7 +304,7 @@ struct JobActions: ViewModifier {
             }
             .swipeActions(edge: .leading) {
                 if job.status == .ready {
-                    Button { Router.shared.go(.tab(.review)) } label: { Label("Review", systemImage: "tray") }
+                    Button { Router.shared.openReview(job.id) } label: { Label("Review", systemImage: "tray") }
                         .tint(.brand)
                 } else if !fetched {
                     Button { Task { await model.anotherSource(job) } } label: {
@@ -294,7 +327,7 @@ struct JobMenu: View {
 
     var body: some View {
         if job.status == .ready {
-            Button { Router.shared.go(.tab(.review)) } label: { Label("Review", systemImage: "tray") }
+            Button { Router.shared.openReview(job.id) } label: { Label("Review", systemImage: "tray") }
         }
         if job.isRunning {
             Button { Task { await model.stop(job) } } label: {
@@ -355,7 +388,7 @@ struct DownloadRow: View {
     @ViewBuilder
     private var trailing: some View {
         if job.status == .ready {
-            Button("Review") { Router.shared.go(.tab(.review)) }
+            Button("Review") { Router.shared.openReview(job.id) }
                 .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
@@ -490,7 +523,7 @@ struct JobSheet: View {
                     if job.status == .ready {
                         action("Review", "tray", prominent: true) {
                             dismiss()
-                            Router.shared.go(.tab(.review))
+                            Router.shared.openReview(job.id)
                         }
                     }
                     if job.isRunning {

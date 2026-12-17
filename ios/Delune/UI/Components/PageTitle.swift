@@ -26,42 +26,53 @@ struct PageTitle<Trailing: View>: View {
     }
 }
 
-/// A section header in sentence case, with an optional quiet action on the right ("All downloads").
+/// A section header in sentence case. With an action, the whole header is a button and a chevron
+/// follows the title ("Because you play Untrue ›"), opening the full list.
 struct SectionHeader: View {
     var title: String
-    var actionTitle: String?
     var action: (() -> Void)?
 
-    init(_ title: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+    init(_ title: String, action: (() -> Void)? = nil) {
         self.title = title
-        self.actionTitle = actionTitle
         self.action = action
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .plexStyle(.section)
-                .foregroundStyle(.ink)
-                .textCase(nil)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Spacing.xs)
-            if let actionTitle, let action {
+        Group {
+            if let action {
                 Button(action: action) {
-                    HStack(spacing: 4) {
-                        Text(actionTitle)
-                        Image(systemName: "arrow.right").font(.system(size: 12, weight: .semibold))
+                    HStack(alignment: .center, spacing: 6) {
+                        label
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.inkTertiary)
+                            .padding(.top, 2)
+                        Spacer(minLength: 0)
                     }
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    label
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.top, Spacing.xl)
         .padding(.bottom, Spacing.xxs)
         // Line up with the page title and the rows, not the system header inset.
         .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+    }
+
+    private var label: some View {
+        Text(title)
+            .plexStyle(.section)
+            .foregroundStyle(.ink)
+            .textCase(nil)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -73,7 +84,7 @@ struct SectionHeader: View {
                 .buttonStyle(.glassProminent)
                 .buttonBorderShape(.circle)
         }
-        SectionHeader("On the way", actionTitle: "All downloads") {}
+        SectionHeader("On the way") {}
         SectionHeader("Best copies")
         Spacer()
     }

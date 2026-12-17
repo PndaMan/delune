@@ -1,19 +1,19 @@
 import Observation
 import SwiftUI
 
-/// The Settings tab's navigation, so links and demo screenshots can push into it.
+/// The Profile tab's navigation, so links and demo screenshots can push into it. Settings and
+/// Soulseek both push here, so the path holds either kind of route.
 @MainActor
 @Observable
 final class SettingsNavigation {
     static let shared = SettingsNavigation()
-    var path: [SettingsRoute] = []
+    var path = NavigationPath()
     /// The "Pair a phone" sheet.
     var pairing = false
 }
 
-/// The Settings tab: flat native rows on the night sky, no cards and no blurbs (spec D §1).
-/// Everyone gets their account, notifications, appearance and the server; admins also get the
-/// groups the web shows them.
+/// The Profile tab: who you are, the albums Explore listens to, your own settings as flat rows,
+/// then the server for people allowed to run it, then this iPhone. No cards and no blurbs.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = SettingsNavigation.shared
@@ -28,39 +28,40 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
+    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
             List {
-                PageTitle("Settings").titleRow()
-
                 if let me = app.me {
-                    NavigationLink(value: SettingsRoute.account) {
-                        HStack(spacing: Spacing.m) {
-                            AvatarView(username: me.username, version: me.avatar, size: 60)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(me.mode == .open ? "delune" : me.username.firstName)
-                                    .plexStyle(.headline)
-                                    .foregroundStyle(.ink)
-                                Text(me.mode == .open ? "Open mode" : me.admin ? "Admin" : "Member")
-                                    .font(.plex(.detail))
-                                    .foregroundStyle(.inkSecondary)
-                            }
+                    Button { navigation.path.append(SettingsRoute.account) } label: {
+                        VStack(spacing: Spacing.xs) {
+                            AvatarView(username: me.username, version: me.avatar, size: 96)
+                            Text(me.mode == .open ? "delune" : me.username.firstName)
+                                .font(.plex(size: 28, weight: .bold, relativeTo: .title))
+                                .tracking(-0.5)
+                                .foregroundStyle(.ink)
+                                .padding(.top, Spacing.xs)
+                            Text(me.mode == .open ? "Open mode" : me.admin ? "Admin" : "Member")
+                                .font(.plex(.detail))
+                                .foregroundStyle(.inkSecondary)
                         }
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.s)
+                        .contentShape(Rectangle())
                     }
-                    .flatListRow()
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Your account")
+                    .titleRow()
+                }
+
+                if app.canExplore, !ExploreModel.shared.seeds.isEmpty {
+                    SeedShelf().titleRow()
                 }
 
                 Section {
                     link(.notifications, "Notifications", "bell")
                     link(.appearance, "Appearance", "paintpalette")
-                    Button { navigation.pairing = true } label: {
-                        SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
-                    }
-                    .buttonStyle(.plain)
-                    .flatListRow()
-                    link(.server, "Server", "server.rack", value: serverHost)
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
                             get: { app.autoPlaylists },
@@ -68,20 +69,31 @@ struct SettingsView: View {
                         ))
                         .flatListRow()
                     }
+                    Button { navigation.pairing = true } label: {
+                        SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
+                    }
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                    link(.server, "Server", "server.rack", value: serverHost)
                 }
 
-                if app.canManage {
+                if runsServer {
                     Section {
-                        link(.health, "Health", "heart.text.square")
-                        link(.people, "People", "person.2")
-                        link(.transfers, "Downloads", "arrow.down.to.line")
-                        link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
-                        link(.automation, "Automation", "gearshape.2")
-                        link(.library, "Library and imports", "books.vertical")
-                        link(.connections, "Connections", "powerplug")
-                        link(.sources, "Other sources", "globe")
+                        if app.canPeople { link(.people, "People", "person.2") }
+                        if app.canSoulseek {
+                            link(.soulseek, "Soulseek", "globe.europe.africa", value: app.soulseek?.state == .online ? "Online" : app.soulseek?.summary)
+                        }
+                        if app.canSettings {
+                            link(.health, "Health", "heart.text.square")
+                            link(.transfers, "Downloads", "arrow.down.to.line")
+                            link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
+                            link(.automation, "Automation", "gearshape.2")
+                            link(.library, "Library and imports", "books.vertical")
+                            link(.connections, "Connections", "powerplug")
+                            link(.sources, "Other sources", "globe")
+                        }
                     } header: {
-                        SettingsHeader("Admin")
+                        SettingsHeader("Server")
                     }
                 }
 
@@ -115,7 +127,7 @@ struct SettingsView: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .nightSky()
-            .deluneTopBar("Settings")
+            .deluneTopBar("Profile")
             .navigationDestination(for: SettingsRoute.self) { route in
                 destination(route)
             }
@@ -128,6 +140,7 @@ struct SettingsView: View {
             .confirmationDialog("Sign out?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await app.signOut() } }
             }
+            .task { if app.canExplore, ExploreModel.shared.explore == nil { await ExploreModel.shared.refresh() } }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
@@ -155,6 +168,12 @@ struct SettingsView: View {
         case .library: LibrarySettings()
         case .connections: ConnectionSettings()
         case .sources: SourcesSettings()
+        case .soulseek:
+            if app.canSoulseek {
+                SoulseekScreen()
+            } else {
+                EmptyState("Soulseek is for admins", illumination: 0.1).nightSky().detailPage("")
+            }
         }
     }
 }

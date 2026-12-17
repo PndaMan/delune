@@ -102,6 +102,11 @@ struct SearchView: View {
             model.text = "radiohead"
         case .searchRunning:
             submit(DemoFixtures.demoSlowQuery)
+        case .searchCleared:
+            // Results, then the field's clear button: Search's home again.
+            submit("radiohead ok computer")
+            try? await Task.sleep(for: .seconds(2))
+            model.text = ""
         case .playlistImport:
             submit(DemoFixtures.demoPlaylistLink)
         case .releaseSheet:

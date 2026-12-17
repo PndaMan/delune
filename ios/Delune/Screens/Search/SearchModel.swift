@@ -247,7 +247,11 @@ final class SearchModel {
     private func textChanged() {
         suggestTask?.cancel()
         guard isTyping else {
-            if text.isEmpty { suggestions = nil }
+            if text.isEmpty {
+                suggestions = nil
+                // The field's clear button (or Cancel): back to Search as it opens, results gone.
+                if query != nil || status != .idle { clear() }
+            }
             return
         }
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)

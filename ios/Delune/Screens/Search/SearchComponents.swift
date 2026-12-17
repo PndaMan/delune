@@ -206,11 +206,16 @@ struct AlbumTile<Meta: View>: View {
     var zoomID: String?
     var width: CGFloat?
     var titleColor: Color = .ink
+    /// The server says the library has it; downloads and hunts mark the cover too.
+    var inLibrary = false
     @ViewBuilder var meta: Meta
+
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt.album(cover, artist: artist, album: title, size: width, cornerRadius: Radius.xl)
+            CoverArt.album(cover, artist: artist, album: title, size: width, cornerRadius: Radius.xl,
+                           state: app.coverState(artist: artist, album: title, inLibrary: inLibrary))
                 .modifier(OptionalZoom(id: zoomID))
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             Text(title)

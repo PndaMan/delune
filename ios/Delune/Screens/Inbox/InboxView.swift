@@ -117,13 +117,18 @@ struct InboxRow: View {
         HStack(alignment: .center, spacing: 12) {
             InboxArtwork(item: item)
             VStack(alignment: .leading, spacing: 2) {
+                // Two lines at most and never an ellipsis: long album names shrink a little instead.
                 headline
-                    .lineLimit(3)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let note = InboxText.note(item) {
                     Text(note)
                         .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

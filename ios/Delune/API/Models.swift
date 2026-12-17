@@ -19,12 +19,76 @@ enum AuthMode: String, Codable, Sendable {
     }
 }
 
+/// What someone may do: the server's nine switches (`Permissions` in api.rs). Admins have them all.
+/// Older servers only send `manage`, which then stands for approve, delete, people, settings and
+/// Soulseek at once; `manage` itself is worked out, never stored.
 struct Permissions: Codable, Sendable, Equatable {
     var search: Bool
     var download: Bool
-    var skipApproval: Bool
-    var manage: Bool
     var request: Bool
+    var skipApproval: Bool
+    var approve: Bool
+    var delete: Bool
+    var people: Bool
+    var settings: Bool
+    var soulseek: Bool
+
+    /// What older clients read: changing server settings or people.
+    var manage: Bool { settings || people }
+
+    init(
+        search: Bool = false, download: Bool = false, request: Bool = false, skipApproval: Bool = false,
+        approve: Bool = false, delete: Bool = false, people: Bool = false, settings: Bool = false, soulseek: Bool = false
+    ) {
+        self.search = search
+        self.download = download
+        self.request = request
+        self.skipApproval = skipApproval
+        self.approve = approve
+        self.delete = delete
+        self.people = people
+        self.settings = settings
+        self.soulseek = soulseek
+    }
+
+    static let all = Permissions(
+        search: true, download: true, request: true, skipApproval: true, approve: true, delete: true, people: true,
+        settings: true, soulseek: true)
+
+    private enum CodingKeys: String, CodingKey {
+        case search, download, request, skipApproval, approve, delete, people, settings, soulseek, manage
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        search = try c.decodeIfPresent(Bool.self, forKey: .search) ?? false
+        download = try c.decodeIfPresent(Bool.self, forKey: .download) ?? false
+        request = try c.decodeIfPresent(Bool.self, forKey: .request) ?? true
+        skipApproval = try c.decodeIfPresent(Bool.self, forKey: .skipApproval) ?? false
+        let split = [CodingKeys.approve, .delete, .people, .settings, .soulseek].map { try? c.decodeIfPresent(Bool.self, forKey: $0) }
+        // A server from before the split: `manage` meant all five.
+        let manage = try c.decodeIfPresent(Bool.self, forKey: .manage) ?? false
+        let legacy = split.allSatisfy { $0 == nil } && manage
+        approve = legacy || (split[0] ?? false)
+        delete = legacy || (split[1] ?? false)
+        people = legacy || (split[2] ?? false)
+        settings = legacy || (split[3] ?? false)
+        soulseek = legacy || (split[4] ?? false)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(search, forKey: .search)
+        try c.encode(download, forKey: .download)
+        try c.encode(request, forKey: .request)
+        try c.encode(skipApproval, forKey: .skipApproval)
+        try c.encode(approve, forKey: .approve)
+        try c.encode(delete, forKey: .delete)
+        try c.encode(people, forKey: .people)
+        try c.encode(settings, forKey: .settings)
+        try c.encode(soulseek, forKey: .soulseek)
+        try c.encode(manage, forKey: .manage)
+    }
 }
 
 struct Me: Codable, Sendable, Equatable {

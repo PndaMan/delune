@@ -394,7 +394,8 @@ struct CandidateRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: 64)
+            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: 64,
+                            state: app.coverState(for: candidate))
                 .searchZoomSource(candidate.zoomID)
                 .overlay(alignment: .bottomTrailing) {
                     SharerMark(username: candidate.username).offset(x: 5, y: 5)

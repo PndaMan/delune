@@ -159,7 +159,11 @@ struct AccountSettings: View {
         if me.permissions.download { list.append("Download") }
         if me.permissions.request { list.append("Ask for albums") }
         list.append(me.canImport ? "Import your downloads" : "Import once an admin approves")
-        if me.permissions.manage { list.append("Manage people") }
+        if me.permissions.approve { list.append("Approve for others") }
+        if me.permissions.delete { list.append("Delete from the library") }
+        if me.permissions.people { list.append("Manage people") }
+        if me.permissions.settings { list.append("Server settings") }
+        if me.permissions.soulseek { list.append("Soulseek") }
         return list
     }
 }
@@ -215,7 +219,7 @@ struct NotificationSettings: View {
             if let settings {
                 Section {
                     ForEach(NotificationKind.allCases.filter { kind in
-                        kind.settingLabel != nil && (kind != .requestNew || app.canManage)
+                        kind.settingLabel != nil && (kind != .requestNew || app.canApprove)
                     }) { kind in
                         SettingsToggle(
                             title: kind.settingLabel ?? kind.rawValue,
@@ -462,7 +466,7 @@ struct ServerSettings: View {
             )
             .flatListRow()
             if let health { SettingsValue(title: "delune", value: health.version).flatListRow() }
-            if app.canManage, let soulseek = app.soulseek {
+            if app.canSoulseek, let soulseek = app.soulseek {
                 SettingsValue(title: "Soulseek", value: soulseek.summary, valueColor: soulseekColor(soulseek.state)).flatListRow()
             }
             if let url = SettingsWeb.url("") {

@@ -94,7 +94,7 @@ struct SearchHome: View {
     /// Only when Soulseek is down: searches won't find anything until it's back.
     @ViewBuilder
     private var soulseekProblem: some View {
-        if app.canManage, let status = app.soulseek, status.state == .stopped || status.state == .notConfigured {
+        if app.canSoulseek, let status = app.soulseek, status.state == .stopped || status.state == .notConfigured {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.triangle")
                 Text(status.state == .notConfigured ? "Soulseek isn't set up" : "\(status.summary). Searches won't find anything until it's back.")
@@ -159,7 +159,7 @@ struct SearchHome: View {
     private var reviewBanner: some View {
         let ready = app.downloads.readyForReview
         if !ready.isEmpty {
-            Button { router.go(.tab(.review)) } label: {
+            Button { router.go(.review) } label: {
                 HStack(spacing: Spacing.m) {
                     ZStack(alignment: .leading) {
                         ForEach(Array(ready.prefix(3).enumerated().reversed()), id: \.offset) { index, job in
@@ -199,7 +199,7 @@ struct SearchHome: View {
     private var onTheWay: some View {
         let running = Array(app.downloads.active.filter(\.isRunning).prefix(6))
         if !running.isEmpty {
-            SectionHeader("On the way", actionTitle: "All downloads") { router.go(.tab(.downloads)) }
+            SectionHeader("On the way") { router.go(.tab(.downloads)) }
                 .padding(.horizontal, Spacing.page)
             VStack(spacing: 0) {
                 ForEach(running) { job in
@@ -246,7 +246,7 @@ struct SearchHome: View {
                 ForEach(recent) { album in
                     let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
                     NavigationLink(value: SearchRoute.album(hit)) {
-                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: hit.zoomID, width: 140) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: hit.zoomID, width: 140, inLibrary: true) {
                             Text([album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
                         }
                     }
@@ -325,7 +325,8 @@ struct RadarCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             NavigationLink(value: SearchRoute.album(hit)) {
-                AlbumTile(cover: release.cover, title: release.title, artist: release.artist, zoomID: hit.zoomID, width: width) {
+                AlbumTile(cover: release.cover, title: release.title, artist: release.artist, zoomID: hit.zoomID, width: width,
+                          inLibrary: release.inLibrary) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(release.artist), \(SearchFormat.kind(release.kind))")
                         Text(SearchFormat.releaseDay(release.releaseDate))

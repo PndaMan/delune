@@ -24,7 +24,7 @@ final class RequestsModel {
 
     /// What Downloads shows at the top: pending ones for admins; your own still on the way otherwise.
     var current: [MusicRequest] {
-        if app.canManage { return pending }
+        if app.canApprove { return pending }
         let me = app.me?.username
         return sorted.filter {
             $0.requestedBy == me && [.pending, .searching, .downloading, .review].contains($0.status)
@@ -90,7 +90,7 @@ struct RequestRow: View {
     private var model: RequestsModel { RequestsModel.shared }
 
     private var mine: Bool { request.requestedBy == app.me?.username }
-    private var canDecide: Bool { app.canManage && request.status == .pending }
+    private var canDecide: Bool { app.canApprove && request.status == .pending }
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -191,7 +191,7 @@ struct RequestActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                if app.canManage, request.status == .pending {
+                if app.canApprove, request.status == .pending {
                     Button { Task { await model.decide(request, approve: true) } } label: {
                         Label("Approve", systemImage: "checkmark")
                     }
@@ -199,18 +199,18 @@ struct RequestActions: ViewModifier {
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if app.canManage, request.status == .pending {
+                if app.canApprove, request.status == .pending {
                     Button { onDecline(request) } label: { Label("Decline", systemImage: "xmark") }
                         .tint(.danger)
                 }
-                if mine || app.canManage {
+                if mine || app.canApprove {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
                         Label("Remove", systemImage: "trash")
                     }
                 }
             }
             .contextMenu {
-                if app.canManage, request.status == .pending {
+                if app.canApprove, request.status == .pending {
                     Button { Task { await model.decide(request, approve: true) } } label: {
                         Label("Approve", systemImage: "checkmark")
                     }
@@ -219,7 +219,7 @@ struct RequestActions: ViewModifier {
                 Button { Router.shared.search(request.query) } label: {
                     Label("Search for it", systemImage: "magnifyingglass")
                 }
-                if mine || app.canManage {
+                if mine || app.canApprove {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
                         Label("Remove", systemImage: "trash")
                     }
@@ -282,7 +282,7 @@ struct RequestsView: View {
                     Section {
                         rows(waiting)
                     } header: {
-                        SectionHeader(app.canManage ? "Waiting for you" : "Waiting")
+                        SectionHeader(app.canApprove ? "Waiting for you" : "Waiting")
                     }
                 }
                 if !rest.isEmpty {

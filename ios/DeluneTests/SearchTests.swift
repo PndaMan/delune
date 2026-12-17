@@ -164,3 +164,16 @@ import Testing
         #expect(link?.isPlaylist == true)
     }
 }
+
+@MainActor @Suite struct SearchFieldTests {
+    @Test func clearingTheFieldGoesBackToSearchHome() {
+        let model = SearchModel()
+        model.submit("radiohead ok computer")
+        #expect(model.status != .idle)
+        model.text = ""
+        #expect(model.status == .idle)
+        #expect(model.query == nil)
+        #expect(model.candidates.isEmpty)
+        #expect(!model.isTyping)
+    }
+}

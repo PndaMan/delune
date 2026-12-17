@@ -25,9 +25,10 @@ struct RootView: View {
     }
 }
 
-/// The app once signed in: five tabs on Liquid Glass, sheets for the inbox, wishlist and history,
-/// and the offline banner. Each tab's root view owns its NavigationStack and `.deluneTopBar(_:)`;
-/// replace a tab's contents by changing the view inside its `Tab`.
+/// The app once signed in: Explore, Downloads and Profile on Liquid Glass with Search as the round
+/// button, sheets for the inbox, wishlist and history, and the offline banner. Each tab's root view
+/// owns its NavigationStack and `.deluneTopBar(_:)`; replace a tab's contents by changing the view
+/// inside its `Tab`.
 struct MainTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -35,23 +36,20 @@ struct MainTabs: View {
     var body: some View {
         @Bindable var router = router
         TabView(selection: $router.tab) {
-            Tab(value: AppTab.search, role: .search) {
-                SearchView()
+            if app.canExplore {
+                Tab("Explore", systemImage: "safari", value: AppTab.explore) {
+                    ExploreView()
+                }
             }
             Tab("Downloads", systemImage: "arrow.down.to.line", value: AppTab.downloads) {
                 DownloadsView()
             }
-            Tab("Review", systemImage: "tray", value: AppTab.review) {
-                ReviewListView()
-            }
             .badge(app.downloads.readyForReview.count)
-            if app.canManage {
-                Tab("Soulseek", systemImage: "globe.europe.africa", value: AppTab.soulseek) {
-                    SoulseekScreen()
-                }
-            }
-            Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
+            Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) {
                 SettingsView()
+            }
+            Tab(value: AppTab.search, role: .search) {
+                SearchView()
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -73,9 +71,9 @@ struct MainTabs: View {
         }
         // Off while a sheet is up; sheets that delete things show their own.
         .removalFailureAlert(enabled: router.sheet == nil)
-        .onChange(of: app.canManage) { _, canManage in
-            // Soulseek is for admins only; a link there from anyone else lands on Search.
-            if !canManage, router.tab == .soulseek { router.tab = .search }
+        .onChange(of: app.canExplore, initial: true) { _, canExplore in
+            // Explore needs search or request; without them Downloads comes first.
+            if !canExplore, router.tab == .explore { router.tab = .downloads }
         }
         .confirmationDialog(
             "Switch servers?",
@@ -102,8 +100,8 @@ struct MainTabs: View {
         .task {
             if let screen = DemoMode.screen { router.openDemoScreen(screen) }
         }
-        .fullScreenCover(isPresented: .constant(DemoMode.screen == .components)) {
-            ComponentGallery()
+        .fullScreenCover(isPresented: .constant(DemoMode.screen == .components || DemoMode.screen == .coverStates)) {
+            if DemoMode.screen == .coverStates { CoverStatesScreen() } else { ComponentGallery() }
         }
     }
 }

@@ -197,13 +197,13 @@ extension DemoFixtures {
 
     static let people = People(requireApproval: true, people: [
         Person(username: "aidan", admin: true,
-               permissions: Permissions(search: true, download: true, skipApproval: true, manage: true, request: true),
+               permissions: .all,
                lastLogin: ago(minutes: 3), avatar: nil, sessions: 3),
         Person(username: "maya", admin: false,
-               permissions: Permissions(search: true, download: true, skipApproval: false, manage: false, request: true),
+               permissions: Permissions(search: true, download: true, request: true),
                lastLogin: ago(minutes: 60 * 6), avatar: nil, sessions: 2),
         Person(username: "sam", admin: false,
-               permissions: Permissions(search: false, download: false, skipApproval: false, manage: false, request: true),
+               permissions: Permissions(request: true),
                lastLogin: ago(minutes: 60 * 24 * 2), avatar: nil, sessions: 1),
     ])
 
@@ -245,20 +245,20 @@ extension Router {
     /// The library area's `-demo-screen` cases (see `openDemoScreen(_:)`).
     func openLibraryDemoScreen(_ screen: DemoScreen) {
         switch screen {
-        case .downloadsEmpty, .profileMenu: go(.tab(.downloads))
-        case .reviewEmpty: go(.tab(.review))
+        case .downloadsEmpty: go(.tab(.downloads))
+        case .reviewEmpty: go(.review)
         case .requests:
             go(.tab(.downloads))
             DownloadsNavigation.shared.path = [.requests]
         case .reviewDetail, .reviewDeleted:
-            go(.tab(.review))
-            ReviewNavigation.shared.path = ["job-punisher"]
+            go(.review)
+            DownloadsNavigation.shared.path = [.review("job-punisher")]
             guard screen == .reviewDeleted else { return }
             // Delete it from its detail screen as if by hand: back to the list, then the row goes.
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
-                ReviewNavigation.shared.discardFromDetail(job)
+                ReviewNavigation.discardFromDetail(job)
             }
         case .downloadSheet:
             go(.tab(.downloads))

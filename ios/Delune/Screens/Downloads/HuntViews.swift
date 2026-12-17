@@ -133,7 +133,7 @@ struct HuntDetailView: View {
                 if hunt.status == .review {
                     Button {
                         dismiss()
-                        Router.shared.go(.tab(.review))
+                        if let id = hunt.downloadId { Router.shared.openReview(id) } else { Router.shared.go(.review) }
                     } label: {
                         Label("Review it", systemImage: "tray")
                             .font(.plex(.bodyMedium))

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Soulseek tab, for admins (spec C8-C15): people and their shares, private messages, rooms,
-/// and what goes out to others. One big title, a glass switcher, flat rows on the night sky;
-/// conversations, rooms and people push full screen.
+/// Soulseek, inside Profile for people with the soulseek permission (spec C8-C15): people and
+/// their shares, private messages, rooms, and what goes out to others. One big title, a glass
+/// switcher, flat rows on the night sky; conversations, rooms and people push onto Profile's stack.
 struct SoulseekScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -13,34 +13,34 @@ struct SoulseekScreen: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack(path: $model.path) {
-            List {
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    PageTitle("Soulseek")
-                    SectionSwitcher(selection: $model.section, badges: [.messages: model.unreadMessages, .rooms: model.unreadRooms])
-                }
+        List {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                PageTitle("Soulseek")
+                SectionSwitcher(selection: $model.section, badges: [.messages: model.unreadMessages, .rooms: model.unreadRooms])
+            }
+            .listRowSeparator(.hidden)
+            .flatListRow()
+            .padding(.bottom, Spacing.xs)
+
+            switch model.section {
+            case .people: PeopleRows()
+            case .messages: MessagesRows()
+            case .rooms: RoomsRows()
+            case .uploads: UploadsRows()
+            }
+
+            Color.clear.frame(height: Spacing.section)
                 .listRowSeparator(.hidden)
                 .flatListRow()
-                .padding(.bottom, Spacing.xs)
-
-                switch model.section {
-                case .people: PeopleRows()
-                case .messages: MessagesRows()
-                case .rooms: RoomsRows()
-                case .uploads: UploadsRows()
-                }
-
-                Color.clear.frame(height: Spacing.section)
-                    .listRowSeparator(.hidden)
-                    .flatListRow()
-            }
-            .listStyle(.plain)
-            .listSectionSeparator(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-            .nightSky()
-            .refreshable { await refresh() }
-            .deluneTopBar("Soulseek")
-            .navigationDestination(for: SoulseekRoute.self) { route in
+        }
+        .listStyle(.plain)
+        .listSectionSeparator(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .nightSky()
+        .refreshable { await refresh() }
+        .detailPage("Soulseek")
+        .navigationDestination(for: SoulseekRoute.self) { route in
+            Group {
                 switch route {
                 case .user(let username):
                     SoulseekUserView(username: username, zoom: zoom)
@@ -53,6 +53,7 @@ struct SoulseekScreen: View {
                         .zoomDestination(id: candidate.id, in: zoom)
                 }
             }
+            .environment(model)
         }
         // A link that arrives while the tab shows opens at once.
         .onChange(of: router.pendingSoulseek) { _, link in
@@ -63,6 +64,8 @@ struct SoulseekScreen: View {
         // Pushes wait until the stack is on screen: a chat pushed before that keeps the tab bar
         // under its compose bar (its `.toolbar(.hidden, for: .tabBar)` never takes).
         .task {
+            // Once: coming back from a pushed chat runs this again.
+            guard !appeared else { return }
             try? await Task.sleep(for: .milliseconds(300))
             appeared = true
             if let screen = DemoMode.screen { model.openDemo(screen) }
@@ -174,7 +177,7 @@ struct SectionSwitcher: View {
 }
 
 #Preview {
-    SoulseekScreen()
+    NavigationStack { SoulseekScreen() }
         .environment(AppModel.shared)
         .environment(Router.shared)
 }

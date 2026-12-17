@@ -1,0 +1,360 @@
+import Observation
+import SwiftUI
+
+/// Screens pushed inside Explore. Artist and album pages from Search push here too (`SearchRoute`).
+enum ExploreRoute: Hashable, Sendable {
+    /// One pick's album page, by pick id.
+    case pick(String)
+    /// A whole row of picks, by its place in the feed.
+    case row(Int)
+}
+
+/// The Explore tab's navigation, so demo screenshots can push into it.
+@MainActor
+@Observable
+final class ExploreNavigation {
+    static let shared = ExploreNavigation()
+    var path = NavigationPath()
+}
+
+/// Explore: one big pick, then a row for each album you play most ("Because you play Untrue"),
+/// then more from artists you play. Every card has one button. Pull down for a fresh set.
+struct ExploreView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+    @State private var navigation = ExploreNavigation.shared
+
+    private var model: ExploreModel { ExploreModel.shared }
+
+    var body: some View {
+        NavigationStack(path: $navigation.path) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    PageTitle("Explore").padding(.horizontal, Spacing.page)
+                    content
+                }
+                .padding(.bottom, Spacing.section)
+            }
+            .refreshable {
+                Haptics.light()
+                await model.rebuild()
+            }
+            .nightSky()
+            .deluneTopBar("Explore")
+            .navigationDestination(for: ExploreRoute.self) { route in
+                switch route {
+                case .pick(let id): PickView(pickID: id)
+                case .row(let index): PickRowView(index: index)
+                }
+            }
+            .navigationDestination(for: SearchRoute.self) { route in
+                switch route {
+                case .album(let album): AlbumView(album: album)
+                case .artist(let name): ArtistView(name: name)
+                default: EmptyView()
+                }
+            }
+        }
+        .task {
+            if !model.loaded { await model.refresh() }
+            await openDemoScreen()
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !model.loaded {
+            Group {
+                if let error = app.loadFailure(model.error) {
+                    ErrorState(error) {
+                        app.connection.reconnect()
+                        Task { await model.refresh() }
+                    }
+                } else {
+                    LoadingState()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.section)
+        } else if model.status == .needsPlays {
+            EmptyState("Explore can't see your plays yet", illumination: 0.1, actionTitle: "Try again") {
+                Task { await model.refresh() }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.section)
+        } else if model.isEmpty, model.status == .building {
+            LoadingState()
+                .frame(maxWidth: .infinity)
+                .padding(.top, Spacing.section)
+        } else if model.isEmpty {
+            EmptyState("Play a few more albums", illumination: 0.2, actionTitle: "Find an album") {
+                router.go(.tab(.search))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.section)
+        } else {
+            if let hero = model.hero {
+                HeroPick(pick: hero)
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, Spacing.xs)
+            }
+            ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
+                SectionHeader(row.title) { navigation.path.append(ExploreRoute.row(index)) }
+                    .padding(.horizontal, Spacing.page)
+                Shelf {
+                    ForEach(row.picks) { pick in
+                        PickCard(pick: pick, width: 150)
+                    }
+                }
+            }
+        }
+    }
+
+    private func openDemoScreen() async {
+        guard let screen = DemoMode.screen, screen == .pick || screen == .pickDismissed else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        if let hero = model.hero { navigation.path.append(ExploreRoute.pick(hero.id)) }
+    }
+}
+
+extension ExploreRow {
+    var title: String {
+        switch kind {
+        case .because: seed.map { "Because you play \($0.album)" } ?? "Because you play"
+        case .moreFrom, .unknown: "More from artists you play"
+        }
+    }
+}
+
+/// The big pick at the top: its cover over a soft glow of itself, the album and the button, and
+/// which of your albums led here.
+private struct HeroPick: View {
+    let pick: Pick
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink(value: ExploreRoute.pick(pick.id)) {
+                CoverArt(pick.cover, cornerRadius: Radius.xxl, state: app.coverState(artist: pick.artist, album: pick.album))
+                    .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(pick.album) by \(pick.artist)")
+            .background {
+                CoverArt(pick.cover, cornerRadius: Radius.xxl)
+                    .blur(radius: 60)
+                    .opacity(0.45)
+                    .scaleEffect(1.1)
+                    .accessibilityHidden(true)
+            }
+
+            HStack(alignment: .center, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pick.album)
+                        .font(.plex(size: 22, weight: .bold, relativeTo: .title2))
+                        .tracking(-0.3)
+                        .foregroundStyle(.ink)
+                        .lineLimit(2)
+                    Text(pick.artist)
+                        .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: Spacing.xs)
+                PickButton(pick: pick).fixedSize()
+            }
+            .padding(.top, Spacing.m)
+
+            if !pick.because.isEmpty {
+                BecauseLine(titles: pick.because)
+                    .padding(.top, Spacing.xs)
+            }
+        }
+    }
+}
+
+/// "Because you play OK Computer and Kid A", the albums in semibold.
+struct BecauseLine: View {
+    let titles: [String]
+
+    var body: some View {
+        let shown = Array(titles.prefix(2))
+        Group {
+            if shown.count == 2 {
+                Text("Because you play \(Text(shown[0]).fontWeight(.semibold).foregroundStyle(.ink)) and \(Text(shown[1]).fontWeight(.semibold).foregroundStyle(.ink))")
+            } else {
+                Text("Because you play \(Text(shown.first ?? "").fontWeight(.semibold).foregroundStyle(.ink))")
+            }
+        }
+        .font(.plex(.detail))
+        .foregroundStyle(.inkSecondary)
+        .lineLimit(2)
+    }
+}
+
+/// A pick in a row: cover (opens the album), album, artist, and the one button.
+struct PickCard: View {
+    let pick: Pick
+    var width: CGFloat?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink(value: ExploreRoute.pick(pick.id)) {
+                VStack(alignment: .leading, spacing: 0) {
+                    CoverArt(pick.cover, size: width, cornerRadius: Radius.xl,
+                             state: app.coverState(artist: pick.artist, album: pick.album))
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    Text(pick.album)
+                        .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                        .padding(.top, Spacing.xs)
+                    Text(pick.artist)
+                        .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                        .padding(.top, 2)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            PickButton(pick: pick, compact: true)
+                .padding(.top, Spacing.xs)
+        }
+        .frame(width: width, alignment: .leading)
+    }
+}
+
+/// Get best copy, or Ask for it for people who can't download. Once tapped it says where the
+/// album has got to, and opens Downloads.
+struct PickButton: View {
+    let pick: Pick
+    /// Card size: fills the card's width, short words.
+    var compact = false
+
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+
+    private var model: ExploreModel { ExploreModel.shared }
+    private var hunt: Hunt? { app.hunts.hunt(artist: pick.artist, album: pick.album) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                if let hunt {
+                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact ? hunt.shortLabel : hunt.label,
+                           color: hunt.labelColor) { router.go(hunt.status == .review ? .review : .tab(.downloads)) }
+                } else if model.state(of: pick) == .getting {
+                    status(icon: AnyView(ProgressView().controlSize(.small).tint(.brand)), text: "Getting", color: .ink) {
+                        router.go(.tab(.downloads))
+                    }
+                } else if model.state(of: pick) == .requested {
+                    status(icon: AnyView(Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))),
+                           text: "Asked", color: .qualityLossless) { router.go(.tab(.downloads)) }
+                } else if app.canHunt {
+                    start("Get best copy", systemImage: "arrow.down")
+                } else if app.canRequest {
+                    start("Ask for it", systemImage: "hand.raised")
+                }
+            }
+            .animation(.smooth, value: hunt?.status)
+            .animation(.smooth, value: model.state(of: pick))
+            if let problem = model.problem(for: pick) {
+                Text(problem)
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.danger)
+                    .lineLimit(compact ? 2 : 3)
+                    .frame(maxWidth: compact ? .infinity : 220, alignment: .leading)
+            }
+        }
+    }
+
+    private var font: Font {
+        compact ? .plex(size: 13.5, weight: .semibold, relativeTo: .subheadline)
+            : .plex(size: 16, weight: .semibold, relativeTo: .headline)
+    }
+
+    private func start(_ title: String, systemImage: String) -> some View {
+        let starting = model.isStarting(pick)
+        return Button {
+            Task { await model.get(pick) }
+        } label: {
+            HStack(spacing: 6) {
+                if starting {
+                    ProgressView().controlSize(.small).tint(.onBrand)
+                } else {
+                    Image(systemName: systemImage).font(.system(size: compact ? 12 : 15, weight: .bold))
+                }
+                Text(starting ? "Looking" : title).lineLimit(1)
+            }
+            .font(font)
+            .frame(maxWidth: compact ? .infinity : nil)
+            .padding(.horizontal, compact ? 0 : 6)
+            .padding(.vertical, compact ? 0 : 4)
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(compact ? .regular : .large)
+        .disabled(starting)
+    }
+
+    private func status(icon: AnyView, text: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                icon.frame(width: 18, height: 18)
+                Text(text).foregroundStyle(color).lineLimit(1)
+            }
+            .font(font)
+            .frame(maxWidth: compact ? .infinity : nil)
+            .padding(.horizontal, compact ? 0 : 6)
+            .padding(.vertical, compact ? 0 : 4)
+        }
+        .buttonStyle(.glass)
+        .controlSize(compact ? .regular : .large)
+    }
+}
+
+extension Hunt {
+    /// Where it is in a word or two, for a card.
+    var shortLabel: String {
+        switch status {
+        case .searching: "Looking"
+        case .downloading: "Downloading"
+        case .checking: "Checking"
+        case .review: "Ready to check"
+        case .needsPick: "Pick a copy"
+        case .watching: noFlac == true ? "No FLAC" : "Waiting"
+        case .done: "In your library"
+        case .cancelled: "Stopped"
+        case .unknown: "Getting"
+        }
+    }
+}
+
+/// A whole row of picks, two across.
+private struct PickRowView: View {
+    let index: Int
+
+    private var model: ExploreModel { ExploreModel.shared }
+    private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
+                           GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
+
+    var body: some View {
+        let row = model.rows.indices.contains(index) ? model.rows[index] : nil
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle(row?.title ?? "Explore")
+                LazyVGrid(columns: columns, spacing: Spacing.xl) {
+                    ForEach(row?.picks ?? []) { pick in
+                        PickCard(pick: pick)
+                    }
+                }
+                .padding(.top, Spacing.s)
+            }
+            .padding(.horizontal, Spacing.page)
+            .padding(.bottom, Spacing.section)
+        }
+        .nightSky()
+        .detailPage(row?.title ?? "")
+    }
+}

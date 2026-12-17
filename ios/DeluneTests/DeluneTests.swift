@@ -62,16 +62,18 @@ import Testing
 
 @Suite struct DestinationTests {
     @Test(arguments: [
-        ("/review", Destination.tab(.review)),
-        ("/review/abc", .tab(.review)),
+        ("/review", Destination.review),
+        ("/review/abc", .review),
+        ("/explore", .tab(.explore)),
+        ("/profile", .settings),
         ("/downloads", .tab(.downloads)),
         ("/requests", .tab(.downloads)),
         ("/wishlist", .wishlist),
         ("/?wishlist=true", .wishlist),
         ("/", .tab(.search)),
-        ("/settings", .tab(.settings)),
-        ("/settings/health", .tab(.settings)),
-        ("/soulseek", .tab(.soulseek)),
+        ("/settings", .settings),
+        ("/settings/health", .settings),
+        ("/soulseek", .soulseek(.home)),
         ("/soulseek/users/vinylghost", .soulseek(.user("vinylghost"))),
         ("/soulseek/messages/VinylGhost", .soulseek(.conversation("VinylGhost"))),
         ("/soulseek/rooms/Lossless%20Lounge", .soulseek(.room("Lossless Lounge"))),
@@ -82,13 +84,13 @@ import Testing
         ("/radar", .radar),
         ("delune://open/soulseek/messages", .soulseek(.section(.messages))),
         ("/reviewers", .tab(.search)),
-        ("delune://open/review", .tab(.review)),
+        ("delune://open/review", .review),
         ("delune://open/downloads", .tab(.downloads)),
         ("delune://open/requests", .tab(.downloads)),
         ("delune://open/wishlist", .wishlist),
         ("delune://open/", .tab(.search)),
         ("delune://somewhere/review", .tab(.search)),
-        ("https://music.example.com/review", .tab(.review)),
+        ("https://music.example.com/review", .review),
     ])
     func routes(link: String, expected: Destination) {
         #expect(Destination.from(link: link) == expected)
@@ -100,7 +102,13 @@ import Testing
         #expect(router.sheet == .inbox)
         router.open(link: "/review")
         #expect(router.sheet == nil)
-        #expect(router.tab == .review)
+        #expect(router.tab == .downloads, "Review lives in Downloads, as Ready to check")
+        #expect(router.reviewFocus == 1)
+        router.openReview("job-1")
+        #expect(router.tab == .downloads)
+        #expect(DownloadsNavigation.shared.path == [.review("job-1")])
+        router.open(link: "/settings")
+        #expect(router.tab == .profile)
         router.open(link: "/?wishlist=true")
         #expect(router.tab == .search)
         #expect(router.showingWishlist)
@@ -114,7 +122,8 @@ import Testing
         router.go(.inbox)
         router.open(link: "/soulseek/messages/vinylghost")
         #expect(router.sheet == nil)
-        #expect(router.tab == .soulseek)
+        #expect(router.tab == .profile, "Soulseek lives in Profile")
+        #expect(SettingsNavigation.shared.path.count == 1)
         #expect(router.pendingSoulseek == .conversation("vinylghost"))
         #expect(router.pendingSoulseek?.section == .messages)
         #expect(router.pendingSoulseek?.route == .conversation("vinylghost"))
@@ -177,6 +186,36 @@ import Testing
          "appearance":{"theme":"system","accent":"moon"},"preferences":{"auto_playlists":true},"avatar":null}
         """)
         #expect(withPreferences.preferences?.autoPlaylists == true)
+    }
+
+    @Test func permissionsReadOldAndNewServers() throws {
+        let old = try decode(Permissions.self, #"{"search":true,"download":true,"skip_approval":false,"manage":true,"request":true}"#)
+        #expect(old.approve && old.delete && old.people && old.settings && old.soulseek, "manage meant all five")
+        let split = try decode(Permissions.self, """
+        {"search":true,"download":false,"skip_approval":false,"request":true,"approve":true,"delete":false,
+         "people":false,"settings":false,"soulseek":true,"manage":false}
+        """)
+        #expect(split.approve && split.soulseek)
+        #expect(!split.delete && !split.people && !split.settings && !split.manage)
+        let sent = try JSONSerialization.jsonObject(with: APIClient.encoder.encode(split)) as? [String: Bool]
+        #expect(sent?["skip_approval"] == false)
+        #expect(sent?["soulseek"] == true)
+        #expect(sent?.count == 10)
+    }
+
+    @Test func explore() throws {
+        let explore = try decode(Explore.self, """
+        {"status":"needs-plays","generated_at":0,"hero":null,"rows":[],"seeds":[]}
+        """)
+        #expect(explore.status == .needsPlays)
+        let row = try decode(ExploreRow.self, """
+        {"kind":"more-from","seed":null,"picks":[{"id":"deezer:1","artist":"Burial","album":"Antidawn","year":2022,
+         "cover":null,"deezer_album":1,"because":["Untrue"],"tracks":5,"duration_secs":2640,"state":"requested"}]}
+        """)
+        #expect(row.kind == .moreFrom)
+        #expect(row.picks[0].state == .requested)
+        #expect(row.picks[0].durationSecs == 2640)
+        #expect(try decode(ExploreStatus.self, #""someday""#) == .unknown)
     }
 
     @Test func navidromePlaylist() throws {
@@ -267,7 +306,7 @@ import Testing
           "detail":null,"link":"/review","read":false}]}
         """)
         #expect(inbox.items.first?.kind == "review-ready")
-        #expect(Destination.from(link: inbox.items.first?.link) == .tab(.review))
+        #expect(Destination.from(link: inbox.items.first?.link) == .review)
         let status = try decode(APNsStatus.self, #"{"available":false,"topic":null}"#)
         #expect(!status.available && status.topic == nil)
     }
@@ -446,6 +485,23 @@ import Testing
         #expect(try await api.libraryStats().albums > 0)
     }
 
+    @Test func explorePicks() async throws {
+        let explore = try await api.explore()
+        let hero = try #require(explore.hero)
+        #expect(!explore.rows.isEmpty)
+        #expect(!explore.seeds.isEmpty)
+        let detail = try await api.pick(hero.id)
+        #expect(detail.pick.id == hero.id)
+        #expect(!detail.songs.isEmpty)
+        let got = try await api.getPick(hero.id)
+        #expect(got.hunt?.album == hero.album)
+        try await api.dismissPick(hero.id)
+        try await api.undismissPick(hero.id)
+        try await api.refreshExplore()
+        let seed = try await api.setSeed(explore.seeds[0].key, leftOut: true)
+        #expect(seed.leftOut)
+    }
+
     @Test func downloadsReviewAndRequests() async throws {
         let jobs = try await api.downloads()
         #expect(jobs.contains { $0.status == .downloading })
@@ -478,8 +534,8 @@ import Testing
     }
 
     @Test func inboxAndSoulseek() async throws {
-        #expect(try await api.notifications().unread == 4)
-        #expect(try await api.markRead(["n1"]).unread == 3)
+        #expect(try await api.notifications().unread == 5)
+        #expect(try await api.markRead(["n1"]).unread == 4)
         #expect(try await api.markRead(nil).unread == 0)
         #expect(try await api.deleteNotification("n1").items.contains { $0.id == "n1" } == false)
         #expect(try await api.weeklyDigest() == false)
