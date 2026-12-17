@@ -361,8 +361,7 @@ pub async fn update(
     Json(update): Json<AlertSettingsUpdate>,
 ) -> Response {
     // Only people who run delune may point it at plain-http addresses (a local ntfy).
-    let manage = user.permissions.manage;
-    let ntfy = match checked_url(update.ntfy, false, manage) {
+    let ntfy = match checked_url(update.ntfy, false, user.permissions.settings) {
         Ok(v) => v,
         Err(message) => return error(StatusCode::BAD_REQUEST, "bad-ntfy", &message),
     };

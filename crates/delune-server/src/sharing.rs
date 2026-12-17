@@ -363,7 +363,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     ),
 )]
 pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage sharing") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
         return denied;
     }
     Json(app.sharing.status(app.library.library_dir.as_deref())).into_response()
@@ -389,7 +389,7 @@ pub async fn update(
     user: CurrentUser,
     Json(mut settings): Json<SharingSettings>,
 ) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage sharing") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
         return denied;
     }
     settings.share_name = match clean_segment(&settings.share_name) {
@@ -444,7 +444,7 @@ pub async fn update(
     ),
 )]
 pub async fn rescan(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage sharing") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
         return denied;
     }
     refresh(&app);
@@ -464,7 +464,7 @@ pub async fn rescan(State(app): State<AppState>, user: CurrentUser) -> Response 
     ),
 )]
 pub async fn uploads(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "see uploads") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "see uploads") {
         return denied;
     }
     let Some(client) = &app.soulseek else { return Json(Vec::<Upload>::new()).into_response() };
@@ -607,7 +607,7 @@ pub struct HistoryParams {
 )]
 pub async fn history(State(app): State<AppState>, user: CurrentUser, Query(params): Query<HistoryParams>) -> Response {
     const DAY: u64 = 86_400;
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "see who downloads from you") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "see who downloads from you") {
         return denied;
     }
     let now = unix_now();
@@ -722,7 +722,7 @@ pub async fn stats(State(app): State<AppState>, user: CurrentUser) -> Response {
     ),
 )]
 pub async fn cancel_upload(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<u64>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage uploads") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "manage uploads") {
         return denied;
     }
     match &app.soulseek {
@@ -744,7 +744,7 @@ pub async fn cancel_upload(State(app): State<AppState>, user: CurrentUser, UrlPa
     ),
 )]
 pub async fn clear_uploads(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "manage uploads") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "manage uploads") {
         return denied;
     }
     if let Some(client) = &app.soulseek {

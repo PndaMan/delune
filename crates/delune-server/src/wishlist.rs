@@ -218,9 +218,16 @@ async fn finish_run(app: &AppState, item: WishlistItem, mut search: delune_souls
                     .map(|f| RequestedFile { path: f.path.clone(), size: f.size })
                     .collect(),
             };
-            match crate::downloads::begin(app, request, &item.added_by) {
-                Ok(job) => download_id = Some(job.id),
-                Err((_, _, message)) => tracing::warn!(query = %item.query, %message, "wishlist download didn't start"),
+            // Over their quota: leave it on the wishlist and try again next time round.
+            if let Some(message) = crate::quotas::refusal(app, &item.added_by, true) {
+                tracing::info!(query = %item.query, owner = %item.added_by, %message, "wishlist download waits for quota");
+            } else {
+                match crate::downloads::begin(app, request, &item.added_by) {
+                    Ok(job) => download_id = Some(job.id),
+                    Err((_, _, message)) => {
+                        tracing::warn!(query = %item.query, %message, "wishlist download didn't start");
+                    }
+                }
             }
         }
     }
@@ -266,7 +273,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
-/// `GET /api/v1/wishlist`: yours, or everyone's if you manage delune.
+/// `GET /api/v1/wishlist`: yours, or everyone's if you may approve.
 #[utoipa::path(
     get,
     operation_id = "wishlist_list",
@@ -467,7 +474,7 @@ pub async fn update(
 pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
     let mut items = app.wishlist.lock();
     let before = items.len();
-    items.retain(|i| !(i.id == id && user.can_see(Some(&i.added_by))));
+    items.retain(|i| !(i.id == id && user.can_remove(Some(&i.added_by))));
     if items.len() == before {
         return error(StatusCode::NOT_FOUND, "no-such-item", "That isn't on the wishlist.");
     }

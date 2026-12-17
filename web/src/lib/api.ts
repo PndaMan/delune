@@ -248,14 +248,31 @@ export type Permissions = {
   search: boolean
   download: boolean
   skip_approval: boolean
-  manage: boolean
   request: boolean
+  approve: boolean
+  delete: boolean
+  people: boolean
+  settings: boolean
+  soulseek: boolean
+  /** Old clients' view: settings || people. */
+  manage: boolean
 }
+
+export type Role = "admin" | "manager" | "member" | "listener" | "custom"
+
+/** `null` means no limit. */
+export type Quota = { albums_per_week: number | null; at_once: number | null }
+
+export type MemberDefaults = { role: Role; permissions: Permissions; quota: Quota }
 
 export type Me = {
   username: string
   admin: boolean
   permissions: Permissions
+  role: Role
+  quota: Quota
+  albums_this_week: number
+  active: number
   can_import: boolean
   mode: "navidrome" | "open"
   appearance: import("@/lib/appearance").Appearance
@@ -265,8 +282,13 @@ export type Me = {
 
 export type Person = {
   username: string
+  name: string | null
   admin: boolean
   permissions: Permissions
+  role: Role
+  quota: Quota
+  albums_this_week: number
+  active: number
   last_login: number
   avatar: number | null
   /** Devices they're signed in on. */
@@ -274,7 +296,7 @@ export type Person = {
 }
 
 export type SessionInfo = { id: string; device: string; created_at: number; last_seen: number; current: boolean }
-export type People = { require_approval: boolean; people: Person[] }
+export type People = { require_approval: boolean; people: Person[]; defaults: MemberDefaults }
 
 export type SoulseekUser = {
   username: string

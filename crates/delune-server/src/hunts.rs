@@ -113,6 +113,12 @@ impl Hunts {
         items
     }
 
+    /// Add a hunt as it is, for tests.
+    #[cfg(test)]
+    pub(crate) fn insert(&self, hunt: Hunt) {
+        self.lock().push(hunt);
+    }
+
     #[must_use]
     pub fn get(&self, id: &str) -> Option<Hunt> {
         self.lock().iter().find(|h| h.id == id).cloned()
@@ -943,6 +949,8 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
     if artist.is_empty() || album.is_empty() {
         return Err(Box::new(error(StatusCode::BAD_REQUEST, "no-album", "Say which album, and by whom.")));
     }
+    // Taken before the hunts, so the two locks are never held together.
+    let jobs = app.downloads.list();
     let mut items = app.hunts.lock();
     let same = |h: &&Hunt| {
         h.requested_by == username
@@ -952,6 +960,9 @@ fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(
     };
     if let Some(existing) = items.iter().find(same) {
         return Ok((false, existing.clone()));
+    }
+    if let Some(message) = crate::quotas::refusal_with(app, username, &jobs, &items, true) {
+        return Err(Box::new(crate::quotas::response(&message)));
     }
     if items.iter().filter(|h| h.requested_by == username && active(h.status)).count() >= MAX_ACTIVE {
         return Err(Box::new(error(
@@ -1017,7 +1028,7 @@ async fn with_deezer(app: &AppState, mut request: HuntRequest) -> HuntRequest {
     request
 }
 
-/// `GET /api/v1/hunts`: yours, or everyone's if you manage delune.
+/// `GET /api/v1/hunts`: yours, or everyone's if you may approve.
 #[utoipa::path(
     get,
     operation_id = "hunts_list",
@@ -1043,7 +1054,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hu
         (status = 201, description = "Started", body = delune_core::api::Hunt),
         (status = 200, description = "Already going", body = delune_core::api::Hunt),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 409, description = "Too many going, or already in the library", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
@@ -1077,7 +1088,7 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request
     responses(
         (status = 200, description = "OK", body = delune_core::api::HuntBatch),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 409, description = "Too many going", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
@@ -1139,7 +1150,7 @@ fn owned(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<Respo
     request_body = delune_core::api::HuntPick,
     responses(
         (status = 200, description = "Downloading it", body = delune_core::api::Hunt),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
@@ -1164,6 +1175,12 @@ pub async fn pick(
     let Some(option) = hunt.options.iter().find(|o| o.candidate.id == pick.candidate_id) else {
         return error(StatusCode::NOT_FOUND, "no-such-copy", "That copy isn't on offer any more. Search again.");
     };
+    // The album was counted when the hunt began; this puts it on the way again.
+    if hunt.requested_by == user.username
+        && let Some(refused) = crate::quotas::refuse(&app, &user.username, false)
+    {
+        return refused;
+    }
     start_attempt(&app, &id, &option.candidate.clone(), true);
     match app.hunts.get(&id) {
         Some(hunt) if hunt.download_id.is_some() => Json(hunt).into_response(),
@@ -1180,7 +1197,7 @@ pub async fn pick(
     params(("id" = String, Path)),
     responses(
         (status = 200, description = "Searching", body = delune_core::api::Hunt),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
@@ -1196,6 +1213,12 @@ pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): 
     };
     if !matches!(hunt.status, HuntStatus::NeedsPick | HuntStatus::Watching | HuntStatus::Cancelled) {
         return error(StatusCode::CONFLICT, "busy", "It's already being looked for or downloaded.");
+    }
+    // A cancelled hunt stopped counting; any other was counted when it began.
+    if hunt.requested_by == user.username
+        && let Some(refused) = crate::quotas::refuse(&app, &user.username, hunt.status == HuntStatus::Cancelled)
+    {
+        return refused;
     }
     // Starting over: everyone may be asked again.
     app.hunts.results.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
@@ -1227,9 +1250,8 @@ pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): 
     ),
 )]
 pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
-    let hunt = match owned(&app, &user, &id) {
-        Ok(hunt) => hunt,
-        Err(response) => return *response,
+    let Some(hunt) = app.hunts.get(&id).filter(|h| user.can_remove(Some(&h.requested_by))) else {
+        return error(StatusCode::NOT_FOUND, "no-such-hunt", "That album isn't being looked for.");
     };
     {
         let mut items = app.hunts.lock();

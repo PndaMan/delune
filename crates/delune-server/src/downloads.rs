@@ -388,7 +388,7 @@ impl Downloads {
     }
 }
 
-/// `GET /api/v1/downloads`: your downloads, or everyone's if you manage delune.
+/// `GET /api/v1/downloads`: your downloads, or everyone's if you may approve.
 #[utoipa::path(
     get,
     operation_id = "downloads_list",
@@ -412,7 +412,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Do
     request_body = delune_core::api::DownloadJobRequest,
     responses(
         (status = 201, description = "Started", body = delune_core::api::DownloadJob),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
@@ -424,6 +424,9 @@ pub async fn create(
 ) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.download, "download") {
         return denied;
+    }
+    if let Some(refused) = crate::quotas::refuse(&app, &user.username, true) {
+        return refused;
     }
     match begin(&app, request, &user.username) {
         Ok(job) => (StatusCode::CREATED, Json(job)).into_response(),
@@ -794,7 +797,7 @@ pub async fn stop(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
     let stopped = {
         let jobs = app.downloads.lock();
         jobs.iter()
-            .find(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref()))
+            .find(|e| e.job.id == id && user.can_remove(e.job.requested_by.as_deref()))
             .filter(|e| matches!(e.job.status, JobStatus::Queued | JobStatus::Downloading))
             .map(|e| e.cancel.send(true).is_ok())
     };
@@ -815,6 +818,7 @@ pub async fn stop(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
         ("id" = String, Path),
     ),
     responses(
+        (status = 403, description = "Over quota", body = delune_core::api::ApiError),
         (status = 200, description = "OK", body = delune_core::api::DownloadJob),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
@@ -833,6 +837,9 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
     let Some(client) = app.soulseek.clone() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "soulseek-not-configured", "Soulseek isn't set up.");
     };
+    if let Some(refused) = own_restart_refusal(&app, &user, &id) {
+        return refused;
+    }
     let restarted = {
         let mut jobs = app.downloads.lock();
         let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref()))
@@ -874,7 +881,7 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
     ),
     responses(
         (status = 201, description = "Started from someone else", body = delune_core::api::DownloadJob),
-        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 404, description = "Nobody else has it", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 503, description = "Soulseek isn't set up", body = delune_core::api::ApiError),
@@ -902,6 +909,9 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
     let Some(client) = app.soulseek.clone() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "soulseek-not-configured", "Soulseek isn't set up.");
     };
+    if let Some(refused) = own_restart_refusal(&app, &user, &id) {
+        return refused;
+    }
 
     let query = search_query(job.parent.as_deref(), &job.title);
     let mut search = match client.search(&query).await {
@@ -949,6 +959,17 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
         Ok(job) => (StatusCode::CREATED, Json(job)).into_response(),
         Err((status, code, message)) => error(status, code, &message),
     }
+}
+
+/// Starting a stopped or failed download of your own again counts like a new one: it
+/// didn't count while stopped. A hunt's download was counted with its hunt, and starting
+/// someone else's again (as someone who may approve) counts against nobody.
+fn own_restart_refusal(app: &AppState, user: &CurrentUser, id: &str) -> Option<Response> {
+    let job = app.downloads.list().into_iter().find(|j| j.id == id)?;
+    if job.hunt_id.is_some() || job.requested_by.as_deref() != Some(user.username.as_str()) {
+        return None;
+    }
+    crate::quotas::refuse(app, &user.username, true)
 }
 
 /// Everyone this release has already been asked for and didn't come from: the job we're
@@ -1008,7 +1029,9 @@ pub async fn prioritise(State(app): State<AppState>, user: CurrentUser, UrlPath(
 pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
     let removed = {
         let mut jobs = app.downloads.lock();
-        jobs.iter().position(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref())).map(|i| jobs.remove(i))
+        jobs.iter()
+            .position(|e| e.job.id == id && user.can_remove(e.job.requested_by.as_deref()))
+            .map(|i| jobs.remove(i))
     };
     let Some(entry) = removed else {
         return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");

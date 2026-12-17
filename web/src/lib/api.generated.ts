@@ -590,6 +590,19 @@ export type HuntTrack = { disc: number; position: number; title: string; duratio
 
 export type ImportResult = { imported: number; folder: string; scan_started: boolean }
 
+export type Invite = {
+  username: string
+  /**
+   * The name Navidrome shows.
+   */
+  name: string | null
+  /**
+   * At least 8 characters.
+   */
+  password: string
+  email: string | null
+}
+
 export type JobFile = {
   path: string
   name: string
@@ -698,6 +711,19 @@ export type Me = {
    * Effective permissions (all of them for admins).
    */
   permissions: Permissions
+  role: Role
+  /**
+   * Limits on what they download; none for admins.
+   */
+  quota: Quota
+  /**
+   * Albums started in the last seven days.
+   */
+  albums_this_week: number
+  /**
+   * Albums downloading or being looked for now.
+   */
+  active: number
   /**
    * Whether this person can import their own downloads right now.
    */
@@ -714,6 +740,17 @@ export type Me = {
    */
   token?: string | null
 }
+
+export type MemberDefaults = {
+  /**
+   * Worked out from `permissions` on the way out; ignored on the way in.
+   */
+  role: Role
+  permissions: Permissions
+  quota: Quota
+}
+
+export type MemberDefaultsUpdate = { role: Role | null; permissions: Permissions | null; quota: Quota }
 
 export type MinQuality = "any" | "lossless" | "hi-res"
 
@@ -768,6 +805,8 @@ export type MusicRequest = {
   download_id: string | null
   wishlist_id: string | null
 }
+
+export type NavidromeAdminUpdate = { admin: boolean }
 
 export type NavidromePlaylist = {
   /**
@@ -870,6 +909,10 @@ export type People = {
    */
   require_approval: boolean
   people: Array<Person>
+  /**
+   * What someone new gets.
+   */
+  defaults: MemberDefaults
 }
 
 export type Permissions = {
@@ -886,22 +929,59 @@ export type Permissions = {
    */
   skip_approval: boolean
   /**
-   * See and act on everyone's downloads, and manage people and settings.
-   */
-  manage: boolean
-  /**
-   * Ask for albums; someone who manages delune approves them. Matters for people
-   * who can't download themselves.
+   * Ask for albums; someone who may approve them decides. Matters for people who
+   * can't download themselves.
    */
   request: boolean
+  /**
+   * Approve or decline requests, import or reject other people's downloads, and see
+   * everyone's downloads, hunts and requests.
+   */
+  approve: boolean
+  /**
+   * Delete or trash albums and tracks in the library, and cancel other people's
+   * downloads, hunts and wishlist items.
+   */
+  delete: boolean
+  /**
+   * Change other members' permissions and quotas and sign them out.
+   */
+  people: boolean
+  /**
+   * Change server settings: sharing, transfers, automation, naming, import options,
+   * connections, the external downloader and diagnostics.
+   */
+  settings: boolean
+  /**
+   * Use delune's Soulseek account directly: chat and the uploads view.
+   */
+  soulseek: boolean
+  /**
+   * Old clients' view: `settings || people`. Ignored when sent with the new fields.
+   */
+  manage: boolean
 }
 
 export type Person = {
   username: string
+  /**
+   * Their name in Navidrome, when it has one.
+   */
+  name: string | null
   admin: boolean
   permissions: Permissions
+  role: Role
+  quota: Quota
   /**
-   * Unix seconds.
+   * Albums started in the last seven days.
+   */
+  albums_this_week: number
+  /**
+   * Albums downloading or being looked for now.
+   */
+  active: number
+  /**
+   * Unix seconds; 0 for someone in Navidrome who hasn't signed in to delune yet.
    */
   last_login: number
   avatar: number | null
@@ -1017,6 +1097,19 @@ export type Quality = {
 }
 
 export type QualityTier = "unknown" | "lossy" | "lossless" | "hi-res"
+
+export type Quota = {
+  /**
+   * Albums started in any seven days.
+   */
+  albums_per_week: number | null
+  /**
+   * Albums downloading or being looked for at once.
+   */
+  at_once: number | null
+}
+
+export type QuotaUpdate = { quota: Quota }
 
 export type RadarRelease = {
   /**
@@ -1179,6 +1272,10 @@ export type ReviewTrack = {
    */
   skipped: boolean
 }
+
+export type Role = "admin" | "manager" | "member" | "listener" | "custom"
+
+export type RoleUpdate = { role: Role }
 
 export type RoomPerson = {
   username: string

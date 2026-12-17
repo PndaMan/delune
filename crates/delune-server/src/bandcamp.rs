@@ -452,6 +452,7 @@ pub async fn sync(State(app): State<AppState>, user: CurrentUser) -> Response {
     params(("id" = String, Path, description = "The purchase")),
     request_body = delune_core::api::BandcampDownload,
     responses(
+        (status = 403, description = "Over quota", body = delune_core::api::ApiError),
         (status = 201, description = "Downloading", body = delune_core::api::DownloadJob),
         (status = 404, description = "No such purchase", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed to download", body = delune_core::api::ApiError),
@@ -484,6 +485,9 @@ pub async fn download(
     let Some(page) = purchase.download_url.clone() else {
         return error(StatusCode::NOT_FOUND, "no-download", "Bandcamp doesn't offer the files for that one.");
     };
+    if let Some(refused) = crate::quotas::refuse(&app, &user.username, true) {
+        return refused;
+    }
 
     let (job, cancelled) =
         crate::downloads::begin_external(&app, "Bandcamp", &purchase.title, Some(&purchase.artist), &user.username);

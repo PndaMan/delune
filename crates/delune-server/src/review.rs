@@ -295,7 +295,7 @@ pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPa
     };
     // Accepting what's wrong is half of importing, so it takes the same permission.
     let own = owner.as_deref() == Some(user.username.as_str());
-    if !(user.permissions.manage || (own && user.can_import)) {
+    if !(user.permissions.approve || (own && user.can_import)) {
         return error(
             StatusCode::FORBIDDEN,
             "needs-approval",
@@ -332,7 +332,7 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
     };
     let own = owner.as_deref() == Some(user.username.as_str());
-    if !(user.permissions.manage || (own && user.can_import)) {
+    if !(user.permissions.approve || (own && user.can_import)) {
         return error(
             StatusCode::FORBIDDEN,
             "needs-approval",
@@ -458,7 +458,7 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
 /// and anything flagged, waits in Review.
 pub async fn auto_import(app: &AppState, id: &str) {
     let Some(owner) = app.downloads.owner(id).flatten() else { return };
-    if !app.accounts.person(&owner).is_some_and(|p| p.permissions.manage) {
+    if !app.accounts.person(&owner).is_some_and(|p| p.permissions.approve) {
         return;
     }
     let Some((JobStatus::Ready, _, Some(checked))) = app.downloads.review(id) else { return };

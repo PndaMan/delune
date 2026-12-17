@@ -247,7 +247,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 fn guard(app: &AppState, user: &CurrentUser) -> Result<delune_soulseek::Client, Box<Response>> {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "use chat on delune's Soulseek account") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "use chat on delune's Soulseek account") {
         return Err(Box::new(denied));
     }
     app.soulseek.clone().ok_or_else(|| {
@@ -405,7 +405,7 @@ pub async fn send(
     ),
 )]
 pub async fn forget(State(app): State<AppState>, user: CurrentUser, UrlPath(username): UrlPath<String>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "use chat on delune's Soulseek account") {
+    if let Some(denied) = user.refuse_unless(|p| p.soulseek, "use chat on delune's Soulseek account") {
         return denied;
     }
     let removed = {

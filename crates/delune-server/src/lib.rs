@@ -32,7 +32,10 @@ pub mod naming;
 pub mod nat;
 pub mod notifications;
 pub mod openapi;
+#[cfg(test)]
+mod people_rules;
 pub mod playlists;
+pub mod quotas;
 pub mod relay;
 pub mod requests;
 pub mod review;
@@ -334,7 +337,12 @@ impl AppState {
 pub fn router(state: AppState) -> Router {
     // Everything except health, signing in and the web UI itself needs a session.
     let signed_in = Router::new()
-        .route("/api/v1/users", get(accounts::people))
+        .route("/api/v1/users", get(accounts::people).post(accounts::invite))
+        .route("/api/v1/users/defaults", get(accounts::member_defaults).put(accounts::set_member_defaults))
+        .route("/api/v1/users/{username}", delete(accounts::remove_person))
+        .route("/api/v1/users/{username}/role", put(accounts::set_role))
+        .route("/api/v1/users/{username}/quota", put(accounts::set_quota))
+        .route("/api/v1/users/{username}/navidrome-admin", put(accounts::set_navidrome_admin))
         .route("/api/v1/session/appearance", put(accounts::set_appearance))
         .route("/api/v1/session/preferences", put(accounts::set_preferences))
         .route("/api/v1/session/avatar", put(accounts::set_avatar).delete(accounts::remove_avatar))

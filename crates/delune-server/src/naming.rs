@@ -103,7 +103,7 @@ pub async fn get(State(app): State<AppState>, _user: CurrentUser) -> Json<Naming
     ),
 )]
 pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(settings): Json<NamingSettings>) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change file naming") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change file naming") {
         return denied;
     }
     let template = match Template::parse(&settings.template) {
@@ -152,7 +152,7 @@ pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(setting
     ),
 )]
 pub async fn detect(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.manage, "change file naming") {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change file naming") {
         return denied;
     }
     let Some(root) = app.library.library_dir.clone() else {
