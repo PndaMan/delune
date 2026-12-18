@@ -28,10 +28,10 @@ type Entry = {
 }
 
 const FILTERS = [
-  ["all", "Everything"],
-  ["imported", "Added to the library"],
+  ["all", "All"],
+  ["imported", "Added"],
   ["requests", "Requests"],
-  ["problems", "Didn't work out"],
+  ["problems", "Failed"],
 ] as const
 type Filter = (typeof FILTERS)[number][0]
 
@@ -44,13 +44,13 @@ function fromJob(job: DownloadJob): Entry {
     title: job.title,
     artist: job.parent,
     what: imported
-      ? `Added to the library${job.imported_to ? ` in ${job.imported_to}` : ""}`
+      ? "Added"
       : job.status === "failed"
-        ? "Download failed"
+        ? "Failed"
         : job.status === "cancelled"
-          ? "Download stopped"
+          ? "Stopped"
           : job.status === "ready"
-            ? "Downloaded, waiting in review"
+            ? "In review"
             : "Downloading",
     tone: imported ? "good" : job.status === "failed" || job.status === "cancelled" ? "bad" : "plain",
     link: job.status === "ready" || imported ? "/review" : "/downloads",
@@ -64,7 +64,7 @@ function fromRequest(request: MusicRequest): Entry {
     who: request.requested_by,
     title: request.title,
     artist: request.artist,
-    what: `Requested. ${REQUEST_STATUS[request.status]}${request.reason ? `: ${request.reason}` : ""}`,
+    what: `${REQUEST_STATUS[request.status]}${request.reason ? `, ${request.reason}` : ""}`,
     tone:
       request.status === "available"
         ? "good"

@@ -661,16 +661,15 @@ function StatusLine({ search, visible, query }: { search: SearchState; visible: 
   const asked = search.correctedTo ?? query
   let text: string
   if (search.status === "running" && !search.searchedFor && looksLikeLink(query)) {
-    text = "Finding out what this link points to"
+    text = "Reading the link…"
   } else if (search.status === "running" && !total && search.searchedFor && !sameWords(search.searchedFor, asked)) {
-    text = `Nothing yet, so trying fewer words: “${search.searchedFor}”`
+    text = `Trying “${search.searchedFor}”`
   } else if (search.status === "running") {
     text = total
-      ? `Listening for answers. ${plural(total, "release")} from ${plural(search.peers, "person", "people")} so far`
-      : "Asking the Soulseek network. The first answers usually arrive within a few seconds"
+      ? plural(total, "release")
+      : "Asking Soulseek…"
   } else if (search.status === "done") {
-    text = `${plural(total, "release")} from ${plural(search.peers, "person", "people")}`
-    if (visible !== total) text += `, ${visible.toLocaleString()} shown`
+    text = visible !== total ? `${visible.toLocaleString()} of ${plural(total, "release")}` : plural(total, "release")
     if (search.searchedFor && (search.resolved || !sameWords(search.searchedFor, asked))) {
       text += `, searched for “${search.searchedFor}”`
     }

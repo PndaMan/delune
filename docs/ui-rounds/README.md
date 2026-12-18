@@ -1,6 +1,7 @@
 # UI rounds
 
 Each round grades every screen against a fixed rubric, fixes the worst, and grades again.
+Each screen is graded from its code first (every state and branch), then the screenshots confirm.
 A grade only goes up when a screenshot (or, for Speed, a timing) shows why.
 
 **Rubric** (1–10 each; 7 = a polished indie app, 9 = Apple): Verbosity, Hierarchy, Visual polish,
@@ -13,6 +14,57 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
+
+## Round 2 (2026-12-18)
+
+Mean **6.65 → 6.73** over 45 screens (only the screens below changed). Graded from code first, then
+screenshots. iOS grades are provisional until the CI shots confirm them.
+
+| Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | What changed |
+|---|---|---|---|---|---|---|---|---|---|
+| Web Search home | 5→7 | 5→7 | 6 | 7 | 7 | 5→6 | 6 | 6→7 | library and server rows gone: covers first, one album-count link to Stats; Soulseek row only when it's down |
+| Web Search results | 5→7 | 6 | 6 | 6→7 | 7 | 6 | 6 | 6 | "4 releases" alone; no "Artist" caption; sort, Ready and formats under one filter button on phones |
+| Web Artist | 5→7 | 6→7 | 6 | 6 | 7 | 6 | 6 | 6 | no count sentence; tick instead of "In library" under every cover |
+| iOS Release sheet | 4→6 | 6→7 | 5 | 6→7 | 7 | 6 | 7 | 6 | grid to one row (person, speed, Ready); one button; notes cut to a few words |
+| iOS Search results | 5→6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | "13 releases" alone, "Asking Soulseek…" |
+| iOS History | 5→7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | "Added", "Failed", "In review"; no "Requested." prefix |
+| Web History | 5→7 | 7 | 6 | 7 | 7 | 6→7 | 6 | 6→7 | same words as iOS: All, Added, Requests, Failed |
+| Web Uploads | 5→7 | 7 | 5→6 | 7 | 7 | 6 | 6 | 6→7 | no file-count line, all-time footnote, "Last 30 days" or "Tap a day"; no card |
+| Web Settings, sharing | 6→7 | 6→7 | 5→6 | 6 | 7 | 6 | 7 | 6→7 | flat rows, no cards; file count plus an icon Rescan |
+WORST [(6.14, 'iOS Duplicates'), (6.14, 'iOS Inbox'), (6.29, 'iOS Review detail'), (6.29, 'iOS Search home'), (6.43, 'Web Album')]
+
+### Changelog
+
+- Web Search home: covers first; the library and server rows are gone, replaced by one album count
+  that opens Stats. Soulseek shows only when it's down. Read `home-feed.tsx`.
+- Search, web and iOS: "4 releases", "Asking Soulseek…", "Trying “…”"; no "from 9 people" and no
+  "Artist" caption. On phones, sort, Ready now and formats sit under one filter button.
+  Read `search-page.tsx`, `results/search-kinds.tsx`, `results/result-filters.tsx`, `SearchModel.swift`.
+- Web Artist: no "3 albums in your library, 8 released"; a tick instead of "In library" under
+  every cover. Read `artist-page.tsx`.
+- iOS Release sheet: the six-cell grid is one row (person, speed, Ready) under a length and size
+  line; Download is the only button; notes cut to a few words. Read `ReleaseView.swift`,
+  `SearchComponents.swift`, `BestCopyButton.swift`.
+- History, web and iOS: "Added", "Failed", "Stopped", "In review"; filters All, Added, Requests,
+  Failed on both. Read `history-page.tsx`, `HistoryScreen.swift`.
+- Web Uploads: no file-count line, all-time footnote, "Last 30 days" or "Tap a day"; the balance
+  isn't boxed. Read `uploads-page.tsx`.
+- Web Sharing: flat rows instead of three cards; the file count with an icon Rescan (index time on
+  hover). Read `sharing-settings.tsx`.
+
+| Before | After |
+|---|---|
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-home-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-home-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-search-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-search-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-artist-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-artist-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-history-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-history-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-settings-sharing-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-settings-sharing-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-uploads-desktop-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-2/web-uploads-desktop-after.jpg?raw=true) |
+
+### Worst left
+
+iOS Inbox (server writes full-sentence notifications), iOS Duplicates (open PR #74 touches it),
+iOS Review detail.
 
 ## Round 1 (2026-12-18)
 

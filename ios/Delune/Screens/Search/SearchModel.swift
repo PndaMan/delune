@@ -365,28 +365,25 @@ final class SearchModel {
         return nil
     }
 
-    /// "12 releases from 9 people", or what's happening while it runs.
+    /// "12 releases", or what's happening while it runs.
     var statusLine: String {
         let releases = Format.plural(candidates.count, "release")
-        let people = Format.plural(Set(candidates.map(\.username)).count, "person", "people")
         switch status {
         case .idle, .failed:
             return ""
         case .running:
-            if resolved == nil, Self.looksLikeLink(query ?? "") { return "Finding out what this link points to" }
+            if resolved == nil, Self.looksLikeLink(query ?? "") { return "Reading the link\u{2026}" }
             if candidates.isEmpty {
                 if let words = searchedFor, words.lowercased() != (query ?? "").lowercased(), !Self.looksLikeLink(query ?? "") {
-                    return "Nothing yet, so trying fewer words: \u{201C}\(words)\u{201D}"
+                    return "Trying \u{201C}\(words)\u{201D}"
                 }
-                return "Asking the Soulseek network"
+                return "Asking Soulseek\u{2026}"
             }
-            return "\(releases) from \(people) so far"
+            return releases
         case .done:
             // The empty state says it on its own.
             if candidates.isEmpty { return "" }
-            var line = "\(releases) from \(people)"
-            if visible.count != candidates.count { line += ", \(visible.count) shown" }
-            return line
+            return visible.count != candidates.count ? "\(visible.count) of \(releases)" : releases
         }
     }
 
