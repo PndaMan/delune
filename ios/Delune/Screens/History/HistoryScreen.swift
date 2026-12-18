@@ -203,23 +203,22 @@ struct HistoryScreen: View {
     private func describe(_ job: DownloadJob) -> (String, Tone) {
         switch job.status {
         case .imported:
-            let place = job.importedTo.map { " in \(($0 as NSString).lastPathComponent)" } ?? ""
-            return ("Added to the library\(place)", .good)
-        case .failed: return ("Download failed", .bad)
-        case .cancelled: return ("Download stopped", .bad)
-        case .ready: return ("Downloaded, waiting in review", .plain)
+            return ("Added", .good)
+        case .failed: return ("Failed", .bad)
+        case .cancelled: return ("Stopped", .bad)
+        case .ready: return ("In review", .plain)
         default: return ("Downloading", .plain)
         }
     }
 
     private func describe(_ request: MusicRequest) -> (String, Tone) {
-        let reason = request.reason.map { ": \($0)" } ?? ""
+        let reason = request.reason.map { ", \($0)" } ?? ""
         let tone: Tone = switch request.status {
         case .available: .good
         case .declined, .failed: .bad
         default: .plain
         }
-        return ("Requested. \(request.statusLabel)\(reason)", tone)
+        return ("\(request.statusLabel)\(reason)", tone)
     }
 }
 

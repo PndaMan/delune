@@ -80,11 +80,7 @@ export function UploadsPage() {
   return (
     <div className="space-y-10 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-muted-foreground">
-          {sharing.data?.settings.enabled
-            ? `Sharing ${plural(sharing.data.files, "file")} from your library`
-            : "Sharing is off"}
-        </p>
+        <p className="text-[14px] text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
         <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
           {PERIODS.map((p) => (
             <button
@@ -129,8 +125,8 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
   const down = h.downloaded_bytes
   const ratio = down > 0 ? up / down : up > 0 ? Infinity : null
   return (
-    <section className="overflow-hidden rounded-3xl border bg-card/60">
-      <div className="grid gap-6 p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:gap-10">
+    <section>
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:gap-10">
         <div className="flex flex-col">
           <p className="text-[13px] text-muted-foreground">Seed ratio</p>
           <p className="mt-1 flex items-baseline gap-2">
@@ -151,11 +147,6 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
               <ArrowDown className="size-4" aria-label="Received" /> {formatBytes(down)}
             </span>
           </p>
-          {period !== "all" && (
-            <p className="mt-4 text-[12.5px] text-muted-foreground">
-              All time: {formatBytes(h.all_time_uploaded_bytes)} up, {formatBytes(h.all_time_downloaded_bytes)} down
-            </p>
-          )}
         </div>
         <Chart hours={h.hours} days={period === "7d" ? 7 : period === "30d" ? 30 : 90} />
       </div>
@@ -199,16 +190,14 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className="text-muted-foreground">{shown ? shown.label : `Last ${days} days`}</span>
+      <div className="flex min-h-5 items-baseline justify-between gap-3 text-[13px]">
+        <span className="text-muted-foreground">{shown?.label}</span>
         {shown ? (
           <span className="tabular-nums">
             <span className="text-primary">↑ {formatBytes(shown.up)}</span>
             <span className="ml-3 text-muted-foreground">↓ {formatBytes(shown.down)}</span>
           </span>
-        ) : (
-          <span className="text-muted-foreground/70">Tap a day</span>
-        )}
+        ) : null}
       </div>
       <div className="relative mt-3 h-48 sm:h-56" onMouseLeave={() => setPicked(null)}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
@@ -276,9 +265,7 @@ function Live({
     <section>
       <SectionTitle title="Sending now" count={running.length} />
       {running.length === 0 ? (
-        <p className="rounded-2xl border border-dashed px-5 py-6 text-center text-sm text-muted-foreground">
-          Nobody is downloading from you right now.
-        </p>
+        <p className="text-[15px] text-muted-foreground">Nobody right now</p>
       ) : (
         <ul className="overflow-hidden rounded-2xl border bg-card/50">
           {running.map((u) => (

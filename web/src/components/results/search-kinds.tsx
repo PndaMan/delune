@@ -86,10 +86,7 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
         alt=""
         className="size-14 shrink-0 rounded-full shadow-md"
       />
-      <span className="min-w-0">
-        <span className="block truncate text-[18px] font-semibold group-hover:underline">{artist.name}</span>
-        <span className="block text-[13px] text-muted-foreground">Artist</span>
-      </span>
+      <span className="min-w-0 truncate text-[18px] font-semibold group-hover:underline">{artist.name}</span>
     </Link>
   )
 }

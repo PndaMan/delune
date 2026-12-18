@@ -115,18 +115,36 @@ struct ReleaseView: View {
 
     // MARK: Facts
 
+    /// Length and size under the title, then who's sharing it: one flat row, no grid.
     private var facts: some View {
-        FactGrid(facts: [
-            .init(label: "Tracks", value: "\(candidate.audioFiles)"),
-            .init(label: "Length", value: SearchFormat.length(candidate.durationSecs)),
-            .init(label: "Size", value: Format.bytes(candidate.totalBytes)),
-            .init(label: "Availability", value: candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead",
-                  color: candidate.freeSlot ? .qualityLossless : .ink),
-            .init(label: "Speed", value: SearchFormat.speed(candidate.avgSpeed) ?? "Unknown"),
-            .init(label: "From", value: candidate.username),
-        ])
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text([SearchFormat.length(candidate.durationSecs), Format.bytes(candidate.totalBytes)].joined(separator: ", "))
+                .font(.plex(.detail))
+                .monospacedDigit()
+                .foregroundStyle(.inkSecondary)
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.inkSecondary)
+                Text(candidate.username)
+                    .font(.plex(size: 16, weight: .medium, relativeTo: .body))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Spacer(minLength: Spacing.xs)
+                if let speed = SearchFormat.speed(candidate.avgSpeed) {
+                    Text(speed)
+                        .font(.plex(.detail))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                }
+                Text(candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead")
+                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(candidate.freeSlot ? Color.qualityLossless : Color.ink)
+            }
+        }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.xl)
+        .padding(.top, Spacing.s)
     }
 
     @ViewBuilder
@@ -135,7 +153,7 @@ struct ReleaseView: View {
             if let peer = candidate.peer, peer.filesDone + peer.filesFailed > 0 {
                 let total = peer.filesDone + peer.filesFailed
                 if peer.filesFailed > peer.filesDone {
-                    Text("Most downloads from \(candidate.username) failed before (\(peer.filesFailed) of \(total) files).")
+                    Text("\(peer.filesFailed) of \(total) files from \(candidate.username) failed before")
                         .foregroundStyle(.danger)
                 } else {
                     Text(trackRecord(peer))
@@ -145,16 +163,15 @@ struct ReleaseView: View {
             if let holding, holding.owned {
                 let quality = holding.qualityLabel.map { " as \($0)" } ?? ""
                 if missing.isEmpty {
-                    Label("Already in your library\(quality).", systemImage: "checkmark.circle")
+                    Label("Already in your library\(quality)", systemImage: "checkmark.circle")
                         .foregroundStyle(.qualityLossless)
                 } else {
-                    Label("Your library has \(audio.count - missing.count) of these \(audio.count) tracks\(quality). This copy fills in the \(missing.count) missing.",
-                          systemImage: "checkmark.circle")
+                    Label("You have \(audio.count - missing.count) of \(audio.count)\(quality)", systemImage: "checkmark.circle")
                         .foregroundStyle(.qualityHiRes)
                 }
             }
             if candidate.mixedQuality {
-                Label("Not every file is the same quality; the label shows the lowest.", systemImage: "exclamationmark.triangle")
+                Label("Mixed quality, lowest shown", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.qualityHiRes)
             }
         }
@@ -164,10 +181,9 @@ struct ReleaseView: View {
     }
 
     private func trackRecord(_ peer: PeerHistory) -> String {
-        var text = "You've downloaded \(Format.plural(peer.filesDone, "file")) from \(candidate.username) before"
+        var text = "\(Format.plural(peer.filesDone, "file")) from \(candidate.username) before"
         if peer.filesFailed > 0 { text += ", \(peer.filesFailed) failed" }
-        if let speed = SearchFormat.speed(peer.averageSpeed) { text += ", at about \(speed)" }
-        return text + "."
+        return text
     }
 
     // MARK: Tracks
@@ -311,15 +327,13 @@ struct ReleaseView: View {
                         .multilineTextAlignment(.center)
                 }
                 if !allTicked && !selected.isEmpty {
-                    Button("Pick every track again") {
+                    Button("Pick all") {
                         withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
                     }
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .buttonStyle(.plain)
                     .padding(.vertical, 4)
-                } else if let artistName, allTicked {
-                    BestCopyButton(artist: artistName, album: albumTitle, cover: artwork?.cover, prominent: false)
                 }
             } else {
                 RequestAction(candidate: candidate, cover: artwork?.cover)

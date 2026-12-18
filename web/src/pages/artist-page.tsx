@@ -9,7 +9,6 @@ import { useMusicViews } from "@/components/music-views"
 import { SoundcloudSection } from "@/components/soundcloud"
 import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
-import { plural } from "@/lib/format"
 import { ApiError } from "@/lib/api"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
@@ -55,7 +54,7 @@ export function ArtistPage({ name }: { name: string }) {
 
   return (
     <PageFrame title={info?.name ?? name} wide>
-      <div className="flex items-start gap-4 sm:gap-5">
+      <div className="flex items-center gap-4 sm:gap-5">
         <Cover
           src={info?.picture ?? undefined}
           pending={artist.isPending}
@@ -63,15 +62,7 @@ export function ArtistPage({ name }: { name: string }) {
           className="size-16 shrink-0 rounded-full sm:size-20"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] text-pretty text-muted-foreground">
-            {[
-              info?.in_library.length ? `${plural(info.in_library.length, "album")} in your library` : null,
-              info?.albums.length ? `${info.albums.length} released` : null,
-            ]
-              .filter(Boolean)
-              .join(", ") || (artist.isPending ? "Looking them up" : "")}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button size="lg" nativeButton={false} render={<Link to="/" search={{ q: info?.name ?? name }} />}>
               <Search /> Search Soulseek
             </Button>
@@ -184,12 +175,7 @@ function AlbumTile({
       <p className={cn("mt-2 line-clamp-2 text-[14.5px]", owned && "text-q-lossless")}>{title}</p>
       <p className="mt-0.5 flex items-center gap-1 text-[13px] text-muted-foreground">
         {year ?? ""}
-        {owned && (
-          <>
-            <CircleCheck className="size-3.5 text-q-lossless" />
-            <span className="text-q-lossless">In library</span>
-          </>
-        )}
+        {owned && <CircleCheck className="size-3.5 text-q-lossless" aria-label="In library" />}
       </p>
     </button>
   )

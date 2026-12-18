@@ -309,45 +309,6 @@ struct Shelf<Content: View>: View {
     }
 }
 
-// MARK: - Facts
-
-/// Facts as a flat grid of label over value: no boxes, just type.
-struct FactGrid: View {
-    struct Fact: Identifiable {
-        var label: String
-        var value: String
-        var color: Color = .ink
-        var id: String { label }
-    }
-
-    let facts: [Fact]
-    var columns = 3
-
-    var body: some View {
-        let rows = stride(from: 0, to: facts.count, by: columns).map { Array(facts[$0..<min($0 + columns, facts.count)]) }
-        Grid(alignment: .leading, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.m) {
-            ForEach(rows.indices, id: \.self) { r in
-                GridRow {
-                    ForEach(rows[r]) { fact in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(fact.label)
-                                .font(.plex(.footnote))
-                                .foregroundStyle(.inkSecondary)
-                            Text(fact.value)
-                                .font(.plex(size: 16, weight: .medium, relativeTo: .body))
-                                .monospacedDigit()
-                                .foregroundStyle(fact.color)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Track rows
 
 /// One song in a tracklist: number, title, length, and whatever trails it.

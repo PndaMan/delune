@@ -87,7 +87,7 @@ export function TransfersPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 rounded-2xl border bg-card/50 px-5 py-5 sm:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-5 pt-2 sm:grid-cols-2">
         <Field label="Albums downloading at once">
           <input
             type="number"
@@ -145,7 +145,7 @@ export function SharingSettingsPanel() {
     <div className="space-y-4">
       <label
         className={cn(
-          "flex items-start gap-4 rounded-2xl border bg-card/50 px-5 py-4",
+          "flex items-start gap-4 border-b pb-4",
           s.library_dir && "cursor-pointer",
         )}
       >
@@ -166,7 +166,7 @@ export function SharingSettingsPanel() {
       </label>
 
       {s.settings.enabled && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card/50 px-5 py-4 text-[14.5px]">
+        <div className="flex flex-wrap items-center gap-3 border-b pb-4 text-[14.5px]">
           {s.scanning ? (
             <span className="flex items-center gap-2 text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" /> Indexing your library
@@ -174,26 +174,28 @@ export function SharingSettingsPanel() {
           ) : s.error ? (
             <span className="text-destructive">{s.error}</span>
           ) : (
-            <span>
-              Sharing {plural(s.files, "file")} in {plural(s.folders, "folder")}
-              {s.last_scan && (
-                <span className="text-muted-foreground">, indexed {new Date(s.last_scan * 1000).toLocaleString()}</span>
-              )}
+            <span
+              className="tabular-nums"
+              title={s.last_scan ? `Indexed ${new Date(s.last_scan * 1000).toLocaleString()}` : undefined}
+            >
+              {plural(s.files, "file")} in {plural(s.folders, "folder")}
             </span>
           )}
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon-sm"
             className="ml-auto"
+            aria-label="Rescan"
+            title="Rescan"
             disabled={s.scanning || rescan.isPending}
             onClick={() => rescan.mutate()}
           >
-            <RefreshCw /> Rescan
+            <RefreshCw className={cn(rescan.isPending && "animate-spin")} />
           </Button>
         </div>
       )}
 
-      <div className="grid gap-4 rounded-2xl border bg-card/50 px-5 py-5 sm:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-5 pt-2 sm:grid-cols-2">
         <Field label="Shared folder name">
           <input value={settings.share_name} onChange={(e) => edit({ share_name: e.target.value })} className={input} />
         </Field>
@@ -235,9 +237,7 @@ export function SharingSettingsPanel() {
             onCheckedChange={(refuse_leechers) => edit({ refuse_leechers })}
             className="mt-0.5"
           />
-          <span>
-            <span className="block text-[14px]">Only share with people who share</span>
-          </span>
+          <span className="text-[14px]">Only share with people who share</span>
         </label>
         <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
           <Switch checked={settings.upnp} onCheckedChange={(upnp) => edit({ upnp })} className="mt-0.5" />

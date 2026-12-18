@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { ChevronRight } from "lucide-react"
 import { Link, useNavigate } from "@tanstack/react-router"
 
 import { Cover } from "@/components/cover"
@@ -7,7 +7,6 @@ import { SectionHeader } from "@/components/section-header"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { ConcertsRow, OutNow } from "@/components/watch-rows"
-import { api } from "@/lib/api"
 import { useLibraryStats, useRecentAlbums } from "@/lib/library-stats"
 import { useRecentlyOpened } from "@/lib/recent"
 import { useMe } from "@/lib/session"
@@ -15,20 +14,20 @@ import { cn } from "@/lib/utils"
 import { RadarStrip } from "@/pages/radar-page"
 
 /**
- * Search's start page below the field: what you opened lately, the library and the server as
- * plain rows, then new releases and what arrived lately. Each part hides when empty.
+ * Search's start page below the field: Soulseek only when it's down, what you opened lately,
+ * new releases and what arrived lately, then the library in one number. Each part hides when empty.
  */
 export function HomeFeed() {
   const me = useMe()
   return (
     <div className="mx-auto w-full max-w-[1100px] space-y-10 px-5 pb-16">
+      <ServerProblem />
       <RecentlyOpened />
-      {me.permissions.search && <LibraryRows />}
-      <ServerRows />
       <OutNow />
       <RadarStrip />
       <ConcertsRow />
       <RecentlyAdded />
+      {me.permissions.search && <LibraryHeadline />}
     </div>
   )
 }
@@ -95,69 +94,61 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
   )
 }
 
-/** "2026-12" for this month, as the stats label imports by month. */
-function thisMonth() {
-  const now = new Date()
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`
+const TIER_COLOUR: Record<string, string> = {
+  hires: "bg-q-hires",
+  lossless: "bg-q-lossless",
+  lossy: "bg-muted-foreground/50",
 }
 
-function LibraryRows() {
+/** The library as one number and its sound quality as a line of colour, like the iPhone app. */
+function LibraryHeadline() {
   const stats = useLibraryStats()
   const s = stats.data
   if (!s || s.songs === 0) return null
-  const added = s.imports.find((m) => m.label === thisMonth())?.count ?? 0
   return (
     <section className="max-w-[760px]">
-      <SectionHeader title="Library" to="/stats" />
-      <ul>
-        <Row label="Albums" value={s.albums.toLocaleString()} />
-        <Row label="Artists" value={s.artists.toLocaleString()} />
-        <Row label="Songs" value={s.songs.toLocaleString()} />
-        {s.hires_albums > 0 && <Row label="Hi-res albums" value={s.hires_albums.toLocaleString()} />}
-        {added > 0 && <Row label="Added this month" value={added.toLocaleString()} />}
-      </ul>
+      <Link
+        to="/stats"
+        className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Your library: ${s.albums.toLocaleString()} albums`}
+      >
+        <span className="flex items-baseline gap-2">
+          <span className="type-title text-[52px] leading-none tabular-nums">{s.albums.toLocaleString()}</span>
+          <span className="text-[20px] text-muted-foreground">albums</span>
+          <ChevronRight className="size-5 self-center text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        </span>
+        <span className="mt-3 flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+          {s.qualities.map((q) => (
+            <span
+              key={q.label}
+              className={cn("h-full rounded-full", TIER_COLOUR[q.tier ?? "lossy"])}
+              style={{ width: `${(q.count / Math.max(s.songs, 1)) * 100}%` }}
+            />
+          ))}
+        </span>
+      </Link>
     </section>
   )
 }
 
-function ServerRows() {
+/** Only when Soulseek is down: a healthy server says nothing here. */
+function ServerProblem() {
   const me = useMe()
   const soulseek = useSoulseekStatus()
-  const stats = useLibraryStats()
   const runsServer = me.permissions.settings
-  const health = useQuery({
-    queryKey: ["health"],
-    queryFn: ({ signal }) => api.health(signal),
-    staleTime: 60 * 60_000,
-    enabled: runsServer,
-  })
   const state = soulseek.data?.state
   const notSetUp = state === "not-configured"
   const down = soulseek.isError || notSetUp || state === "stopped"
   const soulseekValue = soulseek.isError
     ? "Can't reach delune"
-    : state === "online"
-      ? "Online"
-      : state === "connecting" || state === "reconnecting"
-        ? "Connecting"
-        : notSetUp
-          ? "Not set up"
-          : state === "stopped"
-            ? "Offline"
-            : null
-  // Everyone sees when Soulseek is down; the rest is for whoever runs the server.
-  if (!runsServer && !down) return null
+    : notSetUp
+      ? "Not set up"
+      : "Offline"
+  if (!down) return null
   return (
     <section className="max-w-[760px]">
-      <SectionHeader title="Server" />
       <ul>
-        {soulseekValue && (
-          <Row label="Soulseek" value={soulseekValue} tone={state === "online" ? "good" : down ? "bad" : undefined} />
-        )}
-        {runsServer && stats.data?.navidrome_version && (
-          <Row label="Navidrome" value={stats.data.navidrome_version.split(" ")[0]} />
-        )}
-        {runsServer && health.data && <Row label="delune" value={health.data.version} />}
+        <Row label="Soulseek" value={soulseekValue} tone="bad" />
       </ul>
       {notSetUp && runsServer && (
         <Button
