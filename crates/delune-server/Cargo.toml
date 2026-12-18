@@ -53,4 +53,6 @@ rustix = { version = "1.1.4", features = ["fs"] }
 bytes = "1.12.1"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 http-body-util = "0.1.5"
+lofty = "0.25.2"
+tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }

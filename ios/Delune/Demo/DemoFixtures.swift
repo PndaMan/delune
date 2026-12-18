@@ -63,7 +63,7 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = peopleRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + [
+    static let routes: [Route] = peopleRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },
@@ -409,6 +409,9 @@ enum DemoFixtures {
         InboxItem(id: "n4", kind: "new-release", at: ago(minutes: 60 * 5), title: "New album from Bon Iver: SABLE, fABLE",
                   detail: "It's on your wishlist.", link: "/radar", read: false,
                   artist: "Bon Iver", album: "SABLE, fABLE", cover: DemoCatalogue.sable.cover),
+        InboxItem(id: "n9", kind: "diary-added", at: ago(minutes: 60 * 20), title: "Rate Kid A?", detail: "Radiohead",
+                  link: "/diary/\(diarySuggestedAlbumID)", read: true, artist: "Radiohead", album: "Kid A",
+                  cover: DemoCatalogue.kidA.cover),
         InboxItem(id: "n5", kind: "imported", at: ago(minutes: 60 * 26), title: "sam added Untrue by Burial to the library",
                   link: "/review", read: true, artist: "Burial", album: "Untrue", actor: "sam"),
         InboxItem(id: "n6", kind: "playlist-done", at: ago(minutes: 60 * 28), title: "Late night drive is done",

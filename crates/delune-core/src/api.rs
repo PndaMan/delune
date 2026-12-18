@@ -965,6 +965,8 @@ pub enum NotificationKind {
     FreeFlac,
     /// An artist someone plays announced a concert near the city they set.
     Concert,
+    /// An album was logged in someone's diary for them, to rate.
+    DiaryAdded,
 }
 
 /// Something that happened that someone should know about.
@@ -3300,6 +3302,155 @@ pub struct SeedUpdate {
 pub struct PickGot {
     pub hunt: Option<Hunt>,
     pub request: Option<MusicRequest>,
+}
+
+/// How an album got into someone's diary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum DiarySource {
+    /// It arrived in the library for them.
+    Imported,
+    /// They played most of it through.
+    Played,
+    /// They added it themselves.
+    Added,
+}
+
+/// One album logged in someone's diary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiaryEntry {
+    pub id: String,
+    /// Navidrome's album id.
+    pub album_id: String,
+    pub album: String,
+    pub artist: Option<String>,
+    pub year: Option<u16>,
+    /// The album's cover, served by delune.
+    pub cover: Option<String>,
+    /// Unix seconds.
+    pub logged_at: u64,
+    pub source: DiarySource,
+    /// The person's own album rating in Navidrome, 1 to 5, as last seen.
+    pub rating: Option<u8>,
+    /// With no rating: the average of their song ratings, rounded, to offer. Never
+    /// applied by itself.
+    pub suggested: Option<u8>,
+    pub note: Option<String>,
+}
+
+/// `GET /api/v1/diary`: the caller's own diary, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Diary {
+    pub entries: Vec<DiaryEntry>,
+    /// Whether delune can read and set this person's Navidrome ratings. When not,
+    /// signing in again usually fixes it.
+    pub can_rate: bool,
+    /// Whether ratings in the library's files follow this person's (the library
+    /// owner's) Navidrome ratings.
+    pub file_sync: bool,
+    /// Songs whose file rating and Navidrome rating disagree, waiting for a choice.
+    pub conflicts: u32,
+}
+
+/// `POST /api/v1/diary`: log an album by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiaryAdd {
+    /// Navidrome's album id.
+    pub album_id: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// `PATCH /api/v1/diary/{id}`: change an entry's note; an empty one removes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiaryNote {
+    pub note: Option<String>,
+}
+
+/// `PUT .../rating`: a rating to set, 1 to 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RatingUpdate {
+    pub rating: u8,
+}
+
+/// A song on a diary album, with the person's own rating.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiarySong {
+    /// Navidrome's song id.
+    pub id: String,
+    pub title: String,
+    pub track: Option<u32>,
+    pub disc: Option<u32>,
+    pub duration_secs: Option<u32>,
+    pub rating: Option<u8>,
+}
+
+/// `GET /api/v1/diary/albums/{id}`: an album with the person's ratings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiaryAlbum {
+    /// Navidrome's album id.
+    pub id: String,
+    pub album: String,
+    pub artist: Option<String>,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    pub rating: Option<u8>,
+    /// With no rating: the average of the song ratings, rounded. Offered, never applied.
+    pub suggested: Option<u8>,
+    pub songs: Vec<DiarySong>,
+    /// The newest diary entry for it, if it's logged.
+    pub entry: Option<DiaryEntry>,
+}
+
+/// Which rating to keep when a file and Navidrome disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum RatingSide {
+    Navidrome,
+    File,
+}
+
+/// A song whose file rating and Navidrome rating disagree. Nothing changes until the
+/// person picks one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RatingConflict {
+    pub id: String,
+    /// Navidrome's song id.
+    pub song_id: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub cover: Option<String>,
+    pub navidrome: u8,
+    pub file: u8,
+}
+
+/// `POST /api/v1/diary/conflicts/{id}/resolve`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ConflictChoice {
+    pub keep: RatingSide,
 }
 
 #[cfg(test)]

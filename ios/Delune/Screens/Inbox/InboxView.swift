@@ -235,6 +235,8 @@ enum InboxText {
         case "request-new", "request-declined": return "\u{201C}\(detail)\u{201D}"
         case "free-flac": return detail
         case "playlist-done": return detail.hasSuffix(".") ? String(detail.dropLast()).capitalisedFirst : detail.capitalisedFirst
+        // The artist, under "Rate Untrue?".
+        case "diary-added": return detail
         default: return nil
         }
     }
@@ -270,7 +272,7 @@ enum InboxText {
         switch kind {
         case "download-failed", "request-declined", "server-problem": .danger
         case "imported", "request-approved", "free-flac": .statusGood
-        case "pick-a-copy": .qualityHiRes
+        case "pick-a-copy", "diary-added": .qualityHiRes
         default: .brand
         }
     }
@@ -288,6 +290,7 @@ enum InboxText {
         case "playlist-done": "music.note.list"
         case "server-problem": "exclamationmark.icloud"
         case "free-flac": "arrow.down.circle"
+        case "diary-added": "star"
         default: "bell"
         }
     }

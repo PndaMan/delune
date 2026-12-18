@@ -196,7 +196,17 @@ use utoipa::OpenApi;
         crate::watch::concerts::set_city,
         crate::watch::upgrades::list,
         crate::watch::upgrades::upgrade,
-        crate::watch::upgrades::upgrade_all
+        crate::watch::upgrades::upgrade_all,
+        crate::diary::list,
+        crate::diary::add,
+        crate::diary::note,
+        crate::diary::remove,
+        crate::diary::album,
+        crate::diary::album_by_name,
+        crate::diary::rate_album,
+        crate::diary::rate_song,
+        crate::diary::conflicts,
+        crate::diary::resolve
     ),
     tags(
         (name = "session", description = "Signing in, your devices and how delune looks for you"),
@@ -209,6 +219,7 @@ use utoipa::OpenApi;
         (name = "wishlist", description = "Searches repeated until something good turns up"),
         (name = "hunts", description = "The best complete copy of an album, tried from one person after another"),
         (name = "explore", description = "New albums picked for you from what you play"),
+        (name = "diary", description = "Your album diary, and your album and song ratings in Navidrome"),
         (name = "automation", description = "Followed artists and quality upgrades"),
         (name = "library", description = "What's in Navidrome, and artwork"),
         (name = "soulseek", description = "The Soulseek connection and its users"),

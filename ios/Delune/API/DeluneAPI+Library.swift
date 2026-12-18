@@ -151,6 +151,8 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case playlistDone = "playlist-done"
     case freeFlac = "free-flac"
     case concert
+    /// An album was logged in your diary for you, to rate.
+    case diaryAdded = "diary-added"
 
     var id: String { rawValue }
 
@@ -166,6 +168,7 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .requestNew: "New requests"
         case .serverProblem: "Problems with delune"
         case .concert: "Concerts near you"
+        case .diaryAdded: "Diary"
         case .pickACopy, .playlistDone, .freeFlac: nil
         }
     }

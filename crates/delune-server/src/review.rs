@@ -420,6 +420,8 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         crate::mirrors::after_import(app, &hunt.requested_by, playlist);
     }
     tell_arrival(app, &checked.report, actor, owner);
+    // Logged in the diary of whoever it was for.
+    crate::diary::imported(app, owner.unwrap_or(actor), &checked.report.album_artist, &checked.report.album);
     // Artwork, lyrics and the rescan happen in the background.
     let finishing = checked
         .plan

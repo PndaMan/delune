@@ -36,7 +36,7 @@ The bundle id comes from the `DELUNE_BUNDLE_ID` build setting (default `com.pnda
 Launch with `-demo` (or the environment variable `DELUNE_DEMO=1`) and the app runs against built-in
 fixtures: no server, no network, nothing saved, so a real pairing on the phone is left alone. Covers are
 drawn in code. `-demo-screen <name>` opens a screen at launch (`search`, `search-results`, `downloads`,
-`review`, `soulseek`, `settings`, `inbox`, `wishlist`, `history`, `components`). Xcode previews use the
+`review`, `soulseek`, `settings`, `inbox`, `wishlist`, `history`, `diary`, `components`). Xcode previews use the
 demo too.
 
 - Every endpoint is a typed method on the `DeluneAPI` protocol (`Delune/API/DeluneAPI.swift`), built on

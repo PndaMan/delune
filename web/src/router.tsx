@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/
 import { AppShell } from "@/components/app-shell"
 import { ArtistPage } from "@/pages/artist-page"
 import { AlbumPage, SharePage, SongPage } from "@/pages/music-pages"
+import { DiaryAlbumPage, DiaryConflictsPage, DiaryPage } from "@/pages/diary-page"
 import { DownloadsPage } from "@/pages/downloads-page"
 import { HistoryPage } from "@/pages/history-page"
 import { ReviewPage } from "@/pages/review-page"
@@ -89,6 +90,19 @@ function Song() {
 
 const shareRoute = createRoute({ getParentRoute: () => rootRoute, path: "/share", component: SharePage })
 
+const diaryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/diary", component: DiaryPage })
+const diaryConflictsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary/conflicts",
+  component: DiaryConflictsPage,
+})
+const diaryAlbumRoute = createRoute({ getParentRoute: () => rootRoute, path: "/diary/$albumId", component: DiaryAlbum })
+
+function DiaryAlbum() {
+  const { albumId } = diaryAlbumRoute.useParams()
+  return <DiaryAlbumPage albumId={albumId} />
+}
+
 const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/history", component: HistoryPage })
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -139,6 +153,9 @@ const routeTree = rootRoute.addChildren([
   albumRoute,
   songRoute,
   shareRoute,
+  diaryRoute,
+  diaryConflictsRoute,
+  diaryAlbumRoute,
   historyRoute,
   settingsRoute,
   settingsSectionRoute,

@@ -324,6 +324,8 @@ export type Concerts = {
   concerts: Array<Concert>
 }
 
+export type ConflictChoice = { keep: RatingSide }
+
 export type ConversationSummary = { username: string; last: ChatMessage | null; unread: number }
 
 export type CoverProblem = "missing" | "small"
@@ -355,6 +357,99 @@ export type Diagnostics = {
   version: string
   checks: Array<DiagnosticCheck>
 }
+
+export type Diary = {
+  entries: Array<DiaryEntry>
+  /**
+   * Whether delune can read and set this person's Navidrome ratings. When not,
+   * signing in again usually fixes it.
+   */
+  can_rate: boolean
+  /**
+   * Whether ratings in the library's files follow this person's (the library
+   * owner's) Navidrome ratings.
+   */
+  file_sync: boolean
+  /**
+   * Songs whose file rating and Navidrome rating disagree, waiting for a choice.
+   */
+  conflicts: number
+}
+
+export type DiaryAdd = {
+  /**
+   * Navidrome's album id.
+   */
+  album_id: string
+  note: string | null
+}
+
+export type DiaryAlbum = {
+  /**
+   * Navidrome's album id.
+   */
+  id: string
+  album: string
+  artist: string | null
+  year: number | null
+  cover: string | null
+  rating: number | null
+  /**
+   * With no rating: the average of the song ratings, rounded. Offered, never applied.
+   */
+  suggested: number | null
+  songs: Array<DiarySong>
+  /**
+   * The newest diary entry for it, if it's logged.
+   */
+  entry: DiaryEntry | null
+}
+
+export type DiaryEntry = {
+  id: string
+  /**
+   * Navidrome's album id.
+   */
+  album_id: string
+  album: string
+  artist: string | null
+  year: number | null
+  /**
+   * The album's cover, served by delune.
+   */
+  cover: string | null
+  /**
+   * Unix seconds.
+   */
+  logged_at: number
+  source: DiarySource
+  /**
+   * The person's own album rating in Navidrome, 1 to 5, as last seen.
+   */
+  rating: number | null
+  /**
+   * With no rating: the average of their song ratings, rounded, to offer. Never
+   * applied by itself.
+   */
+  suggested: number | null
+  note: string | null
+}
+
+export type DiaryNote = { note: string | null }
+
+export type DiarySong = {
+  /**
+   * Navidrome's song id.
+   */
+  id: string
+  title: string
+  track: number | null
+  disc: number | null
+  duration_secs: number | null
+  rating: number | null
+}
+
+export type DiarySource = "imported" | "played" | "added"
 
 export type DownloadJob = {
   id: string
@@ -1125,6 +1220,7 @@ export type NotificationKind =
   | "playlist-done"
   | "free-flac"
   | "concert"
+  | "diary-added"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 
@@ -1433,6 +1529,24 @@ export type RadarRelease = {
    */
   downloading: boolean
 }
+
+export type RatingConflict = {
+  id: string
+  /**
+   * Navidrome's song id.
+   */
+  song_id: string
+  title: string
+  artist: string | null
+  album: string | null
+  cover: string | null
+  navidrome: number
+  file: number
+}
+
+export type RatingSide = "navidrome" | "file"
+
+export type RatingUpdate = { rating: number }
 
 export type RecentAlbum = {
   id: string

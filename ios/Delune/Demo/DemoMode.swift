@@ -66,6 +66,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryTags = "library-tags",
          libraryStorage = "library-storage"
+    // The album diary (DemoFixtures+Diary.swift).
+    case diary, diaryAlbum = "diary-album", diaryConflicts = "diary-conflicts"
     // Empty, failed and offline screens (see `DemoScreen.failure`).
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",

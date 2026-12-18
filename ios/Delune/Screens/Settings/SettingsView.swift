@@ -31,6 +31,7 @@ struct SettingsView: View {
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
     private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || app.canDelete || app.canApprove }
+    private var diary: DiaryModel { DiaryModel.shared }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -62,6 +63,9 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    if !diary.unavailable {
+                        link(.diary, "Diary", "star", value: diary.loaded ? String(diary.entries.count) : nil)
+                    }
                     link(.notifications, "Notifications", "bell")
                     link(.appearance, "Appearance", "paintpalette")
                     if concerts?.available == true {
@@ -160,6 +164,7 @@ struct SettingsView: View {
             .task(id: navigation.path.count) {
                 if navigation.path.isEmpty { concerts = try? await app.api { try await $0.concerts() } }
             }
+            .task { if !diary.loaded { await diary.refresh() } }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
@@ -194,6 +199,9 @@ struct SettingsView: View {
         case .storage: StorageSettings()
         case .concerts: ConcertSettings()
         case .upgrades: UpgradesView()
+        case .diary: DiaryView()
+        case .diaryAlbum(let id): DiaryAlbumView(albumID: id)
+        case .diaryConflicts: DiaryConflictsView()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

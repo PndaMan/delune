@@ -255,6 +255,7 @@ final class AppModel {
         wishlist.reset()
         hunts.reset()
         ExploreModel.shared.reset()
+        DiaryModel.shared.reset()
     }
 
     // MARK: Calling the server
@@ -332,6 +333,7 @@ final class AppModel {
         case "soulseek": Task { await refreshSoulseek() }
         case "session": Task { await refreshSession() }
         case "explore": Task { await ExploreModel.shared.refresh() }
+        case "diary": Task { await DiaryModel.shared.refresh() }
         case "all": refreshAll()
         default: break
         }
@@ -353,6 +355,7 @@ final class AppModel {
         Task { await refreshSoulseek() }
         Task { await RequestsModel.shared.refresh() }
         Task { await ExploreModel.shared.refresh() }
+        if DiaryModel.shared.loaded { Task { await DiaryModel.shared.refresh() } }
     }
 
     /// Who's signed in and what they may do. A session that ended shows sign-in.

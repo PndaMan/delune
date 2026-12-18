@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { History, LogOut, SlidersHorizontal, Smartphone } from "lucide-react"
+import { BookOpen, History, LogOut, SlidersHorizontal, Smartphone } from "lucide-react"
 import { useState } from "react"
 
 import { Moon } from "@/components/moon"
@@ -68,6 +68,9 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
             <span className={cn("min-w-0", soulseek.tone === "bad" && "text-destructive")}>{soulseek.text}</span>
           </p>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void navigate({ to: "/diary" })}>
+            <BookOpen /> Diary
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => void navigate({ to: "/history" })}>
             <History /> History
           </DropdownMenuItem>

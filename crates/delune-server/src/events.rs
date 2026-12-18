@@ -50,6 +50,8 @@ pub enum Topic {
     Progress,
     /// Server-wide settings: addresses and the trash.
     Settings,
+    /// Someone's diary or ratings.
+    Diary,
 }
 
 impl Topic {
@@ -76,6 +78,7 @@ impl Topic {
             Self::Explore => "explore",
             Self::Progress => "progress",
             Self::Settings => "settings",
+            Self::Diary => "diary",
         }
     }
 }

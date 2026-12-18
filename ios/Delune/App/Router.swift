@@ -33,12 +33,14 @@ enum Destination: Equatable, Sendable {
     case soulseek(SoulseekLink)
     /// An artist's page, in Explore (a concert alert).
     case artist(String)
+    /// The Diary in Profile, or one album's page in it (by Navidrome id).
+    case diary(String?)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
     /// Explore, `soulseek` → Soulseek and `settings` → settings (both in Profile), `wishlist` → the
-    /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox, anything
-    /// else → Search.
+    /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox,
+    /// `diary` → the Diary and `diary/<album id>` that album, anything else → Search.
     static func from(link: String?) -> Destination {
         guard var path = link?.trimmingCharacters(in: .whitespaces), !path.isEmpty else { return .tab(.search) }
         if path.lowercased().hasPrefix("delune:") {
@@ -71,6 +73,8 @@ enum Destination: Equatable, Sendable {
             return .tab(.explore)
         }
         if matches(path, "/notifications") || matches(path, "/inbox") { return .inbox }
+        // Album ids keep their case.
+        if matches(path, "/diary") { return .diary(DiaryLink.albumID(path: original)) }
         // The web UI opens the wishlist as `/?wishlist=true`.
         if path.contains("wishlist=") { return .wishlist }
         return .tab(.search)
@@ -213,6 +217,12 @@ final class Router {
             sheet = nil
             tab = .explore
             ExploreNavigation.shared.path = NavigationPath([SearchRoute.artist(name)])
+        case .diary(let albumID):
+            sheet = nil
+            tab = .profile
+            var path = NavigationPath([SettingsRoute.diary])
+            if let albumID { path.append(SettingsRoute.diaryAlbum(albumID)) }
+            SettingsNavigation.shared.path = path
         }
     }
 
@@ -287,6 +297,7 @@ final class Router {
             default: [.libraryHub]
             }
             SettingsNavigation.shared.path = NavigationPath(route)
+        case .diary, .diaryAlbum, .diaryConflicts: openDiaryDemoScreen(screen)
         }
     }
 }
