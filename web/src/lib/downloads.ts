@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api, type Candidate, type CandidateFile, type DownloadJob, type JobFile, toApiError } from "@/lib/api"
 import { plural } from "@/lib/format"
@@ -21,6 +21,17 @@ export function useDownloads() {
   })
 }
 
+/**
+ * Put a job the server just answered with into the list, so it shows now rather than after
+ * the list is fetched again (which still follows, without holding up the button).
+ */
+export function putJob(client: QueryClient, job: DownloadJob) {
+  client.setQueryData<DownloadJob[]>(["downloads"], (jobs) =>
+    jobs?.some((j) => j.id === job.id) ? jobs.map((j) => (j.id === job.id ? job : j)) : jobs && [job, ...jobs],
+  )
+  void client.invalidateQueries({ queryKey: ["downloads"] })
+}
+
 export function useStartDownload() {
   const client = useQueryClient()
   return useMutation({
@@ -35,7 +46,7 @@ export function useStartDownload() {
         // Audio plus artwork, cue sheets and logs: everything a review might need.
         files: (files ?? candidate.files).map((f) => ({ path: f.path, size: f.size })),
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+    onSuccess: (job) => putJob(client, job),
   })
 }
 
@@ -47,7 +58,8 @@ export function useToggleDownload() {
       const res = await fetch(`/api/v1/downloads/${encodeURIComponent(id)}/${action}`, { method: "POST" })
       if (!res.ok) throw await toApiError(res)
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+    // Settle on the server's answer; the list follows without holding up the button.
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["downloads"] }),
   })
 }
 
@@ -59,7 +71,7 @@ export function useAnotherSource() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.anotherSource(id),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+    onSuccess: (job) => putJob(client, job),
   })
 }
 

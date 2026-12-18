@@ -14,14 +14,19 @@ type Props = {
    * green with a tick once the album is in the library.
    */
   status?: CoverStatus
+  /** A smaller copy already loaded (a row's thumbnail), shown until `src` arrives. */
+  preview?: string | null
+  /** Above the fold: load at once, ahead of the images below it. */
+  eager?: boolean
 }
 
 export type CoverStatus = { kind: "downloading"; progress: number } | { kind: "in-library"; partial?: boolean }
 
 /** Album art with a quiet placeholder while loading or when there's no match. */
-export function Cover({ src, alt, className, pending = false, status }: Props) {
+export function Cover({ src, alt, className, pending = false, status, preview, eager = false }: Props) {
   const [loaded, setLoaded] = useState<string | null>(null)
   const ready = !!src && loaded === src
+  const dim = status?.kind === "downloading" && "brightness-75 grayscale"
 
   return (
     <span className={cn("relative block shrink-0 overflow-hidden bg-muted", className)}>
@@ -36,17 +41,21 @@ export function Cover({ src, alt, className, pending = false, status }: Props) {
           <Disc3 className="size-[38%]" strokeWidth={1.5} />
         </span>
       )}
+      {preview && !ready && (
+        <img src={preview} alt="" aria-hidden className={cn("absolute inset-0 size-full object-cover", dim)} />
+      )}
       {src && (
         <img
           src={src}
           alt={alt}
-          loading="lazy"
+          loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : undefined}
           decoding="async"
           onLoad={() => setLoaded(src)}
           className={cn(
             "absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300",
             ready ? "opacity-100" : "opacity-0",
-            status?.kind === "downloading" && "brightness-75 grayscale",
+            dim,
           )}
         />
       )}

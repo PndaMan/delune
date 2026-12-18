@@ -122,6 +122,8 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         <div className="flex gap-5 lg:block">
           <Cover
             src={artwork.data?.cover}
+            preview={artwork.data?.thumb}
+            eager
             pending={artwork.isPending}
             status={status}
             alt={artwork.data ? `${artwork.data.album} cover` : ""}

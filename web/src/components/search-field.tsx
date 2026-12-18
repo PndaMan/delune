@@ -5,17 +5,22 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Moon } from "@/components/moon"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { api, type Classification, PROVIDER_NAMES } from "@/lib/api"
+import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
 
-function useDebounced<T>(value: T, ms: number) {
-  const [debounced, setDebounced] = useState(value)
+/** The progress moon, re-read on its own timer. */
+function WaxingMoon({ read }: { read: () => number }) {
+  const [, tick] = useState(0)
+  const value = read()
+  const full = value >= 1
   useEffect(() => {
-    const id = window.setTimeout(() => setDebounced(value), ms)
-    return () => window.clearTimeout(id)
-  }, [value, ms])
-  return debounced
+    if (full) return
+    const id = window.setInterval(() => tick((n) => n + 1), 250)
+    return () => window.clearInterval(id)
+  }, [full])
+  return <Moon illumination={value} size={22} label="Search progress" />
 }
 
 export type SearchFieldHandle = { focus: () => void }
@@ -23,8 +28,11 @@ export type SearchFieldHandle = { focus: () => void }
 type SearchFieldProps = {
   initialValue?: string
   onSubmit: (value: string) => void
-  /** When set, a small moon in the field waxes with search progress. */
-  progress?: number | null
+  /**
+   * When set, a small moon in the field waxes with search progress. A function is read four
+   * times a second by the moon alone, so the page around it doesn't re-render as it waxes.
+   */
+  progress?: number | (() => number) | null
   size?: "lg" | "md"
   /** Called when ↓ is pressed, to move focus into results. */
   onArrowDown?: () => void
@@ -89,7 +97,11 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
       >
         <span className="flex size-6 items-center justify-center">
           {progress !== null ? (
-            <Moon illumination={progress} size={22} label="Search progress" />
+            typeof progress === "function" ? (
+              <WaxingMoon read={progress} />
+            ) : (
+              <Moon illumination={progress} size={22} label="Search progress" />
+            )
           ) : isLink ? (
             <Link2 className="size-5 text-primary" aria-hidden />
           ) : (

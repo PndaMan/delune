@@ -292,6 +292,15 @@ function ReviewCard({ job }: { job: DownloadJob }) {
       }
       return api.importRelease(job.id)
     },
+    // Move the card to "added" as soon as the server says so; the fresh list follows.
+    onSuccess: (result) =>
+      client.setQueryData<DownloadJob[]>(["downloads"], (jobs) =>
+        jobs?.map((j) =>
+          j.id === job.id
+            ? { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) }
+            : j,
+        ),
+      ),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["downloads"] })
       void client.invalidateQueries({ queryKey: ["review", job.id] })

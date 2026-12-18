@@ -19,7 +19,8 @@ actor ImageLoader {
         let task = Task<UIImage?, Never> {
             guard let data = try? await client.imageData(url), let image = UIImage(data: data) else { return nil }
             let longest = max(image.size.width * image.scale, image.size.height * image.scale)
-            guard longest > maxPixels else { return image }
+            // Decoded here, off the main thread, so scrolling a shelf doesn't stall drawing it.
+            guard longest > maxPixels else { return await image.byPreparingForDisplay() ?? image }
             let scale = maxPixels / longest
             let size = CGSize(width: image.size.width * image.scale * scale, height: image.size.height * image.scale * scale)
             return await image.byPreparingThumbnail(ofSize: size) ?? image

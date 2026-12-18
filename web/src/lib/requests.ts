@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type DownloadJobRequest, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
@@ -69,12 +69,22 @@ export function useRequests() {
   })
 }
 
+/** Put a request the server just answered with into the list now; a fresh list follows. */
+function putRequest(client: QueryClient, request: MusicRequest) {
+  client.setQueryData<MusicRequest[]>(["requests"], (requests) =>
+    requests?.some((r) => r.id === request.id)
+      ? requests.map((r) => (r.id === request.id ? request : r))
+      : requests && [request, ...requests],
+  )
+  void client.invalidateQueries({ queryKey: ["requests"] })
+}
+
 export function useCreateRequest() {
   const client = useQueryClient()
   return useMutation({
     meta: { quiet: true },
     mutationFn: (request: NewRequest) => call<MusicRequest>("POST", "/requests", request),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["requests"] }),
+    onSuccess: (request) => putRequest(client, request),
   })
 }
 
@@ -84,8 +94,8 @@ export function useDecideRequest() {
     meta: { quiet: true },
     mutationFn: ({ id, approve, reason }: { id: string; approve: boolean; reason?: string }) =>
       call<MusicRequest>("POST", `/requests/${encodeURIComponent(id)}/decision`, { approve, reason: reason || null }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["requests"] })
+    onSuccess: (request) => {
+      putRequest(client, request)
       void client.invalidateQueries({ queryKey: ["downloads"] })
       void client.invalidateQueries({ queryKey: ["wishlist"] })
     },

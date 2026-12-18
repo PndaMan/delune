@@ -8,6 +8,10 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use axum::{
     Json,
@@ -150,23 +154,22 @@ pub async fn stream(State(app): State<AppState>, user: CurrentUser, Query(params
             let _ = tx.send(SearchEvent::Failed { error: ApiError::new("search-excluded", message) }).await;
             return;
         }
-        let (mut peers, mut total) = (0u32, 0u32);
-        for query in std::iter::once(query).chain(fallback) {
-            if total > 0 {
-                break;
+        let plain: Vec<String> = std::iter::once(query).chain(fallback).collect();
+        let start = {
+            let (app, client, tx) = (app.clone(), client.clone(), tx.clone());
+            move |query: String, typed: Option<String>, found: Arc<AtomicU32>| {
+                let (app, client, tx) = (app.clone(), client.clone(), tx.clone());
+                async move { run(&app, &client, query, typed.as_deref(), &tx, &found).await }
             }
-            let Some((p, t)) = run(&app, &client, query, None, &tx).await else { return };
-            peers += p;
-            total += t;
-        }
-        // Little or nothing: maybe a typo. Search again for the words fixed.
-        if total < THIN
-            && let Some(typed) = typed
-        {
-            let Some((p, t)) = search_corrected(&app, &client, &typed, &tx).await else { return };
-            peers += p;
-            total += t;
-        }
+        };
+        let fix = {
+            let (app, client) = (app.clone(), client.clone());
+            move |typed: String| {
+                let (app, client) = (app.clone(), client.clone());
+                async move { corrected_queries(&app, &client, &typed).await }
+            }
+        };
+        let Some((peers, total)) = chain(plain, typed, QUIET, start, fix).await else { return };
         let _ = tx.send(SearchEvent::Finished { peers, candidates: total }).await;
     });
 
@@ -178,28 +181,100 @@ pub async fn stream(State(app): State<AppState>, user: CurrentUser, Query(params
     Sse::new(events).keep_alive(KeepAlive::default()).into_response()
 }
 
-/// Search for `typed` with its typos fixed, if there's a fix: the fixed words, then
-/// broader forms of them until one finds something. `None` when the client went away.
-async fn search_corrected(
-    app: &AppState,
-    client: &delune_soulseek::Client,
-    typed: &str,
-    tx: &mpsc::Sender<SearchEvent>,
-) -> Option<(u32, u32)> {
-    let (mut peers, mut found) = (0, 0);
-    let Some(fixed) = crate::music::correction(app, typed).await else { return Some((0, 0)) };
+/// A search that has found nothing for this long seldom finds much: the next, broader
+/// one starts while it keeps listening. A typo or a store title then costs seconds, not
+/// a whole timeout for every try.
+const QUIET: Duration = Duration::from_secs(5);
+
+/// The searches for typed words with their typos fixed: the fix, then broader forms of
+/// it. `None` when nothing needs fixing or Soulseek won't search for the fix.
+async fn corrected_queries(app: &AppState, client: &delune_soulseek::Client, typed: &str) -> Option<Vec<String>> {
+    let fixed = crate::music::correction(app, typed).await?;
     if client.excluded_phrase(&fixed).is_some() {
-        return Some((0, 0));
+        return None;
     }
-    for query in std::iter::once(fixed.clone()).chain(broader_queries(&fixed)) {
-        if found > 0 {
+    Some(std::iter::once(fixed.clone()).chain(broader_queries(&fixed)).collect())
+}
+
+/// Search `plain` in turn until one finds something; then, when they found little and
+/// `typed` is set, the typo fix `fix` gives, in turn the same way. Each search starts once
+/// the one before has found nothing for `quiet` (or ended), and earlier ones keep
+/// listening, so their late answers still arrive. `start` runs one search, adding what it
+/// finds to its counter. Returns peers and folders found once every search has ended;
+/// `None` when the client went away or a search couldn't start.
+async fn chain<S, SF, F, FF>(
+    plain: Vec<String>,
+    typed: Option<String>,
+    quiet: Duration,
+    start: S,
+    fix: F,
+) -> Option<(u32, u32)>
+where
+    S: Fn(String, Option<String>, Arc<AtomicU32>) -> SF,
+    SF: Future<Output = Option<(u32, u32)>> + Send + 'static,
+    F: Fn(String) -> FF,
+    FF: Future<Output = Option<Vec<String>>> + Send + 'static,
+{
+    let mut running = tokio::task::JoinSet::new();
+    let mut peers = 0u32;
+    let (found, found_fixed) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    // The fix is looked up as soon as the first search comes up empty, so it's ready.
+    let mut fixing = None;
+    for query in plain {
+        if found.load(Ordering::Relaxed) > 0 {
             break;
         }
-        let (p, t) = run(app, client, query, Some(typed), tx).await?;
-        peers += p;
-        found += t;
+        running.spawn(start(query, None, found.clone()));
+        turn(&mut running, &mut peers, quiet).await?;
+        if fixing.is_none()
+            && found.load(Ordering::Relaxed) == 0
+            && let Some(typed) = &typed
+        {
+            fixing = Some(tokio::spawn(fix(typed.clone())));
+        }
     }
-    Some((peers, found))
+    if let Some(typed) = typed {
+        // Found some, though maybe little: wait for all of it before deciding.
+        if found.load(Ordering::Relaxed) > 0 {
+            drain(&mut running, &mut peers).await?;
+        }
+        if found.load(Ordering::Relaxed) < THIN {
+            let fixing = fixing.unwrap_or_else(|| tokio::spawn(fix(typed.clone())));
+            for query in fixing.await.ok().flatten().unwrap_or_default() {
+                if found_fixed.load(Ordering::Relaxed) > 0 {
+                    break;
+                }
+                running.spawn(start(query, Some(typed.clone()), found_fixed.clone()));
+                turn(&mut running, &mut peers, quiet).await?;
+            }
+        }
+    }
+    drain(&mut running, &mut peers).await?;
+    Some((peers, found.load(Ordering::Relaxed) + found_fixed.load(Ordering::Relaxed)))
+}
+
+/// Wait until every search has ended or `quiet` has passed. `None` when one failed.
+async fn turn(running: &mut tokio::task::JoinSet<Option<(u32, u32)>>, peers: &mut u32, quiet: Duration) -> Option<()> {
+    let deadline = tokio::time::sleep(quiet);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            joined = running.join_next() => match joined {
+                None => return Some(()),
+                Some(Ok(Some((p, _)))) => *peers += p,
+                Some(_) => return None,
+            },
+            () = &mut deadline => return Some(()),
+        }
+    }
+}
+
+/// Wait for every search to end. `None` when one failed.
+async fn drain(running: &mut tokio::task::JoinSet<Option<(u32, u32)>>, peers: &mut u32) -> Option<()> {
+    while let Some(joined) = running.join_next().await {
+        *peers += joined.ok()??.0;
+    }
+    Some(())
 }
 
 /// Fewer folders than this is little enough that a search for the typed words with
@@ -214,6 +289,7 @@ async fn run(
     query: String,
     corrected_from: Option<&str>,
     tx: &mpsc::Sender<SearchEvent>,
+    found: &AtomicU32,
 ) -> Option<(u32, u32)> {
     let mut search = match client.search(&query).await {
         Ok(search) => search,
@@ -244,7 +320,9 @@ async fn run(
                 item.peer = Some(history.clone());
             }
         }
-        total += u32::try_from(items.len()).unwrap_or(u32::MAX);
+        let count = u32::try_from(items.len()).unwrap_or(u32::MAX);
+        total += count;
+        found.fetch_add(count, Ordering::Relaxed);
         tx.send(SearchEvent::Candidates { items }).await.ok()?;
     }
     Some((peers, total))
@@ -357,6 +435,119 @@ pub(crate) fn is_disc_folder(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Log = Arc<std::sync::Mutex<Vec<(String, Option<String>, std::time::Instant)>>>;
+
+    /// How long a fake search listens; much longer than the quiet spell the tests use.
+    const SEARCH_MS: u64 = 1_000;
+
+    /// A fake search that lasts `SEARCH_MS`: `finds` says how many folders each query
+    /// turns up, and after how long. `"fail"` can't start.
+    type Searching = std::pin::Pin<Box<dyn Future<Output = Option<(u32, u32)>> + Send>>;
+
+    fn fake(
+        log: &Log,
+        finds: &'static [(&'static str, u32, u64)],
+    ) -> impl Fn(String, Option<String>, Arc<AtomicU32>) -> Searching {
+        let log = log.clone();
+        move |query, typed, found| {
+            log.lock().unwrap().push((query.clone(), typed, std::time::Instant::now()));
+            let hit = finds.iter().find(|(q, _, _)| *q == query).copied();
+            // Found at once: counted before the search is even polled, so a busy test
+            // machine can't make it look quiet.
+            if let Some((_, n, 0)) = hit {
+                found.fetch_add(n, Ordering::Relaxed);
+            }
+            Box::pin(async move {
+                if query == "fail" {
+                    return None;
+                }
+                if let Some((_, n, after)) = hit.filter(|h| h.2 > 0) {
+                    tokio::time::sleep(Duration::from_millis(after)).await;
+                    found.fetch_add(n, Ordering::Relaxed);
+                }
+                tokio::time::sleep(Duration::from_millis(SEARCH_MS)).await;
+                Some((1, hit.map_or(0, |h| h.1)))
+            })
+        }
+    }
+
+    fn started(log: &Log) -> Vec<(String, Option<String>)> {
+        log.lock().unwrap().iter().map(|(q, t, _)| (q.clone(), t.clone())).collect()
+    }
+
+    fn no_fix(_: String) -> std::future::Ready<Option<Vec<String>>> {
+        std::future::ready(None)
+    }
+
+    #[tokio::test]
+    async fn a_search_that_finds_nothing_hands_over_before_it_ends() {
+        let log = Log::default();
+        let t0 = std::time::Instant::now();
+        let plain = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let found = chain(plain, None, Duration::from_millis(40), fake(&log, &[("c", 2, 0)]), no_fix).await;
+        // "c" found something, so "d" never starts; "a" and "b" kept listening.
+        assert_eq!(found, Some((3, 2)));
+        assert_eq!(started(&log), [("a".into(), None), ("b".into(), None), ("c".into(), None)]);
+        let c_at = log.lock().unwrap()[2].2 - t0;
+        assert!(c_at < Duration::from_millis(SEARCH_MS * 3 / 4), "the third search waited {c_at:?}");
+    }
+
+    #[tokio::test]
+    async fn the_typo_fix_starts_as_soon_as_nothing_turns_up() {
+        let log = Log::default();
+        let t0 = std::time::Instant::now();
+        let fix = |typed: String| async move {
+            assert_eq!(typed, "teh beatles");
+            Some(vec!["the beatles".to_owned()])
+        };
+        let plain = vec!["teh beatles".to_owned()];
+        let found = chain(
+            plain,
+            Some("teh beatles".into()),
+            Duration::from_millis(40),
+            fake(&log, &[("the beatles", 5, 0)]),
+            fix,
+        )
+        .await;
+        assert_eq!(found, Some((2, 5)));
+        assert_eq!(started(&log), [("teh beatles".into(), None), ("the beatles".into(), Some("teh beatles".into()))]);
+        let fix_at = log.lock().unwrap()[1].2 - t0;
+        assert!(fix_at < Duration::from_millis(SEARCH_MS * 3 / 4), "the fix waited {fix_at:?}");
+    }
+
+    #[tokio::test]
+    async fn little_found_waits_for_the_whole_search_before_fixing() {
+        let log = Log::default();
+        let t0 = std::time::Instant::now();
+        let fix = |_| async { Some(vec!["fixed".to_owned()]) };
+        let plain = vec!["typed".to_owned()];
+        let finds = &[("typed", 1, 0), ("fixed", 4, 0)];
+        let found = chain(plain, Some("typed".into()), Duration::from_millis(40), fake(&log, finds), fix).await;
+        assert_eq!(found, Some((2, 5)));
+        let fix_at = log.lock().unwrap()[1].2 - t0;
+        assert!(fix_at >= Duration::from_millis(SEARCH_MS), "the fix didn't wait for the search: {fix_at:?}");
+    }
+
+    #[tokio::test]
+    async fn plenty_found_skips_the_fix_and_the_broader_searches() {
+        let log = Log::default();
+        let fix = |_: String| async { panic!("no fix needed") };
+        let plain = ["typed", "broader"].map(String::from).to_vec();
+        let found =
+            chain(plain, Some("typed".into()), Duration::from_millis(40), fake(&log, &[("typed", THIN, 0)]), fix).await;
+        assert_eq!(found, Some((1, THIN)));
+        assert_eq!(started(&log), [("typed".into(), None)]);
+    }
+
+    #[tokio::test]
+    async fn a_search_that_cant_start_ends_the_chain() {
+        let log = Log::default();
+        let plain = ["a", "fail", "c"].map(String::from).to_vec();
+        let found = chain(plain, None, Duration::from_millis(40), fake(&log, &[]), no_fix).await;
+        assert_eq!(found, None);
+        assert_eq!(started(&log).len(), 2);
+    }
 
     fn file(path: &str, size: u64, depth: Option<u32>, rate: Option<u32>, duration: Option<u32>) -> SharedFile {
         SharedFile {

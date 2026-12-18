@@ -118,6 +118,9 @@ final class ExploreModel {
         starting.insert(pick.id)
         problems[pick.id] = nil
         defer { starting.remove(pick.id) }
+        // The card says so at once; it goes back if the server says no.
+        let before = states[pick.id]
+        states[pick.id] = app.canHunt ? .getting : .requested
         do {
             let got = try await app.api { try await $0.getPick(pick.id, again: again) }
             if let hunt = got.hunt {
@@ -129,11 +132,13 @@ final class ExploreModel {
             }
             Haptics.success()
         } catch let error as APIError where error.code == "in-library" && !again {
+            states[pick.id] = before
             let holding = await app.holding(artist: pick.artist, album: pick.album, context: nil)
             repeats[pick.id] = RepeatDownload(album: pick.album, fact: LibraryCopy.fact(holding)) {
                 _ = Task { await self.get(pick, again: true) }
             }
         } catch {
+            states[pick.id] = before
             problems[pick.id] = APIError.message(error)
             Haptics.error()
         }

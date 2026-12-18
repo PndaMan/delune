@@ -198,10 +198,11 @@ pub async fn artist(State(app): State<AppState>, _user: CurrentUser, Query(param
     if name.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no-name", "Say which artist.");
     }
-    let library = library_albums(&app, name).await;
     // Deezer's first few results for a common name are often obscure acts with the
     // same name, so look at a wider slice and take the best known exact match.
-    let found = deezer(&app, "/search/artist", &[("q", name), ("limit", "25")]).await;
+    // The library is read at the same time.
+    let query = [("q", name), ("limit", "25")];
+    let (library, found) = tokio::join!(library_albums(&app, name), deezer(&app, "/search/artist", &query));
     // Several artists can share a name ("Burial"); the best known one is meant.
     let artist = found
         .as_ref()
@@ -303,8 +304,10 @@ pub async fn album(State(app): State<AppState>, _user: CurrentUser, Query(params
         return error(StatusCode::BAD_REQUEST, "no-album", "Say which album.");
     }
     let artist = artist.filter(|a| !a.is_empty());
-    let in_library = crate::library::lookup(&app, artist, title, None).await;
-    let Some((best, full, tracks)) = find_album(&app, artist, title).await else {
+    // The library and Deezer are asked at the same time.
+    let (in_library, found) =
+        tokio::join!(crate::library::lookup(&app, artist, title, None), find_album(&app, artist, title));
+    let Some((best, full, tracks)) = found else {
         return Json(AlbumInfo {
             title: title.to_owned(),
             artist: artist.map(str::to_owned),

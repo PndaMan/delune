@@ -183,16 +183,11 @@ function Idle({
   )
 }
 
-function useProgress(search: SearchState) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (search.status !== "running") return
-    const id = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(id)
-  }, [search.status])
+/** How far along the search is, 0 to 1, read now. */
+function progressOf(search: SearchState): number {
   if (search.status === "done") return 1
   if (search.status !== "running" || !search.startedAt) return 0
-  return Math.min(0.97, (now - search.startedAt) / (search.timeoutSecs * 1000))
+  return Math.min(0.97, (Date.now() - search.startedAt) / (search.timeoutSecs * 1000))
 }
 
 function Results({
@@ -222,7 +217,6 @@ function Results({
   const [open, setOpen] = useState<Candidate | null>(null)
   const [kind, setKind] = useState<SearchKind>("all")
   const field = useRef<SearchFieldHandle>(null)
-  const progress = useProgress(search)
   // Deezer, for who and what the search names; not for pasted links.
   const music = useMusicSearch(search.resolved || looksLikeLink(query) ? "" : query, exact)
   const asked = search.correctedTo ?? query
@@ -329,7 +323,7 @@ function Results({
               onSubmit={onSubmit}
               onClear={onClear}
               hideHint
-              progress={search.status === "running" || search.status === "done" ? progress : null}
+              progress={search.status === "running" || search.status === "done" ? () => progressOf(search) : null}
               onArrowDown={() => {
                 if (!visible.length) return
                 ;(document.activeElement as HTMLElement | null)?.blur()
@@ -346,7 +340,8 @@ function Results({
         <section className="flex items-center gap-6 pt-8 pb-8">
           {(top || resolved) && (
             <Cover
-              src={heroArt.data?.cover}
+              src={heroArt.data?.thumb}
+              eager
               pending={heroArt.isPending}
               alt=""
               className="hidden size-28 rounded-2xl shadow-[0_24px_50px_-20px_rgb(0_0_0/0.9)] sm:block"

@@ -995,10 +995,20 @@ pub async fn get(
     }
     let Some(pick) = find_pick(&app, &user.username, &id) else { return no_pick() };
     let response = if user.permissions.search && user.permissions.download {
-        let tracks = match pick.deezer_album {
-            Some(deezer_id) => sources::deezer_songs(&app, deezer_id).await.unwrap_or_default(),
-            None => Vec::new(),
+        // The library check below reads the library: start it with the tracklist, so
+        // it's ready (a lookup is kept a minute) when the tracklist is.
+        let warm = async {
+            if !params.again {
+                crate::library::lookup(&app, Some(pick.artist.trim()), pick.album.trim(), None).await;
+            }
         };
+        let songs = async {
+            match pick.deezer_album {
+                Some(deezer_id) => sources::deezer_songs(&app, deezer_id).await.unwrap_or_default(),
+                None => Vec::new(),
+            }
+        };
+        let (tracks, ()) = tokio::join!(songs, warm);
         let request = HuntRequest {
             artist: pick.artist.clone(),
             album: pick.album.clone(),
