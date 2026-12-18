@@ -2021,6 +2021,7 @@ pub async fn remove_person(
     }
     app.accounts.forget(&username);
     crate::navidrome_keys::drop_key(&app, &username);
+    crate::listenbrainz::forget(&app, &username);
     tracing::info!(by = %user.username, %username, "removed someone");
     crate::events::changed(&app, crate::events::Topic::Session);
     crate::events::changed(&app, crate::events::Topic::People);

@@ -337,6 +337,7 @@ async fn build(app: &AppState, username: &str) {
         },
         _ => None,
     };
+    let played = with_listenbrainz(app, username, played).await;
     let saved = app.explore.get(username);
     let left_out: HashSet<String> = saved.left_out.iter().cloned().collect();
     let penalties = saved.penalties();
@@ -387,6 +388,34 @@ async fn build(app: &AppState, username: &str) {
         }
     }
     finish(app, username, basis, seed_views, kept, &facts, &seeds);
+}
+
+/// `played` with `username`'s ListenBrainz listens added, when they linked an account:
+/// plays from players that scrobble there and not through Navidrome. An album both
+/// know counts its higher number of plays once.
+async fn with_listenbrainz(
+    app: &AppState,
+    username: &str,
+    played: Option<Vec<PlayedAlbum>>,
+) -> Option<Vec<PlayedAlbum>> {
+    let Some(account) = crate::listenbrainz::linked(app, username) else { return played };
+    let Ok(listened) = app.explore.services.listenbrainz_albums(&account, now()).await else {
+        tracing::info!("couldn't read ListenBrainz listens for Explore");
+        return played;
+    };
+    if listened.is_empty() {
+        return played;
+    }
+    let mut out = played.unwrap_or_default();
+    let key = |a: &PlayedAlbum| (crate::artwork::normalize(&a.artist), crate::artwork::normalize(&a.album));
+    for album in listened {
+        let wanted = key(&album);
+        match out.iter_mut().find(|o| key(o) == wanted) {
+            Some(known) => known.plays = known.plays.max(album.plays),
+            None => out.push(album),
+        }
+    }
+    Some(out)
 }
 
 /// What a build went on.

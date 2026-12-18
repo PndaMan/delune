@@ -59,6 +59,8 @@ final class AppModel {
     var canApprove: Bool { me?.permissions.approve ?? false }
     /// Change members' permissions and quotas.
     var canPeople: Bool { me?.permissions.people ?? false }
+    /// Trash or tidy what's in the library.
+    var canDelete: Bool { me?.permissions.delete ?? false }
     /// Server settings.
     var canSettings: Bool { me?.permissions.settings ?? false }
     /// delune's own Soulseek account: chat, rooms, uploads.

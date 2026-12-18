@@ -36,6 +36,9 @@ import { Choice } from "@/components/choice"
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { DiagnosticsPanel } from "@/components/diagnostics-panel"
 import { LibraryHealthPanel } from "@/components/library-health-panel"
+import { LibraryTagsPanel } from "@/components/library-tags-panel"
+import { ListenBrainzLink } from "@/components/listenbrainz-link"
+import { StoragePanel, StorageRow } from "@/components/storage-panel"
 import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
@@ -109,6 +112,7 @@ const GROUPS = [
       <>
         <Account />
         <PreferencesRows />
+        <ListenBrainzLink />
       </>
     ),
   },
@@ -149,8 +153,9 @@ const GROUPS = [
     title: "Library and imports",
     blurb: "How imported music is named, what's added to it, and keeping the library tidy.",
     icon: Library,
-    // Naming and import options are server settings; the library check is for people who may delete.
-    needs: (p: Permissions) => p.settings || p.delete,
+    // Naming and import options are server settings; the library check is for people who may delete,
+    // storage for people who manage others.
+    needs: (p: Permissions) => p.settings || p.delete || p.people,
     panel: () => <LibraryGroup />,
   },
   {
@@ -352,6 +357,18 @@ function LibraryGroup() {
           <div className="overflow-hidden rounded-2xl border bg-card/40">
             <LibraryHealthPanel />
           </div>
+        </Part>
+      )}
+      {me.permissions.delete && (
+        <Part title="Tags and covers" hint="What MusicBrainz and Deezer say is missing or wrong. Undo is under Recent changes.">
+          <div className="overflow-hidden rounded-2xl border bg-card/40">
+            <LibraryTagsPanel />
+          </div>
+        </Part>
+      )}
+      {(me.permissions.people || me.permissions.settings) && (
+        <Part title="Storage" hint="Each person's share is what came in through their downloads and requests.">
+          <StoragePanel />
         </Part>
       )}
     </div>
@@ -1216,6 +1233,7 @@ function PersonDetail({
             disabled={busy || !(editable || (adminControl && (person.admin || roles.length > 1)))}
           />
         </div>
+        <StorageRow username={person.username} />
         {!person.admin && (
           <LimitRows
             quota={person.quota}

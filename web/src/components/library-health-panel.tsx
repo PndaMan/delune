@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleCheck, Copy, Disc3, FolderInput, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { Check, CircleCheck, Copy, Disc3, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
 import type { HealthFinding, HealthFixed, LibraryHealth, TrashBatch, TrashRestored } from "@/lib/api.generated"
-import { formatAgo, plural } from "@/lib/format"
+import { formatAgo, formatBytes, plural } from "@/lib/format"
+import { tierOf } from "@/lib/quality"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
@@ -136,6 +137,8 @@ export function LibraryHealthPanel() {
 
 const file = (path: string) => path.split("/").at(-1) ?? path
 
+const QUALITY_TEXT = { hires: "text-q-hires", lossless: "text-q-lossless", lossy: "text-q-lossy", unknown: "" } as const
+
 /** How each kind of finding reads, and what fixing it does. */
 function wording(finding: HealthFinding) {
   const { artist, album } = parts(finding.folders[0])
@@ -146,6 +149,13 @@ function wording(finding: HealthFinding) {
         title: `${finding.album ?? album} by ${finding.album_artist ?? artist} is in ${finding.folders.length} folders`,
         action: "Merge",
         effect: `Moves ${plural(finding.files, "track")} into the first folder, keeps the better copy where both have a track, then makes every track say the same album so players show it once.`,
+      }
+    case "duplicate-album":
+      return {
+        icon: Layers,
+        title: `${finding.album ?? album} by ${finding.album_artist ?? artist}, ${finding.copies.length} times`,
+        action: finding.copies.length > 2 ? `Remove ${finding.copies.length - 1}` : "Remove 1",
+        effect: "",
       }
     case "mixed-album":
       return {
@@ -202,7 +212,8 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
   const words = wording(finding)
   const Icon = words.icon
   const act = () => {
-    if (finding.files > CONFIRM_OVER && !confirming) {
+    // Removing a whole copy always asks twice, however small.
+    if ((finding.files > CONFIRM_OVER || finding.kind === "duplicate-album") && !confirming) {
       setConfirming(true)
       window.setTimeout(() => setConfirming(false), 4000)
       return
@@ -232,6 +243,28 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
+        {finding.kind === "duplicate-album" && (
+          <ul className="mt-1.5 space-y-1 text-[13px]">
+            {finding.copies.map((copy, i) => (
+              <li key={copy.folder} className="flex min-w-0 items-center gap-2" title={copy.folder}>
+                <span
+                  className={cn(
+                    "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                    i === 0 ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+                  )}
+                  aria-label={i === 0 ? "Kept" : "Removed"}
+                >
+                  {i === 0 && <Check className="size-3" strokeWidth={3} />}
+                </span>
+                <span className={cn("shrink-0 font-medium", QUALITY_TEXT[tierOf(copy.quality)])}>
+                  {copy.quality_label ?? "Unknown"}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">{copy.folder}</span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">{formatBytes(copy.bytes)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {finding.kind === "mixed-album" && (
           <p className="mt-1 truncate text-[13px] text-muted-foreground" title={finding.folders[0]}>
             {finding.folders[0]}
@@ -255,7 +288,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
-        <p className="mt-1.5 text-[13px] text-pretty text-muted-foreground">{words.effect}</p>
+        {words.effect && <p className="mt-1.5 text-[13px] text-pretty text-muted-foreground">{words.effect}</p>}
       </div>
       <div className="flex shrink-0 gap-2 max-sm:w-full">
         <Button

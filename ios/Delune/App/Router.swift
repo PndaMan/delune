@@ -259,6 +259,15 @@ final class Router {
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources:
             openPeopleDemoScreen(screen)
+        case .libraryHub, .libraryDuplicates, .libraryTags, .libraryStorage:
+            go(.settings)
+            let route: [SettingsRoute] = switch screen {
+            case .libraryDuplicates: [.libraryHub, .duplicates]
+            case .libraryTags: [.libraryHub, .tags]
+            case .libraryStorage: [.libraryHub, .storage]
+            default: [.libraryHub]
+            }
+            SettingsNavigation.shared.path = NavigationPath(route)
         }
     }
 }

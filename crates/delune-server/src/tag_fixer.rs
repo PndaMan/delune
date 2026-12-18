@@ -1,0 +1,252 @@
+//! Tags and covers: albums with no year, no (or a "feat.") album artist, tracks
+//! called "Track 3", or a missing or tiny cover, and what Deezer says they should be.
+//!
+//! A check only reads the library. Each fix is shown first and changes exactly what
+//! was shown: the old tags are kept in a trash batch and a replaced cover goes to the
+//! trash, so undoing the batch puts the album back as it was.
+
+use axum::{
+    Json,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use delune_core::api::{ApiError, CoverProblem, LibraryTags, TagChange, TagField, TagFinding, TagFixRequest, TagFixed};
+use delune_library::tagcheck::{self, Album, Change};
+use serde_json::Value;
+
+use crate::AppState;
+use crate::accounts::CurrentUser;
+use crate::library_health::{after_change, count, error};
+
+/// Albums looked up per check, so one check doesn't keep Deezer busy for long. The
+/// rest come up once these are fixed.
+const LOOKUPS_PER_CHECK: usize = 40;
+/// The biggest cover a fix downloads.
+const MAX_COVER_BYTES: usize = 20 * 1024 * 1024;
+
+/// An album from the last check and the fix it was shown.
+#[derive(Debug, Clone)]
+pub struct Proposal {
+    album: Album,
+    changes: Vec<Change>,
+    cover_src: Option<String>,
+    finding: TagFinding,
+}
+
+fn year_of(value: &Value) -> Option<String> {
+    let date = value.get("release_date").and_then(Value::as_str)?;
+    let year: u16 = date.get(..4)?.parse().ok()?;
+    (1900..3000).contains(&year).then(|| year.to_string())
+}
+
+fn names_guest(artist: &str) -> bool {
+    let lower = format!(" {} ", artist.to_lowercase());
+    [" feat. ", " feat ", " ft. ", " featuring "].iter().any(|w| lower.contains(w))
+}
+
+/// What Deezer says `album` should have, limited to what's missing or wrong.
+async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
+    let (best, full, listed) = crate::music::find_album(app, Some(&album.artist), &album.album).await?;
+    let full = full.unwrap_or_else(|| best.clone());
+    let mut changes = Vec::new();
+    let mut shown = Vec::new();
+
+    if album.year.is_none()
+        && let Some(year) = year_of(&full).or_else(|| year_of(&best))
+    {
+        shown.push(TagChange { field: TagField::Year, file: None, from: None, to: year.clone() });
+        changes.push(Change::Year(year));
+    }
+    if album.album_artist_wrong
+        && let Some(name) = full.pointer("/artist/name").and_then(Value::as_str).map(str::trim)
+        && !name.is_empty()
+        && !names_guest(name)
+        && album.album_artist.as_deref() != Some(name)
+    {
+        shown.push(TagChange {
+            field: TagField::AlbumArtist,
+            file: None,
+            from: album.album_artist.clone(),
+            to: name.to_owned(),
+        });
+        changes.push(Change::AlbumArtist(name.to_owned()));
+    }
+    // Titles by track number, only when Deezer lists the same tracks on one disc.
+    let one_disc = album.tracks.iter().all(|t| t.disc.unwrap_or(1) <= 1);
+    if one_disc && listed.len() == album.tracks.len() {
+        for track in album.tracks.iter().filter(|t| t.generic_title) {
+            let Some(number) = track.track else { continue };
+            let Some(title) = listed.iter().find(|l| l.position == number).map(|l| l.title.trim().to_owned()) else {
+                continue;
+            };
+            if tagcheck::is_generic_title(Some(&title)) {
+                continue;
+            }
+            shown.push(TagChange {
+                field: TagField::Title,
+                file: Some(track.file.clone()),
+                from: track.title.clone(),
+                to: title.clone(),
+            });
+            changes.push(Change::Title(track.file.clone(), title));
+        }
+    }
+    let cover_src = album
+        .cover
+        .and(full.get("cover_xl").or_else(|| best.get("cover_xl")).and_then(Value::as_str))
+        .filter(|src| crate::artwork::is_allowed_image(src))
+        .map(str::to_owned);
+    if changes.is_empty() && cover_src.is_none() {
+        return None;
+    }
+    let finding = TagFinding {
+        id: album.id.clone(),
+        folder: album.folder.clone(),
+        artist: album.album_artist.clone().unwrap_or_else(|| album.artist.clone()),
+        album: album.album.clone(),
+        cover_problem: cover_src.as_ref().and(album.cover).map(|p| match p {
+            tagcheck::CoverProblem::Missing => CoverProblem::Missing,
+            tagcheck::CoverProblem::Small => CoverProblem::Small,
+        }),
+        cover: cover_src.as_deref().map(crate::artwork::proxy),
+        changes: shown,
+    };
+    Some(Proposal { album, changes, cover_src, finding })
+}
+
+/// `GET /api/v1/library/tags`: albums whose tags or cover a fix would correct.
+#[utoipa::path(
+    get,
+    operation_id = "library_tags",
+    path = "/api/v1/library/tags",
+    tag = "library",
+    responses(
+        (status = 200, description = "What was found, and each fix", body = LibraryTags),
+        (status = 409, description = "No library folder", body = ApiError),
+        (status = 403, description = "Not allowed", body = ApiError),
+    ),
+)]
+pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "fix the library's tags") {
+        return denied;
+    }
+    let Some(root) = app.library.library_dir.clone() else {
+        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    };
+    let Ok((albums, needing)) = tokio::task::spawn_blocking(move || tagcheck::survey(&root)).await else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "check-failed", "The check stopped unexpectedly.");
+    };
+    let mut proposals = Vec::new();
+    let mut unmatched = 0;
+    for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
+        match propose(&app, album).await {
+            Some(proposal) => proposals.push(proposal),
+            None => unmatched += 1,
+        }
+    }
+    let report = LibraryTags {
+        albums: count(albums),
+        findings: proposals.iter().map(|p| p.finding.clone()).collect(),
+        unmatched,
+    };
+    *app.library_health.tags.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = proposals;
+    Json(report).into_response()
+}
+
+/// The cover at `src` (a Deezer image), when it really is a bigger image.
+async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Option<(Vec<u8>, &'static str)> {
+    let response = app.music_http.get(src).send().await.ok()?.error_for_status().ok()?;
+    let ext = match response.headers().get("content-type").and_then(|v| v.to_str().ok()) {
+        Some("image/png") => "png",
+        Some("image/webp") => "webp",
+        Some("image/jpeg" | "image/jpg") => "jpg",
+        _ => return None,
+    };
+    if response.content_length().is_some_and(|n| n > MAX_COVER_BYTES as u64) {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    let (w, h) = tagcheck::image_size(&bytes)?;
+    (bytes.len() <= MAX_COVER_BYTES && w.max(h) > current.unwrap_or(0)).then(|| (bytes.to_vec(), ext))
+}
+
+/// `POST /api/v1/library/tags/fix`: apply one fix from the last check, exactly as it
+/// was shown. The answer names the trash batch that undoes it.
+#[utoipa::path(
+    post,
+    operation_id = "library_tags_fix",
+    path = "/api/v1/library/tags/fix",
+    tag = "library",
+    request_body = TagFixRequest,
+    responses(
+        (status = 200, description = "Fixed", body = TagFixed),
+        (status = 409, description = "The album changed since the check", body = ApiError),
+        (status = 502, description = "The new cover couldn't be fetched", body = ApiError),
+        (status = 403, description = "Not allowed", body = ApiError),
+    ),
+)]
+pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): Json<TagFixRequest>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "fix the library's tags") {
+        return denied;
+    }
+    let Some(root) = app.library.library_dir.clone() else {
+        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    };
+    let proposal = app
+        .library_health
+        .tags
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|p| p.finding.id == request.id)
+        .cloned();
+    let Some(proposal) = proposal else {
+        return error(StatusCode::CONFLICT, "changed", "That's not in the latest check. Check again first.");
+    };
+    let cover = match &proposal.cover_src {
+        Some(src) => match fetch_cover(&app, src, proposal.album.cover_size).await {
+            Some(cover) => Some(cover),
+            None => {
+                return error(StatusCode::BAD_GATEWAY, "no-cover", "Couldn't fetch the new cover. Nothing changed.");
+            }
+        },
+        None => None,
+    };
+    let batch = delune_library::trash::batch_name();
+    let label = format!("Fixed the tags of {} by {}", proposal.finding.album, proposal.finding.artist);
+    let (root2, batch2) = (root.clone(), batch.clone());
+    let result = tokio::task::spawn_blocking(move || {
+        delune_library::trash::describe(&root2, &batch2, &label);
+        let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
+        let result = tagcheck::apply(&root2, &proposal.album, &proposal.changes, cover, &batch2);
+        if matches!(result, Err(tagcheck::ApplyError::Io(_))) {
+            let _ = delune_library::tidy::undo(&root2, &batch2);
+        }
+        result
+    })
+    .await;
+    let applied = match result {
+        Ok(Ok(applied)) => applied,
+        Ok(Err(tagcheck::ApplyError::Changed)) => {
+            return error(
+                StatusCode::CONFLICT,
+                "changed",
+                "The album changed since it was checked. Check again first.",
+            );
+        }
+        Ok(Err(tagcheck::ApplyError::Io(e))) => {
+            tracing::warn!(error = %e, "a tag fix failed and was undone");
+            return error(StatusCode::CONFLICT, "fix-failed", &format!("That didn't work, and nothing changed: {e}."));
+        }
+        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
+    };
+    app.library_health
+        .tags
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|p| p.finding.id != request.id);
+    tracing::info!(by = %user.username, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
+    after_change(&app);
+    Json(TagFixed { retagged: count(applied.retagged), cover: applied.cover, batch }).into_response()
+}

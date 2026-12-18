@@ -34,6 +34,20 @@ pub enum Kind {
     /// One folder whose tracks disagree on which album they're on, or hold another
     /// album's tracks, so players show it as several albums.
     MixedAlbum,
+    /// One album whole in several folders: the first has every track the others have,
+    /// at least as good, so the others can go.
+    DuplicateAlbum,
+}
+
+/// One copy of a duplicate album.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copy {
+    /// Library-relative.
+    pub folder: String,
+    /// Its worst track's quality.
+    pub quality: Option<delune_core::Quality>,
+    pub tracks: usize,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +66,9 @@ pub struct Finding {
     /// For a mixed album: the album its tracks are made to agree on.
     #[serde(default)]
     pub album: Option<crate::tidy::Look>,
+    /// For a duplicate album: each copy, the one kept first.
+    #[serde(default)]
+    pub copies: Vec<Copy>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +199,7 @@ fn duplicates_in(dir: &Path) -> Vec<Vec<PathBuf>> {
 
 /// Look the library over.
 #[must_use]
+#[allow(clippy::too_many_lines, reason = "one pass over the folders, then each kind of finding")]
 pub fn scan(root: &Path) -> Scan {
     let dirs = album_dirs(root);
     let mut result = Scan::default();
@@ -214,6 +232,7 @@ pub fn scan(root: &Path) -> Scan {
                 files: duplicates.iter().map(|d| d.len() - 1).sum(),
                 duplicates: duplicates.iter().map(|d| d.iter().map(|p| relative(root, p)).collect()).collect(),
                 album: None,
+                copies: Vec::new(),
             });
         }
     }
@@ -221,11 +240,39 @@ pub fn scan(root: &Path) -> Scan {
 
     // Split albums first: merging one also makes its tracks agree, so its folders
     // aren't listed again as mixed.
-    let mut splits: Vec<Vec<PathBuf>> = groups.into_values().filter(|g| g.len() > 1).collect();
+    let mut splits: Vec<Vec<PathBuf>> = Vec::new();
+    let mut held_twice: Vec<Vec<PathBuf>> = Vec::new();
+    for group in groups.into_values().filter(|g| g.len() > 1) {
+        match duplicate_order(&group) {
+            Some(order) => held_twice.push(order),
+            None => splits.push(group),
+        }
+    }
     for group in &mut splits {
         order_split(group);
     }
     splits.sort();
+    held_twice.sort();
+    for group in &held_twice {
+        let folders: Vec<String> = group.iter().map(|d| relative(root, d)).collect();
+        let copies: Vec<Copy> = group
+            .iter()
+            .map(|d| {
+                let copy = copy_of(d);
+                Copy { folder: relative(root, d), quality: copy.quality, tracks: copy.keys.len(), bytes: copy.bytes }
+            })
+            .collect();
+        result.findings.push(Finding {
+            id: fingerprint(Kind::DuplicateAlbum, group),
+            key: key_of(Kind::DuplicateAlbum, &folders),
+            kind: Kind::DuplicateAlbum,
+            folders,
+            duplicates: Vec::new(),
+            files: group.iter().skip(1).map(|d| audio_files(d).len()).sum(),
+            album: look_of(&group[0]),
+            copies,
+        });
+    }
     for group in &splits {
         let folders: Vec<String> = group.iter().map(|d| relative(root, d)).collect();
         result.findings.push(Finding {
@@ -236,9 +283,10 @@ pub fn scan(root: &Path) -> Scan {
             duplicates: Vec::new(),
             files: group.iter().skip(1).map(|d| audio_files(d).len()).sum(),
             album: look_of(&group[0]),
+            copies: Vec::new(),
         });
     }
-    let merging: Vec<&PathBuf> = splits.iter().flatten().collect();
+    let merging: Vec<&PathBuf> = splits.iter().chain(&held_twice).flatten().collect();
     for (dir, look) in &looks {
         if look.is_tidy() || merging.contains(&dir) {
             continue;
@@ -253,6 +301,7 @@ pub fn scan(root: &Path) -> Scan {
             duplicates: Vec::new(),
             files: look.retag.len() + look.strays.len(),
             album: Some(look.clone()),
+            copies: Vec::new(),
         });
     }
     result.findings.extend(doubles);
@@ -262,6 +311,96 @@ pub fn scan(root: &Path) -> Scan {
 /// The folder to keep first: the fullest, then the first by path.
 fn order_split(group: &mut [PathBuf]) {
     group.sort_by(|a, b| audio_files(b).len().cmp(&audio_files(a).len()).then_with(|| a.cmp(b)));
+}
+
+/// What one copy of an album holds.
+struct CopyFacts {
+    keys: std::collections::BTreeSet<String>,
+    quality: Option<delune_core::Quality>,
+    bytes: u64,
+}
+
+fn copy_of(dir: &Path) -> CopyFacts {
+    let files = audio_files(dir);
+    let quality = files
+        .iter()
+        .map(|f| crate::inspect::properties(f).ok().map(|(q, _)| q))
+        .collect::<Option<Vec<_>>>()
+        .and_then(|all| all.into_iter().min_by_key(delune_core::Quality::rank));
+    CopyFacts {
+        keys: files.iter().map(|f| track_key(f)).filter(|k| k.len() >= 2).collect(),
+        quality,
+        bytes: files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum(),
+    }
+}
+
+/// When one folder of `group` has every track the others have, at least as good, the
+/// group is one album held twice: that folder first, then the rest, best first.
+/// `None` when no copy is safe to keep alone, so the folders are merged instead.
+fn duplicate_order(group: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    let facts: Vec<(PathBuf, CopyFacts)> = group.iter().map(|d| (d.clone(), copy_of(d))).collect();
+    if facts.iter().any(|(_, f)| f.keys.is_empty() || f.quality.is_none()) {
+        return None;
+    }
+    let rank = |f: &CopyFacts| f.quality.map_or(0, |q| q.rank());
+    let score = |f: &CopyFacts| (rank(f), f.keys.len(), f.bytes);
+    let best = facts
+        .iter()
+        .filter(|(dir, f)| {
+            facts.iter().filter(|(other, _)| other != dir).all(|(_, o)| o.keys.is_subset(&f.keys) && rank(f) >= rank(o))
+        })
+        .max_by(|(a, fa), (b, fb)| score(fa).cmp(&score(fb)).then_with(|| b.cmp(a)))?;
+    let mut rest: Vec<&(PathBuf, CopyFacts)> = facts.iter().filter(|(d, _)| *d != best.0).collect();
+    rest.sort_by(|(a, fa), (b, fb)| score(fb).cmp(&score(fa)).then_with(|| a.cmp(b)));
+    Some(std::iter::once(best.0.clone()).chain(rest.into_iter().map(|(d, _)| d.clone())).collect())
+}
+
+/// Put every file in `folder` (and below it) in the trash, then remove what's left of it.
+fn trash_folder(root: &Path, folder: &Path, batch: &str) -> io::Result<usize> {
+    let mut files = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)?.flatten() {
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut audio = 0;
+    for file in files {
+        // A companion moved along with an earlier file is already gone.
+        if !file.exists() {
+            continue;
+        }
+        if is_audio(&file) {
+            audio += 1;
+        }
+        trash::put(root, &relative(root, &file), batch)?;
+    }
+    remove_empty(folder);
+    if let Some(artist) = folder.parent()
+        && artist != root
+    {
+        let _ = fs::remove_dir(artist);
+    }
+    Ok(audio)
+}
+
+/// Remove `dir` and the folders in it, if they hold no files.
+fn remove_empty(dir: &Path) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                remove_empty(&entry.path());
+            }
+        }
+    }
+    let _ = fs::remove_dir(dir);
 }
 
 fn rank(path: &Path) -> (u32, u64) {
@@ -285,6 +424,9 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
     if finding.kind == Kind::SplitAlbum {
         order_split(&mut ordered);
     }
+    if finding.kind == Kind::DuplicateAlbum {
+        ordered = duplicate_order(&folders).ok_or(FixError::Changed)?;
+    }
     if ordered != folders || fingerprint(finding.kind, &folders) != finding.id {
         return Err(FixError::Changed);
     }
@@ -303,6 +445,7 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
         Kind::SplitAlbum => format!("Merged {name}: {} folders into one", folders.len()),
         Kind::DuplicateTracks => format!("Kept the best copy of each track in {name}"),
         Kind::MixedAlbum => format!("Made {name} one album"),
+        Kind::DuplicateAlbum => format!("Kept the best copy of {name}"),
     };
     trash::describe(root, &batch, &label);
     let result = match finding.kind {
@@ -318,6 +461,10 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
             fixed.moved += tidied.moved_out;
             Ok(fixed)
         }),
+        Kind::DuplicateAlbum => folders[1..]
+            .iter()
+            .try_fold(0, |n, folder| trash_folder(root, folder, &batch).map(|trashed| n + trashed))
+            .map(|trashed| Fixed { trashed, batch: batch.clone(), ..Fixed::default() }),
         Kind::MixedAlbum => crate::tidy::tidy(root, &folders[0], &batch).map(|tidied| Fixed {
             moved: tidied.moved_out,
             retagged: tidied.retagged,
@@ -494,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_one_copy_of_a_doubled_track() {
+    fn keeps_one_copy_of_a_held_twice_track() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         album(root, "A/B", &[("01 - Song.mp3", "small"), ("01 - Song.flac", "much bigger"), ("02 - Other.flac", "o")]);
@@ -524,7 +671,62 @@ mod tests {
             duplicates: Vec::new(),
             files: 1,
             album: None,
+            copies: Vec::new(),
         };
         assert!(matches!(fix(tmp.path(), &finding), Err(FixError::Changed)));
+    }
+
+    /// A FLAC file with no audio, of the given depth and rate.
+    fn flac(path: &Path, bits: u64, rate: u64) {
+        let mut bytes = b"fLaC".to_vec();
+        bytes.extend_from_slice(&[0x80, 0, 0, 34]);
+        bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0]);
+        let packed: u64 = (rate << 44) | (1 << 41) | ((bits - 1) << 36);
+        bytes.extend_from_slice(&packed.to_be_bytes());
+        bytes.extend_from_slice(&[0; 16]);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn an_album_held_twice_keeps_the_better_copy_whole_and_can_undo_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
+            flac(&root.join("Radiohead/Kid A (2000)").join(name), 24, 96_000);
+            flac(&root.join("Radiohead/Kid A").join(name), 16, 44_100);
+        }
+        fs::write(root.join("Radiohead/Kid A/cover.jpg"), "c").unwrap();
+
+        let scan = scan(root);
+        assert_eq!(scan.findings.len(), 1, "{:?}", scan.findings);
+        let finding = &scan.findings[0];
+        assert_eq!(finding.kind, Kind::DuplicateAlbum);
+        assert_eq!(finding.folders, ["Radiohead/Kid A (2000)", "Radiohead/Kid A"]);
+        assert_eq!(finding.copies[0].quality.and_then(|q| q.bit_depth), Some(24));
+        assert_eq!((finding.copies[1].tracks, finding.files), (2, 2));
+
+        let fixed = fix(root, finding).unwrap();
+        assert_eq!(fixed.trashed, 2);
+        assert!(!root.join("Radiohead/Kid A").exists(), "the worse copy goes, cover and all");
+        assert!(root.join("Radiohead/Kid A (2000)/02 - Kid A.flac").exists());
+        assert!(root.join(".delune-trash").join(&fixed.batch).join("Radiohead/Kid A/cover.jpg").exists());
+        assert!(matches!(fix(root, finding), Err(FixError::Changed)));
+
+        assert!(trash::restore(root, &fixed.batch).unwrap().is_empty());
+        assert!(root.join("Radiohead/Kid A/01 - Everything.flac").exists());
+        assert!(root.join("Radiohead/Kid A/cover.jpg").exists());
+    }
+
+    #[test]
+    fn a_better_copy_missing_tracks_is_merged_not_kept_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        flac(&root.join("Burial/Untrue (2007)/01 - Untitled.flac"), 24, 44_100);
+        flac(&root.join("Burial/Untrue/01 - Untitled.flac"), 16, 44_100);
+        flac(&root.join("Burial/Untrue/02 - Archangel.flac"), 16, 44_100);
+        let scan = scan(root);
+        assert_eq!(scan.findings.len(), 1);
+        assert_eq!(scan.findings[0].kind, Kind::SplitAlbum);
     }
 }

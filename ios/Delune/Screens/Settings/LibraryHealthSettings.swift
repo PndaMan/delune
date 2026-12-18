@@ -1,0 +1,468 @@
+import SwiftUI
+
+// Profile › Library (spec round 4, items 6 to 8): albums held twice, tags and covers to fix, and
+// what the library takes on disk. Flat rows on the night sky; every change asks first and goes
+// through the library's trash, so the web's Recent changes can undo it.
+
+// MARK: - Library
+
+/// The library's health at a glance: one row each, with the count or size beside it.
+struct LibraryHubSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var health: LibraryHealthReport?
+    @State private var storage: LibraryStorage?
+
+    var body: some View {
+        SettingsPage("Library") {
+            if app.canDelete {
+                link(.duplicates, "Duplicates", "square.on.square", value: health.map { "\($0.duplicates.count)" })
+                link(.tags, "Tags and covers", "tag", value: nil)
+            }
+            if app.canPeople || app.canSettings {
+                link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))
+            }
+        }
+        .task {
+            if app.canPeople || app.canSettings {
+                storage = try? await app.api { try await $0.libraryStorage() }
+            }
+            if app.canDelete {
+                health = try? await app.api { try await $0.libraryHealth() }
+            }
+        }
+    }
+
+    private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String?) -> some View {
+        NavigationLink(value: route) {
+            SettingsLabel(title: title, systemImage: systemImage, value: value)
+        }
+        .flatListRow()
+    }
+}
+
+// MARK: - Duplicates
+
+struct DuplicatesSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var report: LibraryHealthReport?
+    @State private var error: String?
+    @State private var busy: Set<String> = []
+    @State private var confirm: Confirm?
+
+    private enum Confirm: Identifiable {
+        case one(HealthFinding), all([HealthFinding])
+        var id: String {
+            switch self {
+            case .one(let finding): finding.id
+            case .all: "all"
+            }
+        }
+    }
+
+    var body: some View {
+        SettingsPage("Duplicates") {
+            SettingsLoad(value: report, error: error, retry: { Task { await load() } }) { report in
+                let found = report.duplicates
+                if found.isEmpty {
+                    EmptyState("No duplicates", illumination: 0.1).titleRow()
+                } else {
+                    HStack {
+                        Text("\(found.count) found, \(Format.bytes(found.reduce(0) { $0 + $1.freed }))")
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                        Spacer()
+                        Button("Keep best for all") { confirm = .all(found) }
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glassProminent)
+                            .disabled(!busy.isEmpty)
+                    }
+                    .padding(.vertical, Spacing.xs)
+                    .titleRow()
+                    ForEach(found) { finding in group(finding) }
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { await load() }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+                            titleVisibility: .visible, presenting: confirm) { choice in
+            Button("Move to trash", role: .destructive) {
+                switch choice {
+                case .one(let finding): Task { await remove([finding]) }
+                case .all(let findings): Task { await remove(findings) }
+                }
+            }
+        }
+    }
+
+    private var confirmTitle: String {
+        switch confirm {
+        case .one(let finding): "Keep the best \(finding.title) and move the rest to the trash?"
+        case .all(let findings): "Keep the best copy of \(Format.plural(findings.count, "album")) and move the rest to the trash?"
+        case nil: ""
+        }
+    }
+
+    @ViewBuilder
+    private func group(_ finding: HealthFinding) -> some View {
+        Section {
+            ForEach(Array(finding.copies.enumerated()), id: \.element.id) { index, copy in
+                copyRow(copy, kept: index == 0).flatListRow()
+            }
+        } header: {
+            HStack(spacing: Spacing.s) {
+                CoverArt.folder(artist: finding.artist, album: finding.title, size: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                    Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                }
+                Spacer(minLength: Spacing.xs)
+                Button(busy.contains(finding.id) ? "Removing" : "Remove \(finding.copies.count - 1)") {
+                    confirm = .one(finding)
+                }
+                .font(.plex(.bodyMedium))
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(busy.contains(finding.id))
+            }
+            .padding(.top, Spacing.m)
+            .padding(.bottom, Spacing.xs)
+            .textCase(nil)
+        }
+    }
+
+    private func copyRow(_ copy: HealthCopy, kept: Bool) -> some View {
+        HStack(spacing: Spacing.s) {
+            Image(systemName: kept ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 20))
+                .foregroundStyle(kept ? Color.brand : .inkSecondary.opacity(0.5))
+                .frame(width: 26)
+                .accessibilityLabel(kept ? "Kept" : "Removed")
+            VStack(alignment: .leading, spacing: 2) {
+                QualityMark(label: copy.qualityLabel ?? "Unknown", tier: copy.tier)
+                Text("\(Format.plural(copy.tracks, "track")), \(copy.folder)")
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: Spacing.xs)
+            Text(Format.bytes(copy.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func load() async {
+        do {
+            report = try await app.api { try await $0.libraryHealth() }
+            error = nil
+        } catch {
+            self.error = APIError.message(error)
+        }
+    }
+
+    private func remove(_ findings: [HealthFinding]) async {
+        busy.formUnion(findings.map(\.id))
+        defer { busy.subtract(findings.map(\.id)) }
+        var failed: String?
+        for finding in findings {
+            do {
+                _ = try await app.api { try await $0.fixHealth(finding.id) }
+            } catch {
+                failed = APIError.message(error)
+                break
+            }
+        }
+        if let failed {
+            Haptics.error()
+            error = failed
+        } else {
+            Haptics.success()
+        }
+        await load()
+    }
+}
+
+// MARK: - Tags and covers
+
+struct TagsSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var tags: LibraryTags?
+    @State private var error: String?
+    @State private var busy: Set<String> = []
+    @State private var confirmingAll = false
+
+    var body: some View {
+        SettingsPage("Tags and covers") {
+            SettingsLoad(value: tags, error: error, retry: { Task { await load() } }) { tags in
+                if tags.findings.isEmpty {
+                    EmptyState("Nothing to fix", illumination: 0.1).titleRow()
+                } else {
+                    HStack {
+                        Text(Format.plural(tags.findings.count, "album"))
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                        Spacer()
+                        Button("Fix all") { confirmingAll = true }
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glassProminent)
+                            .disabled(!busy.isEmpty)
+                    }
+                    .padding(.vertical, Spacing.xs)
+                    .titleRow()
+                    ForEach(tags.findings) { finding in row(finding).flatListRow() }
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { await load() }
+        .confirmationDialog("Fix \(Format.plural(tags?.findings.count ?? 0, "album"))?", isPresented: $confirmingAll,
+                            titleVisibility: .visible) {
+            Button("Fix all") { Task { await fix(tags?.findings ?? []) } }
+        }
+    }
+
+    private func row(_ finding: TagFinding) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s) {
+            HStack(spacing: 4) {
+                if finding.coverProblem == .missing {
+                    Image(systemName: "photo")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.inkSecondary)
+                        .frame(width: 36, height: 52)
+                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkSecondary)
+                }
+                CoverArt.album(finding.cover, artist: finding.artist, album: finding.album, size: 52)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                if finding.coverProblem == .small {
+                    Text("Bigger cover").font(.plex(.footnote)).foregroundStyle(.qualityLossless)
+                }
+                ForEach(finding.changes) { change in changeLine(change) }
+            }
+            Spacer(minLength: Spacing.xs)
+            Button(busy.contains(finding.id) ? "Fixing" : "Fix") { Task { await fix([finding]) } }
+                .font(.plex(.bodyMedium))
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .disabled(busy.contains(finding.id))
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func changeLine(_ change: TagChange) -> some View {
+        HStack(spacing: 5) {
+            if !change.field.label.isEmpty {
+                Text(change.field.label).foregroundStyle(.inkSecondary)
+            }
+            if let from = change.from {
+                Text(from).strikethrough().foregroundStyle(.inkSecondary).lineLimit(1)
+                Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.inkSecondary)
+            }
+            Text(change.to).foregroundStyle(.qualityLossless).lineLimit(1)
+        }
+        .font(.plex(.footnote))
+    }
+
+    private func load() async {
+        do {
+            tags = try await app.api { try await $0.libraryTags() }
+            error = nil
+        } catch {
+            self.error = APIError.message(error)
+        }
+    }
+
+    private func fix(_ findings: [TagFinding]) async {
+        busy.formUnion(findings.map(\.id))
+        defer { busy.subtract(findings.map(\.id)) }
+        var failed: String?
+        var done: Set<String> = []
+        for finding in findings {
+            do {
+                _ = try await app.api { try await $0.fixTags(finding.id) }
+                done.insert(finding.id)
+            } catch {
+                failed = APIError.message(error)
+                break
+            }
+        }
+        withAnimation(.smooth) { tags?.findings.removeAll { done.contains($0.id) } }
+        if let failed {
+            Haptics.error()
+            error = failed
+        } else {
+            Haptics.success()
+        }
+    }
+}
+
+// MARK: - Storage
+
+struct StorageSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var storage: LibraryStorage?
+    @State private var people: People?
+    @State private var error: String?
+
+    var body: some View {
+        SettingsPage("Storage") {
+            SettingsLoad(value: storage, error: error, retry: { Task { await load() } }) { storage in
+                if let total = storage.libraryBytes {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                        Text(Format.bytes(total))
+                            .font(.plex(size: 44, weight: .bold, relativeTo: .largeTitle))
+                            .tracking(-1)
+                            .monospacedDigit()
+                            .foregroundStyle(.ink)
+                        if let disk = storage.diskBytes {
+                            Text("of \(Format.bytes(disk))").font(.plex(.body)).foregroundStyle(.inkSecondary)
+                        }
+                    }
+                    .padding(.vertical, Spacing.xs)
+                    .titleRow()
+                }
+                ForEach(storage.people) { row in
+                    let person = people?.people.first { $0.username == row.username }
+                    HStack(spacing: Spacing.s) {
+                        AvatarView(username: row.username, version: person?.avatar, size: 30)
+                        Text(person?.firstName ?? row.username.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                        Spacer()
+                        Text(Format.bytes(row.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                    }
+                    .padding(.vertical, 8)
+                    .flatListRow()
+                }
+                if !storage.biggest.isEmpty {
+                    Section {
+                        ForEach(storage.biggest) { album in
+                            HStack(spacing: Spacing.s) {
+                                CoverArt.folder(artist: album.artist, album: album.album, size: 44)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                                    Text(album.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                                }
+                                Spacer()
+                                Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                            }
+                            .padding(.vertical, 6)
+                            .flatListRow()
+                        }
+                    } header: {
+                        SettingsHeader("Biggest")
+                    }
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            storage = try await app.api { try await $0.libraryStorage() }
+            error = nil
+        } catch {
+            self.error = APIError.message(error)
+        }
+        if app.canPeople { people = try? await app.api { try await $0.people() } }
+    }
+}
+
+/// One person's share of the library, for their page in People.
+struct PersonStorageRow: View {
+    let username: String
+    @Environment(AppModel.self) private var app
+    @State private var row: PersonStorage?
+
+    var body: some View {
+        Group {
+            if let row {
+                SettingsValue(title: "Storage", value: row.bytes > 0 ? Format.bytes(row.bytes) : "Nothing yet")
+            }
+        }
+        .task {
+            let storage = try? await app.api { try await $0.libraryStorage() }
+            row = storage?.people.first { $0.username == username } ?? storage.map { _ in
+                PersonStorage(username: username, bytes: 0, albums: 0)
+            }
+        }
+    }
+}
+
+// MARK: - ListenBrainz
+
+/// ListenBrainz on one row: linked shows the account and Unlink, else Connect asks for the token.
+struct ListenBrainzRow: View {
+    @Environment(AppModel.self) private var app
+    @State private var account: ListenBrainzAccount?
+    @State private var asking = false
+    @State private var token = ""
+    @State private var problem: String?
+    @State private var busy = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("LB")
+                .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color(red: 0.92, green: 0.45, blue: 0.23), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ListenBrainz").font(.plex(.rowTitle)).foregroundStyle(.ink)
+                if let name = account?.username {
+                    Text(name).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                } else if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+                }
+            }
+            Spacer()
+            if account?.username != nil {
+                Button("Disconnect") { Task { await unlink() } }
+                    .font(.plex(.bodyMedium))
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .disabled(busy)
+            } else if account != nil {
+                Button("Connect") { asking = true }
+                    .font(.plex(.bodyMedium))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
+                    .disabled(busy)
+            }
+        }
+        .padding(.vertical, 8)
+        .alert("ListenBrainz user token", isPresented: $asking) {
+            SecureField("Token", text: $token)
+            Button("Connect") { Task { await link() } }
+            Button("Cancel", role: .cancel) { token = "" }
+        } message: {
+            Text("listenbrainz.org/settings")
+        }
+        .task { account = try? await app.api { try await $0.listenBrainz() } }
+    }
+
+    private func link() async {
+        let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        token = ""
+        guard !value.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            account = try await app.api { try await $0.linkListenBrainz(value) }
+            problem = nil
+            Haptics.success()
+        } catch {
+            problem = APIError.message(error)
+            Haptics.error()
+        }
+    }
+
+    private func unlink() async {
+        busy = true
+        defer { busy = false }
+        account = (try? await app.api { try await $0.unlinkListenBrainz() }) ?? account
+    }
+}

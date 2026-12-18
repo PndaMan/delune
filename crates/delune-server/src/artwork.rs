@@ -677,7 +677,7 @@ async fn fetch_image(http: &reqwest::Client, src: &str) -> Option<(Bytes, String
     (bytes.len() <= MAX_IMAGE_BYTES).then_some((bytes, content_type))
 }
 
-fn is_allowed_image(src: &str) -> bool {
+pub(crate) fn is_allowed_image(src: &str) -> bool {
     Url::parse(src).is_ok_and(|url| {
         url.scheme() == "https"
             && url.port().is_none()

@@ -35,6 +35,35 @@ fn safe(relative: &str) -> io::Result<&Path> {
     Ok(path)
 }
 
+/// Whether `relative` is a plain path inside the library, outside the trash.
+#[must_use]
+pub fn is_safe(relative: &str) -> bool {
+    safe(relative).is_ok()
+}
+
+/// In a batch: files a fix added to the library (such as a new cover), one per line,
+/// which undoing the batch takes away again.
+const ADDED: &str = ".delune-added";
+
+/// Note that `batch` added `relative` (a new file in the library).
+///
+/// # Errors
+///
+/// When the note can't be written.
+pub fn record_added(root: &Path, batch: &str, relative: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    safe(relative)?;
+    let dir = prepare(root)?.join(batch);
+    fs::create_dir_all(&dir)?;
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(ADDED))?;
+    writeln!(file, "{relative}")
+}
+
+fn added(root: &Path, batch: &str) -> Vec<String> {
+    let text = fs::read_to_string(root.join(DIR).join(batch).join(ADDED)).unwrap_or_default();
+    text.lines().filter(|l| safe(l).is_ok()).map(str::to_owned).collect()
+}
+
 fn prepare(root: &Path) -> io::Result<PathBuf> {
     let trash = root.join(DIR);
     fs::create_dir_all(&trash)?;
@@ -158,6 +187,13 @@ pub fn restore(root: &Path, batch: &str) -> io::Result<Vec<String>> {
     safe(batch)?;
     let base = root.join(DIR).join(batch);
     let mut left = Vec::new();
+    // What the batch added goes first, so what it replaced can take its place again.
+    for relative in added(root, batch) {
+        let path = root.join(&relative);
+        if path.is_file() {
+            let _ = fs::remove_file(path);
+        }
+    }
     // Files moved within the library go back where they were, newest move first.
     for (from, to) in moves(root, batch).into_iter().rev() {
         let (was, now) = (root.join(&from), root.join(&to));
@@ -240,8 +276,11 @@ fn changes(root: &Path, batch: &str) -> Vec<Change> {
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .filter_map(|v| v.get("file").and_then(|f| f.as_str()).map(str::to_owned))
         .collect();
+    retagged.extend(crate::tidy::retitled(root, batch));
+    retagged.sort();
     retagged.dedup();
     out.extend(retagged.into_iter().map(|path| Change { kind: "retagged".into(), path, to: None }));
+    out.extend(added(root, batch).into_iter().map(|path| Change { kind: "added".into(), path, to: None }));
     out
 }
 

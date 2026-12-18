@@ -1,0 +1,201 @@
+//! Library health over HTTP: who may fix the library, whose storage each person
+//! sees, and ListenBrainz links being each person's own.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::routing::get;
+use delune_core::api::{DownloadJob, LibraryStorage, ListenBrainzAccount};
+use http_body_util::BodyExt as _;
+use serde_json::{Value, json};
+use tower::ServiceExt as _;
+
+use crate::AppState;
+use crate::accounts::Accounts;
+
+struct World {
+    app: AppState,
+    member: String,
+    admin: String,
+    other: String,
+    library: std::path::PathBuf,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.library);
+    }
+}
+
+impl World {
+    async fn call(&self, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value, String) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        let response = crate::router(self.app.clone()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default(), text)
+    }
+}
+
+fn imported(id: &str, by: &str, folder: &str) -> DownloadJob {
+    serde_json::from_value(json!({
+        "id": id, "username": "peer", "folder": "x", "title": "x", "parent": null, "created_at": 1,
+        "status": "imported", "files": [], "bytes": 0, "total_bytes": 0, "review": "ready",
+        "requested_by": by, "imported_to": folder, "imported_at": 2,
+    }))
+    .unwrap()
+}
+
+/// sam is a member, alex an admin, kim another member. Burial's album came through
+/// sam, Four Tet's through alex.
+fn world(endpoints: Option<crate::explore::Endpoints>) -> World {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let library = std::env::temp_dir().join(format!("delune-library-health-{}-{n}", std::process::id()));
+    let root = library.as_path();
+    std::fs::create_dir_all(root.join("Burial/Untrue")).unwrap();
+    std::fs::write(root.join("Burial/Untrue/01 - Untitled.flac"), vec![0; 100]).unwrap();
+    std::fs::create_dir_all(root.join("Four Tet/Rounds")).unwrap();
+    std::fs::write(root.join("Four Tet/Rounds/01 - Hands.flac"), vec![0; 50]).unwrap();
+    let accounts = Arc::new(Accounts::in_memory(Some("http://navidrome.invalid".into())));
+    let (member, _) = accounts.signed_in("sam", false);
+    let (admin, _) = accounts.signed_in("alex", true);
+    let (other, _) = accounts.signed_in("kim", false);
+    let db = Arc::new(crate::store::Database::in_memory());
+    let downloads = Arc::new(crate::downloads::Downloads::default());
+    downloads.insert_checked(imported("j1", "sam", "Burial/Untrue"), None);
+    downloads.insert_checked(imported("j2", "alex", "Four Tet/Rounds"), None);
+    let explore = endpoints.map_or_else(Arc::default, |e| Arc::new(crate::explore::Explore::with(&db, e, None)));
+    let app = AppState {
+        accounts,
+        db,
+        downloads,
+        explore,
+        library: Arc::new(crate::review::LibrarySettings {
+            library_dir: Some(root.to_path_buf()),
+            ..Default::default()
+        }),
+        ..AppState::default()
+    };
+    World { app, member, admin, other, library }
+}
+
+#[tokio::test]
+async fn only_people_who_may_delete_can_check_or_fix_the_library() {
+    let world = world(None);
+    for (method, uri, body) in [
+        ("GET", "/api/v1/library/health", None),
+        ("POST", "/api/v1/library/health/fix", Some(json!({ "id": "x" }))),
+        ("GET", "/api/v1/library/tags", None),
+        ("POST", "/api/v1/library/tags/fix", Some(json!({ "id": "x" }))),
+        ("POST", "/api/v1/library/trash/1-0/restore", None),
+    ] {
+        let (status, refused, _) = world.call(method, uri, &world.member, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(refused["code"], "not-allowed");
+    }
+    let (status, tags, _) = world.call("GET", "/api/v1/library/tags", &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tags["albums"], 2);
+    // A fix only ever acts on something the last check showed.
+    let (status, _, _) = world.call("POST", "/api/v1/library/tags/fix", &world.admin, Some(json!({ "id": "x" }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn people_see_their_own_storage_and_admins_see_everyones() {
+    let world = world(None);
+    let storage = |token: String| {
+        let world = &world;
+        async move {
+            let (status, body, _) = world.call("GET", "/api/v1/library/storage", &token, None).await;
+            assert_eq!(status, StatusCode::OK);
+            serde_json::from_value::<LibraryStorage>(body).unwrap()
+        }
+    };
+    let sam = storage(world.member.clone()).await;
+    assert_eq!(sam.people.len(), 1);
+    assert_eq!((sam.people[0].username.as_str(), sam.people[0].bytes, sam.people[0].albums), ("sam", 100, 1));
+    assert!(sam.library_bytes.is_none() && sam.disk_bytes.is_none() && sam.biggest.is_empty(), "no totals");
+
+    let kim = storage(world.other.clone()).await;
+    assert_eq!((kim.people.len(), kim.people[0].username.as_str(), kim.people[0].bytes), (1, "kim", 0));
+
+    let alex = storage(world.admin.clone()).await;
+    let rows: Vec<(&str, u64)> = alex.people.iter().map(|p| (p.username.as_str(), p.bytes)).collect();
+    assert_eq!(rows, [("sam", 100), ("alex", 50)]);
+    assert_eq!((alex.library_bytes, alex.biggest.len()), (Some(150), 2));
+}
+
+/// A stand-in for ListenBrainz that knows one token.
+async fn listenbrainz() -> String {
+    const TOKEN: &str = "11111111-2222-3333-4444-555555555555";
+    let router = axum::Router::new().route(
+        "/1/validate-token",
+        get(|headers: axum::http::HeaderMap| async move {
+            let given = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+            if given == format!("Token {TOKEN}") {
+                (StatusCode::OK, axum::Json(json!({ "valid": true, "user_name": "sam_listens" })))
+            } else {
+                (StatusCode::UNAUTHORIZED, axum::Json(json!({ "valid": false })))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn listenbrainz_links_are_each_persons_own_and_keep_no_token() {
+    let url = listenbrainz().await;
+    let endpoints = crate::explore::Endpoints {
+        deezer: url.clone(),
+        listenbrainz: url.clone(),
+        listenbrainz_labs: url.clone(),
+        musicbrainz: url,
+    };
+    let world = world(Some(endpoints));
+    let account = |token: String| {
+        let world = &world;
+        async move {
+            let (_, body, _) = world.call("GET", "/api/v1/session/listenbrainz", &token, None).await;
+            serde_json::from_value::<ListenBrainzAccount>(body).unwrap().username
+        }
+    };
+
+    let wrong = "99999999-2222-3333-4444-555555555555";
+    let (status, _, text) =
+        world.call("PUT", "/api/v1/session/listenbrainz", &world.member, Some(json!({ "token": wrong }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!text.contains(wrong), "the token isn't echoed");
+    let (status, _, _) = world
+        .call("PUT", "/api/v1/session/listenbrainz", &world.member, Some(json!({ "token": "x\r\nHost: evil" })))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "nothing that isn't a token is sent on");
+
+    let token = "11111111-2222-3333-4444-555555555555";
+    let (status, linked, _) =
+        world.call("PUT", "/api/v1/session/listenbrainz", &world.member, Some(json!({ "token": token }))).await;
+    assert_eq!((status, linked["username"].as_str()), (StatusCode::OK, Some("sam_listens")));
+    assert_eq!(account(world.member.clone()).await.as_deref(), Some("sam_listens"));
+    assert_eq!(account(world.other.clone()).await, None, "kim doesn't see sam's link");
+    assert_eq!(account(world.admin.clone()).await, None, "nor does an admin");
+    let stored: Value = world.app.db.load("listenbrainz").unwrap();
+    assert!(!stored.to_string().contains(token), "only the account name is kept");
+
+    // Unlinking is for yourself only: kim's unlink leaves sam's alone.
+    world.call("DELETE", "/api/v1/session/listenbrainz", &world.other, None).await;
+    assert_eq!(account(world.member.clone()).await.as_deref(), Some("sam_listens"));
+    world.call("DELETE", "/api/v1/session/listenbrainz", &world.member, None).await;
+    assert_eq!(account(world.member.clone()).await, None);
+}

@@ -28,6 +28,9 @@ pub mod free_flac;
 pub mod hunts;
 pub mod library;
 pub mod library_health;
+#[cfg(test)]
+mod library_health_tests;
+pub mod listenbrainz;
 pub mod mirrors;
 pub mod music;
 pub mod naming;
@@ -52,7 +55,9 @@ pub mod sharing;
 pub mod soundcloud;
 pub mod speed;
 pub mod stats;
+pub mod storage;
 pub mod store;
+pub mod tag_fixer;
 pub mod uploads;
 pub mod users;
 pub mod watchdog;
@@ -384,6 +389,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/settings/server", get(server_settings::get).put(server_settings::update))
         .route("/api/v1/session/appearance", put(accounts::set_appearance))
         .route("/api/v1/session/preferences", put(accounts::set_preferences))
+        .route(
+            "/api/v1/session/listenbrainz",
+            get(listenbrainz::account).put(listenbrainz::link).delete(listenbrainz::unlink),
+        )
         .route("/api/v1/session/avatar", put(accounts::set_avatar).delete(accounts::remove_avatar))
         .route("/api/v1/avatars/{username}", get(accounts::avatar))
         .route("/api/v1/users/approval", put(accounts::set_approval))
@@ -483,6 +492,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/health/fix", post(library_health::fix))
         .route("/api/v1/library/health/ignore", post(library_health::ignore).delete(library_health::unignore))
         .route("/api/v1/library/trash/{id}/restore", post(library_health::restore))
+        .route("/api/v1/library/tags", get(tag_fixer::check))
+        .route("/api/v1/library/tags/fix", post(tag_fixer::fix))
+        .route("/api/v1/library/storage", get(storage::storage))
         .route("/api/v1/library/cover/{id}", get(stats::cover))
         .route("/api/v1/stats", get(stats::stats))
         .route("/api/v1/events", get(events::stream))
