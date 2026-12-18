@@ -574,6 +574,24 @@ struct HuntAttempt: Codable, Sendable, Equatable, Hashable {
     /// Someone chose this copy themselves. Optional: older servers leave it out.
     var picked: Bool?
     var startedAt: Int64
+    /// Fetched from a free source (`internet-archive`) instead of Soulseek.
+    var free: String? = nil
+}
+
+/// A hunt's album, whole and lossless, free outside Soulseek. Nothing is fetched until
+/// someone taps Get; Bandcamp ones are only opened there.
+struct FreeOffer: Codable, Sendable, Equatable, Hashable {
+    /// `internet-archive` or `bandcamp`.
+    var source: String
+    /// Its page there.
+    var url: String
+    var foundAt: Int64
+
+    /// delune can fetch it; otherwise it's opened on its own page.
+    var fetchable: Bool { source == "internet-archive" }
+    var sourceName: String { fetchable ? "Internet Archive" : "Bandcamp" }
+    /// The row's status (web: hunts.ts freeLabel).
+    var label: String { fetchable ? "Free FLAC on \(sourceName)" : "Free on Bandcamp" }
 }
 
 /// A copy someone can pick when there's no complete one, and what's wrong with it.
@@ -606,6 +624,14 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var lastSearched: Int64?
     /// Copies turned up, but none lossless. Older servers leave it out.
     var noFlac: Bool? = nil
+    /// A free lossless copy found outside Soulseek. Older servers leave it out.
+    var freeOffer: FreeOffer? = nil
+
+    /// Only whoever asked for it, or an admin, may get or decline its free copy.
+    func mayGetFree(_ me: Me?) -> Bool {
+        guard let me else { return false }
+        return me.admin || me.username == requestedBy
+    }
 
     /// Still going: everything except finished and stopped ones (web: hunts.ts isActive).
     var isActive: Bool { status != .done && status != .cancelled }
@@ -750,6 +776,8 @@ struct InboxItem: Codable, Sendable, Identifiable, Equatable {
     /// Who did it, for their picture; `actorAvatar` is its version (nil: no picture).
     var actor: String? = nil
     var actorAvatar: Int? = nil
+    /// The album hunt it's about, to act on it from the inbox.
+    var hunt: String? = nil
 }
 
 struct Inbox: Codable, Sendable, Equatable {

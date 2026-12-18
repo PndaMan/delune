@@ -461,6 +461,20 @@ export type Follow = {
 
 export type FollowAlbumRequest = { artist: string; album: string }
 
+export type FreeOffer = {
+  source: FreeSource
+  /**
+   * Its page there.
+   */
+  url: string
+  /**
+   * Unix seconds.
+   */
+  found_at: number
+}
+
+export type FreeSource = "internet-archive" | "bandcamp"
+
 export type Health = { name: string; version: string; status: HealthStatus }
 
 export type HealthFinding = {
@@ -577,6 +591,15 @@ export type Hunt = {
    * it once found.
    */
   tracks_guessed: boolean
+  /**
+   * A free, legal lossless copy found outside Soulseek. Nothing is fetched until
+   * someone asks (`POST /api/v1/hunts/{id}/free`).
+   */
+  free_offer: FreeOffer | null
+  /**
+   * Sources someone said "not now" to; they aren't offered for this album again.
+   */
+  free_declined: Array<FreeSource>
 }
 
 export type HuntAttempt = {
@@ -597,6 +620,10 @@ export type HuntAttempt = {
    * Unix seconds.
    */
   started_at: number
+  /**
+   * Fetched from a free source instead of Soulseek.
+   */
+  free: FreeSource | null
 }
 
 export type HuntBatch = { started: number; already: number; in_library: number }
@@ -955,6 +982,10 @@ export type Notification = {
    * Filled in when the inbox is read, never stored.
    */
   actor_avatar: number | null
+  /**
+   * The album hunt it's about, so a client can act on it from the inbox.
+   */
+  hunt: string | null
 }
 
 export type NotificationKind =
@@ -968,6 +999,7 @@ export type NotificationKind =
   | "pick-a-copy"
   | "server-problem"
   | "playlist-done"
+  | "free-flac"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 

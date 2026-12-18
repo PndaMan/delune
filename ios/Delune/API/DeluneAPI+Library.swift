@@ -149,6 +149,7 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case serverProblem = "server-problem"
     case pickACopy = "pick-a-copy"
     case playlistDone = "playlist-done"
+    case freeFlac = "free-flac"
 
     var id: String { rawValue }
 
@@ -163,7 +164,7 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .requestDeclined: "Requests declined"
         case .requestNew: "New requests"
         case .serverProblem: "Problems with delune"
-        case .pickACopy, .playlistDone: nil
+        case .pickACopy, .playlistDone, .freeFlac: nil
         }
     }
 }

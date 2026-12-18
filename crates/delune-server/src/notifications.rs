@@ -66,6 +66,8 @@ pub struct About {
     pub cover: Option<String>,
     /// The username of whoever did it.
     pub actor: Option<String>,
+    /// The album hunt it's about.
+    pub hunt: Option<String>,
 }
 
 impl About {
@@ -83,6 +85,12 @@ impl About {
     #[must_use]
     pub fn by(mut self, actor: &str) -> Self {
         self.actor = Some(actor.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn hunt(mut self, id: &str) -> Self {
+        self.hunt = Some(id.to_owned());
         self
     }
 }
@@ -185,6 +193,7 @@ impl Notifier {
             cover: about.cover,
             actor: about.actor,
             actor_avatar: None,
+            hunt: about.hunt,
         };
         if forward && let Some(alerts) = self.forward.get() {
             alerts.send(username, &notification);

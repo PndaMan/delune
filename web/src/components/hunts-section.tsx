@@ -1,4 +1,4 @@
-import { ChevronDown, LoaderCircle, RotateCw, X } from "lucide-react"
+import { ArrowDownToLine, ChevronDown, ExternalLink, LoaderCircle, RotateCw, X } from "lucide-react"
 import { useState } from "react"
 
 import { ConfirmStrip } from "@/components/confirm-strip"
@@ -11,8 +11,12 @@ import {
   type Hunt,
   type HuntAttempt,
   type HuntOption,
+  freeLabel,
   huntLabel,
   isActive,
+  mayGetFree,
+  useDeclineFree,
+  useGetFree,
   useHunts,
   usePickCopy,
   useRetryHunt,
@@ -56,7 +60,10 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
   const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
   const canRetry = hunt.status === "needs-pick" || hunt.status === "watching"
-  const error = retry.error
+  const getFree = useGetFree()
+  const declineFree = useDeclineFree()
+  const offer = hunt.free_offer
+  const error = retry.error ?? getFree.error ?? declineFree.error
   // Stopping throws away a copy downloading now, so that asks first; otherwise it just goes.
   const [confirmingStop, setConfirmingStop] = useState(false)
   const stopNow = () => {
@@ -83,13 +90,17 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           <p
             className={cn(
               "mt-1.5 flex items-center gap-2 text-[13.5px]",
-              hunt.status === "review" ? "text-q-lossless" : hunt.status === "needs-pick" ? "text-q-hires" : "text-muted-foreground",
+              hunt.status === "review" || offer
+                ? "text-q-lossless"
+                : hunt.status === "needs-pick"
+                  ? "text-q-hires"
+                  : "text-muted-foreground",
             )}
           >
             {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {huntLabel(hunt)}
+            {offer ? freeLabel(offer) : huntLabel(hunt)}
           </p>
-          {hunt.message && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
+          {hunt.message && !offer && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
         </div>
         <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
           {lossy && (
@@ -114,6 +125,22 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           )}
         </div>
       </div>
+      {offer && mayGetFree(me, hunt) && (
+        <div className="-mt-1 flex gap-2 px-4 pb-4 pl-[5.5rem] sm:px-5 sm:pl-[6.25rem]">
+          {offer.source === "internet-archive" ? (
+            <Button size="sm" disabled={getFree.isPending} onClick={() => getFree.mutate(hunt.id)}>
+              {getFree.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get
+            </Button>
+          ) : (
+            <Button size="sm" nativeButton={false} render={<a href={offer.url} target="_blank" rel="noreferrer" />}>
+              <ExternalLink /> Open in Bandcamp
+            </Button>
+          )}
+          <Button variant="outline" size="sm" disabled={declineFree.isPending} onClick={() => declineFree.mutate(hunt.id)}>
+            Not now
+          </Button>
+        </div>
+      )}
       {confirmingStop && (
         <ConfirmStrip
           className="border-t"

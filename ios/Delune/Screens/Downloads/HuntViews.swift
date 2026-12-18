@@ -3,7 +3,8 @@ import SwiftUI
 extension Hunt {
     /// Gold when it needs you, sea green when it's ready, quiet otherwise (web: hunts-section).
     var tone: Color {
-        switch status {
+        if freeOffer != nil { return .statusGood }
+        return switch status {
         case .review: .statusGood
         case .needsPick: .qualityHiRes
         default: .inkSecondary
@@ -37,10 +38,11 @@ struct HuntRow: View {
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                 StatusLine(
-                    text: hunt.label, systemImage: hunt.status == .needsPick ? "hand.point.up.left" : nil,
+                    text: hunt.freeOffer?.label ?? hunt.label,
+                    systemImage: hunt.status == .needsPick && hunt.freeOffer == nil ? "hand.point.up.left" : nil,
                     color: hunt.tone, spinning: hunt.isBusy)
                     .padding(.top, 2)
-                if let message = hunt.message {
+                if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
@@ -48,7 +50,7 @@ struct HuntRow: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if hunt.status == .needsPick, !hunt.options.isEmpty {
+            if hunt.status == .needsPick, !hunt.options.isEmpty, hunt.freeOffer == nil {
                 Text("\(hunt.options.count)")
                     .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
                     .monospacedDigit()
@@ -66,6 +68,42 @@ struct HuntRow: View {
         var parts = [hunt.artist]
         if hunt.requestedBy != app.me?.username { parts.append("for \(hunt.requestedBy.firstName)") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Get on a hunt row with a free copy on offer, or Open for one that's only on Bandcamp.
+struct FreeGetButton: View {
+    let hunt: Hunt
+    let offer: FreeOffer
+    var onGot: () -> Void = {}
+    @Environment(AppModel.self) private var app
+    @State private var getting = false
+
+    var body: some View {
+        Group {
+            if offer.fetchable {
+                Button {
+                    getting = true
+                    Task {
+                        defer { getting = false }
+                        if (try? await app.hunts.getFree(hunt)) != nil { onGot() }
+                    }
+                } label: {
+                    Group {
+                        if getting { ProgressView().tint(.onBrand) } else { Text("Get") }
+                    }
+                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .disabled(getting)
+            } else if let url = URL(string: offer.url) {
+                Link("Open", destination: url)
+                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                    .buttonStyle(.glass)
+            }
+        }
+        .controlSize(.small)
     }
 }
 
@@ -128,6 +166,10 @@ struct HuntDetailView: View {
 
                 if let problem {
                     Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                }
+
+                if let offer = hunt.freeOffer, hunt.mayGetFree(app.me) {
+                    freeActions(offer).titleRow()
                 }
 
                 if hunt.status == .review {
@@ -287,7 +329,7 @@ struct HuntDetailView: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                StatusLine(text: hunt.label, color: hunt.tone, spinning: hunt.isBusy)
+                StatusLine(text: hunt.freeOffer?.label ?? hunt.label, color: hunt.tone, spinning: hunt.isBusy)
                     .padding(.top, 4)
                 if hunt.status == .downloading, let job, job.isRunning {
                     Text(JobDescription.describe(job))
@@ -295,7 +337,7 @@ struct HuntDetailView: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
-                if let message = hunt.message {
+                if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
@@ -304,6 +346,52 @@ struct HuntDetailView: View {
             }
         }
         .padding(.top, Spacing.l)
+    }
+
+    /// Get (or open in Bandcamp) and Not now, for a free copy.
+    private func freeActions(_ offer: FreeOffer) -> some View {
+        GlassEffectContainer(spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                if offer.fetchable {
+                    Button {
+                        act { try await app.hunts.getFree(hunt) }
+                    } label: {
+                        Label("Get", systemImage: "arrow.down")
+                            .font(.plex(.bodyMedium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.brand)
+                } else if let url = URL(string: offer.url) {
+                    Link(destination: url) {
+                        Label("Open in Bandcamp", systemImage: "arrow.up.right")
+                            .font(.plex(.bodyMedium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.brand)
+                }
+                Button {
+                    act { try await app.hunts.declineFree(hunt) }
+                } label: {
+                    Text("Not now")
+                        .font(.plex(.bodyMedium))
+                        .padding(.horizontal, Spacing.xs)
+                }
+                .buttonStyle(.glass)
+            }
+            .controlSize(.large)
+            .disabled(working)
+        }
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do { try await work() } catch { problem = APIError.from(error).localizedDescription }
+        }
     }
 
     private func optionRow(_ option: HuntOption) -> some View {

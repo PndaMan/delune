@@ -41,6 +41,17 @@ extension DemoFixtures {
                 decided.decidedAt = now
                 return .ok(decided)
             },
+            libraryRoute("POST", "/hunts/:id/free") { _ in
+                var hunt = libraryHunts[0]
+                hunt.freeOffer = nil
+                hunt.status = .downloading
+                return .ok(hunt)
+            },
+            libraryRoute("DELETE", "/hunts/:id/free") { _ in
+                var hunt = libraryHunts[0]
+                hunt.freeOffer = nil
+                return .ok(hunt)
+            },
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts.filter { !DemoDeleted.shared.contains($0.id) })
             },
@@ -178,7 +189,14 @@ extension DemoFixtures {
                             picked: false, startedAt: ago(minutes: 60 * 27)),
             ],
             options: [], message: "Only MP3 so far", lastSearched: ago(minutes: 60 * 2))
-        return hunts + [watching]
+        let rounds = DemoCatalogue.rounds
+        let free = Hunt(
+            id: "hunt-free", artist: rounds.artist, album: rounds.title, year: rounds.year, cover: rounds.cover,
+            tracks: [], requestedBy: "maya", createdAt: ago(minutes: 60 * 40), status: .watching, minQuality: .lossless,
+            attempts: [], options: [], message: "Nobody is sharing it right now. delune keeps looking.",
+            lastSearched: ago(minutes: 60), noFlac: false,
+            freeOffer: FreeOffer(source: "internet-archive", url: "https://archive.org/details/demo-rounds", foundAt: ago(minutes: 2)))
+        return [free] + hunts + [watching]
     }()
 
     // MARK: Account
@@ -242,6 +260,12 @@ extension Router {
                 try? await Task.sleep(for: .seconds(2))
                 guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
                 ReviewNavigation.discardFromDetail(job)
+            }
+        case .huntFree:
+            go(.tab(.downloads))
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: "hunt-free")
             }
         case .downloadSheet:
             go(.tab(.downloads))

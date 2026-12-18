@@ -113,6 +113,34 @@ final class HuntsModel {
         await app.downloads.refresh()
     }
 
+    /// Get the free copy on offer. It goes through the album check to Review.
+    func getFree(_ hunt: Hunt) async throws {
+        let id = hunt.id
+        do {
+            let updated = try await app.api { try await $0.getFree(id) }
+            upsert(updated)
+            Haptics.success()
+        } catch {
+            Haptics.error()
+            await refresh()
+            throw error
+        }
+        await app.downloads.refresh()
+    }
+
+    /// Not now: that source isn't offered again; the hunt keeps watching Soulseek.
+    func declineFree(_ hunt: Hunt) async throws {
+        let id = hunt.id
+        do {
+            let updated = try await app.api { try await $0.declineFree(id) }
+            upsert(updated)
+        } catch {
+            Haptics.error()
+            await refresh()
+            throw error
+        }
+    }
+
     func retry(_ hunt: Hunt) async throws {
         let id = hunt.id
         do {
