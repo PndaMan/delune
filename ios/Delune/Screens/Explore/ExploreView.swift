@@ -290,7 +290,7 @@ struct PickButton: View {
                     status(icon: AnyView(Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))),
                            text: "Asked", color: .qualityLossless) { router.go(.tab(.downloads)) }
                 } else if app.canHunt {
-                    start("Get best copy", systemImage: "arrow.down")
+                    start("Get best copy", systemImage: "arrow.down.to.line")
                 } else if app.canRequest {
                     start("Ask for it", systemImage: "hand.raised")
                 }

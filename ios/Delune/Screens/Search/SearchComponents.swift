@@ -195,6 +195,57 @@ struct FollowButton: View {
     }
 }
 
+/// Follow the artist and keep the album complete, as ⋯ menu items that show a tick when on.
+struct FollowMenuItems: View {
+    let artist: String
+    var album: String?
+    @Environment(AppModel.self) private var app
+    private var follows: FollowsModel { FollowsModel.shared }
+
+    var body: some View {
+        if app.canHunt {
+            Toggle(isOn: binding(.artist(artist))) {
+                Label("Follow \(artist)", systemImage: "person.badge.plus")
+            }
+            if let album {
+                Toggle(isOn: binding(.album(artist: artist, title: album))) {
+                    Label("Keep complete", systemImage: "text.badge.plus")
+                }
+            }
+        }
+    }
+
+    private func binding(_ target: FollowButton.Target) -> Binding<Bool> {
+        Binding(
+            get: {
+                switch target {
+                case .artist(let name): follows.artist(name) != nil
+                case .album(let artist, let title): follows.album(artist: artist, title: title) != nil
+                }
+            },
+            set: { on in
+                Task {
+                    do {
+                        switch target {
+                        case .artist(let name):
+                            if on { try await follows.follow(artist: name) } else if let follow = follows.artist(name) {
+                                try await follows.unfollow(follow)
+                            }
+                        case .album(let artist, let title):
+                            if on { try await follows.keep(artist: artist, album: title) } else if let follow = follows.album(artist: artist, title: title) {
+                                try await follows.stopKeeping(follow)
+                            }
+                        }
+                        Haptics.success()
+                    } catch {
+                        Haptics.error()
+                    }
+                }
+            }
+        )
+    }
+}
+
 // MARK: - Album tiles
 
 /// A cover with its title under it: shelves, the artist's discography, new releases.

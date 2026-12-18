@@ -130,28 +130,18 @@ struct RequestRow: View {
         .animation(.smooth, value: request.status)
     }
 
+    /// Approve on the row; Decline is a swipe or a long press away.
     private var decideButtons: some View {
-        HStack(spacing: Spacing.xs) {
-            Button { onDecline(request) } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+        Button { Task { await model.decide(request, approve: true) } } label: {
+            if model.deciding.contains(request.id) {
+                ProgressView().tint(.onBrand)
+            } else {
+                Text("Approve")
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .accessibilityLabel("Decline")
-            Button { Task { await model.decide(request, approve: true) } } label: {
-                Group {
-                    if model.deciding.contains(request.id) {
-                        ProgressView().tint(.onBrand)
-                    } else {
-                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
-                    }
-                }
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
-            .tint(.brand)
-            .accessibilityLabel("Approve")
         }
+        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+        .buttonStyle(.glassProminent)
+        .tint(.brand)
         .disabled(model.deciding.contains(request.id))
     }
 
@@ -205,7 +195,7 @@ struct RequestActions: ViewModifier {
                 }
                 if mine || app.canApprove {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
-                        Label("Remove", systemImage: "trash")
+                        Label("Remove", systemImage: "minus.circle")
                     }
                 }
             }
@@ -221,7 +211,7 @@ struct RequestActions: ViewModifier {
                 }
                 if mine || app.canApprove {
                     Button(role: .destructive) { Task { await model.remove(request) } } label: {
-                        Label("Remove", systemImage: "trash")
+                        Label("Remove", systemImage: "minus.circle")
                     }
                 }
             }

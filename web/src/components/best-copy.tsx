@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { Gem, LoaderCircle } from "lucide-react"
+import { ArrowDownToLine, CircleCheck, Hand, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { ApiError, errorText } from "@/lib/api"
@@ -36,8 +36,10 @@ export function BestCopyButton({
         nativeButton={false}
         render={<Link to={hunt.status === "review" ? "/review" : "/downloads"} />}
       >
-        {hunt.status === "review" || hunt.status === "needs-pick" ? (
-          <Gem className="text-primary" />
+        {hunt.status === "review" ? (
+          <CircleCheck className="text-primary" />
+        ) : hunt.status === "needs-pick" ? (
+          <Hand className="text-primary" />
         ) : (
           <LoaderCircle className="animate-spin text-primary" />
         )}
@@ -53,7 +55,7 @@ export function BestCopyButton({
         disabled={start.isPending}
         onClick={() => start.mutate(huntRequest(album))}
       >
-        {start.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />} Get best copy
+        {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get best copy
       </Button>
       {start.isError &&
         (start.error instanceof ApiError && start.error.code === "in-library" ? (

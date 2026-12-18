@@ -85,7 +85,11 @@ struct PeopleRows: View {
     private var lookupRow: some View {
         HStack(spacing: Spacing.xs) {
             SoulseekField(placeholder: "Soulseek username", text: $lookup, systemImage: "person.crop.circle") { browse() }
-            FieldButton(label: "Browse", systemImage: "arrow.right", prominent: true) { browse() }
+            Button("Browse") { browse() }
+                .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.large)
                 .disabled(lookup.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding(.top, Spacing.xl)
@@ -157,7 +161,7 @@ struct PeopleRows: View {
                         Button(role: .destructive) {
                             withAnimation { model.forget(name) }
                         } label: {
-                            Label("Forget", systemImage: "xmark")
+                            Label("Remove", systemImage: "minus.circle")
                         }
                     }
                 }

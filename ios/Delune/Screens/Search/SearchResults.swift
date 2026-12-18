@@ -387,7 +387,7 @@ struct KeepLookingButton: View {
             switch state {
             case .added:
                 VStack(spacing: Spacing.s) {
-                    Label("On your wishlist", systemImage: "checkmark")
+                    Label("On your wishlist", systemImage: "bookmark.fill")
                         .foregroundStyle(.qualityLossless)
                     Button("See the wishlist") { Router.shared.go(.wishlist) }
                         .buttonStyle(.glass)

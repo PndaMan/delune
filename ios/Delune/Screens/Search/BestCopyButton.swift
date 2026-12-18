@@ -48,7 +48,7 @@ struct BestCopyButton: View {
             if starting {
                 ProgressView().tint(prominent ? .onBrand : .ink)
             } else {
-                Image(systemName: "diamond")
+                Image(systemName: "arrow.down.to.line")
             }
             Text("Get best copy")
         }
@@ -173,7 +173,7 @@ struct HuntStatusIcon: View {
     private var symbol: String {
         switch hunt.status {
         case .review, .done: "checkmark.circle.fill"
-        case .needsPick: "diamond"
+        case .needsPick: "hand.point.up.left"
         case .watching: "clock"
         case .cancelled: "stop.circle"
         default: "circle.dotted"

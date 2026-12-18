@@ -177,7 +177,7 @@ struct HuntDetailView: View {
                         dismiss()
                         if let id = hunt.downloadId { Router.shared.openReview(id) } else { Router.shared.go(.review) }
                     } label: {
-                        Label("Review it", systemImage: "tray")
+                        Label("Review", systemImage: "tray")
                             .font(.plex(.bodyMedium))
                             .frame(maxWidth: .infinity)
                     }
@@ -211,7 +211,7 @@ struct HuntDetailView: View {
                             Haptics.light()
                             withAnimation(.smooth) { gettingAnyway = true }
                         } label: {
-                            Label("Get anyway", systemImage: "arrow.down")
+                            Label("Get anyway", systemImage: "arrow.down.to.line")
                                 .font(.plex(.bodyMedium))
                                 .frame(maxWidth: .infinity)
                         }

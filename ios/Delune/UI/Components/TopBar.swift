@@ -5,12 +5,19 @@ extension View {
     /// (the inbox, with an unread dot), on Liquid Glass. Profile is a tab, so no avatar here. `title` isn't shown on
     /// the bar (each page shows its own `PageTitle`); it names the back button of pushed screens.
     func deluneTopBar(_ title: String) -> some View {
-        modifier(TopBarModifier(title: title))
+        modifier(TopBarModifier(title: title, more: EmptyView()))
+    }
+
+    /// The same bar with a ⋯ menu before the bell: the page's secondary actions, so none of them
+    /// sit beside the big title.
+    func deluneTopBar<More: View>(_ title: String, @ViewBuilder more: () -> More) -> some View {
+        modifier(TopBarModifier(title: title, more: more()))
     }
 }
 
-private struct TopBarModifier: ViewModifier {
+private struct TopBarModifier<More: View>: ViewModifier {
     var title: String
+    var more: More
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
@@ -34,10 +41,29 @@ private struct TopBarModifier: ViewModifier {
                     Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
                 }
                 .sharedBackgroundVisibility(.hidden)
+                if More.self != EmptyView.self {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        MoreMenu { more }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     InboxBell()
                 }
             }
+    }
+}
+
+/// The ⋯ button every screen uses for its secondary actions.
+struct MoreMenu<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
     }
 }
 

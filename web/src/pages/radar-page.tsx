@@ -156,7 +156,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
               )
             }
           >
-            <Bookmark /> {release.upcoming ? "Get it when it's out" : "Wish for it"}
+            <Bookmark /> {release.upcoming ? "Get it when it's out" : "Add to wishlist"}
           </Button>
         )}
       </div>
