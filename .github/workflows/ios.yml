@@ -249,50 +249,34 @@ jobs:
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
-          xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcrun simctl ui "$SIM" appearance dark
           xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           xcrun simctl install "$SIM" "$APP"
-          # The first launch after install is slow (font registration, caches): throw it away.
+          # The first launch after install is slow (font registration, caches), so throw one away.
           xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
-          sleep 8
-
-          # Open a screen and shoot it once it has stopped changing for a second (three frames in
-          # a row match), instead of always waiting the slowest screen's time. Never sooner than
-          # 2 s, never later than 7 s (a spinner that never stops).
-          # macOS ships no `timeout`; use Homebrew's gtimeout, or run without one.
-          if ! command -v timeout >/dev/null; then
-            if command -v gtimeout >/dev/null; then timeout() { gtimeout "$@"; }; else timeout() { shift; "$@"; }; fi
-          fi
-          shoot() {
-            local name=$1 out="shots/$1.png" prev="shots/$1.prev.png" t0=$SECONDS waited=10 same=0
-            shift
-            timeout 20 xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo "$@" >/dev/null || true
-            sleep 1
-            timeout 10 xcrun simctl io "$SIM" screenshot --type=png "$prev" >/dev/null 2>&1 || true
-            while (( waited < 70 )); do
-              sleep 0.5; waited=$((waited + 5))
-              timeout 10 xcrun simctl io "$SIM" screenshot --type=png "$out" >/dev/null 2>&1 || true
-              if cmp -s "$out" "$prev"; then same=$((same + 1)); else same=0; fi
-              (( same >= 2 && waited >= 20 )) && break
-              mv -f "$out" "$prev" 2>/dev/null || true
-            done
-            [[ -f "$out" ]] || mv -f "$prev" "$out" 2>/dev/null || true
-            rm -f "$prev"
-            if pgrep -qf "Delune.app/Delune"; then
-              echo "$name $((SECONDS - t0))s"
-            else
-              echo "::warning::$name: the app wasn't running"
+          sleep 10
+          for screen in $SCREENS; do
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
+            # Demo data arrives in about a second; the search stream finishes in about three.
+            sleep 6
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen.png"
+            # A blank shot is a crash or a hang: say which, and keep a sample of a hang.
+            PID=$(pgrep -f "Delune.app/Delune" | head -n1 || true)
+            if [[ -z "$PID" ]]; then
+              echo "::warning::$screen: the app wasn't running"
+            elif [[ "$screen" == explore-album-not-for-me ]]; then
+              sample "$PID" 3 -file "shots/$screen.sample.txt" >/dev/null 2>&1 || true
             fi
-          }
-          started=$SECONDS
-          for screen in $SCREENS; do shoot "$screen" -demo-screen "$screen"; done
-          for screen in $LIGHT_SCREENS; do shoot "$screen-light" -demo-screen "$screen" -demo-appearance light; done
+          done
+          for screen in $LIGHT_SCREENS; do
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" -demo-appearance light >/dev/null
+            sleep 6
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen-light.png"
+          done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
-          echo "Screenshots took $((SECONDS - started)) s"
           cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
-          ls -l shots | tail -n +2 | wc -l
+          ls -l shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
