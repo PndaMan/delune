@@ -227,14 +227,9 @@ jobs:
           print(best[2], best[3], file=sys.stderr)
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
-          # A second copy takes half the screenshots alongside the first.
-          # If cloning fails, everything runs on the one simulator.
-          SIM2=$(xcrun simctl clone "$SIM" "Delune shots 2" 2>/dev/null || true)
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-          echo "SIM2=$SIM2" >> "$GITHUB_ENV"
           # Boot in the background: the build below takes longer than booting.
           xcrun simctl boot "$SIM" || true
-          [[ -z "$SIM2" ]] || xcrun simctl boot "$SIM2" || true
       - name: Build for the simulator
         working-directory: ios
         run: |
@@ -254,54 +249,47 @@ jobs:
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
-          SIMS=("$SIM"); [[ -n "$SIM2" ]] && SIMS+=("$SIM2")
-          for S in "${SIMS[@]}"; do
-            xcrun simctl bootstatus "$S" -b >/dev/null
-            xcrun simctl ui "$S" appearance dark
-            xcrun simctl status_bar "$S" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
-              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
-            xcrun simctl install "$S" "$APP"
-            # The first launch after install is slow (font registration, caches): throw it away.
-            xcrun simctl launch "$S" "$BUNDLE" -demo >/dev/null
-          done
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
+          xcrun simctl ui "$SIM" appearance dark
+          xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$SIM" "$APP"
+          # The first launch after install is slow (font registration, caches): throw it away.
+          xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
           sleep 8
 
           # Open a screen and shoot it once it has stopped changing for a second (three frames in
           # a row match), instead of always waiting the slowest screen's time. Never sooner than
           # 2 s, never later than 7 s (a spinner that never stops).
+          # macOS ships no `timeout`; use Homebrew's gtimeout, or run without one.
+          if ! command -v timeout >/dev/null; then
+            if command -v gtimeout >/dev/null; then timeout() { gtimeout "$@"; }; else timeout() { shift; "$@"; }; fi
+          fi
           shoot() {
-            local sim=$1 out=$2; shift 2
-            xcrun simctl launch --terminate-running-process "$sim" "$BUNDLE" -demo "$@" >/dev/null
+            local name=$1 out="shots/$1.png" prev="shots/$1.prev.png" t0=$SECONDS waited=10 same=0
+            shift
+            timeout 20 xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo "$@" >/dev/null || true
             sleep 1
-            local prev="$out.prev.png" waited=10 same=0
-            xcrun simctl io "$sim" screenshot --type=png "$prev" >/dev/null 2>&1
+            timeout 10 xcrun simctl io "$SIM" screenshot --type=png "$prev" >/dev/null 2>&1 || true
             while (( waited < 70 )); do
               sleep 0.5; waited=$((waited + 5))
-              xcrun simctl io "$sim" screenshot --type=png "$out" >/dev/null 2>&1
+              timeout 10 xcrun simctl io "$SIM" screenshot --type=png "$out" >/dev/null 2>&1 || true
               if cmp -s "$out" "$prev"; then same=$((same + 1)); else same=0; fi
               (( same >= 2 && waited >= 20 )) && break
-              mv -f "$out" "$prev"
+              mv -f "$out" "$prev" 2>/dev/null || true
             done
-            [[ -f "$out" ]] || mv -f "$prev" "$out"
+            [[ -f "$out" ]] || mv -f "$prev" "$out" 2>/dev/null || true
             rm -f "$prev"
-            if ! xcrun simctl spawn "$sim" launchctl list 2>/dev/null | grep -q "$BUNDLE"; then
-              echo "::warning::$(basename "$out" .png): the app wasn't running"
+            if pgrep -qf "Delune.app/Delune"; then
+              echo "$name $((SECONDS - t0))s"
+            else
+              echo "::warning::$name: the app wasn't running"
             fi
           }
-          # Each simulator takes every Nth screen.
-          run_share() {
-            local sim=$1 k=$2 n=${#SIMS[@]} i=0
-            for screen in $SCREENS; do
-              if (( i++ % n == k )); then shoot "$sim" "shots/$screen.png" -demo-screen "$screen"; fi
-            done
-            for screen in $LIGHT_SCREENS; do
-              if (( i++ % n == k )); then shoot "$sim" "shots/$screen-light.png" -demo-screen "$screen" -demo-appearance light; fi
-            done
-            xcrun simctl terminate "$sim" "$BUNDLE" || true
-          }
           started=$SECONDS
-          for k in "${!SIMS[@]}"; do run_share "${SIMS[$k]}" "$k" & done
-          wait
+          for screen in $SCREENS; do shoot "$screen" -demo-screen "$screen"; done
+          for screen in $LIGHT_SCREENS; do shoot "$screen-light" -demo-screen "$screen" -demo-appearance light; done
+          xcrun simctl terminate "$SIM" "$BUNDLE" || true
           echo "Screenshots took $((SECONDS - started)) s"
           cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
           ls -l shots | tail -n +2 | wc -l
