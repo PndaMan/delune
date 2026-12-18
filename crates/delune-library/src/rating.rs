@@ -14,7 +14,7 @@
 //!
 //! [`fill`] never replaces a rating a file already has. Only [`replace`], for when
 //! someone picked a side in a disagreement, changes one, and then only the rating
-//! fields.
+//! fields. [`strip`] clears them, for files that came with someone else's ratings.
 
 use std::fs::File;
 use std::path::Path;
@@ -191,6 +191,50 @@ fn set_id3(tag: &mut Id3v2Tag, stars: u8) {
     }
 }
 
+fn is_vorbis_rating(key: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    key == FMPS || key == "RATING" || key.starts_with("RATING:")
+}
+
+fn strip_vorbis(tag: &mut VorbisComments) -> bool {
+    if !tag.items().any(|(k, _)| is_vorbis_rating(k)) {
+        return false;
+    }
+    let items: Vec<(String, String)> = tag.take_items().filter(|(k, _)| !is_vorbis_rating(k)).collect();
+    for (key, value) in items {
+        tag.push(key, value);
+    }
+    true
+}
+
+/// Drops `TXXX:FMPS_Rating` and zeroes every `POPM` rating, keeping its play count.
+fn strip_id3(tag: &mut Id3v2Tag) -> bool {
+    let mut stripped = false;
+    tag.retain_mut(|frame| match frame {
+        Frame::UserText(text) if text.description.eq_ignore_ascii_case(FMPS) => {
+            stripped = true;
+            false
+        }
+        Frame::Popularimeter(p) if p.rating != 0 => {
+            stripped = true;
+            p.rating = 0;
+            true
+        }
+        _ => true,
+    });
+    stripped
+}
+
+fn strip_mp4(ilst: &mut Ilst) -> bool {
+    use lofty::tag::TagExt as _;
+    let before = ilst.len();
+    ilst.retain(|atom| {
+        !matches!(atom.ident(), AtomIdent::Freeform { mean, name }
+            if mean == ITUNES && (name.eq_ignore_ascii_case("FMPS_Rating") || name.eq_ignore_ascii_case("RATING")))
+    });
+    ilst.len() != before
+}
+
 fn mp4_ident(name: &'static str) -> AtomIdent<'static> {
     AtomIdent::Freeform { mean: ITUNES.into(), name: name.into() }
 }
@@ -267,6 +311,17 @@ impl Opened {
                     f.set_ilst(ilst);
                 }
             }
+        }
+    }
+
+    /// Removes every rating field. Whether there was one.
+    fn strip(&mut self) -> bool {
+        match self {
+            Self::Flac(f) => f.vorbis_comments_mut().is_some_and(strip_vorbis),
+            Self::Vorbis(f) => strip_vorbis(f.vorbis_comments_mut()),
+            Self::Opus(f) => strip_vorbis(f.vorbis_comments_mut()),
+            Self::Mpeg(f) => f.id3v2_mut().is_some_and(strip_id3),
+            Self::Mp4(f) => f.ilst_mut().is_some_and(strip_mp4),
         }
     }
 
@@ -366,6 +421,22 @@ pub fn replace(path: &Path, stars: u8) -> Result<(), String> {
     }
     file.set(stars);
     file.save(path)
+}
+
+/// Remove the file's rating fields, and only those: for files that arrived carrying
+/// someone else's ratings. Returns whether there were any. A file delune doesn't keep
+/// ratings in is left alone.
+///
+/// # Errors
+///
+/// When the file can't be read or written.
+pub fn strip(path: &Path) -> Result<bool, String> {
+    let Ok(mut file) = open(path) else { return Ok(false) };
+    if !file.strip() {
+        return Ok(false);
+    }
+    file.save(path)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -544,12 +615,61 @@ mod tests {
     }
 
     #[test]
+    fn stripping_removes_only_the_ratings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("01.flac");
+        let tags = [
+            ("TITLE", "Archangel"),
+            ("FMPS_RATING", "0.4"),
+            ("ALBUM", "Untrue"),
+            ("RATING", "80"),
+            ("RATING:WMP", "3"),
+            ("CUSTOMTHING", "kept"),
+        ];
+        flac(&path, &tags);
+        assert_eq!(read(&path).unwrap(), Some(2));
+
+        assert!(strip(&path).unwrap());
+        assert_eq!(read(&path).unwrap(), None);
+        let kept: Vec<_> = comments(&path).into_iter().map(|(k, v)| format!("{k}={v}")).collect();
+        assert_eq!(kept, ["TITLE=Archangel", "ALBUM=Untrue", "CUSTOMTHING=kept"], "the rest, in order");
+        assert_eq!(pictures(&path), 1, "the cover stays");
+        assert!(!strip(&path).unwrap(), "nothing left to strip, and the file isn't rewritten");
+    }
+
+    #[test]
+    fn stripping_an_mp3_keeps_the_play_count_and_id3v2_3() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("01.mp3");
+        mp3(&path, Some(196));
+        let before = id3(&path);
+        assert_eq!(read(&path).unwrap(), Some(4));
+
+        assert!(strip(&path).unwrap());
+        assert_eq!(read(&path).unwrap(), None);
+        let after = id3(&path);
+        assert_eq!(after.original_version(), Id3v2Version::V3, "still ID3v2.3");
+        let others =
+            |t: &Id3v2Tag| t.into_iter().filter(|f| !matches!(f, Frame::Popularimeter(_))).cloned().collect::<Vec<_>>();
+        assert_eq!(others(&after), others(&before), "every other frame is as it was");
+        let popms: Vec<_> = after
+            .into_iter()
+            .filter_map(|f| match f {
+                Frame::Popularimeter(p) => Some((p.email.to_string(), p.rating, p.counter)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(popms, [("MusicBee".to_owned(), 0, 7)], "unrated, play count kept");
+    }
+
+    #[test]
     fn other_files_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("notes.txt");
         std::fs::write(&path, "hello").unwrap();
         assert!(read(&path).is_err());
         assert!(fill(&path, 3).is_err());
+        assert!(!strip(&path).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
     }
 }

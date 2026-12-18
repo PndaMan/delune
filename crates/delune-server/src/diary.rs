@@ -18,7 +18,7 @@
 //! song is listed as a conflict for the owner to settle. Only the rating field in a
 //! file is ever written (see [`delune_library::rating`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -127,6 +127,10 @@ struct FileSync {
     /// Navidrome song id to its file, relative to the library, from the last sync.
     #[serde(default)]
     paths: BTreeMap<String, String>,
+    /// Library folders (relative) delune imported downloads into. Their files' ratings
+    /// came from elsewhere, so they never fill Navidrome's.
+    #[serde(default)]
+    imported: BTreeSet<String>,
     #[serde(default)]
     last_run: u64,
 }
@@ -179,6 +183,18 @@ impl Diaries {
 
     fn conflicts(&self) -> Vec<Conflict> {
         self.files.lock().unwrap_or_else(PoisonError::into_inner).conflicts.clone()
+    }
+
+    /// Remember library folders (relative) that delune imported downloads into.
+    pub fn imported_into(&self, folders: impl IntoIterator<Item = String>) {
+        let folders: Vec<String> = folders.into_iter().filter(|f| !f.is_empty()).collect();
+        if !folders.is_empty() {
+            self.with_files(|sync| sync.imported.extend(folders));
+        }
+    }
+
+    fn imported_folders(&self) -> BTreeSet<String> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).imported.clone()
     }
 
     fn path_of(&self, song_id: &str) -> Option<String> {
@@ -566,6 +582,14 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<LibraryFile>) {
     }
 }
 
+/// Whether the file at `relative` is in one of `folders` (or below one).
+fn in_folders(relative: &str, folders: &BTreeSet<String>) -> bool {
+    folders.iter().any(|folder| {
+        let folder = folder.trim_end_matches('/');
+        relative.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 /// `relative` inside `root`, or `None` when it would lead anywhere else.
 fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
     let path = Path::new(relative);
@@ -625,6 +649,12 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
         }
     }
 
+    // Files delune imported carry whoever shared them's ratings: those never reach
+    // Navidrome. Downloads still remembered count too, for imports from before.
+    let mut imported = app.diaries.imported_folders();
+    imported.extend(app.downloads.list().into_iter().filter_map(|job| job.imported_to));
+    imported.retain(|f| !f.is_empty());
+
     let old: HashMap<String, Conflict> = app.diaries.conflicts().into_iter().map(|c| (c.song_id.clone(), c)).collect();
     let mut paths = BTreeMap::new();
     let mut conflicts = Vec::new();
@@ -649,6 +679,7 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
             file: file_rating,
         };
         match step(rating(song.user_rating), file.rating) {
+            Step::FillNavidrome(_) if in_folders(&file.relative, &imported) => {}
             Step::FillNavidrome(stars) => match client.set_rating(&song.id, stars).await {
                 Ok(()) => to_navidrome += 1,
                 Err(error) => tracing::debug!(%error, song = %song.id, "couldn't give Navidrome a file's rating"),

@@ -487,6 +487,29 @@ async fn files_and_navidrome_fill_each_other_and_disagreements_wait() {
 }
 
 #[tokio::test]
+async fn an_imported_files_rating_never_reaches_navidrome() {
+    let w = world().await;
+    let album = w.library.join("Burial/Untrue (2007)");
+    flac(&album.join("CD1/01 - Archangel.flac"), "Archangel", 1, Some("4"));
+    flac(&album.join("CD1/02 - Near Dark.flac"), "Near Dark", 2, None);
+    w.rate("ada", "s2", 3);
+    w.app.diaries.imported_into(["Burial/Untrue (2007)/CD1".to_owned()]);
+    // A folder that only starts the same way isn't one delune imported.
+    w.app.diaries.imported_into(["Burial/Untrue".to_owned()]);
+
+    sync_files(&w.app).await.unwrap();
+    sync_files(&w.app).await.unwrap();
+
+    assert!(w.sent().is_empty(), "the sharer's 4 stars stayed out of Navidrome");
+    assert_eq!(
+        delune_library::rating::read(&album.join("CD1/02 - Near Dark.flac")).unwrap(),
+        Some(3),
+        "ours still fills the file"
+    );
+    assert!(w.app.diaries.conflicts().is_empty());
+}
+
+#[tokio::test]
 async fn keeping_navidromes_rewrites_only_the_files_rating() {
     let w = world().await;
     let path = w.library.join("Burial/Untrue (2007)/03 - Ghost Hardware.flac");
