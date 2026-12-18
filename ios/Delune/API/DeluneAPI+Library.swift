@@ -150,6 +150,7 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
     case pickACopy = "pick-a-copy"
     case playlistDone = "playlist-done"
     case freeFlac = "free-flac"
+    case concert
 
     var id: String { rawValue }
 
@@ -159,11 +160,12 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
         case .reviewReady: "Ready for review"
         case .downloadFailed: "Failed downloads"
         case .imported: "Added to the library"
-        case .newRelease: "New releases you follow"
+        case .newRelease: "New releases"
         case .requestApproved: "Requests approved"
         case .requestDeclined: "Requests declined"
         case .requestNew: "New requests"
         case .serverProblem: "Problems with delune"
+        case .concert: "Concerts near you"
         case .pickACopy, .playlistDone, .freeFlac: nil
         }
     }

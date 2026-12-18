@@ -218,6 +218,29 @@ impl Explore {
         self.plays.as_ref().is_some_and(|p| p.sign_in_helps(username))
     }
 
+    /// Everyone with a saved Explore.
+    pub(crate) fn people(&self) -> Vec<String> {
+        self.saved.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect()
+    }
+
+    /// The artists `username` plays most, most played first: the artists of their seeds,
+    /// when those come from plays (not from the library).
+    pub(crate) fn played_artists(&self, username: &str) -> Vec<String> {
+        let saved = self.get(username);
+        if saved.from_library {
+            return Vec::new();
+        }
+        let mut plays: Vec<(String, u32)> = Vec::new();
+        for seed in &saved.seeds {
+            match plays.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&seed.artist)) {
+                Some((_, n)) => *n += seed.plays,
+                None => plays.push((seed.artist.clone(), seed.plays)),
+            }
+        }
+        plays.sort_by_key(|a| std::cmp::Reverse(a.1));
+        plays.into_iter().map(|(a, _)| a).filter(|a| !a.trim().is_empty()).collect()
+    }
+
     fn get(&self, username: &str) -> Saved {
         self.saved.lock().unwrap_or_else(PoisonError::into_inner).get(username).cloned().unwrap_or_default()
     }
@@ -280,7 +303,7 @@ pub fn rebuild(app: &AppState, username: &str) {
     });
 }
 
-fn changed(app: &AppState) {
+pub(crate) fn changed(app: &AppState) {
     crate::events::changed(app, crate::events::Topic::Explore);
 }
 
@@ -704,15 +727,44 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         reason,
         reason_detail,
         reason_at,
+        new_releases: crate::watch::releases::picks(app, username),
+        concerts: Vec::new(),
+        concert_city: None,
     };
-    let mut picks: Vec<&mut Pick> =
-        out.hero.iter_mut().chain(out.rows.iter_mut().flat_map(|r| r.picks.iter_mut())).collect();
+    (out.concert_city, out.concerts) = crate::watch::concerts::of(app, username);
+    let mut picks: Vec<&mut Pick> = out
+        .hero
+        .iter_mut()
+        .chain(out.rows.iter_mut().flat_map(|r| r.picks.iter_mut()))
+        .chain(out.new_releases.iter_mut())
+        .collect();
     mark(app, username, &mut picks);
     out
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
+}
+
+/// One of `username`'s picks, from Explore's rows or their new releases. Nobody else's.
+fn find_pick(app: &AppState, username: &str, id: &str) -> Option<Pick> {
+    app.explore.get(username).pick(id).cloned().or_else(|| crate::watch::releases::pick(app, username, id))
+}
+
+/// A followed artist's new album also goes on the wishlist by itself; once someone hunts
+/// it, that wish (if it hasn't started anything) would only get it twice.
+fn forget_followed_wish(app: &AppState, username: &str, pick: &Pick) {
+    let query = format!("{} {}", pick.artist, pick.album);
+    let source = format!("{} (followed)", pick.artist);
+    app.wishlist.with_items(|items| {
+        items.retain(|i| {
+            !(i.added_by == username
+                && i.download_id.is_none()
+                && i.track.is_none()
+                && i.playlist.as_deref() == Some(source.as_str())
+                && i.query.eq_ignore_ascii_case(&query))
+        });
+    });
 }
 
 fn refuse(user: &CurrentUser) -> Option<Response> {
@@ -785,7 +837,7 @@ pub async fn pick(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
     if let Some(denied) = refuse(&user) {
         return denied;
     }
-    let Some(mut pick) = app.explore.get(&user.username).pick(&id).cloned() else { return no_pick() };
+    let Some(mut pick) = find_pick(&app, &user.username, &id) else { return no_pick() };
     let Some(deezer_id) = pick.deezer_album else { return no_pick() };
     let Ok(songs) = sources::deezer_songs(&app, deezer_id).await else {
         return error(StatusCode::BAD_GATEWAY, "deezer-unreachable", "Couldn't reach Deezer. Try again in a minute.");
@@ -941,7 +993,7 @@ pub async fn get(
     if let Some(denied) = refuse(&user) {
         return denied;
     }
-    let Some(pick) = app.explore.get(&user.username).pick(&id).cloned() else { return no_pick() };
+    let Some(pick) = find_pick(&app, &user.username, &id) else { return no_pick() };
     let response = if user.permissions.search && user.permissions.download {
         let tracks = match pick.deezer_album {
             Some(deezer_id) => sources::deezer_songs(&app, deezer_id).await.unwrap_or_default(),
@@ -967,6 +1019,7 @@ pub async fn get(
                 if fresh {
                     crate::hunts::launch(&app, &hunt.id);
                     crate::hunts::changed(&app);
+                    forget_followed_wish(&app, &user.username, &pick);
                 }
                 let status = if fresh { StatusCode::CREATED } else { StatusCode::OK };
                 (status, Json(PickGot { hunt: Some(hunt), request: None })).into_response()

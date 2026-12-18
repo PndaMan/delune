@@ -4,9 +4,9 @@
 //!   from Deezer's public API. Albums and EPs released since the follow go onto
 //!   the wishlist, which finds them on Soulseek and (if allowed) downloads them for
 //!   review.
-//! - **Quality upgrades.** A slow walk through the Navidrome library, a few dozen
-//!   albums an hour, looking for albums whose tracks are lossy. Each gets a wishlist
-//!   search for a better copy. The walk resumes where it left off.
+//! - **Quality upgrades.** A slow walk through the Navidrome library (see
+//!   [`crate::watch::upgrades`]) lists albums whose tracks are lossy for admins to
+//!   upgrade. Switched on, each also gets a wishlist search for a better copy.
 //!
 //! Nothing here imports anything: everything still stops at review.
 
@@ -23,7 +23,6 @@ use axum::{
 use delune_core::api::{
     AlbumFollow, ApiError, AutomationSettings, Follow, LibraryState, MinQuality, RadarRelease, WishlistItem,
 };
-use delune_core::{Codec, Quality};
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,7 +33,6 @@ use crate::store::Database;
 
 const DEEZER: &str = "https://api.deezer.com";
 const CHECK_FOLLOWS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-const UPGRADE_BATCH: u32 = 40;
 const UPGRADE_EVERY: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Default)]
@@ -52,9 +50,6 @@ struct Stored {
     follows: Vec<Follow>,
     #[serde(default)]
     albums: Vec<AlbumFollow>,
-    /// Where the library walk continues.
-    #[serde(default)]
-    upgrade_offset: u32,
     /// Albums already queued for an upgrade, by Navidrome id.
     #[serde(default)]
     upgrades_queued: HashSet<String>,
@@ -87,6 +82,19 @@ impl Automation {
         people
     }
 
+    /// The artists `username` follows.
+    pub(crate) fn follows_of(&self, username: &str) -> Vec<Follow> {
+        self.lock().follows.iter().filter(|f| f.added_by == username).cloned().collect()
+    }
+
+    /// Everyone who follows anyone.
+    pub(crate) fn followers_all(&self) -> Vec<String> {
+        let mut people: Vec<String> = self.lock().follows.iter().map(|f| f.added_by.clone()).collect();
+        people.sort();
+        people.dedup();
+        people
+    }
+
     /// `by` follows `artist`, for tests.
     #[cfg(test)]
     pub(crate) fn follow_for_tests(&self, artist: &str, by: &str) {
@@ -114,6 +122,11 @@ impl Automation {
     /// Which complete copy album hunts take first.
     pub(crate) fn preferred_quality(&self) -> delune_core::api::PreferredQuality {
         self.lock().settings.preferred_quality
+    }
+
+    /// What quality upgrades aim for.
+    pub(crate) fn upgrade_to(&self) -> MinQuality {
+        self.lock().settings.upgrade_to
     }
 
     /// Whether automation-made wishlist items download on their own.
@@ -188,9 +201,7 @@ pub fn start(app: &AppState) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(300)).await;
         loop {
-            if app.automation.lock().settings.quality_upgrades {
-                look_for_upgrades(&app).await;
-            }
+            look_for_upgrades(&app).await;
             tokio::time::sleep(UPGRADE_EVERY).await;
         }
     });
@@ -227,6 +238,7 @@ async fn check_follows(app: &AppState) {
             if seen.contains(&id) || released < follow.since || !matches!(kind, "album" | "ep") {
                 continue;
             }
+            // Telling them, with Get best copy, is `watch::releases`'s job.
             tracing::info!(artist = %follow.artist, %title, "new release from a followed artist");
             queue(
                 app,
@@ -236,16 +248,6 @@ async fn check_follows(app: &AppState) {
                 MinQuality::Lossless,
                 settings.auto_download,
                 &format!("{} (followed)", follow.artist),
-            );
-            let kind_name = if kind == "ep" { "EP" } else { "album" };
-            let cover = album.get("cover_xl").or_else(|| album.get("cover_medium")).and_then(Value::as_str);
-            app.notifications.notify_about(
-                &follow.added_by,
-                delune_core::api::NotificationKind::NewRelease,
-                title.to_owned(),
-                Some(format!("New {kind_name} from {}", follow.artist)),
-                "/radar",
-                crate::notifications::About::album(Some(&follow.artist), title).cover(cover),
             );
             seen.push(id);
         }
@@ -353,7 +355,7 @@ async fn check_album(app: &AppState, follow: AlbumFollow) {
 }
 
 /// "2026-09-01" → Unix seconds at midnight UTC.
-fn release_timestamp(date: &str) -> Option<u64> {
+pub(crate) fn release_timestamp(date: &str) -> Option<u64> {
     let mut parts = date.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
     // Days from civil, Howard Hinnant's algorithm.
@@ -367,54 +369,26 @@ fn release_timestamp(date: &str) -> Option<u64> {
     u64::try_from(days * 86_400).ok()
 }
 
-fn song_quality(suffix: Option<&str>, bit_rate: Option<u32>) -> Option<Quality> {
-    let codec = Codec::from_extension(suffix?)?;
-    Some(Quality {
-        codec,
-        bit_depth: None,
-        sample_rate: None,
-        bitrate_kbps: if codec.is_lossless() { None } else { bit_rate },
-        vbr: false,
-    })
-}
-
+/// Walk the next stretch of the library for albums a better copy could replace (see
+/// [`crate::watch::upgrades`]). With quality upgrades switched on, each newly found one
+/// also goes on the wishlist, as before; either way only an import from review replaces it.
 async fn look_for_upgrades(app: &AppState) {
-    let Some(navidrome) = &app.navidrome else { return };
-    let (offset, settings) = {
-        let state = app.automation.lock();
-        (state.upgrade_offset, state.settings.clone())
-    };
-    let albums = match navidrome.albums(offset, UPGRADE_BATCH).await {
-        Ok(albums) => albums,
-        Err(error) => {
-            tracing::debug!(%error, "couldn't list the library for upgrades");
-            return;
-        }
-    };
-    let next_offset = if albums.len() < UPGRADE_BATCH as usize { 0 } else { offset + UPGRADE_BATCH };
-    for album in albums {
+    let found = crate::watch::upgrades::walk(app).await;
+    let settings = app.automation.lock().settings.clone();
+    if !settings.quality_upgrades {
+        return;
+    }
+    for album in found {
         if app.automation.lock().upgrades_queued.contains(&album.id) {
             continue;
         }
-        let Ok(full) = navidrome.album(&album.id).await else { continue };
-        let lossy = full
-            .song
-            .iter()
-            .filter_map(|s| song_quality(s.suffix.as_deref(), s.bit_rate))
-            .any(|q| !q.codec.is_lossless());
-        let wants_hires = settings.upgrade_to == MinQuality::HiRes
-            && full.song.iter().all(|s| s.bit_depth.unwrap_or(16) <= 16 && s.sampling_rate.unwrap_or(44_100) <= 48_000);
-        if !(lossy || wants_hires) {
-            continue;
-        }
-        let artist = full.artist.clone().unwrap_or_default();
-        tracing::info!(%artist, album = %full.name, "looking for a better copy");
+        tracing::info!(artist = %album.artist, album = %album.title, "looking for a better copy");
         queue(
             app,
-            format!("{artist} {}", full.name).trim().to_owned(),
+            format!("{} {}", album.artist, album.title).trim().to_owned(),
             None,
             "delune",
-            settings.upgrade_to,
+            album.target,
             settings.auto_download,
             UPGRADE_SOURCE,
         );
@@ -422,9 +396,6 @@ async fn look_for_upgrades(app: &AppState) {
         state.upgrades_queued.insert(album.id.clone());
         app.automation.save(&state);
     }
-    let mut state = app.automation.lock();
-    state.upgrade_offset = next_offset;
-    app.automation.save(&state);
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -842,13 +813,6 @@ mod tests {
         assert_eq!(release_timestamp("1970-01-01"), Some(0));
         assert_eq!(release_timestamp("2026-09-15"), Some(1_789_430_400));
         assert_eq!(release_timestamp("not a date"), None);
-    }
-
-    #[test]
-    fn spots_lossy_tracks() {
-        assert!(!song_quality(Some("mp3"), Some(320)).unwrap().codec.is_lossless());
-        assert!(song_quality(Some("flac"), None).unwrap().codec.is_lossless());
-        assert!(song_quality(None, None).is_none());
     }
 
     #[test]

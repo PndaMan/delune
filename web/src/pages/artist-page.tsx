@@ -7,6 +7,7 @@ import { EmptyState, ErrorState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { SoundcloudSection } from "@/components/soundcloud"
+import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
 import { plural } from "@/lib/format"
 import { ApiError } from "@/lib/api"
@@ -116,6 +117,7 @@ export function ArtistPage({ name }: { name: string }) {
           )}
         </>
       )}
+      <ConcertsRow artist={info?.name ?? name} />
       <SoundcloudSection artist={info?.name ?? name} />
     </PageFrame>
   )

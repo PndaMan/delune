@@ -79,6 +79,9 @@ pub struct Message {
     /// The inbox notification's id, so the app can remove it once read.
     #[serde(default)]
     pub id: Option<String>,
+    /// The Explore pick it offers Get best copy for.
+    #[serde(default)]
+    pub pick: Option<String>,
 }
 
 impl Message {
@@ -99,6 +102,9 @@ impl Message {
         }
         if self.id.as_deref().is_some_and(|id| !apns::valid_id(id)) {
             return Err("That isn't a notification id.");
+        }
+        if self.pick.as_deref().is_some_and(|pick| !apns::valid_pick(pick)) {
+            return Err("That isn't a pick.");
         }
         Ok(())
     }
@@ -406,8 +412,14 @@ async fn push(State(relay): State<Shared>, headers: HeaderMap, Json(message): Js
         return error(StatusCode::TOO_MANY_REQUESTS, "too-many-pushes", "This server has sent too many this hour.");
     }
     let link = message.link.as_deref().filter(|l| l.starts_with('/'));
-    let body =
-        apns::payload(message.id.as_deref(), &message.title, message.body.as_deref(), link, message.kind.as_deref());
+    let body = apns::payload(
+        message.id.as_deref(),
+        &message.title,
+        message.body.as_deref(),
+        link,
+        message.kind.as_deref(),
+        message.pick.as_deref(),
+    );
     let token = message.token.to_ascii_lowercase();
     let outcome = apns::push(&relay.http, &relay.key, &token, message.environment, &body).await;
     {
@@ -474,6 +486,7 @@ mod tests {
             link: Some("/review".into()),
             kind: Some("review-ready".into()),
             id: Some("n19a2b3c40001".into()),
+            pick: None,
         }
     }
 
@@ -486,6 +499,8 @@ mod tests {
         assert!(Message { kind: Some("<script>".into()), ..message() }.check().is_err());
         assert!(Message { id: Some("<script>".into()), ..message() }.check().is_err());
         assert!(Message { id: None, ..message() }.check().is_ok(), "older servers send no id");
+        assert!(Message { pick: Some("release:302127".into()), ..message() }.check().is_ok());
+        assert!(Message { pick: Some("../x".into()), ..message() }.check().is_err());
     }
 
     #[test]

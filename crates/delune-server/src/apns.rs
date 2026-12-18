@@ -57,6 +57,8 @@ pub fn worth_pushing(kind: Option<NotificationKind>) -> bool {
                 | NotificationKind::PickACopy
                 | NotificationKind::PlaylistDone
                 | NotificationKind::ServerProblem
+                | NotificationKind::NewRelease
+                | NotificationKind::Concert
         ),
     }
 }
@@ -254,14 +256,24 @@ pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// Whether `pick` looks like an Explore pick's id (`release:302127`), so it's safe to pass on.
+pub(crate) fn valid_pick(pick: &str) -> bool {
+    (1..=64).contains(&pick.len()) && pick.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '-')
+}
+
+/// The notification category whose actions are Get best copy and Open. The app registers it.
+pub(crate) const PICK_CATEGORY: &str = "pick";
+
 /// The body Apple delivers to the app. `link` is a web-UI path the app maps to a screen;
 /// `id` is the inbox notification it came from, so the app can remove it when it's read.
+/// `pick` is the Explore pick it offers, which makes it a [`PICK_CATEGORY`] notification.
 pub(crate) fn payload(
     id: Option<&str>,
     title: &str,
     detail: Option<&str>,
     link: Option<&str>,
     kind: Option<&str>,
+    pick: Option<&str>,
 ) -> String {
     let mut alert = serde_json::json!({ "title": title });
     if let Some(detail) = detail {
@@ -271,6 +283,10 @@ pub(crate) fn payload(
     if let Some(kind) = &kind {
         aps["thread-id"] = (*kind).into();
     }
+    let pick = pick.filter(|p| valid_pick(p));
+    if pick.is_some() {
+        aps["category"] = PICK_CATEGORY.into();
+    }
     let mut body = serde_json::json!({
         "aps": aps,
         "link": link.filter(|l| l.starts_with('/')).unwrap_or("/"),
@@ -278,6 +294,9 @@ pub(crate) fn payload(
     });
     if let Some(id) = id.filter(|id| valid_id(id)) {
         body["id"] = id.into();
+    }
+    if let Some(pick) = pick {
+        body["pick"] = pick.into();
     }
     body.to_string()
 }
@@ -345,6 +364,8 @@ pub(crate) struct Push<'a> {
     pub title: &'a str,
     pub detail: Option<&'a str>,
     pub link: Option<&'a str>,
+    /// The Explore pick it offers Get best copy for.
+    pub pick: Option<&'a str>,
 }
 
 /// Send to every iPhone `username` registered, if this kind is worth it.
@@ -354,14 +375,14 @@ pub(crate) async fn deliver(
     username: &str,
     note: Push<'_>,
 ) -> Vec<AlertTestResult> {
-    let Push { id, kind, title, detail, link } = note;
+    let Push { id, kind, title, detail, link, pick } = note;
     let apns = &app.alerts.apns;
     if !apns.available() || !worth_pushing(kind) {
         return Vec::new();
     }
     let devices = apns.lock().get(username).cloned().unwrap_or_default();
     let kind = kind.map(kind_name);
-    let body = payload(id, title, detail, link, kind.as_deref());
+    let body = payload(id, title, detail, link, kind.as_deref(), pick);
     let mut gone = Vec::new();
     let mut results = Vec::new();
     for device in &devices {
@@ -376,6 +397,7 @@ pub(crate) async fn deliver(
                     link: link.map(str::to_owned),
                     kind: kind.clone(),
                     id: id.map(str::to_owned),
+                    pick: pick.map(str::to_owned),
                 };
                 relay.send(http, &message).await
             }
@@ -552,7 +574,8 @@ mod tests {
         assert!(worth_pushing(Some(NotificationKind::DownloadFailed)));
         assert!(worth_pushing(Some(NotificationKind::ServerProblem)), "an outage can't wait for the digest");
         assert!(!worth_pushing(Some(NotificationKind::Imported)));
-        assert!(!worth_pushing(Some(NotificationKind::NewRelease)));
+        assert!(!worth_pushing(Some(NotificationKind::Imported)), "added to the library waits for the inbox");
+        assert!(worth_pushing(Some(NotificationKind::NewRelease)), "it carries Get best copy");
 
         let body: serde_json::Value = serde_json::from_str(&payload(
             Some("n19a2b3c40001"),
@@ -560,6 +583,7 @@ mod tests {
             Some("All 12 files arrived."),
             Some("/review"),
             Some("review-ready"),
+            None,
         ))
         .unwrap();
         assert_eq!(body["aps"]["alert"]["title"], "OK Computer is ready");
@@ -567,11 +591,26 @@ mod tests {
         assert_eq!(body["link"], "/review");
         assert_eq!(body["kind"], "review-ready");
         assert_eq!(body["id"], "n19a2b3c40001", "the app can remove this one notification later");
+        assert!(body["aps"].get("category").is_none() && body.get("pick").is_none(), "no Get without a pick");
         assert_eq!(kind_name(NotificationKind::DownloadFailed), "download-failed");
         let outside: serde_json::Value =
-            serde_json::from_str(&payload(Some("<b>"), "x", None, Some("https://evil.example"), None)).unwrap();
+            serde_json::from_str(&payload(Some("<b>"), "x", None, Some("https://evil.example"), None, Some("a/b")))
+                .unwrap();
         assert_eq!(outside["link"], "/");
         assert!(outside.get("id").is_none(), "only id-shaped ids are passed on");
+        assert!(outside.get("pick").is_none() && outside["aps"].get("category").is_none(), "nor pick-shaped picks");
+
+        let release: serde_json::Value = serde_json::from_str(&payload(
+            None,
+            "New from Burial",
+            Some("Antidawn"),
+            Some("/explore"),
+            Some("new-release"),
+            Some("release:302127"),
+        ))
+        .unwrap();
+        assert_eq!(release["aps"]["category"], PICK_CATEGORY, "the app shows Get best copy");
+        assert_eq!(release["pick"], "release:302127");
     }
 
     #[test]

@@ -43,6 +43,7 @@ import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
 import { NamingEditor } from "@/components/naming-editor"
+import { ConcertCityRow, UpgradesPanel } from "@/components/watch-rows"
 import { InviteDialog, ResetPasswordDialog } from "@/components/password-dialog"
 import { SharingSettingsPanel, TransfersPanel } from "@/components/sharing-settings"
 import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
@@ -113,6 +114,7 @@ const GROUPS = [
         <Account />
         <PreferencesRows />
         <ListenBrainzLink />
+        <ConcertCityRow />
       </>
     ),
   },
@@ -154,8 +156,8 @@ const GROUPS = [
     blurb: "How imported music is named, what's added to it, and keeping the library tidy.",
     icon: Library,
     // Naming and import options are server settings; the library check is for people who may delete,
-    // storage for people who manage others.
-    needs: (p: Permissions) => p.settings || p.delete || p.people,
+    // storage for people who manage others, upgrades for people who may approve.
+    needs: (p: Permissions) => p.settings || p.delete || p.people || p.approve,
     panel: () => <LibraryGroup />,
   },
   {
@@ -347,6 +349,11 @@ function LibraryGroup() {
           hint="Added to every import. Lyrics come from LRCLIB, with timings where it has them."
         >
           <ImportOptionsPanel editable />
+        </Part>
+      )}
+      {me.permissions.approve && (
+        <Part title="Upgrades" hint="Albums a FLAC copy could replace. The old one goes once you import the new.">
+          <UpgradesPanel />
         </Part>
       )}
       {me.permissions.delete && (

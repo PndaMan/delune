@@ -64,7 +64,7 @@ impl Digests {
     #[must_use]
     pub fn holds(&self, username: &str, kind: Option<NotificationKind>) -> bool {
         let Some(kind) = kind else { return false };
-        !crate::apns::worth_pushing(Some(kind)) && self.lock().get(username).is_some_and(|p| p.weekly)
+        quiet(kind) && self.lock().get(username).is_some_and(|p| p.weekly)
     }
 
     fn set(&self, username: &str, weekly: bool, at: u64) {
@@ -113,10 +113,15 @@ fn names(titles: &[&str]) -> String {
     }
 }
 
+/// What a weekly digest holds back: everything not worth a push, and new releases, which push
+/// only for people who haven't asked for the week in one go.
+fn quiet(kind: NotificationKind) -> bool {
+    kind == NotificationKind::NewRelease || !crate::apns::worth_pushing(Some(kind))
+}
+
 /// The digest for what happened since `since`, or nothing when it was a quiet week.
 fn compose(items: &[Notification], since: u64) -> Option<(String, String)> {
-    let held: Vec<&Notification> =
-        items.iter().filter(|n| n.at > since && !crate::apns::worth_pushing(Some(n.kind))).collect();
+    let held: Vec<&Notification> = items.iter().filter(|n| n.at > since && quiet(n.kind)).collect();
     if held.is_empty() {
         return None;
     }
@@ -229,6 +234,7 @@ mod tests {
             actor: None,
             actor_avatar: None,
             hunt: None,
+            pick: None,
         }
     }
 

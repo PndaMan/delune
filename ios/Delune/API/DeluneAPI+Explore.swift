@@ -104,6 +104,12 @@ struct Explore: Codable, Sendable, Equatable {
     var reasonDetail: String? = nil
     /// Unix seconds of the last try at making a key.
     var reasonAt: Int64? = nil
+    /// Albums out lately from artists you follow or play, newest first. Ids like `release:302127`
+    /// work with the pick routes. Missing from older servers.
+    var newReleases: [Pick]? = nil
+    /// Upcoming concerts near `concertCity`, soonest first.
+    var concerts: [Concert]? = nil
+    var concertCity: String? = nil
 }
 
 struct PickSong: Codable, Sendable, Equatable, Hashable {

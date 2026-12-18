@@ -191,7 +191,12 @@ use utoipa::OpenApi;
         crate::explore::dismiss,
         crate::explore::undismiss,
         crate::explore::get,
-        crate::explore::set_seed
+        crate::explore::set_seed,
+        crate::watch::concerts::list,
+        crate::watch::concerts::set_city,
+        crate::watch::upgrades::list,
+        crate::watch::upgrades::upgrade,
+        crate::watch::upgrades::upgrade_all
     ),
     tags(
         (name = "session", description = "Signing in, your devices and how delune looks for you"),

@@ -12,6 +12,7 @@ import {
   MessageSquarePlus,
   ServerCrash,
   Sparkles,
+  Ticket,
   X,
 } from "lucide-react"
 
@@ -34,6 +35,7 @@ const ICONS: Record<NotificationKind, typeof Bell> = {
   "server-problem": ServerCrash,
   "playlist-done": ListMusic,
   "free-flac": Disc3,
+  concert: Ticket,
 }
 
 function ago(at: number) {

@@ -6,6 +6,7 @@ enum SettingsRoute: Hashable, Sendable {
     case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
     case soulseek
     case libraryHub, duplicates, tags, storage
+    case concerts, upgrades
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.

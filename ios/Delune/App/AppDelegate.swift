@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) -> Bool {
         // Set before launch ends so a notification that cold-launched the app still deep-links.
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([Self.pickCategory])
         BackgroundRefresh.register()
         PushManager.shared.launched()
         return true
@@ -22,12 +23,32 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         PushManager.shared.didFailToRegister(error)
     }
 
-    /// A tapped notification: `link` is a web-UI path such as `/review`.
+    /// A new release: Get best copy right from the notification, or Open.
+    private static let pickCategory = UNNotificationCategory(
+        identifier: "pick",
+        actions: [
+            UNNotificationAction(identifier: "get", title: "Get best copy", options: [.authenticationRequired]),
+            UNNotificationAction(identifier: "open", title: "Open", options: [.foreground]),
+        ],
+        intentIdentifiers: []
+    )
+
+    /// A tapped notification: `link` is a web-UI path such as `/review`. Get best copy starts the
+    /// pick's hunt without opening the app.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        let link = response.notification.request.content.userInfo["link"] as? String
+        let info = response.notification.request.content.userInfo
+        let link = info["link"] as? String
+        if response.actionIdentifier == "get", let pick = info["pick"] as? String {
+            if await Self.get(pick) { return }
+        }
         await MainActor.run { Router.shared.open(link: link) }
+    }
+
+    /// Starts a pick's Get best copy; false if it didn't go (the app opens instead).
+    private static func get(_ pick: String) async -> Bool {
+        (try? await AppModel.shared.api { try await $0.getPick(pick) }) != nil
     }
 
     /// In the foreground the inbox updates live, but a banner still helps.

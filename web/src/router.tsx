@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router"
+import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/components/app-shell"
 import { ArtistPage } from "@/pages/artist-page"
@@ -43,6 +43,14 @@ const downloadsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/do
 const reviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/review", component: ReviewPage })
 const statsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/stats", component: StatsPage })
 const radarRoute = createRoute({ getParentRoute: () => rootRoute, path: "/radar", component: RadarPage })
+// Notifications link to Explore; on the web its new releases and concerts are on the home screen.
+const exploreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/explore",
+  beforeLoad: () => {
+    throw redirect({ to: "/" })
+  },
+})
 const artistRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/artist/$name",
@@ -117,6 +125,7 @@ const routeTree = rootRoute.addChildren([
   reviewRoute,
   statsRoute,
   radarRoute,
+  exploreRoute,
   soulseekRoute.addChildren([
     peopleRoute,
     userRoute,

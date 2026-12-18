@@ -55,6 +55,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
     case appearance
+    // Out now, concerts and upgrades (DemoFixtures+Watch.swift).
+    case upgrades, concertCity = "concert-city", artistConcerts = "artist-concerts"
     // People, invites and the server's addresses (DemoFixtures+People.swift).
     case people, person, personReadOnly = "person-readonly", memberDefaults = "people-defaults", invite,
          inviteDone = "invite-done", resetPassword = "reset-password", serverSettings = "server-settings",

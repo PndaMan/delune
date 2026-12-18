@@ -82,6 +82,8 @@ import Testing
         ("/history", .history),
         ("/notifications", .inbox),
         ("/radar", .radar),
+        ("/artist/Four%20Tet", .artist("Four Tet")),
+        ("/artist", .tab(.explore)),
         ("delune://open/soulseek/messages", .soulseek(.section(.messages))),
         ("/reviewers", .tab(.search)),
         ("delune://open/review", .review),

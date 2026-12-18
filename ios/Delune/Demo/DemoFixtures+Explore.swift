@@ -24,7 +24,7 @@ extension DemoFixtures {
                     return .ok(Explore(status: .notEnough, generatedAt: now - 60, hero: nil, rows: [], seeds: [],
                                        fromLibrary: true))
                 case .exploreOutdated: return .failure(404, "http")
-                default: return .ok(explore)
+                default: return .ok(watchedExplore)
                 }
             },
             exploreRoute("POST", "/explore/refresh") { _ in
@@ -128,6 +128,7 @@ extension DemoFixtures {
 
     static func explorePick(_ id: String) -> Pick? {
         if explore.hero?.id == id { return explore.hero }
+        if let release = newReleases.first(where: { $0.id == id }) { return release }
         return explore.rows.flatMap(\.picks).first { $0.id == id }
     }
 

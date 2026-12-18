@@ -1,0 +1,304 @@
+//! Quality upgrades: a slow walk through the Navidrome library, a hundred albums an hour
+//! and one whole pass a day at most, listing albums with lossy tracks (and, when the
+//! server wants hi-res, CD-quality ones) for admins. Upgrade starts the usual FLAC-only
+//! album hunt for a better copy, even though the library has the album. Nothing is
+//! replaced until someone imports the new copy from review ("Ready to check"); the import
+//! then moves the old tracks to the library's trash.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use axum::{
+    Json,
+    extract::{Path as UrlPath, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use delune_core::api::{ApiError, HuntBatch, HuntRequest, MinQuality, Permissions, UpgradeAlbum, Upgrades};
+use delune_core::{Codec, Quality};
+use serde::{Deserialize, Serialize};
+
+use super::{lock, now};
+use crate::AppState;
+use crate::accounts::CurrentUser;
+
+pub(super) const KEY: &str = "watch-upgrades";
+/// Library albums looked at each hour.
+const BATCH: u32 = 100;
+/// A whole pass starts at most this often.
+const PASS_EVERY: u64 = 24 * 60 * 60;
+/// Upgrades one Upgrade all starts, so one tap can't flood Soulseek.
+const BULK: usize = 20;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Stored {
+    /// What a better copy could replace, by Navidrome album id.
+    #[serde(default)]
+    albums: BTreeMap<String, UpgradeAlbum>,
+    /// Where the walk continues.
+    #[serde(default)]
+    offset: u32,
+    /// When this pass started.
+    #[serde(default)]
+    pass_started: u64,
+    /// Albums this pass has looked at, so ones gone from the library drop off at its end.
+    #[serde(default)]
+    pass_seen: BTreeSet<String>,
+    /// When the last whole pass finished.
+    #[serde(default)]
+    checked_at: Option<u64>,
+}
+
+/// One track's quality, from what Navidrome says about its file.
+pub(crate) fn song_quality(
+    suffix: Option<&str>,
+    bit_rate: Option<u32>,
+    bit_depth: Option<u8>,
+    sample_rate: Option<u32>,
+) -> Option<Quality> {
+    let codec = Codec::from_extension(suffix?)?;
+    Some(if codec.is_lossless() {
+        Quality { codec, bit_depth, sample_rate, bitrate_kbps: None, vbr: false }
+    } else {
+        Quality { codec, bit_depth: None, sample_rate: None, bitrate_kbps: bit_rate, vbr: false }
+    })
+}
+
+/// What an album's tracks say about it: the worst track's label, whether any is lossy,
+/// and what an upgrade would hunt for. `None` when it's as good as wanted (or unknown).
+pub(crate) fn assess(tracks: &[Quality], hires_wanted: bool) -> Option<(String, bool, MinQuality)> {
+    let worst = tracks.iter().min_by(|a, b| {
+        if a.beats(b) {
+            std::cmp::Ordering::Greater
+        } else if b.beats(a) {
+            std::cmp::Ordering::Less
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    })?;
+    if !worst.codec.is_lossless() {
+        let target = if hires_wanted { MinQuality::HiRes } else { MinQuality::Lossless };
+        return Some((worst.to_string(), true, target));
+    }
+    let cd = |q: &Quality| q.bit_depth.unwrap_or(16) <= 16 && q.sample_rate.unwrap_or(44_100) <= 48_000;
+    (hires_wanted && tracks.iter().all(cd)).then(|| (worst.to_string(), false, MinQuality::HiRes))
+}
+
+/// Look at the next stretch of the library. Returns albums newly found worth upgrading.
+pub(crate) async fn walk(app: &AppState) -> Vec<UpgradeAlbum> {
+    let Some(navidrome) = &app.navidrome else { return Vec::new() };
+    let offset = {
+        let mut stored = lock(&app.watch.upgrades);
+        if stored.offset == 0 {
+            if stored.checked_at.is_some() && now().saturating_sub(stored.pass_started) < PASS_EVERY {
+                return Vec::new();
+            }
+            stored.pass_started = now();
+            stored.pass_seen.clear();
+        }
+        stored.offset
+    };
+    let hires_wanted = app.automation.upgrade_to() == MinQuality::HiRes;
+    let albums = match navidrome.albums(offset, BATCH).await {
+        Ok(albums) => albums,
+        Err(error) => {
+            tracing::debug!(%error, "couldn't list the library for upgrades");
+            return Vec::new();
+        }
+    };
+    let finished = albums.len() < BATCH as usize;
+    let mut found = Vec::new();
+    for album in albums {
+        let Ok(full) = navidrome.album(&album.id).await else { continue };
+        let qualities: Vec<Quality> = full
+            .song
+            .iter()
+            .filter_map(|s| song_quality(s.suffix.as_deref(), s.bit_rate, s.bit_depth, s.sampling_rate))
+            .collect();
+        let verdict = assess(&qualities, hires_wanted);
+        {
+            let mut stored = lock(&app.watch.upgrades);
+            stored.pass_seen.insert(album.id.clone());
+            match verdict {
+                Some((quality, lossy, target)) => {
+                    let entry = UpgradeAlbum {
+                        id: album.id.clone(),
+                        artist: full.artist.clone().unwrap_or_default(),
+                        title: full.name.clone(),
+                        year: album.year,
+                        cover: album.cover_art.as_ref().map(|c| format!("/api/v1/library/cover/{}", encode(c))),
+                        quality,
+                        lossy,
+                        target,
+                    };
+                    if !stored.albums.contains_key(&album.id) {
+                        found.push(entry.clone());
+                    }
+                    stored.albums.insert(album.id.clone(), entry);
+                }
+                None => {
+                    stored.albums.remove(&album.id);
+                }
+            }
+        }
+        // Navidrome is local, but it's also playing music.
+        tokio::time::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 100 })).await;
+    }
+    {
+        let mut stored = lock(&app.watch.upgrades);
+        if finished {
+            let seen = std::mem::take(&mut stored.pass_seen);
+            stored.albums.retain(|id, _| seen.contains(id));
+            stored.offset = 0;
+            stored.checked_at = Some(now());
+        } else {
+            stored.offset = offset + BATCH;
+        }
+        app.watch.save(KEY, &*stored);
+    }
+    if !found.is_empty() || finished {
+        crate::events::changed(app, crate::events::Topic::Automation);
+    }
+    found
+}
+
+fn encode(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(ApiError::new(code, message))).into_response()
+}
+
+/// Only people who may approve see the library's upgrades.
+fn may_see(p: &Permissions) -> bool {
+    p.approve
+}
+
+/// Starting one needs that, and hunting.
+fn may_upgrade(p: &Permissions) -> bool {
+    p.approve && p.search && p.download
+}
+
+fn hunt_for(album: &UpgradeAlbum) -> HuntRequest {
+    HuntRequest {
+        artist: album.artist.clone(),
+        album: album.title.clone(),
+        year: album.year,
+        cover: album.cover.clone(),
+        deezer_id: None,
+        tracks: Vec::new(),
+        // FLAC only, whatever happens; hi-res when that's what's missing.
+        min_quality: album.target.at_least_lossless(),
+        playlist: None,
+        // The library has it: that's the point.
+        again: true,
+    }
+}
+
+/// Add an album worth upgrading, for tests.
+#[cfg(test)]
+pub(crate) fn add_for_tests(app: &AppState, album: UpgradeAlbum) {
+    lock(&app.watch.upgrades).albums.insert(album.id.clone(), album);
+}
+
+/// `GET /api/v1/library/upgrades`
+#[utoipa::path(
+    get,
+    operation_id = "library_upgrades",
+    path = "/api/v1/library/upgrades",
+    tag = "library",
+    responses(
+        (status = 200, description = "Worst first", body = delune_core::api::Upgrades),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Response {
+    if let Some(denied) = user.refuse_unless(may_see, "see upgrades") {
+        return denied;
+    }
+    let stored = lock(&app.watch.upgrades);
+    let mut albums: Vec<UpgradeAlbum> = stored.albums.values().cloned().collect();
+    // Lossy first, then by artist and title.
+    albums.sort_by(|a, b| {
+        b.lossy
+            .cmp(&a.lossy)
+            .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+    Json(Upgrades { albums, checked_at: stored.checked_at }).into_response()
+}
+
+/// `POST /api/v1/library/upgrades/{id}`: hunt a better copy of one album.
+#[utoipa::path(
+    post,
+    operation_id = "library_upgrade",
+    path = "/api/v1/library/upgrades/{id}",
+    tag = "library",
+    params(("id" = String, Path, description = "The album's id in Navidrome")),
+    responses(
+        (status = 201, description = "Hunting", body = delune_core::api::Hunt),
+        (status = 200, description = "Already hunting", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not an album worth upgrading", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn upgrade(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    if let Some(denied) = user.refuse_unless(may_upgrade, "upgrade albums") {
+        return denied;
+    }
+    let Some(album) = lock(&app.watch.upgrades).albums.get(&id).cloned() else {
+        return error(StatusCode::NOT_FOUND, "no-such-upgrade", "That album doesn't need an upgrade.");
+    };
+    match crate::hunts::create_hunt(&app, &user.username, hunt_for(&album)) {
+        Ok((fresh, hunt)) => {
+            if fresh {
+                crate::hunts::launch(&app, &hunt.id);
+                crate::hunts::changed(&app);
+            }
+            (if fresh { StatusCode::CREATED } else { StatusCode::OK }, Json(hunt)).into_response()
+        }
+        Err(response) => *response,
+    }
+}
+
+/// `POST /api/v1/library/upgrades/all`: hunt better copies of the next few albums.
+#[utoipa::path(
+    post,
+    operation_id = "library_upgrade_all",
+    path = "/api/v1/library/upgrades/all",
+    tag = "library",
+    responses(
+        (status = 200, description = "How many started; at most 20 at a time", body = delune_core::api::HuntBatch),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn upgrade_all(State(app): State<AppState>, user: CurrentUser) -> Response {
+    if let Some(denied) = user.refuse_unless(may_upgrade, "upgrade albums") {
+        return denied;
+    }
+    let mut albums: Vec<UpgradeAlbum> = lock(&app.watch.upgrades).albums.values().cloned().collect();
+    albums.sort_by_key(|a| !a.lossy);
+    let mut batch = HuntBatch { started: 0, already: 0, in_library: 0 };
+    for album in albums.iter().take(BULK) {
+        match crate::hunts::create_hunt(&app, &user.username, hunt_for(album)) {
+            Ok((true, hunt)) => {
+                crate::hunts::launch(&app, &hunt.id);
+                batch.started += 1;
+            }
+            Ok((false, _)) => batch.already += 1,
+            // Over a limit: keep what started, or say why nothing did.
+            Err(response) if batch.started == 0 && batch.already == 0 => return *response,
+            Err(_) => break,
+        }
+    }
+    if batch.started > 0 {
+        crate::hunts::changed(&app);
+    }
+    Json(batch).into_response()
+}
