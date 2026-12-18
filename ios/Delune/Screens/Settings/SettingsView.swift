@@ -19,6 +19,8 @@ struct SettingsView: View {
     @State private var navigation = SettingsNavigation.shared
     @State private var confirmingDisconnect = false
     @State private var confirmingSignOut = false
+    /// Concerts this server can look up, and your city; nil until asked or when it can't.
+    @State private var concerts: Concerts?
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -28,7 +30,7 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
-    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || app.canDelete }
+    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || app.canDelete || app.canApprove }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -62,6 +64,9 @@ struct SettingsView: View {
                 Section {
                     link(.notifications, "Notifications", "bell")
                     link(.appearance, "Appearance", "paintpalette")
+                    if concerts?.available == true {
+                        link(.concerts, "Concerts", "ticket", value: concerts?.city ?? "Off")
+                    }
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
                             get: { app.autoPlaylists },
@@ -79,7 +84,7 @@ struct SettingsView: View {
 
                 if runsServer {
                     Section {
-                        if app.canDelete || app.canPeople || app.canSettings {
+                        if app.canDelete || app.canPeople || app.canSettings || app.canApprove {
                             link(.libraryHub, "Library", "books.vertical.fill")
                         }
                         if app.canPeople { link(.people, "People", "person.2") }
@@ -152,6 +157,9 @@ struct SettingsView: View {
                 Button("Sign out", role: .destructive) { Task { await app.signOut() } }
             }
             .task { if app.canExplore, ExploreModel.shared.explore == nil { await ExploreModel.shared.refresh() } }
+            .task(id: navigation.path.count) {
+                if navigation.path.isEmpty { concerts = try? await app.api { try await $0.concerts() } }
+            }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
@@ -184,6 +192,8 @@ struct SettingsView: View {
         case .duplicates: DuplicatesSettings()
         case .tags: TagsSettings()
         case .storage: StorageSettings()
+        case .concerts: ConcertSettings()
+        case .upgrades: UpgradesView()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

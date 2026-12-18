@@ -285,6 +285,45 @@ export type ClearWhich = "finished" | "failed"
 
 export type Codec = "flac" | "alac" | "wav" | "aiff" | "mp3" | "aac" | "opus" | "vorbis"
 
+export type Concert = {
+  /**
+   * Stable id, like `tm:G5vYZ9pQx`.
+   */
+  id: string
+  artist: string
+  /**
+   * The local date, `2027-03-14`.
+   */
+  date: string
+  /**
+   * The local start time, `20:00`, when it's known.
+   */
+  time: string | null
+  venue: string | null
+  city: string | null
+  /**
+   * Where to buy tickets: always an `https` address on the ticket seller's site.
+   */
+  tickets: string | null
+}
+
+export type ConcertCity = { city: string | null }
+
+export type Concerts = {
+  /**
+   * Whether this server can look concerts up (it was given a Ticketmaster key).
+   */
+  available: boolean
+  /**
+   * Your city; none means concert alerts are off.
+   */
+  city: string | null
+  /**
+   * Soonest first.
+   */
+  concerts: Array<Concert>
+}
+
 export type ConversationSummary = { username: string; last: ChatMessage | null; unread: number }
 
 export type CoverProblem = "missing" | "small"
@@ -400,6 +439,19 @@ export type Explore = {
    * Unix seconds of the last try at making this person a key.
    */
   reason_at: number | null
+  /**
+   * New albums and EPs out lately from artists this person follows or plays, newest
+   * first. Their ids (`release:302127`) work with the pick routes like any other.
+   */
+  new_releases: Array<Pick>
+  /**
+   * Upcoming concerts near `concert_city` by artists this person plays, soonest first.
+   */
+  concerts: Array<Concert>
+  /**
+   * The city this person set for concerts, when they did.
+   */
+  concert_city: string | null
 }
 
 export type ExploreReason =
@@ -1053,6 +1105,11 @@ export type Notification = {
    * The album hunt it's about, so a client can act on it from the inbox.
    */
   hunt: string | null
+  /**
+   * The Explore pick it's about (`release:302127`), so clients can offer Get best copy
+   * through `POST /api/v1/explore/picks/{id}/get`.
+   */
+  pick: string | null
 }
 
 export type NotificationKind =
@@ -1067,6 +1124,7 @@ export type NotificationKind =
   | "server-problem"
   | "playlist-done"
   | "free-flac"
+  | "concert"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 
@@ -2000,6 +2058,40 @@ export type TrashRestored = {
    * Files that couldn't go back because their place is taken; they stay in the trash.
    */
   left: Array<string>
+}
+
+export type UpgradeAlbum = {
+  /**
+   * The album's id in Navidrome.
+   */
+  id: string
+  artist: string
+  title: string
+  year: number | null
+  /**
+   * Served by delune.
+   */
+  cover: string | null
+  /**
+   * What the library has, like `MP3 320` or `FLAC 16/44.1`.
+   */
+  quality: string
+  /**
+   * Some of its tracks are lossy (otherwise it's CD quality and hi-res is wanted).
+   */
+  lossy: boolean
+  /**
+   * What an upgrade hunts for.
+   */
+  target: MinQuality
+}
+
+export type Upgrades = {
+  albums: Array<UpgradeAlbum>
+  /**
+   * Unix seconds the last whole walk finished; none before the first.
+   */
+  checked_at: number | null
 }
 
 export type Upload = {

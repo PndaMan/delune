@@ -103,6 +103,12 @@ struct ExploreView: View {
                     .padding(.top, Spacing.xs)
                     .padding(.bottom, Spacing.s)
             }
+            if !model.newReleases.isEmpty {
+                OutNowSection(picks: model.newReleases)
+            }
+            if let city = model.concertCity, !model.concerts.isEmpty {
+                ConcertsSection(city: city, concerts: model.concerts)
+            }
             if let hero = model.hero {
                 HeroPick(pick: hero)
                     .padding(.horizontal, Spacing.page)

@@ -67,6 +67,8 @@ struct Alert {
     title: String,
     detail: Option<String>,
     link: Option<String>,
+    /// The Explore pick it offers Get best copy for.
+    pick: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -137,6 +139,7 @@ impl Alerts {
                 title: notification.title.clone(),
                 detail: notification.detail.clone(),
                 link: notification.link.clone(),
+                pick: notification.pick.clone(),
             });
         }
     }
@@ -151,6 +154,7 @@ impl Alerts {
                 title: crate::notifications::fit(title, crate::notifications::TITLE_CHARS),
                 detail: Some(crate::notifications::fit(detail, crate::notifications::DETAIL_CHARS)),
                 link: Some("/".into()),
+                pick: None,
             });
         }
     }
@@ -219,6 +223,7 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
             title: &alert.title,
             detail: alert.detail.as_deref(),
             link: alert.link.as_deref(),
+            pick: alert.pick.as_deref(),
         },
     )
     .await;
@@ -233,6 +238,7 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
             "body": alert.detail,
             "url": alert.link.clone().unwrap_or_else(|| "/".into()),
             "tag": alert.kind.map(|k| format!("{k:?}")),
+            "pick": alert.pick.as_deref().filter(|p| crate::apns::valid_pick(p)),
         })
         .to_string();
         let mut gone = Vec::new();
@@ -478,6 +484,7 @@ pub async fn test(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Al
         title: "delune can reach you".into(),
         detail: None,
         link: Some("/".into()),
+        pick: None,
     };
     Json(deliver(&app, &http, &alert).await)
 }
@@ -554,6 +561,7 @@ mod tests {
             actor: None,
             actor_avatar: None,
             hunt: None,
+            pick: None,
         };
         app.alerts.send("sam", &note(NotificationKind::Imported, "muted one"));
         app.alerts.send("sam", &note(NotificationKind::ReviewReady, "USB is ready for review"));

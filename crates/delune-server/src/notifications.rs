@@ -68,6 +68,8 @@ pub struct About {
     pub actor: Option<String>,
     /// The album hunt it's about.
     pub hunt: Option<String>,
+    /// The Explore pick it's about, for a Get best copy button.
+    pub pick: Option<String>,
 }
 
 impl About {
@@ -79,6 +81,12 @@ impl About {
     #[must_use]
     pub fn cover(mut self, cover: Option<&str>) -> Self {
         self.cover = cover.map(str::to_owned);
+        self
+    }
+
+    #[must_use]
+    pub fn pick(mut self, id: &str) -> Self {
+        self.pick = Some(id.to_owned());
         self
     }
 
@@ -194,6 +202,7 @@ impl Notifier {
             actor: about.actor,
             actor_avatar: None,
             hunt: about.hunt,
+            pick: about.pick,
         };
         if forward && let Some(alerts) = self.forward.get() {
             alerts.send(username, &notification);

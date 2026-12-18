@@ -27,6 +27,7 @@ struct ArtistView: View {
                 } else if let failure {
                     ErrorState(failure) { Task { await load() } }
                 } else if let info {
+                    ArtistConcerts(artist: name)
                     discography(info)
                 } else {
                     LazyVGrid(columns: columns, spacing: Spacing.xl) {

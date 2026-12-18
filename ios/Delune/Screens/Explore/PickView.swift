@@ -46,7 +46,8 @@ struct PickView: View {
         }
         .animation(.smooth, value: notForMe)
         .toolbar {
-            if let pick, !notForMe {
+            // A new release isn't a suggestion: nothing to say no to.
+            if let pick, !notForMe, !pick.id.hasPrefix("release:") {
                 ToolbarItem(placement: .topBarTrailing) {
                     MoreMenu {
                         Button {

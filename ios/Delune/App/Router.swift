@@ -31,6 +31,8 @@ enum Destination: Equatable, Sendable {
     case radar
     /// A part of the Soulseek tab, or a conversation, room or person in it.
     case soulseek(SoulseekLink)
+    /// An artist's page, in Explore (a concert alert).
+    case artist(String)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
@@ -62,6 +64,12 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
         if matches(path, "/radar") { return .radar }
+        if matches(path, "/artist") {
+            let bare = original.split(separator: "?", maxSplits: 1).first.map(String.init) ?? original
+            let segments = bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+            if segments.count >= 2, !segments[1].trimmingCharacters(in: .whitespaces).isEmpty { return .artist(segments[1]) }
+            return .tab(.explore)
+        }
         if matches(path, "/notifications") || matches(path, "/inbox") { return .inbox }
         // The web UI opens the wishlist as `/?wishlist=true`.
         if path.contains("wishlist=") { return .wishlist }
@@ -201,6 +209,10 @@ final class Router {
             tab = .profile
             pendingSoulseek = link
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.soulseek])
+        case .artist(let name):
+            sheet = nil
+            tab = .explore
+            ExploreNavigation.shared.path = NavigationPath([SearchRoute.artist(name)])
         }
     }
 
@@ -241,6 +253,13 @@ final class Router {
         case .appearance:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])
+        case .upgrades:
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
+        case .concertCity:
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.concerts])
+        case .artistConcerts: go(.artist("Burial"))
         case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .exploreLibrary, .exploreEmpty, .exploreOutdated, .pick, .pickDismissed: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)

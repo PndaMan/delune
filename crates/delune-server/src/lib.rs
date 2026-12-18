@@ -60,6 +60,7 @@ pub mod store;
 pub mod tag_fixer;
 pub mod uploads;
 pub mod users;
+pub mod watch;
 pub mod watchdog;
 mod web;
 pub mod webpush;
@@ -186,6 +187,8 @@ pub struct AppState {
     pub navidrome_keys: Arc<navidrome_keys::NavidromeKeys>,
     /// Free, legal lossless copies outside Soulseek, for hunts.
     pub free: Arc<free_flac::FreeSources>,
+    /// New releases, concerts and quality upgrades being watched for.
+    pub watch: Arc<watch::Watch>,
 }
 
 impl Default for AppState {
@@ -236,6 +239,7 @@ impl Default for AppState {
             server_settings: Arc::default(),
             navidrome_keys: Arc::default(),
             free: Arc::default(),
+            watch: Arc::default(),
         }
     }
 }
@@ -324,6 +328,7 @@ impl AppState {
             server_settings: Arc::new(server_settings::Settings::open(&db)),
             navidrome_keys,
             free: Arc::default(),
+            watch: Arc::new(watch::Watch::open(&db)),
             db,
             ..Self::default()
         };
@@ -368,6 +373,7 @@ impl AppState {
         watchdog::start(&state);
         explore::start(&state);
         navidrome_keys::start(&state);
+        watch::start(&state);
         Ok(state)
     }
 }
@@ -441,6 +447,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/explore/picks/{id}/undismiss", post(explore::undismiss))
         .route("/api/v1/explore/picks/{id}/get", post(explore::get))
         .route("/api/v1/explore/seeds/{key}", put(explore::set_seed))
+        .route("/api/v1/concerts", get(watch::concerts::list))
+        .route("/api/v1/concerts/city", put(watch::concerts::set_city))
+        .route("/api/v1/library/upgrades", get(watch::upgrades::list))
+        .route("/api/v1/library/upgrades/all", post(watch::upgrades::upgrade_all))
+        .route("/api/v1/library/upgrades/{id}", post(watch::upgrades::upgrade))
         .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/playlists/navidrome", post(mirrors::create))
         .route("/api/v1/automation", get(automation::settings).put(automation::update))

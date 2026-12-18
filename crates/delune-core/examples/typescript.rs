@@ -220,6 +220,11 @@ fn main() {
         PickDetail,
         SeedUpdate,
         PickGot,
+        Concert,
+        Concerts,
+        ConcertCity,
+        UpgradeAlbum,
+        Upgrades,
     );
     println!("// Generated from delune-core's API types. Don't edit by hand; regenerate with");
     println!("// cargo run -q -p delune-core --example typescript --features ts > web/src/lib/api.generated.ts");

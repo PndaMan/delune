@@ -57,6 +57,9 @@ self.addEventListener("fetch", (event) => {
 })
 
 // Push notifications: downloads ready for review, requests decided, new releases.
+// One about an Explore pick (a new release) carries Get best copy.
+const PICK = /^[A-Za-z0-9:-]{1,64}$/
+
 self.addEventListener("push", (event) => {
   let data = {}
   try {
@@ -64,26 +67,40 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: event.data ? event.data.text() : "delune" }
   }
+  const pick = typeof data.pick === "string" && PICK.test(data.pick) ? data.pick : null
   event.waitUntil(
     self.registration.showNotification(data.title || "delune", {
       body: data.body || undefined,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       tag: data.tag || undefined,
-      data: { url: data.url || "/" },
+      data: { url: data.url || "/", pick },
+      actions: pick ? [{ action: "get", title: "Get best copy" }] : [],
     }),
   )
 })
 
-// Tapping one opens delune where it points, reusing a tab that's already open.
+function open(url) {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const open = windows.find((w) => w.url.startsWith(self.location.origin))
+    if (open) return open.focus().then((w) => w.navigate(url))
+    return self.clients.openWindow(url)
+  })
+}
+
+// Tapping one opens delune where it points, reusing a tab that's already open. Get best
+// copy starts the hunt with the signed-in session, and opens delune only if it couldn't.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const url = new URL(event.notification.data?.url || "/", self.location.origin).href
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((w) => w.url.startsWith(self.location.origin))
-      if (open) return open.focus().then((w) => w.navigate(url))
-      return self.clients.openWindow(url)
-    }),
-  )
+  const pick = event.notification.data?.pick
+  if (event.action === "get" && typeof pick === "string" && PICK.test(pick)) {
+    event.waitUntil(
+      fetch(`/api/v1/explore/picks/${encodeURIComponent(pick)}/get`, { method: "POST", credentials: "same-origin" })
+        .then((res) => (res.ok ? undefined : open(url)))
+        .catch(() => open(url)),
+    )
+    return
+  }
+  event.waitUntil(open(url))
 })

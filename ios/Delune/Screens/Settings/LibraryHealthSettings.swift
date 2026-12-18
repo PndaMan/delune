@@ -14,6 +14,9 @@ struct LibraryHubSettings: View {
 
     var body: some View {
         SettingsPage("Library") {
+            if app.canApprove {
+                link(.upgrades, "Upgrades", "arrow.up.circle", value: nil)
+            }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: health.map { "\($0.duplicates.count)" })
                 link(.tags, "Tags and covers", "tag", value: nil)

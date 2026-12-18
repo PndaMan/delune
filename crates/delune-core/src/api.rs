@@ -963,6 +963,8 @@ pub enum NotificationKind {
     PlaylistDone,
     /// An album hunt found the album free and lossless outside Soulseek.
     FreeFlac,
+    /// An artist someone plays announced a concert near the city they set.
+    Concert,
 }
 
 /// Something that happened that someone should know about.
@@ -997,6 +999,10 @@ pub struct Notification {
     /// The album hunt it's about, so a client can act on it from the inbox.
     #[serde(default)]
     pub hunt: Option<String>,
+    /// The Explore pick it's about (`release:302127`), so clients can offer Get best copy
+    /// through `POST /api/v1/explore/picks/{id}/get`.
+    #[serde(default)]
+    pub pick: Option<String>,
 }
 
 /// `GET /api/v1/notifications`
@@ -3177,6 +3183,87 @@ pub struct Explore {
     /// Unix seconds of the last try at making this person a key.
     #[serde(default)]
     pub reason_at: Option<u64>,
+    /// New albums and EPs out lately from artists this person follows or plays, newest
+    /// first. Their ids (`release:302127`) work with the pick routes like any other.
+    #[serde(default)]
+    pub new_releases: Vec<Pick>,
+    /// Upcoming concerts near `concert_city` by artists this person plays, soonest first.
+    #[serde(default)]
+    pub concerts: Vec<Concert>,
+    /// The city this person set for concerts, when they did.
+    #[serde(default)]
+    pub concert_city: Option<String>,
+}
+
+/// An upcoming concert by an artist someone plays, near the city they set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Concert {
+    /// Stable id, like `tm:G5vYZ9pQx`.
+    pub id: String,
+    pub artist: String,
+    /// The local date, `2027-03-14`.
+    pub date: String,
+    /// The local start time, `20:00`, when it's known.
+    pub time: Option<String>,
+    pub venue: Option<String>,
+    pub city: Option<String>,
+    /// Where to buy tickets: always an `https` address on the ticket seller's site.
+    pub tickets: Option<String>,
+}
+
+/// `GET /api/v1/concerts`: your concert city and the concerts near it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Concerts {
+    /// Whether this server can look concerts up (it was given a Ticketmaster key).
+    pub available: bool,
+    /// Your city; none means concert alerts are off.
+    pub city: Option<String>,
+    /// Soonest first.
+    pub concerts: Vec<Concert>,
+}
+
+/// `PUT /api/v1/concerts/city`: turn concert alerts on for a city, or off with none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ConcertCity {
+    pub city: Option<String>,
+}
+
+/// A library album that a better copy could replace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UpgradeAlbum {
+    /// The album's id in Navidrome.
+    pub id: String,
+    pub artist: String,
+    pub title: String,
+    pub year: Option<u16>,
+    /// Served by delune.
+    pub cover: Option<String>,
+    /// What the library has, like `MP3 320` or `FLAC 16/44.1`.
+    pub quality: String,
+    /// Some of its tracks are lossy (otherwise it's CD quality and hi-res is wanted).
+    pub lossy: bool,
+    /// What an upgrade hunts for.
+    pub target: MinQuality,
+}
+
+/// `GET /api/v1/library/upgrades`: library albums a better copy could replace. Found by a
+/// slow daily walk through the library; nothing is replaced until someone imports the
+/// new copy from review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Upgrades {
+    pub albums: Vec<UpgradeAlbum>,
+    /// Unix seconds the last whole walk finished; none before the first.
+    pub checked_at: Option<u64>,
 }
 
 /// One song of a pick, from Deezer.

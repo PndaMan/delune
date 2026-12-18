@@ -40,11 +40,16 @@ final class ExploreModel {
             return row.picks.isEmpty ? nil : row
         }
     }
-    var isEmpty: Bool { hero == nil && rows.isEmpty }
+    /// Out now: new albums from artists you follow or play.
+    var newReleases: [Pick] { explore?.newReleases ?? [] }
+    var concerts: [Concert] { explore?.concerts ?? [] }
+    var concertCity: String? { explore?.concertCity }
+    var isEmpty: Bool { hero == nil && rows.isEmpty && newReleases.isEmpty && concerts.isEmpty }
 
     /// A pick by id, wherever it shows.
     func pick(_ id: String) -> Pick? {
         if let hero = explore?.hero, hero.id == id { return hero }
+        if let release = newReleases.first(where: { $0.id == id }) { return release }
         return explore?.rows.lazy.flatMap(\.picks).first { $0.id == id }
     }
 
@@ -166,6 +171,7 @@ final class ExploreModel {
 
     private func pickState(_ id: String, in explore: Explore) -> PickState? {
         if let hero = explore.hero, hero.id == id { return hero.state }
+        if let release = explore.newReleases?.first(where: { $0.id == id }) { return release.state }
         return explore.rows.lazy.flatMap(\.picks).first { $0.id == id }?.state
     }
 }
