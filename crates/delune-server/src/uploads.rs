@@ -879,6 +879,7 @@ mod tests {
         let db = std::sync::Arc::new(crate::store::Database::in_memory());
         let endpoints = crate::explore::sources::Endpoints {
             deezer: url.clone(),
+            listenbrainz: url.clone(),
             listenbrainz_labs: url.clone(),
             musicbrainz: url.clone(),
         };
