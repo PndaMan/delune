@@ -22,6 +22,15 @@ struct IdentifyView: View {
                                 .accessibilityLabel("Close")
                         }
                     }
+                    if model.song != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { model.listen() } label: {
+                                Image(systemName: "waveform")
+                                    .foregroundStyle(.brand)
+                            }
+                            .accessibilityLabel("Identify again")
+                        }
+                    }
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: SearchRoute.self) { route in
@@ -255,16 +264,6 @@ private struct IdentifiedScreen: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
             }
-            Button { model.listen() } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.brand)
-                    .frame(width: 32, height: 32)
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .accessibilityLabel("Identify again")
         }
     }
 }
