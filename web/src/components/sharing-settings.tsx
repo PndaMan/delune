@@ -88,7 +88,7 @@ export function TransfersPanel() {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 rounded-2xl border bg-card/50 px-5 py-5 sm:grid-cols-2">
-        <Field label="Albums downloading at once" hint="The rest wait their turn. Leave empty for no limit.">
+        <Field label="Albums downloading at once">
           <input
             type="number"
             min={1}
@@ -99,7 +99,7 @@ export function TransfersPanel() {
             className={input}
           />
         </Field>
-        <Field label="Download speed limit (KiB/s)" hint="Shared by all downloads. Leave empty for no limit.">
+        <Field label="Download speed limit (KiB/s)">
           <input
             type="number"
             min={0}
@@ -109,7 +109,7 @@ export function TransfersPanel() {
             className={input}
           />
         </Field>
-        <Field label="Upload speed limit (KiB/s)" hint="What other Soulseek users get. Leave empty for no limit.">
+        <Field label="Upload speed limit (KiB/s)">
           <input
             type="number"
             min={0}
@@ -153,8 +153,8 @@ export function SharingSettingsPanel() {
           <p className="text-[15px]">Share my library on Soulseek</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {s.library_dir
-              ? `Other Soulseek users can browse and download what's in ${s.library_dir}. They see it as “${settings.share_name}”, never the real path. Many people only share with those who share back.`
-              : "Set a library folder under Connections to share it."}
+              ? `Shown as “${settings.share_name}”, never the real path.`
+              : "Set a library folder under Connections first."}
           </p>
         </div>
         <Switch
@@ -194,10 +194,10 @@ export function SharingSettingsPanel() {
       )}
 
       <div className="grid gap-4 rounded-2xl border bg-card/50 px-5 py-5 sm:grid-cols-2">
-        <Field label="Shared folder name" hint="The top folder people see when they browse you.">
+        <Field label="Shared folder name">
           <input value={settings.share_name} onChange={(e) => edit({ share_name: e.target.value })} className={input} />
         </Field>
-        <Field label="Upload slots" hint="How many people download from you at once.">
+        <Field label="Upload slots">
           <input
             type="number"
             min={1}
@@ -207,7 +207,7 @@ export function SharingSettingsPanel() {
             className={input}
           />
         </Field>
-        <Field label="Files per person" hint="How many files one person can have waiting.">
+        <Field label="Files per person">
           <input
             type="number"
             min={1}
@@ -219,7 +219,6 @@ export function SharingSettingsPanel() {
         </Field>
         <Field
           label="Pass searches on to others"
-          hint="Other clients delune relays Soulseek searches to while sharing. 0 keeps it to answering its own."
         >
           <input
             type="number"
@@ -238,9 +237,6 @@ export function SharingSettingsPanel() {
           />
           <span>
             <span className="block text-[14px]">Only share with people who share</span>
-            <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-              Refuse uploads to anyone sharing nothing.
-            </span>
           </span>
         </label>
         <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
@@ -248,13 +244,12 @@ export function SharingSettingsPanel() {
           <span>
             <span className="block text-[14px]">Forward the Soulseek port automatically</span>
             <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-              Asks your router (UPnP) so other users can connect in. Changes the router's settings.
+              Changes your router's settings (UPnP).
             </span>
           </span>
         </label>
         <Field
           label="Profile"
-          hint="What other Soulseek users read when they look at you. A line about what you share helps."
           wide
         >
           <textarea
@@ -266,9 +261,10 @@ export function SharingSettingsPanel() {
             className={cn(input, "h-auto py-2")}
           />
         </Field>
-        <Field label="Blocked people" hint="One Soulseek username per line. They can't download from you." wide>
+        <Field label="Blocked people" wide>
           <textarea
             rows={3}
+            placeholder="One username per line"
             value={settings.banned.join("\n")}
             onChange={(e) => edit({ banned: e.target.value.split("\n") })}
             className={cn(input, "h-auto py-2")}
@@ -289,14 +285,14 @@ function Field({
   children,
 }: {
   label: string
-  hint: string
+  hint?: string
   wide?: boolean
   children: React.ReactNode
 }) {
   return (
     <label className={cn("block", wide && "sm:col-span-2")}>
       <span className="text-[14px]">{label}</span>
-      <span className="mt-0.5 mb-2 block text-[12.5px] text-muted-foreground">{hint}</span>
+      {hint ? <span className="mt-0.5 mb-2 block text-[12.5px] text-muted-foreground">{hint}</span> : <span className="mb-2 block" />}
       {children}
     </label>
   )
@@ -359,16 +355,12 @@ function ScheduleFields({
               <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-[12px] text-primary">In force now</span>
             )}
           </span>
-          <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-            {schedule
-              ? `Between these times these limits replace the ones above. Times are in ${schedule.time_zone}.`
-              : "For example, keep uploads slow in the evening when others at home need the connection."}
-          </span>
+          {schedule && <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{schedule.time_zone}</span>}
         </span>
       </label>
       {schedule && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="From" hint="When the schedule starts each day.">
+          <Field label="From">
             <input
               type="time"
               value={toClock(schedule.start_minute)}
@@ -376,7 +368,7 @@ function ScheduleFields({
               className={input}
             />
           </Field>
-          <Field label="Until" hint="Earlier than the start means it runs past midnight.">
+          <Field label="Until">
             <input
               type="time"
               value={toClock(schedule.end_minute)}
@@ -384,10 +376,10 @@ function ScheduleFields({
               className={input}
             />
           </Field>
-          <Field label="Upload limit then (KiB/s)" hint="Leave empty for no limit.">
+          <Field label="Upload limit then (KiB/s)">
             {limitInput(schedule.upload_limit_kib, (upload_limit_kib) => set({ upload_limit_kib }))}
           </Field>
-          <Field label="Download limit then (KiB/s)" hint="Leave empty for no limit.">
+          <Field label="Download limit then (KiB/s)">
             {limitInput(schedule.download_limit_kib, (download_limit_kib) => set({ download_limit_kib }))}
           </Field>
         </div>

@@ -374,7 +374,8 @@ private struct Balance: View {
                     Text("↑ \(Format.bytes(day.up))").foregroundStyle(.brand)
                     Text("↓ \(Format.bytes(day.down))").foregroundStyle(.inkSecondary).padding(.leading, Spacing.s)
                 } else {
-                    Text("Last \(period.days) days").foregroundStyle(.inkSecondary)
+                    // Keeps the line's height for when a day is picked; the picker names the period.
+                    Text(" ").accessibilityHidden(true)
                     Spacer()
                 }
             }

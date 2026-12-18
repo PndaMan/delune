@@ -1,21 +1,10 @@
-import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router"
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/components/app-shell"
-import { ArtistPage } from "@/pages/artist-page"
-import { AlbumPage, SharePage, SongPage } from "@/pages/music-pages"
-import { DiaryAlbumPage, DiaryConflictsPage, DiaryPage } from "@/pages/diary-page"
-import { DownloadsPage } from "@/pages/downloads-page"
-import { HistoryPage } from "@/pages/history-page"
-import { ReviewPage } from "@/pages/review-page"
-import { RadarPage } from "@/pages/radar-page"
-import { StatsPage } from "@/pages/stats-page"
 import { SearchPage } from "@/pages/search-page"
-import { SettingsPage } from "@/pages/settings-page"
-import { MessagesPage } from "@/pages/messages-page"
-import { RoomsPage } from "@/pages/rooms-page"
-import { UploadsPage } from "@/pages/uploads-page"
-import { PeopleTab, SoulseekLayout } from "@/pages/soulseek-page"
-import { UserPage } from "@/pages/user-page"
+
+// Search is the front page, so it ships with the app; every other page loads when
+// it's first opened (or hovered, with `defaultPreload: "intent"`).
 
 const rootRoute = createRootRoute({ component: AppShell })
 
@@ -40,10 +29,26 @@ const searchRoute = createRoute({
   component: SearchPage,
 })
 
-const downloadsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/downloads", component: DownloadsPage })
-const reviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/review", component: ReviewPage })
-const statsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/stats", component: StatsPage })
-const radarRoute = createRoute({ getParentRoute: () => rootRoute, path: "/radar", component: RadarPage })
+const downloadsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/downloads",
+  component: lazyRouteComponent(() => import("@/pages/downloads-page"), "DownloadsPage"),
+})
+const reviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/review",
+  component: lazyRouteComponent(() => import("@/pages/review-page"), "ReviewPage"),
+})
+const statsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/stats",
+  component: lazyRouteComponent(() => import("@/pages/stats-page"), "StatsPage"),
+})
+const radarRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/radar",
+  component: lazyRouteComponent(() => import("@/pages/radar-page"), "RadarPage"),
+})
 // Notifications link to Explore; on the web its new releases and concerts are on the home screen.
 const exploreRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -55,83 +60,105 @@ const exploreRoute = createRoute({
 const artistRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/artist/$name",
-  component: Artist,
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "Artist"),
 })
 
-function Artist() {
-  const { name } = artistRoute.useParams()
-  return <ArtistPage name={name} />
-}
 
 const albumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/album/$artist/$title",
-  component: Album,
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "Album"),
 })
 
-function Album() {
-  const { artist, title } = albumRoute.useParams()
-  return <AlbumPage artist={artist === "-" ? null : artist} title={title} />
-}
 
 const songRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/song/$artist/$title",
   validateSearch: (search: Record<string, unknown>): { album?: string } =>
     typeof search.album === "string" && search.album ? { album: search.album } : {},
-  component: Song,
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "Song"),
 })
 
-function Song() {
-  const { artist, title } = songRoute.useParams()
-  const { album } = songRoute.useSearch()
-  return <SongPage artist={artist === "-" ? null : artist} title={title} album={album ?? null} />
-}
 
-const shareRoute = createRoute({ getParentRoute: () => rootRoute, path: "/share", component: SharePage })
+const shareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/share",
+  component: lazyRouteComponent(() => import("@/pages/music-pages"), "SharePage"),
+})
 
-const diaryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/diary", component: DiaryPage })
+const diaryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary",
+  component: lazyRouteComponent(() => import("@/pages/diary-page"), "DiaryPage"),
+})
 const diaryConflictsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/diary/conflicts",
-  component: DiaryConflictsPage,
+  component: lazyRouteComponent(() => import("@/pages/diary-page"), "DiaryConflictsPage"),
 })
-const diaryAlbumRoute = createRoute({ getParentRoute: () => rootRoute, path: "/diary/$albumId", component: DiaryAlbum })
+const diaryAlbumRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary/$albumId",
+  component: lazyRouteComponent(() => import("@/pages/diary-route"), "DiaryAlbum"),
+})
 
-function DiaryAlbum() {
-  const { albumId } = diaryAlbumRoute.useParams()
-  return <DiaryAlbumPage albumId={albumId} />
-}
-
-const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/history", component: HistoryPage })
+const historyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/history",
+  component: lazyRouteComponent(() => import("@/pages/history-page"), "HistoryPage"),
+})
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  component: () => <SettingsPage />,
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "Settings"),
 })
 const settingsSectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/$section",
-  component: SettingsSection,
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "SettingsSection"),
 })
 
-function SettingsSection() {
-  const { section } = settingsSectionRoute.useParams()
-  return <SettingsPage section={section} />
-}
 
-const soulseekRoute = createRoute({ getParentRoute: () => rootRoute, path: "/soulseek", component: SoulseekLayout })
-const peopleRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/", component: PeopleTab })
-const userRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/users/$username", component: UserPage })
-const messagesRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/messages", component: MessagesPage })
+const soulseekRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/soulseek",
+  component: lazyRouteComponent(() => import("@/pages/soulseek-page"), "SoulseekLayout"),
+})
+const peopleRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/",
+  component: lazyRouteComponent(() => import("@/pages/soulseek-page"), "PeopleTab"),
+})
+const userRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/users/$username",
+  component: lazyRouteComponent(() => import("@/pages/user-page"), "UserPage"),
+})
+const messagesRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/messages",
+  component: lazyRouteComponent(() => import("@/pages/messages-page"), "MessagesPage"),
+})
 const conversationRoute = createRoute({
   getParentRoute: () => soulseekRoute,
   path: "/messages/$username",
-  component: MessagesPage,
+  component: lazyRouteComponent(() => import("@/pages/messages-page"), "MessagesPage"),
 })
-const roomsRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/rooms", component: RoomsPage })
-const roomRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/rooms/$room", component: RoomsPage })
-const uploadsRoute = createRoute({ getParentRoute: () => soulseekRoute, path: "/uploads", component: UploadsPage })
+const roomsRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/rooms",
+  component: lazyRouteComponent(() => import("@/pages/rooms-page"), "RoomsPage"),
+})
+const roomRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/rooms/$room",
+  component: lazyRouteComponent(() => import("@/pages/rooms-page"), "RoomsPage"),
+})
+const uploadsRoute = createRoute({
+  getParentRoute: () => soulseekRoute,
+  path: "/uploads",
+  component: lazyRouteComponent(() => import("@/pages/uploads-page"), "UploadsPage"),
+})
 
 const routeTree = rootRoute.addChildren([
   searchRoute,

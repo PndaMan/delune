@@ -55,33 +55,44 @@ export function StatsPage() {
     )
   }
 
-  const lossless = s.qualities.filter((q) => q.tier === "hires" || q.tier === "lossless").reduce((n, q) => n + q.count, 0)
   return (
-    <PageFrame title="Your library" wide>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-muted-foreground">Counted {formatAgo(s.computed_at)}</p>
-        <Button variant="outline" size="sm" onClick={() => void recount()} disabled={refreshing}>
-          <RefreshCw className={cn(refreshing && "animate-spin")} /> Count again
+    <PageFrame
+      title="Your library"
+      wide
+      action={
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => void recount()}
+          disabled={refreshing}
+          aria-label={`Count again (counted ${formatAgo(s.computed_at)})`}
+          title={`Counted ${formatAgo(s.computed_at)}`}
+        >
+          <RefreshCw className={cn(refreshing && "animate-spin")} />
         </Button>
-      </div>
+      }
+    >
+      <p className="mt-2 flex items-baseline gap-3">
+        <span className="type-title text-[64px] leading-none tabular-nums">{s.albums.toLocaleString()}</span>
+        <span className="text-[22px] text-muted-foreground">albums</span>
+      </p>
 
-      <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-3xl border bg-border sm:grid-cols-5">
+      <dl className="mt-6 max-w-xl">
         {[
-          ["Albums", s.albums.toLocaleString()],
           ["Artists", s.artists.toLocaleString()],
           ["Songs", s.songs.toLocaleString()],
           ["Listening", formatListeningTime(s.seconds)],
           ["Size", formatBytes(s.bytes)],
         ].map(([label, value]) => (
-          <div key={label} className="bg-card/80 px-5 py-4 last:col-span-2 sm:last:col-span-1">
-            <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
-            <dd className="type-title mt-1 text-[26px] tabular-nums">{value}</dd>
+          <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
+            <dt className="text-[15px] text-muted-foreground">{label}</dt>
+            <dd className="text-[15px] tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
 
       <div className="mt-10 grid gap-10 pb-24 lg:grid-cols-2">
-        <Card title="Sound quality" note={`${Math.round((lossless / Math.max(s.songs, 1)) * 100)}% lossless`}>
+        <Card title="Sound quality">
           <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
             {s.qualities.map((q) => (
               <span
@@ -137,7 +148,7 @@ function monthLabel(month: string) {
 
 function Card({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-3xl border bg-card/50 p-5 sm:p-6">
+    <section>
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <h2 className="type-title text-[19px]">{title}</h2>
         {note && <span className="text-[13.5px] text-muted-foreground">{note}</span>}

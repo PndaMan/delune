@@ -6,6 +6,32 @@ import { applyAppearance } from "@/lib/appearance"
 
 const KEY = ["session"]
 
+/**
+ * The last session this browser saw, so the app and its first requests start at once
+ * instead of after `/session` answers. It is only a guess at who is signed in (names,
+ * permissions, look; no secrets): `/session` still checks it straight away, and the
+ * server decides what every request may do. Cleared when that answer is "nobody".
+ */
+const CACHE = "delune.session"
+
+function cachedSession(): Me | undefined {
+  try {
+    const raw = window.localStorage.getItem(CACHE)
+    return raw ? (JSON.parse(raw) as Me) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function rememberSession(me: Me | null) {
+  try {
+    if (me) window.localStorage.setItem(CACHE, JSON.stringify(me))
+    else window.localStorage.removeItem(CACHE)
+  } catch {
+    // Private windows can refuse storage; the app just waits for /session then.
+  }
+}
+
 /** When someone last signed in, so a stale 401 can't sign them straight back out. */
 let signedInAt = 0
 
@@ -17,7 +43,15 @@ export function useSession() {
     queryFn: ({ signal }) => api.session(signal),
     staleTime: 5 * 60_000,
     retry: 1,
+    initialData: cachedSession,
+    // Stale from the start, so the real answer is fetched as the app opens.
+    initialDataUpdatedAt: 0,
   })
+
+  const me = query.isFetched ? query.data : undefined
+  useEffect(() => {
+    if (me !== undefined) rememberSession(me)
+  }, [me])
 
   // The account's look wins over whatever this browser last used.
   const appearance = query.data?.appearance

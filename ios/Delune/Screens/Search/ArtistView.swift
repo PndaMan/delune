@@ -179,14 +179,10 @@ struct ArtistView: View {
         }
     }
 
-    /// "3 in your library, 14 released, 6,120,000 fans".
+    /// "6,120,000 fans": what's in the library and what's out show in the sections below.
     private var facts: String {
-        guard let info else { return failure != nil ? " " : "Looking them up" }
-        var parts: [String] = []
-        if !info.inLibrary.isEmpty { parts.append("\(info.inLibrary.count) in your library") }
-        if !info.albums.isEmpty { parts.append("\(info.albums.count) released") }
-        if let listeners = info.listeners { parts.append("\(SearchFormat.count(listeners)) fans") }
-        return parts.joined(separator: ", ")
+        guard let info else { return " " }
+        return info.listeners.map { "\(SearchFormat.count($0)) fans" } ?? " "
     }
 
     // MARK: Discography

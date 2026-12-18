@@ -140,9 +140,11 @@ struct PairingView: View {
                     Image(systemName: "qrcode.viewfinder")
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(.inkTertiary)
-                    Text(DemoMode.isOn ? "The camera shows here" : "No camera here")
-                        .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
+                    if !DemoMode.isOn {
+                        Text("No camera here")
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                    }
                     if !DemoMode.isOn, AVCaptureDevice.authorizationStatus(for: .video) == .denied,
                         let settings = URL(string: UIApplication.openSettingsURLString)
                     {

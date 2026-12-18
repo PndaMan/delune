@@ -511,12 +511,13 @@ private struct ReviewDetail: View {
                 issue("Already in your library: \(conflict)", icon: "exclamationmark.circle", color: .danger, text: .danger)
             }
             if let destination = destination(check) {
-                (Text("Saves to ").foregroundStyle(.inkSecondary)
-                    + Text(destination).foregroundStyle(.ink)
-                    + Text(check.report.libraryDir.map { " in \($0)" } ?? "").foregroundStyle(.inkTertiary)
-                    + Text(check.report.cover != nil ? ", with cover art" : "").foregroundStyle(.inkSecondary))
+                Label(destination, systemImage: "folder")
                     .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                     .padding(.top, Spacing.xs)
+                    .accessibilityLabel("Saves to \(destination)")
             }
         }
         .padding(.top, Spacing.s)

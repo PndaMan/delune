@@ -92,7 +92,12 @@ struct ErrorState: View {
     }
 
     init(_ error: any Error, retry: (() -> Void)? = nil) {
-        self.init(APIError.message(error), retry: retry)
+        // A whole screen that's off limits says so in two words; asking again won't change it.
+        if case .server(403, _, _) = APIError.from(error) {
+            self.init("No access")
+        } else {
+            self.init(APIError.message(error), retry: retry)
+        }
     }
 
     var body: some View {

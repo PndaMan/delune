@@ -1,0 +1,116 @@
+# UI rounds
+
+Each round grades every screen against a fixed rubric, fixes the worst, and grades again.
+A grade only goes up when a screenshot (or, for Speed, a timing) shows why.
+
+**Rubric** (1–10 each; 7 = a polished indie app, 9 = Apple): Verbosity, Hierarchy, Visual polish,
+Controls, States, Consistency, Speed. Overall is the rounded mean.
+
+**Benchmarks**, from their App Store screenshots:
+[Nautiline](https://apps.apple.com/app/id6755918140) puts artwork first: grids of covers, one title per
+screen, no explanatory text anywhere. [Helmarr](https://apps.apple.com/app/id1638624921) is dense but
+reads as label and value rows with status shown by coloured glyphs, never sentences.
+
+**How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
+desktop 1440, mocked API, 150 ms per request.
+
+## Round 1 (2026-12-18)
+
+Mean **6.27 → 6.65** over 45 screens (+0.38). PR #75.
+
+| Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | Top 3 problems (before) |
+|---|---|---|---|---|---|---|---|---|---|
+| iOS Explore | 6 | 8 | 7 | 7 | 7 | 7 | 6→8 | 7 | reason line under the hero; spinner on every launch (no cache); concert rows busy |
+| iOS Search home | 4→5 | 6 | 7 | 7 | 6 | 6 | 5→7 | 6 | moon caption "First quarter, 63% lit"; three requests one after another; filler headline |
+| iOS Search results | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | "13 releases from 9 people"; "1,204,331 fans on Deezer"; moon-dot decoration |
+| iOS Search, nothing found | 4→7 | 6 | 6 | 7 | 6 | 6→7 | 7 | 6→7 | title repeats the whole query; "0 releases from 0 people"; big moon, little else |
+| iOS Album | 7 | 8 | 7 | 7 | 7 | 7 | 6 | 7 | no cache, loads every visit; "Similar to:" label; placeholder covers |
+| iOS Artist | 5→7 | 7 | 7 | 6 | 7 | 7 | 6 | 6→7 | "3 in your library, 12 released, 6,120,000 fans"; Follow and Download missing side by side; no cache |
+| iOS Release sheet | 4 | 6 | 5 | 6 | 7 | 6 | 7 | 6 | six-cell stat grid; three buttons; hidden sentence under the grid |
+| iOS Downloads | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | rows run to four lines; truncated "Mitski, for Maya, FLAC 24…"; request quote line |
+| iOS Review detail | 4→5 | 6 | 6 | 7 | 7 | 6 | 7 | 6 | "Saves to … in /music, with cover art"; file name and kHz under every track; dense rows |
+| iOS Requests | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | four-line rows; status plus approver; quote line |
+| iOS History | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | "Added to the library in Untrue (2007)" repeats the title; long red failure words; quiet dates |
+| iOS Inbox | 4 | 6 | 7 | 7 | 7 | 5 | 7 | 6 | full-sentence notifications; mixed row styles; long titles wrap |
+| iOS Profile | 7 | 8 | 7 | 7 | 7 | 7 | 7 | 7 | "Explore listens to" repeats Explore; role caption; toggle in a nav list |
+| iOS Library stats | 4→7 | 7 | 6→7 | 7 | 7 | 6→8 | 6 | 6→7 | totals as a sentence; quality caption repeats the rows; "Counted 30 min ago" row |
+| iOS Library, no access | 3→8 | 6 | 6 | 7→8 | 6→7 | 5→7 | 8 | 6→7 | three-line permission sentence; Try again can't help; differs from web |
+| iOS Soulseek | 6 | 6 | 7 | 7 | 7 | 7 | 7 | 7 | long stat list before the action; "Reachable on port 2234"; favourites below the fold |
+| iOS Soulseek uploads | 4→5 | 8 | 7 | 7 | 7 | 6 | 7 | 7 | "Giving more than taking"; all-time footnote; "Last 30 days" repeats the picker |
+| iOS Soulseek user | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | files, folders and speed lines; bio paragraph; private-folders note |
+| iOS Sign in | 4→6 | 7 | 7 | 7 | 7 | 7 | 8 | 7 | "Sign in with your Navidrome account."; "Checked by Navidrome, never stored"; host line |
+| iOS Pairing | 4→5 | 6 | 6 | 7 | 6 | 7 | 8 | 6 | "Scan the code from Settings on the web."; "The camera shows here"; "Or type its address" |
+| iOS Server | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | long addresses truncate; section labels; Trash stepper |
+| iOS People | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | role captions; "7 people" label; - |
+| iOS Duplicates | 5 | 6 | 6 | 6 | 7 | 6 | 7 | 6 | "3 found, 865 MB"; a path line on every copy; Remove 1 on every group |
+| iOS Upgrades | 6 | 7 | 7 | 6 | 7 | 7 | 7 | 7 | Upgrade pill on every row; quality arrows dense; count line |
+| iOS New releases | 6 | 7 | 7 | 6 | 7 | 7 | 7 | 7 | "Get it when it's out" pill; "Out in 4 days"; kind line |
+| iOS Appearance | 8 | 8 | 8 | 8 | 7 | 8 | 8 | 8 | -; -; - |
+| Web Search home | 5 | 5 | 6 | 7 | 7 | 5 | 5→6 | 6 | library and server stat rows on Search; no focal point on desktop; 1 MB bundle, then session, then data |
+| Web Search results | 5 | 6 | 6 | 6 | 7 | 6 | 5→6 | 6 | two rows of pills; "4 releases from 9 people"; "Artist" caption |
+| Web Downloads | 3→6 | 6→7 | 4→6 | 6→7 | 7 | 5→6 | 5→6 | 5→6 | section subtitle sentences; boxed cards; Decline and Approve both full buttons |
+| Web Review | 4→6 | 7 | 6 | 7 | 7 | 6→7 | 5→6 | 6→7 | "needs a look before you import"; file name and kHz under every track; boxed card |
+| Web Library stats | 5→8 | 6→8 | 3→7 | 7 | 7 | 5→8 | 5→6 | 5→7 | boxed stat tiles; boxed section cards; "Counted 30 min ago" line |
+| Web New releases | 6 | 7 | 7 | 6 | 7 | 7 | 5→6 | 6→7 | "Get it when it's out" pill; placeholder art heavy; kind line |
+| Web Artist | 5 | 6 | 6 | 6 | 7 | 6 | 5→6 | 6 | "3 albums in your library, 8 released"; small header art; Search Soulseek as the primary |
+| Web Album | 7 | 7 | 6 | 6 | 7 | 6 | 5→6 | 6 | boxed card on desktop; two full-width buttons; narrow column |
+| Web History | 5 | 7 | 6 | 7 | 7 | 6 | 5→6 | 6 | "Added to the library in Burial/Untrue"; filter words differ from iOS; dates quiet |
+| Web Settings | 2→8 | 5→7 | 4→7 | 7 | 7 | 4→7 | 6→7 | 5→7 | a sentence under every row; grouped card; differs from iOS flat rows |
+| Web Settings, account | 5→7 | 6 | 6 | 7 | 7 | 6 | 6→7 | 6→7 | blurb under the title; "2 devices , 1 elsewhere"; boxed account card |
+| Web Settings, automation | 3→8 | 6→7 | 5 | 7 | 7 | 6→7 | 6→7 | 6→7 | blurb; a helper sentence under each switch; boxed card |
+| Web Settings, people | 5→7 | 7 | 6 | 7 | 7 | 7 | 6→7 | 6→7 | blurb under the title; limit steppers crowd; - |
+| Web Settings, sharing | 2→6 | 5→6 | 4→5 | 6 | 7 | 5→6 | 6→7 | 5→6 | five-line paragraph; a hint under every field; stacked cards |
+| Web Soulseek | 3→7 | 5→7 | 3→7 | 7 | 7 | 5→8 | 5→6 | 5→7 | three-line "Look someone up…" paragraph; boxed stat tiles; differs from iOS |
+| Web Messages | 7 | 7 | 6 | 7 | 6 | 7 | 5→6 | 6→7 | desktop helper "Pick a conversation, or start one…"; boxed panes; - |
+| Web Rooms | 7 | 7 | 6 | 7 | 7 | 7 | 5→6 | 7 | boxed pane; Joined/Public labels; - |
+| Web Uploads | 5 | 7 | 5 | 7 | 7 | 6 | 5→6 | 6 | "Sharing 15,902 files from your library"; all-time footnote; boxed card |
+| Web Soulseek user | 6 | 7 | 6 | 7 | 7 | 7 | 5→6 | 6→7 | label/value pairs; bio; private-folders note |
+
+### Speed
+
+Web, phone, 150 ms per API request, first content in ms (h1 on screen and no skeletons):
+
+| Page | Before | After, first visit | After, returning |
+|---|---|---|---|
+| Downloads | 699 | 674 | 514 |
+| Library stats | 506 | 494 | 361 |
+| Artist | 511 | 528 | 383 |
+| Settings | 353 | 346 | 182 |
+| Soulseek | 342 | 340 | 167 |
+
+Main JS bundle 1,016 kB → 816 kB (310 → 261 kB gzip).
+
+iOS (code review): Search home made three requests one after another, now one round trip;
+Explore opened on a spinner every launch, now on its last copy while the new one loads.
+
+### Changelog
+
+- Web Settings: no sentence under each group or page title; flat rows instead of a card.
+- Web Sharing, Downloads and Automation settings: field hints cut; kept the two safety facts
+  (the real path stays hidden, UPnP changes the router).
+- Web Soulseek: stats as flat rows, the three-line "Look someone up…" paragraph gone.
+- Web Library stats: one big album count and flat rows instead of stat tiles; cards gone.
+- Web Downloads: no section subtitle; requests and downloads as flat rows; Decline is an icon.
+- Web Review: "1 track to look at" (as on iOS); no file name or kHz under every track.
+- Web Account: "Signed in on 2 devices , 1 elsewhere" now "Signed in on 2 devices".
+- Web speed: each page loads as its own chunk; the app starts from the last session, so data
+  requests go out with `/session` instead of after it.
+- iOS Library stats: totals as rows, no sentence or quality caption; recount in the toolbar.
+- iOS Search home: no "First quarter, 63% lit" caption; loads in parallel.
+- iOS Search: "Nobody's sharing it right now" and "Nothing on Soulseek"; no "0 releases from 0 people".
+- iOS any screen you can't open: "No access", no pointless Try again.
+- iOS Artist: just the fan count under the name. Sign in, Pairing, Uploads and Review lose a line each.
+- iOS Explore: opens on the last copy (per account, cleared on sign out).
+
+| Before | After |
+|---|---|
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-settings-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-settings-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-soulseek-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-soulseek-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-stats-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-stats-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-downloads-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1/web-downloads-phone-after.jpg?raw=true) |
+
+More: [all round 1 images](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-1).
+
+### Worst left
+
+Web Search home, iOS Release sheet (stat grid, three buttons), Web Search results (two rows of pills).

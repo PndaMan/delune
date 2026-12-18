@@ -121,16 +121,11 @@ function Stats() {
     ...(s.distributed_children ? [["Relaying searches to", plural(s.distributed_children, "client")]] : []),
   ]
   return (
-    <dl
-      className={cn(
-        "mb-10 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-border",
-        items.length > 5 ? "sm:grid-cols-6" : "sm:grid-cols-5",
-      )}
-    >
+    <dl className="mb-8 max-w-xl">
       {items.map(([label, value]) => (
-        <div key={label} className="bg-card/80 px-4 py-3">
-          <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
-          <dd className="mt-0.5 truncate text-[15px]">{value}</dd>
+        <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
+          <dt className="text-[15px] text-muted-foreground">{label}</dt>
+          <dd className="truncate text-[15px] tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -187,20 +182,15 @@ export function PeopleTab() {
   if (!me.permissions.search) {
     return (
       <p className="max-w-[60ch] pb-24 text-[15px] text-muted-foreground">
-        Browsing other people's shares needs search access. Ask whoever runs delune to turn it on for you.
+        Ask an admin for search access.
       </p>
     )
   }
   return (
     <div className="pb-24">
       <Stats />
-      <p className="max-w-[60ch] text-[15px] text-muted-foreground">
-        Look someone up to see their profile and browse everything they share. Any folder opens like a search result,
-        ready to download.
-      </p>
-
       <form
-        className="mt-8 flex max-w-xl gap-2"
+        className="flex max-w-xl gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (name.trim()) browse(name.trim())

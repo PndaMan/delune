@@ -37,13 +37,15 @@ struct SearchHome: View {
     }
 
     private func load() async {
-        let r = try? await app.api { try await $0.recentlyAdded() }
-        let d = try? await app.api { try await $0.radar() }
-        let s = try? await app.api { try await $0.libraryStats() }
+        // Side by side: one round trip, not three.
+        async let r = try? await app.api { try await $0.recentlyAdded() }
+        async let d = try? await app.api { try await $0.radar() }
+        async let s = try? await app.api { try await $0.libraryStats() }
+        let (recent, radar, stats) = await (r, d, s)
         withAnimation(.smooth) {
-            self.recent = r ?? []
-            self.radar = d ?? []
-            self.stats = s
+            self.recent = recent ?? []
+            self.radar = radar ?? []
+            self.stats = stats
         }
     }
 
@@ -55,11 +57,6 @@ struct SearchHome: View {
                 .padding(.top, Spacing.xl)
                 .accessibilityElement()
                 .accessibilityLabel("\(phase.name), \(percentLit) percent lit")
-            Text("\(phase.name), \(percentLit)% lit")
-                .font(.plex(.detail))
-                .monospacedDigit()
-                .foregroundStyle(.inkSecondary)
-                .padding(.top, Spacing.m)
             Text("Find something\nto listen to")
                 .plexStyle(.display)
                 .multilineTextAlignment(.center)
@@ -398,7 +395,7 @@ struct RadarCard: View {
     }
 }
 
-/// The library in big type: one number you can feel, then the rest as a sentence.
+/// The library in big type: one number you can feel, then its sound quality as a line of colour.
 struct LibraryHeadline: View {
     let stats: LibraryStats
     var compact = false
@@ -417,34 +414,11 @@ struct LibraryHeadline: View {
                     .font(.plex(size: compact ? 20 : 24, weight: .semibold, relativeTo: .title2))
                     .foregroundStyle(.inkSecondary)
             }
-            Text(sentence)
-                .font(.plex(size: compact ? 16 : 18, weight: .regular, relativeTo: .body))
-                .foregroundStyle(Color.ink.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
             QualityBar(shares: stats.qualities)
                 .padding(.top, Spacing.s)
-            Text(qualityCaption)
-                .font(.plex(.detail))
-                .monospacedDigit()
-                .foregroundStyle(.inkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    private var sentence: String {
-        let songs = "\(SearchFormat.count(stats.songs)) songs"
-        let artists = "\(SearchFormat.count(stats.artists)) artists"
-        return "\(songs) by \(artists). \(SearchFormat.listening(stats.seconds)) of listening, \(Format.bytes(stats.bytes))."
-    }
-
-    private var qualityCaption: String {
-        let total = max(1, stats.qualities.reduce(0) { $0 + $1.count })
-        let lossless = stats.qualities.filter { $0.tier == "hires" || $0.tier == "lossless" }.reduce(0) { $0 + $1.count }
-        let hires = stats.qualities.filter { $0.tier == "hires" }.reduce(0) { $0 + $1.count }
-        var text = "\(Int((Double(lossless) / Double(total) * 100).rounded()))% lossless"
-        if hires > 0 { text += ", \(SearchFormat.count(hires)) hi-res \(hires == 1 ? "song" : "songs")" }
-        return text
     }
 }
 

@@ -368,7 +368,7 @@ function ReviewCard({ job }: { job: DownloadJob }) {
             {report.data?.year ? `, ${report.data.year}` : ""}
           </p>
           {requester && <p className="mt-0.5 text-[13.5px] text-muted-foreground">Requested by {requester}</p>}
-          <Verdict job={job} report={report.data ?? null} />
+          <Verdict report={report.data ?? null} />
         </div>
         <div className="hidden items-center gap-2 sm:flex">{actions}</div>
       </header>
@@ -416,7 +416,7 @@ function ReviewCard({ job }: { job: DownloadJob }) {
   )
 }
 
-function Verdict({ job, report }: { job: DownloadJob; report: ReviewReport | null }) {
+function Verdict({ report }: { report: ReviewReport | null }) {
   if (!report) return null
   const problems = report.tracks.filter((t) => t.problem).length
   if (report.blocked_reason) {
@@ -429,13 +429,13 @@ function Verdict({ job, report }: { job: DownloadJob; report: ReviewReport | nul
   if (problems > 0) {
     return (
       <p className="mt-2 flex items-center gap-2 text-[14px] text-q-hires">
-        <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} {problems === 1 ? "needs" : "need"} a look before you import
+        <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} to look at
       </p>
     )
   }
   return (
     <p className="mt-2 flex items-center gap-2 text-[14px] text-q-lossless">
-      <Check className="size-4 shrink-0" /> {plural(report.tracks.length, "track")} from {job.username} play cleanly
+      <Check className="size-4 shrink-0" /> Plays cleanly
     </p>
   )
 }
@@ -473,7 +473,6 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
 }
 
 function TrackRow({ track, jobId, album }: { track: ReviewTrack; jobId: string; album: string }) {
-  const name = track.destination.split("/").at(-1)
   const tier = tierOf(track.quality)
   const player = usePlayer()
   const playable = {
@@ -499,14 +498,13 @@ function TrackRow({ track, jobId, album }: { track: ReviewTrack; jobId: string; 
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[14.5px]">{track.title}</span>
-        <span className="block truncate text-[12px] text-muted-foreground/70">{name}</span>
         {track.skipped ? (
           <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-            Already in your library at least this good; left out
+            Already in your library
           </span>
         ) : track.replaces ? (
           <span className="mt-0.5 block text-[12.5px] text-q-lossless">
-            Replaces your {track.replaces} copy (kept in the library's trash)
+            Replaces your {track.replaces}
           </span>
         ) : null}
         {track.problem && (
@@ -525,7 +523,7 @@ function TrackRow({ track, jobId, album }: { track: ReviewTrack; jobId: string; 
           title="Show the spectrogram"
           className="block text-muted-foreground/70 underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {track.cutoff_hz ? `up to ${Math.round(track.cutoff_hz / 1000)} kHz, ` : ""}
+          {track.suspect_transcode && track.cutoff_hz ? `${Math.round(track.cutoff_hz / 1000)} kHz, ` : ""}
           {formatTrackTime(track.duration_secs)}
         </button>
       </span>

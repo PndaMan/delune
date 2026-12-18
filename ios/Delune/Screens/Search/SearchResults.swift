@@ -281,14 +281,14 @@ struct SearchResults: View {
         let shown = model.resolved?.title ?? model.query ?? ""
         if let artist = model.artist, (artist.listeners ?? 0) > 100_000, model.resolved == nil {
             // A well-known artist with nobody answering: Soulseek quietly drops some names.
-            ResultsEmpty(title: "Soulseek returned nothing for \u{201C}\(shown)\u{201D}") {
+            ResultsEmpty(title: "Nothing on Soulseek") {
                 NavigationLink(value: SearchRoute.artist(artist.name)) {
                     Text("See \(artist.name)\u{2019}s albums")
                 }
                 .buttonStyle(.glassProminent)
             }
         } else {
-            ResultsEmpty(title: "Nobody is sharing \u{201C}\(shown)\u{201D} right now") {
+            ResultsEmpty(title: "Nobody's sharing it right now") {
                 KeepLookingButton(query: model.searchedFor ?? model.query ?? "")
             }
         }
