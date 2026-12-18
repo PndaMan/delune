@@ -280,7 +280,7 @@ extension Router {
             AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42))
         case .addMusicFailed:
             go(.tab(.downloads))
-            AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42, failure: "The connection keeps dropping. Try again."))
+            AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42, failure: "The connection keeps dropping."))
         case .downloadSheet:
             go(.tab(.downloads))
             Task {

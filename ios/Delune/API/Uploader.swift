@@ -64,7 +64,7 @@ struct Uploader: Sendable {
         var errorDescription: String? {
             switch self {
             case .refused(let message): message
-            case .keepsDropping: "The connection keeps dropping. Try again."
+            case .keepsDropping: "The connection keeps dropping."
             }
         }
     }
