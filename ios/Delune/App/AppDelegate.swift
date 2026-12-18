@@ -12,7 +12,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().setNotificationCategories([Self.pickCategory])
         BackgroundRefresh.register()
         PushManager.shared.launched()
+        AddMusicModel.shared.launched()
         return true
+    }
+
+    /// The phone woke the app because an upload request finished while it was away.
+    func application(
+        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundUploads.identifier else {
+            completionHandler()
+            return
+        }
+        AddMusicModel.shared.backgroundEventsDone = completionHandler
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

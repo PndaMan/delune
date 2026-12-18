@@ -233,20 +233,6 @@ extension APIClient: DeluneAPI {
         }
     }
 
-    func sendPiece(_ path: String, query: [URLQueryItem], bytes: Data) async throws -> (status: Int, data: Data) {
-        var request = self.request("PUT", path, query: query)
-        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        // A piece on a slow connection can take a while; the server answers once it's stored.
-        request.timeoutInterval = 300
-        do {
-            let (data, response) = try await Self.slowSession.upload(for: request, from: bytes)
-            guard let http = response as? HTTPURLResponse else { throw APIError.transport("Couldn't talk to your server. Try again.") }
-            return (http.statusCode, data)
-        } catch {
-            throw APIError.from(error)
-        }
-    }
-
     /// Bytes for an image the server named. The token only goes to our own server, never a CDN.
     func imageData(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)

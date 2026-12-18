@@ -20,6 +20,7 @@ struct DeluneApp: App {
                 .onOpenURL { url in handle(url) }
         }
         .onChange(of: scenePhase) { _, phase in
+            AddMusicModel.shared.setForeground(phase == .active)
             switch phase {
             case .active: app.becameActive()
             case .background: app.wentToBackground()
