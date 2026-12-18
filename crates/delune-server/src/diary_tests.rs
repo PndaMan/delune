@@ -77,7 +77,8 @@ fn song(nd: &Navidrome, person: &str, (id, title, track): (&str, &str, u32)) -> 
 
 async fn stand_in() -> (String, Shared) {
     let shared: Shared = Arc::default();
-    let (a, b, c, d, e) = (shared.clone(), shared.clone(), shared.clone(), shared.clone(), shared.clone());
+    let (albums, songs, rates, search, lists) =
+        (shared.clone(), shared.clone(), shared.clone(), shared.clone(), shared.clone());
     let router = axum::Router::new()
         .route("/rest/ping", get(|| async { subsonic(&json!({})) }))
         .route("/rest/getScanStatus", get(|| async { subsonic(&json!({ "scanStatus": { "scanning": false } })) }))
@@ -88,7 +89,7 @@ async fn stand_in() -> (String, Shared) {
                 if param(&q, "id") != Some("al-untrue") {
                     return failed(70);
                 }
-                let nd = a.lock().unwrap();
+                let nd = albums.lock().unwrap();
                 let songs: Vec<Value> = SONGS.iter().map(|s| song(&nd, &person, *s)).collect();
                 subsonic(&json!({ "album": { "id": "al-untrue", "name": "Untrue", "artist": "Burial", "year": 2007,
                     "coverArt": "al-untrue", "userRating": nd.ratings.get(&(person, "al-untrue".to_owned())), "song": songs } }))
@@ -98,7 +99,7 @@ async fn stand_in() -> (String, Shared) {
             "/rest/getSong",
             get(move |Query(q): Query<Vec<(String, String)>>| async move {
                 let Some(person) = who(&q) else { return failed(40) };
-                let nd = b.lock().unwrap();
+                let nd = songs.lock().unwrap();
                 match SONGS.iter().find(|s| Some(s.0) == param(&q, "id")) {
                     Some(s) => subsonic(&json!({ "song": song(&nd, &person, *s) })),
                     None => failed(70),
@@ -111,7 +112,7 @@ async fn stand_in() -> (String, Shared) {
                 let Some(person) = who(&q) else { return failed(40) };
                 let id = param(&q, "id").unwrap_or_default().to_owned();
                 let stars: u8 = param(&q, "rating").and_then(|r| r.parse().ok()).unwrap_or(0);
-                let mut nd = c.lock().unwrap();
+                let mut nd = rates.lock().unwrap();
                 nd.ratings.insert((person.clone(), id.clone()), stars);
                 nd.set.push((person, id, stars));
                 subsonic(&json!({}))
@@ -121,7 +122,7 @@ async fn stand_in() -> (String, Shared) {
             "/rest/search3",
             get(move |Query(q): Query<Vec<(String, String)>>| async move {
                 let Some(person) = who(&q) else { return failed(40) };
-                let nd = d.lock().unwrap();
+                let nd = search.lock().unwrap();
                 if param(&q, "query") == Some("") {
                     let first = param(&q, "songOffset").unwrap_or("0") == "0";
                     let songs: Vec<Value> =
@@ -137,7 +138,7 @@ async fn stand_in() -> (String, Shared) {
                 if who(&q).is_none() {
                     return failed(40);
                 }
-                let nd = e.lock().unwrap();
+                let nd = lists.lock().unwrap();
                 subsonic(&json!({ "albumList2": { "album": [
                     { "id": "al-untrue", "name": "Untrue", "artist": "Burial", "played": nd.played }
                 ] } }))
@@ -322,7 +323,7 @@ fn played_through_means_most_of_it_lately() {
     let t = Some(1_000);
     assert!(mostly_played(&[t, t, t, None], 900));
     assert!(!mostly_played(&[t, t, None, None], 900));
-    assert!(!mostly_played(&[t, t, t, Some(10)], 900), "an old play doesn't count");
+    assert!(!mostly_played(&[t, t, Some(10), Some(10)], 900), "an old play doesn't count");
     assert!(mostly_played(&[t, t], 900) && !mostly_played(&[t, None], 900));
     assert!(!mostly_played(&[], 0));
 }

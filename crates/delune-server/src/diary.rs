@@ -398,11 +398,10 @@ pub fn imported(app: &AppState, username: &str, artist: &str, album: &str) {
                 _ => break,
             }
         }
-        match find_album(&navidrome, Some(&artist), &album).await {
-            Some(id) => {
-                log_for(&app, &username, &id, DiarySource::Imported).await;
-            }
-            None => tracing::info!(%username, %album, "couldn't find an imported album in Navidrome for the diary"),
+        if let Some(id) = find_album(&navidrome, Some(&artist), &album).await {
+            log_for(&app, &username, &id, DiarySource::Imported).await;
+        } else {
+            tracing::info!(%username, %album, "couldn't find an imported album in Navidrome for the diary");
         }
     });
 }
@@ -938,11 +937,11 @@ pub async fn album_by_name(
     }
 }
 
-fn checked_rating(rating: u8) -> Result<u8, Response> {
+fn checked_rating(rating: u8) -> Result<u8, Box<Response>> {
     if (1..=5).contains(&rating) {
         Ok(rating)
     } else {
-        Err(error(StatusCode::BAD_REQUEST, "bad-rating", "A rating is 1 to 5 stars."))
+        Err(Box::new(error(StatusCode::BAD_REQUEST, "bad-rating", "A rating is 1 to 5 stars.")))
     }
 }
 
@@ -979,7 +978,7 @@ pub async fn rate_album(
 ) -> Response {
     let stars = match checked_rating(body.rating) {
         Ok(stars) => stars,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !valid_id(&id) {
         return error(StatusCode::NOT_FOUND, "not-found", "That isn't in the library.");
@@ -1015,7 +1014,7 @@ pub async fn rate_song(
 ) -> Response {
     let stars = match checked_rating(body.rating) {
         Ok(stars) => stars,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !valid_id(&id) {
         return error(StatusCode::NOT_FOUND, "not-found", "That isn't in the library.");

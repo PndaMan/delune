@@ -5,7 +5,7 @@
 //! | Format                  | Read                                   | Written when missing |
 //! |-------------------------|----------------------------------------|----------------------|
 //! | FLAC, Ogg Vorbis, Opus  | `FMPS_RATING` (0–1), `RATING`/`RATING:*` (1–5 or 0–100) | `FMPS_RATING` |
-//! | MP3 (ID3v2)             | `POPM` (any email, 1–255), `TXXX:FMPS_Rating` | `POPM` (Windows Media Player's scale) |
+//! | MP3 (`ID3v2`)           | `POPM` (any email, 1–255), `TXXX:FMPS_Rating` | `POPM` (Windows Media Player's scale) |
 //! | MP4/M4A                 | `----:com.apple.iTunes:FMPS_Rating`, `…:RATING` | `----:com.apple.iTunes:FMPS_Rating` |
 //!
 //! Each file is opened as its own format (not through lofty's generic tag, which
@@ -80,7 +80,7 @@ fn to_fmps(stars: u8) -> String {
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be 1 to 5 first")]
 fn stars(value: f64) -> Option<u8> {
-    (1.0..=5.0).contains(&value).then(|| value as u8)
+    (1.0..=5.0).contains(&value).then_some(value as u8)
 }
 
 /// A file opened as its own format.
@@ -238,32 +238,35 @@ impl Opened {
 
     fn set(&mut self, stars: u8) {
         match self {
-            Self::Flac(f) => match f.vorbis_comments_mut() {
-                Some(tag) => set_vorbis(tag, stars),
-                None => {
+            Self::Flac(f) => {
+                if let Some(tag) = f.vorbis_comments_mut() {
+                    set_vorbis(tag, stars);
+                } else {
                     let mut tag = VorbisComments::default();
                     set_vorbis(&mut tag, stars);
                     f.set_vorbis_comments(tag);
                 }
-            },
+            }
             Self::Vorbis(f) => set_vorbis(f.vorbis_comments_mut(), stars),
             Self::Opus(f) => set_vorbis(f.vorbis_comments_mut(), stars),
-            Self::Mpeg(f) => match f.id3v2_mut() {
-                Some(tag) => set_id3(tag, stars),
-                None => {
+            Self::Mpeg(f) => {
+                if let Some(tag) = f.id3v2_mut() {
+                    set_id3(tag, stars);
+                } else {
                     let mut tag = Id3v2Tag::default();
                     set_id3(&mut tag, stars);
                     f.set_id3v2(tag);
                 }
-            },
-            Self::Mp4(f) => match f.ilst_mut() {
-                Some(ilst) => set_mp4(ilst, stars),
-                None => {
+            }
+            Self::Mp4(f) => {
+                if let Some(ilst) = f.ilst_mut() {
+                    set_mp4(ilst, stars);
+                } else {
                     let mut ilst = Ilst::default();
                     set_mp4(&mut ilst, stars);
                     f.set_ilst(ilst);
                 }
-            },
+            }
         }
     }
 
@@ -311,9 +314,9 @@ pub fn track_tags(path: &Path) -> Result<TrackTags, String> {
         .map_err(|e| e.to_string())?;
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else { return Ok(TrackTags::default()) };
     Ok(TrackTags {
-        title: tag.title().map(|t| t.into_owned()),
-        album: tag.album().map(|t| t.into_owned()),
-        artist: tag.artist().map(|t| t.into_owned()),
+        title: tag.title().map(std::borrow::Cow::into_owned),
+        album: tag.album().map(std::borrow::Cow::into_owned),
+        artist: tag.artist().map(std::borrow::Cow::into_owned),
         track: tag.track(),
         disc: tag.disk(),
     })
