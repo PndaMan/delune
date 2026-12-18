@@ -66,9 +66,15 @@ final class ExploreModel {
 
     func refresh() async {
         guard app.canExplore else { return }
+        // Stale while it revalidates: the last Explore shows at once, the fresh one replaces it.
+        if explore == nil, let cached = ExploreCache.load() {
+            explore = cached
+            loaded = true
+        }
         do {
             let fresh = try await app.api { try await $0.explore() }
             explore = fresh
+            ExploreCache.save(fresh)
             // The server now knows what it knows; local guesses give way.
             states = states.filter { id, _ in pickState(id, in: fresh) == nil }
             loaded = true
@@ -158,6 +164,7 @@ final class ExploreModel {
     }
 
     func reset() {
+        ExploreCache.clear()
         explore = nil
         loaded = false
         error = nil
@@ -173,5 +180,40 @@ final class ExploreModel {
         if let hero = explore.hero, hero.id == id { return hero.state }
         if let release = explore.newReleases?.first(where: { $0.id == id }) { return release.state }
         return explore.rows.lazy.flatMap(\.picks).first { $0.id == id }?.state
+    }
+}
+
+/// The last Explore this phone was sent, per account, so the next launch opens on it instead of a
+/// spinner. Only picks and covers; it goes when the account signs out. Off in demo mode, where
+/// each screenshot brings its own.
+enum ExploreCache {
+    private static var folder: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("explore", isDirectory: true)
+    }
+
+    private static var file: URL? {
+        guard !DemoMode.isOn, let user = Store.username, let folder else { return nil }
+        let name = user.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "me"
+        return folder.appendingPathComponent("\(name).json")
+    }
+
+    static func load() -> Explore? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? APIClient.decoder.decode(Explore.self, from: data)
+    }
+
+    static func save(_ explore: Explore) {
+        guard let file, let folder else { return }
+        Task.detached(priority: .utility) {
+            guard let data = try? APIClient.encoder.encode(explore) else { return }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? data.write(to: file, options: [.atomic, .completeFileProtection])
+        }
+    }
+
+    static func clear() {
+        guard let folder else { return }
+        try? FileManager.default.removeItem(at: folder)
     }
 }

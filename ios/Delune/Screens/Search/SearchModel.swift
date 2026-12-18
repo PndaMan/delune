@@ -382,6 +382,8 @@ final class SearchModel {
             }
             return "\(releases) from \(people) so far"
         case .done:
+            // The empty state says it on its own.
+            if candidates.isEmpty { return "" }
             var line = "\(releases) from \(people)"
             if visible.count != candidates.count { line += ", \(visible.count) shown" }
             return line

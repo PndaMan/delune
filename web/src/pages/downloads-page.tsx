@@ -99,7 +99,7 @@ export function DownloadsPage() {
       ) : (
         <>
           {going.length > 0 && (
-            <ul className="mt-6 space-y-3">
+            <ul className="mt-6">
               {going.map((job) => (
                 <JobCard key={job.id} job={job} />
               ))}
@@ -108,7 +108,7 @@ export function DownloadsPage() {
           {failed.length > 0 && (
             <section className="mt-10">
               <SectionHeader title="Failed" />
-              <ul className="space-y-3">
+              <ul>
                 {failed.map((job) => (
                   <JobCard key={job.id} job={job} />
                 ))}
@@ -184,8 +184,8 @@ export function JobCard({ job }: { job: DownloadJob }) {
   const removable = canRemove(me, job.requested_by)
 
   return (
-    <li className="overflow-hidden rounded-2xl border bg-card/60">
-      <div className="flex items-center gap-5 p-4 sm:p-5">
+    <li className="border-b last:border-b-0">
+      <div className="flex items-center gap-4 py-3">
         <button
           type="button"
           onClick={() =>

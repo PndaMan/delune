@@ -106,7 +106,6 @@ const GROUPS = [
   {
     id: "account",
     title: "Your account",
-    blurb: "Who you're signed in as, and your devices.",
     icon: UserRound,
     needs: anyone,
     panel: () => (
@@ -121,7 +120,6 @@ const GROUPS = [
   {
     id: "notifications",
     title: "Notifications",
-    blurb: "Get told on your phone, in ntfy or on Discord when something needs you.",
     icon: Bell,
     needs: anyone,
     panel: () => <AlertsPanel />,
@@ -129,7 +127,6 @@ const GROUPS = [
   {
     id: "health",
     title: "Health",
-    blurb: "Whether everything delune depends on is working, and what to do if not.",
     icon: HeartPulse,
     needs: (p: Permissions) => p.settings,
     panel: () => <DiagnosticsPanel />,
@@ -137,7 +134,6 @@ const GROUPS = [
   {
     id: "appearance",
     title: "Appearance",
-    blurb: "Theme and accent, saved to your account.",
     icon: Palette,
     needs: anyone,
     panel: () => <AppearancePicker />,
@@ -145,7 +141,6 @@ const GROUPS = [
   {
     id: "bandcamp",
     title: "Bandcamp",
-    blurb: "Link your account to see and fetch what you've bought.",
     icon: BandcampGlyph,
     needs: anyone,
     panel: () => <BandcampGroup />,
@@ -153,7 +148,6 @@ const GROUPS = [
   {
     id: "library",
     title: "Library and imports",
-    blurb: "How imported music is named, what's added to it, and keeping the library tidy.",
     icon: Library,
     // Naming and import options are server settings; the library check is for people who may delete,
     // storage for people who manage others, upgrades for people who may approve.
@@ -163,7 +157,6 @@ const GROUPS = [
   {
     id: "transfers",
     title: "Downloads",
-    blurb: "How much delune downloads at once, and how fast.",
     icon: ArrowDownToLine,
     needs: (p: Permissions) => p.settings,
     panel: () => <TransfersPanel />,
@@ -171,7 +164,6 @@ const GROUPS = [
   {
     id: "automation",
     title: "Automation",
-    blurb: "What delune does on its own. Everything still waits for review.",
     icon: Sparkles,
     needs: (p: Permissions) => p.settings,
     panel: () => <AutomationSettingsPanel />,
@@ -179,7 +171,6 @@ const GROUPS = [
   {
     id: "people",
     title: "People",
-    blurb: "Who can sign in, and what they may do.",
     icon: Users,
     needs: (p: Permissions) => p.people,
     panel: () => <PeopleSettings />,
@@ -187,7 +178,6 @@ const GROUPS = [
   {
     id: "server",
     title: "Server",
-    blurb: "Where people sign in, and how long the trash keeps things.",
     icon: Server,
     // People managers see the addresses they hand out; changing them is a server setting.
     needs: (p: Permissions) => p.settings || p.people,
@@ -196,7 +186,6 @@ const GROUPS = [
   {
     id: "sharing",
     title: "Sharing",
-    blurb: "Share your library back with Soulseek. Off until you turn it on.",
     icon: Share2,
     needs: (p: Permissions) => p.settings,
     panel: () => <SharingSettingsPanel />,
@@ -204,7 +193,6 @@ const GROUPS = [
   {
     id: "connections",
     title: "Connections",
-    blurb: "Music folder, Navidrome and the Soulseek account.",
     icon: Plug,
     needs: (p: Permissions) => p.settings,
     panel: () => <ConnectionsGroup />,
@@ -212,7 +200,6 @@ const GROUPS = [
   {
     id: "sources",
     title: "Other sources",
-    blurb: "Where delune looks, and a downloader of your own.",
     icon: Globe,
     needs: (p: Permissions) => p.settings,
     panel: () => <OtherSourcesGroup />,
@@ -245,20 +232,19 @@ export function SettingsPage({ section }: { section?: string }) {
     return (
       <PageFrame title="Settings" wide>
         <div className="mt-2 pb-12 md:hidden">
-          <ul className="overflow-hidden rounded-2xl border bg-card/50">
+          <ul>
             {groups.map((group) => (
-              <li key={group.id}>
+              <li key={group.id} className="group">
                 <Link
                   to="/settings/$section"
                   params={{ section: group.id }}
-                  className="flex items-center gap-4 border-b px-4 py-3.5 outline-none last:border-b-0 hover:bg-accent/60 focus-visible:bg-accent/60"
+                  className="flex items-center gap-4 rounded-xl outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                 >
                   <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15.5px]">{group.title}</span>
-                    <span className="mt-0.5 block text-[13px] text-muted-foreground">{group.blurb}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
+                    <span className="flex-1 text-[16px]">{group.title}</span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
                   </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
                 </Link>
               </li>
             ))}
@@ -280,7 +266,6 @@ export function SettingsPage({ section }: { section?: string }) {
       >
         <ChevronLeft className="size-4" /> All settings
       </button>
-      <p className="max-w-[60ch] text-[15px] text-muted-foreground md:hidden">{active.blurb}</p>
       <div className="mt-4 pb-12 md:hidden">
         <active.panel />
       </div>
@@ -325,8 +310,7 @@ function SettingsPane({
         </ul>
       </nav>
       <div className="min-w-0">
-        {heading && <h2 className="type-title text-[21px]">{active.title}</h2>}
-        <p className={cn("mb-6 max-w-[62ch] text-[15px] text-muted-foreground", heading && "mt-1")}>{active.blurb}</p>
+        {heading && <h2 className="type-title mb-6 text-[21px]">{active.title}</h2>}
         <active.panel />
       </div>
     </div>
@@ -685,13 +669,10 @@ function AutomationSettingsPanel() {
   if (!settings.data) return <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
   const s = settings.data
   const set = (patch: Partial<AutomationSettings>) => save.mutate({ ...s, ...patch })
-  const row = (title: string, description: string, checked: boolean, onChange: (v: boolean) => void) => (
-    <label className="flex cursor-pointer items-start gap-4 border-b px-5 py-4 last:border-b-0">
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px]">{title}</span>
-        <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
-      </span>
-      <Switch checked={checked} onCheckedChange={onChange} className="mt-1" />
+  const row = (title: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <label className="flex cursor-pointer items-center gap-4 border-b px-5 py-4 last:border-b-0">
+      <span className="min-w-0 flex-1 text-[15px]">{title}</span>
+      <Switch checked={checked} onCheckedChange={onChange} />
     </label>
   )
   return (
@@ -708,7 +689,6 @@ function AutomationSettingsPanel() {
       </div>
       {row(
         "Quality upgrades",
-        "Slowly look through the library for lossy albums and search for better copies.",
         s.quality_upgrades,
         (quality_upgrades) => set({ quality_upgrades }),
       )}
@@ -726,7 +706,6 @@ function AutomationSettingsPanel() {
       )}
       {row(
         "Download what it finds",
-        "Otherwise finds stay on the wishlist for someone to download.",
         s.auto_download,
         (auto_download) => set({ auto_download }),
       )}

@@ -4,32 +4,20 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
-import { plural } from "@/lib/format"
 import { type MusicRequest, REQUEST_STATUS, useDecideRequest, useRemoveRequest, useRequests } from "@/lib/requests"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 /** Albums people asked for: theirs, or everyone's for people who approve. */
 export function RequestsSection() {
-  const me = useMe()
   const requests = useRequests()
   const items = requests.data ?? []
   if (!items.length) return null
-  const pending = items.filter((r) => r.status === "pending").length
 
   return (
     <section className="mt-10">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-        <h2 className="type-title text-[24px]">Requests</h2>
-        <p className="text-sm text-muted-foreground">
-          {me.permissions.approve
-            ? pending
-              ? `${plural(pending, "request")} waiting for you.`
-              : "Nothing waiting for approval."
-            : "Albums you asked for, and where they've got to."}
-        </p>
-      </div>
-      <ul className="mt-4 space-y-3">
+      <h2 className="type-title text-[24px]">Requests</h2>
+      <ul className="mt-2">
         {items.map((request) => (
           <RequestRow key={request.id} request={request} />
         ))}
@@ -50,8 +38,8 @@ function RequestRow({ request }: { request: MusicRequest }) {
   const canDecide = me.permissions.approve && request.status === "pending"
 
   return (
-    <li className="overflow-hidden rounded-2xl border bg-card/60">
-      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
+    <li className="border-b last:border-b-0">
+      <div className="flex items-center gap-4 py-3">
         <Cover
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
@@ -62,7 +50,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
           <p className="truncate text-[16px] font-semibold">{request.title}</p>
           <p className="truncate text-sm text-muted-foreground">
             {request.artist ?? "Unknown artist"}
-            {!mine && <span className="text-muted-foreground/70">, asked by {request.requested_by}</span>}
+            {!mine && <span className="text-muted-foreground/70">, for {request.requested_by}</span>}
             {request.quality_label && <span className="text-muted-foreground/70">, {request.quality_label}</span>}
           </p>
           <p
@@ -81,13 +69,20 @@ function RequestRow({ request }: { request: MusicRequest }) {
             )}
           </p>
           {request.note && <p className="mt-1 text-[13.5px] text-muted-foreground">“{request.note}”</p>}
-          {request.reason && <p className="mt-1 text-[13.5px] text-muted-foreground">Reason: {request.reason}</p>}
+          {request.reason && <p className="mt-1 text-[13.5px] text-muted-foreground">{request.reason}</p>}
         </div>
-        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+        <div className="flex shrink-0 items-center gap-1">
           {canDecide && !declining && (
             <>
-              <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => setDeclining(true)}>
-                <X /> Decline
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Decline"
+                title="Decline"
+                disabled={decide.isPending}
+                onClick={() => setDeclining(true)}
+              >
+                <X />
               </Button>
               <Button
                 size="sm"
@@ -107,7 +102,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
       </div>
       {declining && (
         <form
-          className="flex flex-wrap items-center gap-2 border-t bg-destructive/8 px-4 py-3 sm:px-5"
+          className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-destructive/8 px-3 py-2"
           onSubmit={(e) => {
             e.preventDefault()
             decide.mutate({ id: request.id, approve: false, reason }, { onSuccess: () => setDeclining(false) })
@@ -129,7 +124,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
         </form>
       )}
       {decide.isError && (
-        <p className="border-t px-5 py-2 text-sm text-destructive">{decide.error.message}</p>
+        <p className="pb-3 text-sm text-destructive">{decide.error.message}</p>
       )}
     </li>
   )

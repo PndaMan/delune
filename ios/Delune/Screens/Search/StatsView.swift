@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// The library at a glance, in type rather than tiles: one big number, a sentence, then ranked
+/// The library at a glance, in type rather than tiles: one big number, flat totals, then ranked
 /// lists and two small column charts (spec C6).
 struct StatsView: View {
     @Environment(AppModel.self) private var app
     @State private var stats: LibraryStats?
-    @State private var problem: String?
+    @State private var problem: APIError?
     @State private var counting = false
 
     var body: some View {
@@ -15,9 +15,9 @@ struct StatsView: View {
                 if let problem, stats == nil {
                     ErrorState(problem) { Task { await load(fresh: false) } }
                 } else if let stats {
-                    meta(stats)
                     LibraryHeadline(stats: stats)
                         .padding(.top, Spacing.l)
+                    totals(stats)
                     sections(stats)
                 } else {
                     LoadingState()
@@ -28,6 +28,20 @@ struct StatsView: View {
         }
         .nightSky()
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let stats {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await load(fresh: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .symbolEffect(.rotate, isActive: counting)
+                    }
+                    .disabled(counting)
+                    .accessibilityLabel("Count again, counted \(SearchFormat.ago(stats.computedAt))")
+                }
+            }
+        }
         .refreshable { await load(fresh: true) }
         .task { await load(fresh: false) }
         .onTopic(["downloads"]) { await load(fresh: false) }
@@ -45,28 +59,18 @@ struct StatsView: View {
             if fresh { Haptics.success() }
         } catch {
             if APIError.from(error).isCancelled { return }
-            problem = APIError.message(error)
+            problem = APIError.from(error)
         }
     }
 
-    private func meta(_ stats: LibraryStats) -> some View {
-        HStack {
-            Text("Counted \(SearchFormat.ago(stats.computedAt))")
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
-            Spacer()
-            Button {
-                Task { await load(fresh: true) }
-            } label: {
-                Label("Count again", systemImage: "arrow.clockwise")
-                    .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
-                    .foregroundStyle(.ink)
-                    .symbolEffect(.rotate, isActive: counting)
-            }
-            .buttonStyle(.glass)
-            .controlSize(.small)
-            .disabled(counting)
+    private func totals(_ stats: LibraryStats) -> some View {
+        VStack(spacing: 0) {
+            StatLine(label: "Artists", value: SearchFormat.count(stats.artists))
+            StatLine(label: "Songs", value: SearchFormat.count(stats.songs))
+            StatLine(label: "Listening", value: SearchFormat.listening(stats.seconds))
+            StatLine(label: "Size", value: Format.bytes(stats.bytes))
         }
+        .padding(.top, Spacing.m)
     }
 
     // MARK: Sections
