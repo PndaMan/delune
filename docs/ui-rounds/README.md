@@ -23,7 +23,7 @@ screenshots. iOS grades are provisional until the CI shots confirm them.
 | Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | What changed |
 |---|---|---|---|---|---|---|---|---|---|
 | Web Search home | 5→7 | 5→7 | 6 | 7 | 7 | 5→6 | 6 | 6→7 | library and server rows gone: covers first, one album-count link to Stats; Soulseek row only when it's down |
-| Web Search results | 5→7 | 6 | 6 | 6 | 7 | 6 | 6 | 6 | "4 releases" alone; no "Artist" caption; two rows of pills remain |
+| Web Search results | 5→7 | 6 | 6 | 6→7 | 7 | 6 | 6 | 6 | "4 releases" alone; no "Artist" caption; sort, Ready and formats under one filter button on phones |
 | Web Artist | 5→7 | 6→7 | 6 | 6 | 7 | 6 | 6 | 6 | no count sentence; tick instead of "In library" under every cover |
 | iOS Release sheet | 4→6 | 6→7 | 5 | 6→7 | 7 | 6 | 7 | 6 | grid to one row (person, speed, Ready); one button; notes cut to a few words |
 | iOS Search results | 5→6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | "13 releases" alone, "Asking Soulseek…" |
@@ -31,13 +31,15 @@ screenshots. iOS grades are provisional until the CI shots confirm them.
 | Web History | 5→7 | 7 | 6 | 7 | 7 | 6→7 | 6 | 6→7 | same words as iOS: All, Added, Requests, Failed |
 | Web Uploads | 5→7 | 7 | 5→6 | 7 | 7 | 6 | 6 | 6→7 | no file-count line, all-time footnote, "Last 30 days" or "Tap a day"; no card |
 | Web Settings, sharing | 6→7 | 6→7 | 5→6 | 6 | 7 | 6 | 7 | 6→7 | flat rows, no cards; file count plus an icon Rescan |
+WORST [(6.14, 'iOS Duplicates'), (6.14, 'iOS Inbox'), (6.29, 'iOS Review detail'), (6.29, 'iOS Search home'), (6.43, 'Web Album')]
 
 ### Changelog
 
 - Web Search home: covers first; the library and server rows are gone, replaced by one album count
   that opens Stats. Soulseek shows only when it's down. Read `home-feed.tsx`.
 - Search, web and iOS: "4 releases", "Asking Soulseek…", "Trying “…”"; no "from 9 people" and no
-  "Artist" caption. Read `search-page.tsx`, `results/search-kinds.tsx`, `SearchModel.swift`.
+  "Artist" caption. On phones, sort, Ready now and formats sit under one filter button.
+  Read `search-page.tsx`, `results/search-kinds.tsx`, `results/result-filters.tsx`, `SearchModel.swift`.
 - Web Artist: no "3 albums in your library, 8 released"; a tick instead of "In library" under
   every cover. Read `artist-page.tsx`.
 - iOS Release sheet: the six-cell grid is one row (person, speed, Ready) under a length and size
@@ -62,7 +64,7 @@ screenshots. iOS grades are provisional until the CI shots confirm them.
 ### Worst left
 
 iOS Inbox (server writes full-sentence notifications), iOS Duplicates (open PR #74 touches it),
-Web Search results (two rows of pills).
+iOS Review detail.
 
 ## Round 1 (2026-12-18)
 

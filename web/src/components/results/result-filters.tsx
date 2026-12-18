@@ -1,11 +1,22 @@
-import { Search, X } from "lucide-react"
+import { Search, SlidersHorizontal, X } from "lucide-react"
 
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Switch } from "@/components/ui/switch"
 import type { Codec } from "@/lib/api"
 import { SORTS, type SortKey, TIER_BG, TIERS, type Tier } from "@/lib/quality"
 import { cn } from "@/lib/utils"
 
 export type TierFilter = Tier | "all"
+
+const DEFAULT_SORT: SortKey = "quality"
 
 type Props = {
   tier: TierFilter
@@ -99,6 +110,7 @@ export function ResultFilters(props: Props) {
 /** Phones: one row of chips you swipe through, instead of controls stacked three deep. */
 function MobileFilters(props: Props) {
   const { tier, onTier, counts, readyOnly, onReadyOnly, sort, onSort, formats, selectedFormats, onToggleFormat } = props
+  const narrowed = readyOnly || selectedFormats.size > 0 || sort !== DEFAULT_SORT
   return (
     <div className="space-y-2.5 md:hidden">
       <TextFilter text={props.text} onText={props.onText} />
@@ -112,22 +124,41 @@ function MobileFilters(props: Props) {
             {label} <span className="opacity-60">{counts[id]}</span>
           </Chip>
         ))}
-        <span className="mx-1 w-px shrink-0 bg-border" aria-hidden />
-        <Chip active={readyOnly} onClick={() => onReadyOnly(!readyOnly)}>
-          Ready now
-        </Chip>
-        {(Object.keys(SORTS) as SortKey[]).map((key) => (
-          <Chip key={key} active={sort === key} onClick={() => onSort(key)}>
-            {SORTS[key].label}
-          </Chip>
-        ))}
-        {formats.length > 1 && <span className="mx-1 w-px shrink-0 bg-border" aria-hidden />}
-        {formats.length > 1 &&
-          formats.map(([codec, n]) => (
-            <Chip key={codec} active={selectedFormats.has(codec)} onClick={() => onToggleFormat(codec)}>
-              {CODEC_LABELS[codec]} <span className="opacity-60">{n}</span>
-            </Chip>
-          ))}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="Sort and filter"
+            className={cn(
+              "relative ml-auto flex size-9 shrink-0 items-center justify-center rounded-full border bg-card/60 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              narrowed && "border-transparent bg-foreground text-background",
+            )}
+          >
+            <SlidersHorizontal className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-52">
+            <DropdownMenuRadioGroup value={sort} onValueChange={(key) => onSort(key as SortKey)}>
+              {(Object.keys(SORTS) as SortKey[]).map((key) => (
+                <DropdownMenuRadioItem key={key} value={key}>
+                  {SORTS[key].label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem checked={readyOnly} onCheckedChange={onReadyOnly}>
+              Ready now
+            </DropdownMenuCheckboxItem>
+            {formats.length > 1 && <DropdownMenuSeparator />}
+            {formats.length > 1 &&
+              formats.map(([codec, n]) => (
+                <DropdownMenuCheckboxItem
+                  key={codec}
+                  checked={selectedFormats.has(codec)}
+                  onCheckedChange={() => onToggleFormat(codec)}
+                >
+                  {CODEC_LABELS[codec]} <span className="ml-auto pl-3 text-muted-foreground tabular-nums">{n}</span>
+                </DropdownMenuCheckboxItem>
+              ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <HiddenPeople people={props.hiddenPeople} onUnhide={props.onUnhide} />
     </div>
