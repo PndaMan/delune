@@ -70,6 +70,9 @@ jobs:
 
   build:
     needs: preflight
+    # Pull requests are built and tested by the simulator job; building for devices too only
+    # takes a second macOS runner from the queue. Pushes, tags and manual runs still build it.
+    if: github.event_name != 'pull_request'
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -224,9 +227,14 @@ jobs:
           print(best[2], best[3], file=sys.stderr)
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
+          # A second copy takes half the screenshots alongside the first.
+          # If cloning fails, everything runs on the one simulator.
+          SIM2=$(xcrun simctl clone "$SIM" "Delune shots 2" 2>/dev/null || true)
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+          echo "SIM2=$SIM2" >> "$GITHUB_ENV"
+          # Boot in the background: the build below takes longer than booting.
           xcrun simctl boot "$SIM" || true
-          xcrun simctl bootstatus "$SIM" -b
+          [[ -z "$SIM2" ]] || xcrun simctl boot "$SIM2" || true
       - name: Build for the simulator
         working-directory: ios
         run: |
@@ -238,6 +246,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
       - name: Screenshots
@@ -245,34 +254,57 @@ jobs:
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
-          xcrun simctl ui "$SIM" appearance dark
-          xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
-            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
-          xcrun simctl install "$SIM" "$APP"
-          # The first launch after install is slow (font registration, caches), so throw one away.
-          xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
-          sleep 10
-          for screen in $SCREENS; do
-            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
-            # Demo data arrives in about a second; the search stream finishes in about three.
-            sleep 6
-            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen.png"
-            # A blank shot is a crash or a hang: say which, and keep a sample of a hang.
-            PID=$(pgrep -f "Delune.app/Delune" | head -n1 || true)
-            if [[ -z "$PID" ]]; then
-              echo "::warning::$screen: the app wasn't running"
-            elif [[ "$screen" == explore-album-not-for-me ]]; then
-              sample "$PID" 3 -file "shots/$screen.sample.txt" >/dev/null 2>&1 || true
+          SIMS=("$SIM"); [[ -n "$SIM2" ]] && SIMS+=("$SIM2")
+          for S in "${SIMS[@]}"; do
+            xcrun simctl bootstatus "$S" -b >/dev/null
+            xcrun simctl ui "$S" appearance dark
+            xcrun simctl status_bar "$S" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+            xcrun simctl install "$S" "$APP"
+            # The first launch after install is slow (font registration, caches): throw it away.
+            xcrun simctl launch "$S" "$BUNDLE" -demo >/dev/null
+          done
+          sleep 8
+
+          # Open a screen and shoot it once it has stopped changing for a second (three frames in
+          # a row match), instead of always waiting the slowest screen's time. Never sooner than
+          # 2 s, never later than 7 s (a spinner that never stops).
+          shoot() {
+            local sim=$1 out=$2; shift 2
+            xcrun simctl launch --terminate-running-process "$sim" "$BUNDLE" -demo "$@" >/dev/null
+            sleep 1
+            local prev="$out.prev.png" waited=10 same=0
+            xcrun simctl io "$sim" screenshot --type=png "$prev" >/dev/null 2>&1
+            while (( waited < 70 )); do
+              sleep 0.5; waited=$((waited + 5))
+              xcrun simctl io "$sim" screenshot --type=png "$out" >/dev/null 2>&1
+              if cmp -s "$out" "$prev"; then same=$((same + 1)); else same=0; fi
+              (( same >= 2 && waited >= 20 )) && break
+              mv -f "$out" "$prev"
+            done
+            [[ -f "$out" ]] || mv -f "$prev" "$out"
+            rm -f "$prev"
+            if ! xcrun simctl spawn "$sim" launchctl list 2>/dev/null | grep -q "$BUNDLE"; then
+              echo "::warning::$(basename "$out" .png): the app wasn't running"
             fi
-          done
-          for screen in $LIGHT_SCREENS; do
-            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" -demo-appearance light >/dev/null
-            sleep 6
-            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen-light.png"
-          done
-          xcrun simctl terminate "$SIM" "$BUNDLE" || true
+          }
+          # Each simulator takes every Nth screen.
+          run_share() {
+            local sim=$1 k=$2 n=${#SIMS[@]} i=0
+            for screen in $SCREENS; do
+              if (( i++ % n == k )); then shoot "$sim" "shots/$screen.png" -demo-screen "$screen"; fi
+            done
+            for screen in $LIGHT_SCREENS; do
+              if (( i++ % n == k )); then shoot "$sim" "shots/$screen-light.png" -demo-screen "$screen" -demo-appearance light; fi
+            done
+            xcrun simctl terminate "$sim" "$BUNDLE" || true
+          }
+          started=$SECONDS
+          for k in "${!SIMS[@]}"; do run_share "${SIMS[$k]}" "$k" & done
+          wait
+          echo "Screenshots took $((SECONDS - started)) s"
           cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
-          ls -l shots
+          ls -l shots | tail -n +2 | wc -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
