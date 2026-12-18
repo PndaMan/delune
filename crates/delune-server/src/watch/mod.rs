@@ -9,7 +9,7 @@
 //!
 //! Each person only ever sees their own releases and concerts; upgrades are the
 //! library's, shown to people who may approve. Outside services are asked through their
-//! shared paces (Deezer's [`crate::music::deezer_turn`], Ticketmaster's own), at most
+//! shared paces (Deezer's `deezer_turn`, Ticketmaster's own), at most
 //! once a day per person.
 
 pub mod concerts;

@@ -10,7 +10,7 @@
 //!
 //! The key goes in the query string, as Ticketmaster wants, so neither the address nor a
 //! request error (which repeats it) is ever logged. Lookups are paced well under
-//! Ticketmaster's five a second and capped at [`DAILY_LOOKUPS`] a day, and each artist and
+//! Ticketmaster's five a second and capped at `DAILY_LOOKUPS` a day, and each artist and
 //! city is asked about at most once a day, whoever wants it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
