@@ -237,7 +237,7 @@ pub async fn save(
     if request.albums.len() > MAX_ALBUMS {
         return error(StatusCode::BAD_REQUEST, "too-many-albums", "That playlist has too many albums.");
     }
-    let mut albums = Vec::with_capacity(request.albums.len());
+    let mut albums = Vec::new();
     for album in request.albums {
         let (Some(artist), Some(title)) = (name(&album.artist), name(&album.album)) else {
             return error(StatusCode::BAD_REQUEST, "bad-album", "An album needs a name and an artist.");
