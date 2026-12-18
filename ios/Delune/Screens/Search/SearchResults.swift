@@ -197,6 +197,14 @@ struct SearchResults: View {
                         SongRow(hit: hit, context: model.searchedFor ?? model.query)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            model.openSong = SongRef(title: hit.title, artist: hit.candidate.parent,
+                                                     album: Format.albumName(hit.candidate.title))
+                        } label: {
+                            Label("Song and words", systemImage: "quote.bubble")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Spacing.page)

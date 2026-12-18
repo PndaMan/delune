@@ -27,6 +27,11 @@ struct SearchView: View {
         }
         .environment(\.searchZoom, zoom)
         .environment(model)
+        .onChange(of: model.openSong) { _, song in
+            guard let song else { return }
+            model.openSong = nil
+            path.append(.song(song))
+        }
         .onChange(of: router.pendingSearch, initial: true) { _, query in
             guard let query else { return }
             router.pendingSearch = nil

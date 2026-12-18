@@ -78,6 +78,9 @@ final class SearchModel {
     /// Formats among all results, most common first.
     private(set) var codecCounts: [Codec] = []
 
+    /// A song to open on its own page (a song row's long-press).
+    var openSong: SongRef?
+
     /// A copy's download waiting on "Download anyway".
     var repeatDownload: RepeatDownload?
 
