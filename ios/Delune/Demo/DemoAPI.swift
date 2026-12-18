@@ -72,13 +72,6 @@ struct DemoAPI: DeluneAPI {
         }
     }
 
-    /// Every piece arrives whole.
-    func sendPiece(_ path: String, query: [URLQueryItem], bytes: Data) async throws -> (status: Int, data: Data) {
-        try await Task.sleep(for: latency)
-        let offset = query.first { $0.name == "offset" }?.value.flatMap { Int64($0) } ?? 0
-        return (200, try APIClient.encoder.encode(UploadReceived(received: offset + Int64(bytes.count))))
-    }
-
     func imageData(_ url: URL) async throws -> Data {
         guard let data = DemoCovers.png(for: url) else {
             throw APIError.server(status: 404, code: "not-found", message: "No such image.")

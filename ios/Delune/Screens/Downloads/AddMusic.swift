@@ -19,8 +19,16 @@ final class AddMusicModel {
 
     private(set) var sending: Sending?
 
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var staged: (folder: URL, files: [UploadSource])?
+    @ObservationIgnored private var staging: Task<Void, Never>?
+    /// The saved upload this row shows, once its files are staged.
+    @ObservationIgnored private var current: String?
+    /// Uploads stopped here; news of them still on its way is ignored.
+    @ObservationIgnored private var stopped: Set<String> = []
+    @ObservationIgnored private var needsSignIn = false
+    /// The phone's handler for a background wake, called once its events are delivered.
+    @ObservationIgnored var backgroundEventsDone: (() -> Void)?
+
+    private var uploads: BackgroundUploads { .shared }
 
     /// What can be picked: lossless audio, folders of it, zips and cover pictures.
     static let pickable: [UTType] = {
@@ -40,72 +48,102 @@ final class AddMusicModel {
         return !base.hasPrefix(".") && kept.contains((name as NSString).pathExtension.lowercased())
     }
 
+    /// At launch, and when the phone wakes the app for the upload: carry on with a saved one.
+    func launched() {
+        guard !DemoMode.isOn else { return }
+        uploads.onChange = { job, finished in
+            Task { @MainActor in AddMusicModel.shared.changed(job, finished: finished) }
+        }
+        uploads.onEventsDone = {
+            Task { @MainActor in
+                AddMusicModel.shared.backgroundEventsDone?()
+                AddMusicModel.shared.backgroundEventsDone = nil
+            }
+        }
+        uploads.setForeground(UIApplication.shared.applicationState != .background)
+        uploads.resume()
+    }
+
+    /// Pieces are bigger while the app is away, since the phone wakes it for each one.
+    func setForeground(_ foreground: Bool) {
+        guard !DemoMode.isOn else { return }
+        uploads.setForeground(foreground)
+    }
+
     /// Send what was picked or shared. Folders are walked for the music in them.
     func add(_ urls: [URL]) {
         guard sending == nil || sending?.failure != nil, !urls.isEmpty else { return }
-        discardStaged()
-        sending = Sending(name: Self.name(for: urls))
+        stop()
+        let name = Self.name(for: urls)
+        sending = Sending(name: name)
         Haptics.light()
-        task = Task { [weak self] in
-            let copied = await Task.detached(priority: .userInitiated) { Self.stage(urls) }.value
-            guard let self else { return }
+        staging = Task { [weak self] in
+            let store = UploadStore.standard
+            let copied = await Task.detached(priority: .userInitiated) { Self.stage(urls, store: store) }.value
+            guard let self, !Task.isCancelled else {
+                if case .success(let (id, _)) = copied { try? FileManager.default.removeItem(at: store.folder(id)) }
+                return
+            }
+            self.staging = nil
             switch copied {
             case .failure(let failure):
                 self.sending?.failure = failure.message
-            case .success(let staged):
-                self.staged = staged
-                await self.upload()
+            case .success(let (id, files)):
+                self.current = id
+                self.uploads.begin(UploadJob(id: id, title: name, files: files))
             }
         }
     }
 
     func retry() {
-        guard staged != nil, sending?.failure != nil else { return }
+        guard current != nil, sending?.failure != nil else { return }
         sending?.failure = nil
-        sending?.progress = 0
-        task = Task { await upload() }
+        Task {
+            if needsSignIn { await AppModel.shared.handleUnauthorized() }
+            uploads.retry()
+        }
     }
 
     func cancel() {
-        task?.cancel()
-        task = nil
+        stop()
         sending = nil
-        discardStaged()
+    }
+
+    private func stop() {
+        staging?.cancel()
+        staging = nil
+        if let current {
+            stopped.insert(current)
+            abandon(uploads.cancel())
+        }
+        current = nil
     }
 
     /// For demo screenshots.
     func show(_ state: Sending?) { sending = state }
 
-    private func upload() async {
-        guard let files = staged?.files else { return }
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Add music")
-        defer { UIApplication.shared.endBackgroundTask(background) }
-        do {
-            _ = try await AppModel.shared.api { api in
-                try await Uploader(api: api).send(files) { share in
-                    Task { @MainActor in AddMusicModel.shared.moved(to: share) }
-                }
-            }
+    private func changed(_ job: UploadJob, finished: Bool) {
+        // A saved upload picked up at launch is adopted; otherwise only the one this row started.
+        guard !stopped.contains(job.id), current.map({ $0 == job.id }) ?? (staging == nil) else { return }
+        current = finished ? nil : job.id
+        needsSignIn = job.needsSignIn
+        if finished {
             Haptics.success()
             sending = nil
-            discardStaged()
-            await AppModel.shared.downloads.refresh()
-        } catch let failure as Uploader.Failure {
-            sending?.failure = failure.localizedDescription
-        } catch {
-            if Task.isCancelled || APIError.from(error) == .cancelled { return }
-            sending?.failure = APIError.message(error)
+            Task { await AppModel.shared.downloads.refresh() }
+            return
         }
+        sending = Sending(name: job.title, progress: job.progress, failure: job.failure)
     }
 
-    private func moved(to share: Double) {
-        guard sending?.failure == nil else { return }
-        sending?.progress = max(sending?.progress ?? 0, share)
-    }
-
-    private func discardStaged() {
-        if let folder = staged?.folder { try? FileManager.default.removeItem(at: folder) }
-        staged = nil
+    /// Leave nothing half-sent on the server. Best effort: it forgets idle uploads anyway.
+    private func abandon(_ session: String?) {
+        guard let session else { return }
+        Task {
+            _ = try? await AppModel.shared.api { api in
+                try await api.call("DELETE", "/uploads/sessions/\(session.pathEscaped)")
+            }
+        }
     }
 
     private static func name(for urls: [URL]) -> String {
@@ -114,14 +152,14 @@ final class AddMusicModel {
         return folders.count == 1 ? folders.first! : "\(urls.count) files"
     }
 
-    /// Copy what was picked into this app's own temporary folder, so the upload can take as long
-    /// as it needs (and be retried) without holding on to another app's files. Files in iCloud are
-    /// downloaded first.
-    nonisolated private static func stage(_ urls: [URL]) -> Result<(folder: URL, files: [UploadSource]), StageFailure> {
+    /// Copy what was picked into this app's own folder, so the upload can take as long as it needs
+    /// (and carry on after the app closes) without holding on to another app's files. Files in
+    /// iCloud are downloaded first.
+    nonisolated private static func stage(_ urls: [URL], store: UploadStore) -> Result<(String, [UploadJob.File]), StageFailure> {
         let fm = FileManager.default
-        let folder = fm.temporaryDirectory.appending(path: "add-music-\(UUID().uuidString)", directoryHint: .isDirectory)
+        guard let made = try? store.makeFolder() else { return .failure(StageFailure(message: "Couldn't read those files.")) }
+        let (id, folder) = made
         do {
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             var copies: [URL] = []
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
@@ -143,8 +181,11 @@ final class AddMusicModel {
                 try? fm.removeItem(at: folder)
                 return .failure(StageFailure(message: "Only lossless music can be added."))
             }
-            let sources = try copies.map { try UploadSource.file($0) }
-            return .success((folder, sources))
+            let files = try copies.map { url in
+                UploadJob.File(name: url.lastPathComponent,
+                               size: Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0))
+            }
+            return .success((id, files))
         } catch {
             try? fm.removeItem(at: folder)
             return .failure(StageFailure(message: "Couldn't read those files."))

@@ -20,10 +20,6 @@ protocol DeluneAPI: Sendable {
 
     /// Bytes for an image address `resolve(_:)` produced.
     func imageData(_ url: URL) async throws -> Data
-
-    /// `PUT` raw bytes, for a piece of an upload. Returns whatever status the server answered
-    /// (a 409 carries how much it has); throws only when the request didn't get an answer.
-    func sendPiece(_ path: String, query: [URLQueryItem], bytes: Data) async throws -> (status: Int, data: Data)
 }
 
 // MARK: - Building blocks
