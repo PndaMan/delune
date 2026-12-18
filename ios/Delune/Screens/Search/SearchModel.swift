@@ -82,6 +82,9 @@ final class SearchModel {
     /// Formats among all results, most common first.
     private(set) var codecCounts: [Codec] = []
 
+    /// A song to open on its own page (a song row's long-press).
+    var openSong: SongRef?
+
     /// A copy's download waiting on "Download anyway".
     var repeatDownload: RepeatDownload?
 
@@ -335,7 +338,8 @@ final class SearchModel {
 
     func setHidden(_ username: String, _ hide: Bool) {
         if hide { hidden.insert(username) } else { hidden.remove(username) }
-        UserDefaults.standard.set(Array(hidden), forKey: Self.hiddenKey)
+        // Screenshots hide people for one screen only.
+        if DemoMode.screen == nil { UserDefaults.standard.set(Array(hidden), forKey: Self.hiddenKey) }
         resort()
     }
 

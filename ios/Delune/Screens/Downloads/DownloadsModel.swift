@@ -124,6 +124,50 @@ final class DownloadsModel {
         await refresh()
     }
 
+    /// Yours, or anyone's when you may delete from the library (web: `canRemove`).
+    func mayRemove(_ job: DownloadJob) -> Bool {
+        app.me?.permissions.delete == true || job.requestedBy == app.me?.username
+    }
+
+    /// Imported and still listed under Recently imported, that you may take off the list.
+    var clearableFinished: [DownloadJob] { jobs.filter { $0.status == .imported && mayRemove($0) } }
+    /// Failed, that you may delete.
+    var clearableFailed: [DownloadJob] { jobs.filter { $0.status == .failed && mayRemove($0) } }
+    /// Running, that you may pause.
+    var pausable: [DownloadJob] { jobs.filter { $0.isRunning && mayRemove($0) } }
+
+    /// Takes every one of `list` off at once; any the server keeps come back.
+    func clear(_ list: [DownloadJob]) async {
+        let ids = Set(list.map(\.id))
+        guard !ids.isEmpty else { return }
+        let before = jobs
+        await Removals.shared.run(
+            "Couldn't clear them all", id: "clear-\(ids.sorted().joined(separator: ","))",
+            take: { jobs.removeAll { ids.contains($0.id) } },
+            putBack: { jobs = before }
+        ) {
+            var failure: (any Error)?
+            for id in ids {
+                do {
+                    try await app.api { try await $0.removeDownload(id) }
+                } catch let error where !APIError.from(error).isNotFound {
+                    failure = failure ?? error
+                }
+            }
+            if let failure { throw failure }
+        }
+        await refresh()
+    }
+
+    /// Pauses everything running that you may pause, keeping what's arrived.
+    func pauseAll() async {
+        let ids = pausable.map(\.id)
+        guard !ids.isEmpty else { return }
+        await act { api in
+            for id in ids { try await api.stop(id) }
+        }
+    }
+
     /// From a sheet or detail screen: let it leave first, so the row is seen going.
     func removeAfterTransition(_ job: DownloadJob) {
         Task {

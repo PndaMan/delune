@@ -1,8 +1,7 @@
 import SwiftUI
 
 // The groups people who manage delune see (spec D §1.5 to §1.14). What this app doesn't edit
-// natively (file naming, the library check, connection passwords, your own downloader) opens on
-// the web.
+// natively (connection passwords, your own downloader) opens on the web.
 
 // MARK: - Health
 
@@ -197,9 +196,7 @@ struct TransferSettings: View {
                 SettingsNumberField(title: "Albums at once", value: model.number("downloads_at_once")).flatListRow()
                 SettingsNumberField(title: "Download limit, KiB/s", value: model.number("download_limit_kib")).flatListRow()
                 SettingsNumberField(title: "Upload limit, KiB/s", value: model.number("speed_limit_kib")).flatListRow()
-                if model.document?.settings["schedule"].map({ $0 != .null }) == true {
-                    WebSettingsLink(title: "Schedule", section: "transfers")
-                }
+                ScheduleSection(model: model)
                 if let error = model.error {
                     Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
@@ -260,7 +257,7 @@ struct SharingSettings: View {
                 } header: {
                     SettingsHeader("Uploads")
                 }
-                WebSettingsLink(title: "Profile and blocked people", section: "sharing")
+                SharingProfileSection(model: model)
                 if let error = model.error {
                     Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
@@ -369,12 +366,10 @@ struct LibrarySettings: View {
                     })
                 )
                 .flatListRow()
-                Section {
-                    WebSettingsLink(title: "File naming", section: "library")
-                    WebSettingsLink(title: "Library check", section: "library")
-                } header: {
-                    SettingsHeader("On the web")
+                NavigationLink(value: SettingsRoute.naming) {
+                    SettingsLabel(title: "File naming", systemImage: "folder")
                 }
+                .flatListRow()
             }
         }
         .task { await load() }
@@ -428,10 +423,13 @@ struct ConnectionSettings: View {
                     ok: app.soulseek?.state == .online)
                 WebSettingsLink(title: "Change connections", section: "connections")
 
-                Section {
-                    beingFound.titleRow()
-                } header: {
-                    SettingsHeader("Being found")
+                if let status = app.soulseek, status.state == .online {
+                    Section {
+                        portRows(status)
+                        if let ip = status.publicIp { SettingsValue(title: "Seen at", value: ip).flatListRow() }
+                    } header: {
+                        SettingsHeader("Being found")
+                    }
                 }
             }
         }
@@ -470,55 +468,17 @@ struct ConnectionSettings: View {
         .flatListRow()
     }
 
-    private var beingFound: some View {
-        let status = app.soulseek
-        let online = status?.state == .online
-        let connecting = status?.state == .connecting || status?.state == .reconnecting
-        return HStack(alignment: .top, spacing: Spacing.m) {
-            MoonView(illumination: online ? 1 : connecting ? 0.35 : 0, size: 44, glow: online)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(soulseekLine(status))
-                    .font(.plex(.body))
-                    .foregroundStyle(online || status == nil ? Color.ink : .danger)
-                if online, let status { reachability(status) }
-                if let ip = status?.publicIp {
-                    Text("Soulseek sees you at \(ip)").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-                }
-            }
-        }
-        .padding(.vertical, Spacing.s)
-    }
-
     @ViewBuilder
-    private func reachability(_ status: SoulseekStatus) -> some View {
+    private func portRows(_ status: SoulseekStatus) -> some View {
         if let port = status.listenPort {
-            if status.reachable {
-                Text("Port \(port) open")
-                    .font(.plex(.detail)).foregroundStyle(.statusGood)
-            } else if mapping?.state == "mapped" {
-                Text("Port \(port) forwarded, no one in yet")
-                    .font(.plex(.detail)).foregroundStyle(.inkSecondary)
-            } else {
-                Text("Port \(port) closed")
-                    .font(.plex(.detail)).foregroundStyle(.inkSecondary)
-            }
-            if mapping?.state == "failed", let message = mapping?.message {
-                Text("Port forwarding: \(message)").font(.plex(.footnote)).foregroundStyle(.danger)
+            let word = status.reachable ? "open" : mapping?.state == "mapped" ? "forwarded" : "closed"
+            SettingsValue(title: "Port \(port)", value: word, valueColor: status.reachable ? .statusGood : .inkSecondary)
+                .flatListRow()
+            if mapping?.state == "failed" {
+                SettingsValue(title: "Port forwarding", value: mapping?.message ?? "Failed", valueColor: .danger).flatListRow()
             }
         } else {
-            Text("Not listening").font(.plex(.detail)).foregroundStyle(.inkSecondary)
-        }
-    }
-
-    private func soulseekLine(_ status: SoulseekStatus?) -> String {
-        guard let status else { return "Checking the server" }
-        switch status.state {
-        case .online: return "Connected to Soulseek as \(status.username ?? "you")"
-        case .connecting: return "Connecting to Soulseek"
-        case .reconnecting: return status.message ?? "Reconnecting to Soulseek"
-        case .stopped: return status.message ?? "Soulseek stopped"
-        case .notConfigured: return "Soulseek isn't set up"
-        case .unknown: return "Checking the server"
+            SettingsValue(title: "Port", value: "Not listening").flatListRow()
         }
     }
 }

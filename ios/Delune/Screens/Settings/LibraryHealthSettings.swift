@@ -20,6 +20,7 @@ struct LibraryHubSettings: View {
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: health.map { "\($0.duplicates.count)" })
                 link(.tags, "Tags and covers", "tag", value: nil)
+                link(.libraryCheck, "Library check", "checkmark.seal", value: nil)
             }
             if app.canPeople || app.canSettings {
                 link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))

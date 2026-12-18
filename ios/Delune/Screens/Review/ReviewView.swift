@@ -229,6 +229,7 @@ struct ReadyToCheckView: View {
     var body: some View {
         List {
             PageTitle("Ready to check").titleRow()
+            ImportAllCleanButton().titleRow()
             if let problem = ReviewActions.shared.problem {
                 Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
             }
@@ -411,6 +412,7 @@ private struct ReviewDetail: View {
     @State private var importing = false
     @State private var problem: String?
     @State private var confirmingDiscard: DownloadJob?
+    @State private var player = ReviewPlayer.shared
 
     private var reports: ReviewReports { ReviewReports.shared }
     private var check: ReviewCheck? { reports.check(for: job) }
@@ -433,7 +435,7 @@ private struct ReviewDetail: View {
                 Section {
                     let multiDisc = Set(check.report.tracks.map(\.disc)).count > 1
                     ForEach(check.report.tracks, id: \.file) { track in
-                        ReviewTrackRow(track: track, multiDisc: multiDisc).flatListRow()
+                        ReviewTrackRow(jobID: job.id, track: track, multiDisc: multiDisc).flatListRow()
                     }
                 } header: {
                     SectionHeader(Format.plural(check.report.tracks.count, "track"))
@@ -466,6 +468,10 @@ private struct ReviewDetail: View {
         .confirmDeleteDownload($confirmingDiscard) { job in
             ReviewNavigation.discardFromDetail(job)
         }
+        .glassSheet(item: $player.spectrogram, detents: [.medium]) { target in
+            SpectrogramSheet(target: target)
+        }
+        .onDisappear { if player.current?.jobID == job.id { player.stop() } }
     }
 
     private var header: some View {
@@ -510,15 +516,6 @@ private struct ReviewDetail: View {
             ForEach(check.report.conflicts.prefix(3), id: \.self) { conflict in
                 issue("Already in your library: \(conflict)", icon: "exclamationmark.circle", color: .danger, text: .danger)
             }
-            if let destination = destination(check) {
-                Label(destination, systemImage: "folder")
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.top, Spacing.xs)
-                    .accessibilityLabel("Saves to \(destination)")
-            }
         }
         .padding(.top, Spacing.s)
     }
@@ -528,13 +525,6 @@ private struct ReviewDetail: View {
             Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color)
             Text(message).font(.plex(.detail)).foregroundStyle(text)
         }
-    }
-
-    /// The album folder: the first track's destination without its file name.
-    private func destination(_ check: ReviewCheck) -> String? {
-        guard let first = check.report.tracks.first?.destination else { return nil }
-        let folder = (first as NSString).deletingLastPathComponent
-        return folder.isEmpty ? nil : folder
     }
 
     private var importTitle: String {
@@ -605,11 +595,15 @@ private struct ReviewDetail: View {
 }
 
 private struct ReviewTrackRow: View {
+    let jobID: String
     let track: ReviewTrack
     let multiDisc: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+        HStack(alignment: .center, spacing: Spacing.s) {
+            if !track.skipped {
+                ReviewPlayButton(jobID: jobID, track: track)
+            }
             Text(multiDisc ? "\(track.disc)-\(track.track)" : "\(track.track)")
                 .font(.plex(.footnote))
                 .monospacedDigit()
@@ -637,18 +631,37 @@ private struct ReviewTrackRow: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let label = track.qualityLabel {
-                    QualityMark(label: label, tier: QualityTier(track.quality))
-                }
-                Text(timing)
+            Button(action: showSpectrogram) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let label = track.qualityLabel {
+                        QualityMark(label: label, tier: QualityTier(track.quality))
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(timing)
+                    }
                     .font(.plex(.caption))
                     .monospacedDigit()
                     .foregroundStyle(.inkTertiary)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Spectrogram of \(track.title)")
         }
         .padding(.vertical, 8)
         .opacity(track.skipped ? 0.55 : 1)
+        .contextMenu {
+            Button { ReviewPlayer.shared.toggle(jobID: jobID, file: track.file) } label: {
+                Label("Play", systemImage: "play")
+            }
+            Button(action: showSpectrogram) { Label("Spectrogram", systemImage: "waveform") }
+        }
+    }
+
+    private func showSpectrogram() {
+        ReviewPlayer.shared.spectrogram = SpectrogramTarget(jobID: jobID, file: track.file, title: track.title, cutoffHz: track.cutoffHz)
     }
 
     /// "up to 16 kHz, 4:21": where the sound stops (a tell for lossy sources), and the length.

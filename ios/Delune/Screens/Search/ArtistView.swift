@@ -61,6 +61,7 @@ struct ArtistView: View {
         do {
             let found = try await app.api { try await $0.artist(name) }
             withAnimation(.smooth) { info = found }
+            RecentlyOpened.shared.record(.artist(found.name, picture: found.picture))
         } catch {
             let failed = APIError.from(error)
             if failed.isCancelled { return }
@@ -179,10 +180,13 @@ struct ArtistView: View {
         }
     }
 
-    /// "6,120,000 fans": what's in the library and what's out show in the sections below.
+    /// "3 in your library, 14 released".
     private var facts: String {
-        guard let info else { return " " }
-        return info.listeners.map { "\(SearchFormat.count($0)) fans" } ?? " "
+        guard let info else { return failure != nil ? " " : "Looking them up" }
+        var parts: [String] = []
+        if !info.inLibrary.isEmpty { parts.append("\(info.inLibrary.count) in your library") }
+        if !info.albums.isEmpty { parts.append("\(info.albums.count) released") }
+        return parts.joined(separator: ", ")
     }
 
     // MARK: Discography

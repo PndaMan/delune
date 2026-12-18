@@ -69,10 +69,13 @@ struct SettingsView: View {
                         link(.diary, "Diary", "star", value: diary.loaded ? String(diary.entries.count) : nil)
                     }
                     link(.notifications, "Notifications", "bell")
+                    if app.me?.mode == .navidrome { link(.devices, "Devices", "iphone") }
                     link(.appearance, "Appearance", "paintpalette")
                     if concerts?.available == true {
                         link(.concerts, "Concerts", "ticket", value: concerts?.city ?? "Off")
                     }
+                    if app.me?.permissions.search ?? false { link(.follows, "Artists you follow", "person.wave.2") }
+                    link(.bandcamp, "Bandcamp", "bag")
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
                             get: { app.autoPlaylists },
@@ -103,6 +106,8 @@ struct SettingsView: View {
                             link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
                             link(.automation, "Automation", "gearshape.2")
                             link(.library, "Library and imports", "books.vertical")
+                        }
+                        if app.canSettings {
                             link(.connections, "Connections", "powerplug")
                             link(.sources, "Other sources", "globe")
                         }
@@ -121,28 +126,29 @@ struct SettingsView: View {
                                 .formatted(date: .abbreviated, time: .shortened)).flatListRow()
                         }
                     }
-                    if canSignOut {
-                        Button { confirmingSignOut = true } label: {
-                            SettingsLabel(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                        }
-                        .buttonStyle(.plain)
-                        .flatListRow()
-                    }
-                    Button { confirmingDisconnect = true } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "xmark.circle").frame(width: 26)
-                            Text("Disconnect from this server")
-                        }
-                        .font(.plex(.rowTitle))
-                        .foregroundStyle(.danger)
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .flatListRow()
                 } header: {
                     SettingsHeader("This iPhone")
                 }
+
+                // Leaving: once, as buttons, at the very end.
+                GlassEffectContainer(spacing: Spacing.xs) {
+                    HStack(spacing: Spacing.xs) {
+                        if canSignOut {
+                            Button { confirmingSignOut = true } label: {
+                                Text("Sign out").font(.plex(.bodyMedium)).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                        Button(role: .destructive) { confirmingDisconnect = true } label: {
+                            Text("Disconnect").font(.plex(.bodyMedium)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .tint(.danger)
+                    }
+                    .controlSize(.large)
+                }
+                .padding(.top, Spacing.xl)
+                .titleRow()
 
                 Color.clear.frame(height: Spacing.xxl).titleRow()
             }
@@ -183,6 +189,7 @@ struct SettingsView: View {
     private func destination(_ route: SettingsRoute) -> some View {
         switch route {
         case .account: AccountSettings()
+        case .devices: DevicesSettings()
         case .notifications: NotificationSettings()
         case .appearance: AppearanceSettings()
         case .server: ServerSettings()
@@ -208,6 +215,10 @@ struct SettingsView: View {
         case .playlists: PlaylistsView()
         case .playlist(let id): SavedPlaylistView(id: id)
         case .playlistMissing(let id): MissingView(id: id)
+        case .libraryCheck: LibraryCheckSettings()
+        case .naming: NamingSettingsView()
+        case .follows: FollowsSettings()
+        case .bandcamp: BandcampSettingsView()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()

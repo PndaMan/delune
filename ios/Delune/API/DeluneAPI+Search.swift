@@ -57,6 +57,8 @@ struct Follow: Codable, Sendable, Equatable, Hashable {
     var artist: String
     var deezerId: Int64
     var picture: String?
+    /// Who followed them; only they (or someone who may delete) can unfollow.
+    var addedBy: String? = nil
 }
 
 /// An album kept complete: missing tracks, and any added later, go on the wishlist.

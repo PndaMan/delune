@@ -63,12 +63,13 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = peopleRoutes + playlistRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + [
+    static let routes: [Route] = round3Routes + parityRoutes + peopleRoutes + playlistRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },
         route("POST", "/session") { _ in .ok(me) },
         route("POST", "/session/pair") { _ in .ok(me) },
+        route("PUT", "/session/avatar") { _ in .ok(["avatar": now]) },
         route("GET", "/setup") { _ in
             .ok(SetupStatus(needed: false, libraryDir: "/music", soulseekUsername: "moonlit", navidromeUrl: "http://navidrome:4533"))
         },
@@ -225,7 +226,7 @@ enum DemoFixtures {
 
     /// The `/search` stream: started, results in three batches, then finished.
     static func searchEvents(for q: String, exact: Bool = false) -> [(delay: Duration, data: String)] {
-        if let custom = searchStream(for: q, exact: exact) { return custom }
+        if let custom = parityStream(for: q) ?? searchStream(for: q, exact: exact) { return custom }
         let albums = DemoCatalogue.related(to: q)
         var found: [Candidate] = []
         for (a, album) in albums.prefix(3).enumerated() {
@@ -453,7 +454,9 @@ enum DemoFixtures {
                      StatShare(label: "Burial", count: 8, bytes: 0)],
         decades: [StatShare(label: "1990s", count: 240, bytes: 0), StatShare(label: "2000s", count: 412, bytes: 0),
                   StatShare(label: "2010s", count: 431, bytes: 0), StatShare(label: "2020s", count: 201, bytes: 0)],
-        genres: [StatShare(label: "Electronic", count: 402, bytes: 0), StatShare(label: "Indie", count: 388, bytes: 0)])
+        genres: [StatShare(label: "Electronic", count: 402, bytes: 0), StatShare(label: "Indie", count: 388, bytes: 0)],
+        imports: [StatShare(label: LibraryFacts.month(Date()), count: 23, bytes: 0)],
+        hiresAlbums: 268, navidromeVersion: "0.60.1 (demo)")
 
     // MARK: Soulseek
 

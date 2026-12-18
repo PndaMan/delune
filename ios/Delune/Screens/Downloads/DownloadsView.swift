@@ -40,8 +40,10 @@ struct DownloadsView: View {
     private var model: DownloadsModel { app.downloads }
     private var hunts: [Hunt] { app.hunts.active }
     private var requests: RequestsModel { RequestsModel.shared }
-    /// Ready ones show under Ready to check instead.
-    private var jobs: [DownloadJob] { model.active.filter { $0.status != .ready } }
+    /// Ready ones show under Ready to check instead, failed ones under Failed.
+    private var jobs: [DownloadJob] { model.active.filter { $0.status != .ready && $0.status != .failed } }
+    private var failed: [DownloadJob] { model.active.filter { $0.status == .failed } }
+    @State private var confirmingClearFailed = false
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -86,6 +88,14 @@ struct DownloadsView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { addMusic.add(urls) }
         }
+        .confirmationDialog(
+            "Delete \(Format.plural(model.clearableFailed.count, "failed download"))?",
+            isPresented: $confirmingClearFailed, titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) { Task { await model.clear(model.clearableFailed) } }
+        } message: {
+            Text("What arrived of them goes too.")
+        }
         .task { await requests.refresh() }
         .onChange(of: model.jobs.count) { Task { await requests.refresh() } }
     }
@@ -107,7 +117,7 @@ struct DownloadsView: View {
         router.reviewOpened()
     }
     private var isEmpty: Bool {
-        jobs.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty && addMusic.sending == nil
+        jobs.isEmpty && failed.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty && addMusic.sending == nil
     }
 
     private var list: some View {
@@ -212,6 +222,23 @@ struct DownloadsView: View {
                     }
                 }
 
+                if !failed.isEmpty {
+                    Section {
+                        ForEach(failed) { job in
+                            Button {
+                                navigation.openJob = job
+                            } label: {
+                                DownloadRow(job: job, speed: nil)
+                            }
+                            .buttonStyle(.plain)
+                            .flatListRow()
+                            .modifier(JobActions(job: job, confirmRemove: { confirmingRemove = $0 }))
+                        }
+                    } header: {
+                        SectionHeader("Failed")
+                    }
+                }
+
                 if requests.current.isEmpty, !requests.requests.isEmpty {
                     Button { navigation.path.append(.requests) } label: {
                         HStack {
@@ -255,7 +282,7 @@ struct DownloadsView: View {
         }
     }
 
-    /// Add music, Wishlist and History, under ⋯ in the top bar.
+    /// Add music, Wishlist, History and the bulk actions, under ⋯ in the top bar.
     @ViewBuilder
     private var moreMenu: some View {
         if app.canDownload {
@@ -268,6 +295,22 @@ struct DownloadsView: View {
         }
         Button { router.present(.history) } label: {
             Label("History", systemImage: "clock.arrow.circlepath")
+        }
+        if !model.pausable.isEmpty || !model.clearableFinished.isEmpty || !model.clearableFailed.isEmpty {
+            Divider()
+            if !model.pausable.isEmpty {
+                Button { Task { await model.pauseAll() } } label: { Label("Pause all", systemImage: "pause") }
+            }
+            if !model.clearableFinished.isEmpty {
+                Button { Task { await model.clear(model.clearableFinished) } } label: {
+                    Label("Clear finished", systemImage: "checkmark.circle")
+                }
+            }
+            if !model.clearableFailed.isEmpty {
+                Button(role: .destructive) { confirmingClearFailed = true } label: {
+                    Label("Clear failed", systemImage: "trash")
+                }
+            }
         }
     }
 

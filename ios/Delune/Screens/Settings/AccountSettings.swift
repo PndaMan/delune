@@ -1,4 +1,5 @@
 import CoreImage.CIFilterBuiltins
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -6,46 +7,43 @@ import UIKit
 
 // MARK: - Account
 
+/// Your photo and name, and how you like albums fetched.
 struct AccountSettings: View {
     @Environment(AppModel.self) private var app
-    @State private var devices: [SessionDevice]?
-    @State private var error: String?
-    @State private var confirmingOthers = false
-
-    private var others: [SessionDevice] { devices?.filter { !$0.current } ?? [] }
+    @State private var photo: PhotosPickerItem?
+    @State private var saving = false
+    @State private var problem: String?
 
     var body: some View {
         SettingsPage("Your account") {
             if let me = app.me {
-                HStack(spacing: Spacing.m) {
-                    AvatarView(username: me.username, version: me.avatar, size: 72)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(me.mode == .open ? "delune" : me.username.firstName)
-                            .plexStyle(.title)
-                            .foregroundStyle(.ink)
-                        Text(role(me))
-                            .font(.plex(.detail))
-                            .foregroundStyle(.inkSecondary)
+                VStack(spacing: Spacing.s) {
+                    AvatarView(username: me.username, version: me.avatar, size: 112)
+                        .overlay {
+                            if saving { ProgressView().controlSize(.large) }
+                        }
+                    Text(me.mode == .open ? "delune" : me.username.firstName)
+                        .plexStyle(.title)
+                        .foregroundStyle(.ink)
+                    if me.mode == .navidrome {
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Text(me.avatar == nil ? "Add photo" : "Change photo")
+                                .font(.plex(.bodyMedium))
+                                .foregroundStyle(.ink)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(saving)
+                    }
+                    if let problem {
+                        Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s)
                 .titleRow()
 
                 if me.permissions.download || me.permissions.request {
                     SourcePreferences()
-                }
-
-                Section {
-                    ForEach(abilities(me), id: \.self) { ability in
-                        HStack(spacing: 14) {
-                            Image(systemName: "checkmark").foregroundStyle(.statusGood).frame(width: 26)
-                            Text(ability).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                        }
-                        .padding(.vertical, 10)
-                        .flatListRow()
-                    }
-                } header: {
-                    SettingsHeader("You can")
                 }
 
                 if app.canExplore {
@@ -56,39 +54,101 @@ struct AccountSettings: View {
                     }
                 }
             }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task { await upload(item) }
+        }
+    }
 
-            if app.me?.mode == .navidrome {
-                Section {
-                    if let devices {
-                        ForEach(devices) { device in
-                            deviceRow(device)
-                                .flatListRow()
-                                .swipeActions(edge: .trailing) {
-                                    if !device.current {
-                                        Button(role: .destructive) { signOut(device) } label: {
-                                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                                        }
-                                    }
+    private func upload(_ item: PhotosPickerItem) async {
+        saving = true
+        problem = nil
+        defer {
+            saving = false
+            photo = nil
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let jpeg = ProfilePhoto.square(data) else {
+            problem = "That photo couldn't be read"
+            Haptics.error()
+            return
+        }
+        do {
+            _ = try await app.api { try await $0.setAvatar(jpeg) }
+            await app.refreshSession()
+            Haptics.success()
+        } catch {
+            problem = APIError.message(error)
+            Haptics.error()
+        }
+    }
+}
+
+/// A photo as the server keeps profile pictures: a square from the middle, at most 512 points,
+/// as a JPEG well under the server's 1 MB limit.
+enum ProfilePhoto {
+    static let side: CGFloat = 512
+
+    static func square(_ data: Data) -> Data? {
+        guard let image = UIImage(data: data) else { return nil }
+        let size = image.size
+        let crop = min(size.width, size.height)
+        guard crop > 0 else { return nil }
+        let out = min(side, crop)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: out, height: out), format: format)
+        let scale = out / crop
+        let drawn = renderer.image { _ in
+            // `draw(in:)` applies the photo's orientation.
+            image.draw(in: CGRect(x: -(size.width - crop) / 2 * scale, y: -(size.height - crop) / 2 * scale,
+                                  width: size.width * scale, height: size.height * scale))
+        }
+        return drawn.jpegData(compressionQuality: 0.88)
+    }
+}
+
+// MARK: - Devices
+
+/// Where you're signed in. Swipe one to sign it out, or sign out everywhere else.
+struct DevicesSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var devices: [SessionDevice]?
+    @State private var error: String?
+    @State private var confirmingOthers = false
+
+    private var others: [SessionDevice] { devices?.filter { !$0.current } ?? [] }
+
+    var body: some View {
+        SettingsPage("Devices") {
+            if let devices {
+                ForEach(devices) { device in
+                    deviceRow(device)
+                        .flatListRow()
+                        .swipeActions(edge: .trailing) {
+                            if !device.current {
+                                Button(role: .destructive) { signOut(device) } label: {
+                                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
                                 }
-                        }
-                        if !others.isEmpty {
-                            Button { confirmingOthers = true } label: {
-                                Text("Sign out everywhere else")
-                                    .font(.plex(.rowTitle))
-                                    .foregroundStyle(.danger)
-                                    .padding(.vertical, 12)
                             }
-                            .buttonStyle(.plain)
-                            .flatListRow()
                         }
-                    } else if let error {
-                        Text(error).font(.plex(.detail)).foregroundStyle(.danger).flatListRow()
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).padding().flatListRow()
-                    }
-                } header: {
-                    SettingsHeader(devices.map { "Signed in on \(Format.plural($0.count, "device"))" } ?? "Devices")
                 }
+                if !others.isEmpty {
+                    Button(role: .destructive) { confirmingOthers = true } label: {
+                        Text("Sign out everywhere else")
+                            .font(.plex(.bodyMedium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(.danger)
+                    .padding(.top, Spacing.l)
+                    .titleRow()
+                }
+            } else if let error {
+                ErrorState(error) { Task { await load() } }.titleRow()
+            } else {
+                LoadingState().titleRow()
             }
         }
         .confirmationDialog("Sign out of \(Format.plural(others.count, "other device"))?", isPresented: $confirmingOthers,
@@ -114,6 +174,7 @@ struct AccountSettings: View {
         guard app.me?.mode == .navidrome else { return }
         do {
             devices = try await app.api { try await $0.devices() }
+            error = nil
         } catch {
             self.error = APIError.message(error)
         }
@@ -144,7 +205,7 @@ struct AccountSettings: View {
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.device).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                Text(device.current ? "This iPhone" : "Last used \(When.short(device.lastSeen))")
+                Text(device.current ? "This iPhone" : When.short(device.lastSeen))
                     .font(.plex(.footnote))
                     .foregroundStyle(.inkSecondary)
             }
@@ -158,25 +219,6 @@ struct AccountSettings: View {
         if name.contains("ipad") { return "ipad" }
         if name.contains("mac") || name.contains("linux") || name.contains("windows") { return "laptopcomputer" }
         return "desktopcomputer"
-    }
-
-    private func role(_ me: Me) -> String {
-        if me.mode == .open { return "Open mode, no sign-in" }
-        return (me.role ?? Role.of(admin: me.admin, me.permissions)).label
-    }
-
-    private func abilities(_ me: Me) -> [String] {
-        var list: [String] = []
-        if me.permissions.search { list.append("Search") }
-        if me.permissions.download { list.append("Download") }
-        if me.permissions.request { list.append("Ask for albums") }
-        list.append(me.canImport ? "Import your downloads" : "Import once an admin approves")
-        if me.permissions.approve { list.append("Approve for others") }
-        if me.permissions.delete { list.append("Delete from the library") }
-        if me.permissions.people { list.append("Manage people") }
-        if me.permissions.settings { list.append("Server settings") }
-        if me.permissions.soulseek { list.append("Soulseek") }
-        return list
     }
 }
 
@@ -465,7 +507,6 @@ struct AppearanceSettings: View {
 struct ServerSettings: View {
     @Environment(AppModel.self) private var app
     @State private var health: Health?
-    @State private var confirmingDisconnect = false
 
     private var address: String { DemoMode.isOn ? "https://music.example.com" : (Store.server?.absoluteString ?? "") }
 
@@ -496,18 +537,9 @@ struct ServerSettings: View {
                 }
                 .buttonStyle(.plain)
                 .flatListRow()
-                Button { confirmingDisconnect = true } label: {
-                    SettingsLabel(title: "Disconnect", systemImage: "xmark.circle", tint: .danger)
-                        .foregroundStyle(.danger)
-                }
-                .buttonStyle(.plain)
-                .flatListRow()
             } header: {
                 SettingsHeader("This iPhone")
             }
-        }
-        .confirmationDialog("Disconnect from this server?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { Task { await app.disconnect() } }
         }
         .task { health = try? await app.api { try await $0.health() } }
     }
