@@ -659,6 +659,64 @@ mod tests {
     }
 
     #[test]
+    fn requests_are_decided_from_their_own_screen_and_show_in_history() {
+        let mut app = App::new("x");
+        let request = |id: &str, by: &str, status: delune_core::api::RequestStatus| delune_core::api::MusicRequest {
+            id: id.into(),
+            requested_by: by.into(),
+            requested_at: 10,
+            title: "Untrue".into(),
+            artist: Some("Burial".into()),
+            query: "burial untrue".into(),
+            link: None,
+            download: None,
+            quality_label: None,
+            note: None,
+            status,
+            decided_by: None,
+            decided_at: None,
+            reason: None,
+            download_id: None,
+            wishlist_id: None,
+            cover: None,
+        };
+        app.on_message(Message::Requests(vec![request("r1", "maya", delune_core::api::RequestStatus::Pending)]));
+        app.on_message(Message::Jobs(vec![job("j1", JobStatus::Imported)]));
+        press(&mut app, KeyCode::F(5));
+        assert_eq!(app.screen, app::Screen::Requests);
+
+        // Only someone who manages delune approves.
+        app.me = Some(delune_core::api::Me {
+            username: "sam".into(),
+            admin: false,
+            permissions: delune_core::api::Permissions::MEMBER,
+            role: delune_core::api::Role::Member,
+            quota: delune_core::api::Quota::default(),
+            albums_today: 0,
+            active: 0,
+            can_import: false,
+            mode: delune_core::api::AuthMode::Navidrome,
+            appearance: delune_core::api::Appearance::default(),
+            preferences: delune_core::api::Preferences::default(),
+            avatar: None,
+            token: None,
+        });
+        assert_eq!(press(&mut app, KeyCode::Char('a')), Action::None);
+        assert_eq!(app.requests_to_decide(), 0);
+        if let Some(me) = app.me.as_mut() {
+            me.permissions.manage = true;
+        }
+        assert_eq!(app.requests_to_decide(), 1);
+        assert_eq!(press(&mut app, KeyCode::Char('a')), Action::Decide { id: "r1".into(), approve: true });
+
+        press(&mut app, KeyCode::Char('6'));
+        assert_eq!(app.screen, app::Screen::History, "digits switch screens outside the search box");
+        let history = app.history();
+        assert_eq!(history.len(), 2, "the download and the request");
+        assert_eq!(history[0].who.as_deref(), Some("maya"), "the request is someone else's");
+    }
+
+    #[test]
     fn hunts_lead_downloads_and_offer_their_closest_copies() {
         use delune_core::api::HuntStatus;
         use ratatui::{Terminal, backend::TestBackend};

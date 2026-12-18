@@ -174,6 +174,8 @@ export type BandcampPurchase = {
   job: string | null
 }
 
+export type BulkResult = { count: number }
+
 export type Candidate = {
   /**
    * Stable within a search: `username` + folder path.
@@ -266,6 +268,10 @@ export type ChatUpdate =
   | { type: "rooms" }
 
 export type CheckState = "problem" | "warning" | "ok" | "info"
+
+export type ClearDownloads = { which: ClearWhich }
+
+export type ClearWhich = "finished" | "failed"
 
 export type Codec = "flac" | "alac" | "wav" | "aiff" | "mp3" | "aac" | "opus" | "vorbis"
 
@@ -739,6 +745,14 @@ export type LibraryStats = {
    * The Soulseek users delune has downloaded most from; `count` is files.
    */
   top_peers: Array<StatShare>
+  /**
+   * Albums with at least one hi-res song.
+   */
+  hires_albums: number
+  /**
+   * What Navidrome says its version is, when it says.
+   */
+  navidrome_version: string | null
 }
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null }

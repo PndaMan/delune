@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use delune_core::api::{
     AlbumInfo, ArtistInfo, Candidate, DownloadJob, Health, Hunt, HuntBatch, ImportResult, LibraryMatch, LibraryState,
-    Me, MusicSearch, NavidromePlaylist, PlaylistAlbums, ReviewReport, SearchEvent, SoulseekStatus,
+    Me, MusicRequest, MusicSearch, NavidromePlaylist, PlaylistAlbums, ReviewReport, SearchEvent, SoulseekStatus,
+    WishlistItem,
 };
 use futures_util::StreamExt;
 use reqwest::{Client, Method};
@@ -228,6 +229,22 @@ pub fn perform(action: Action, cx: &Context) {
                 let _ = cx.tx.send(Message::Playlist(url, found));
                 return;
             }
+            Action::RemoveWish(id) => {
+                api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/wishlist/{id}")), None)
+                    .await
+                    .map(|()| "Taken off the wishlist.".into())
+            }
+            Action::Decide { id, approve } => {
+                let body = serde_json::json!({ "approve": approve, "reason": null });
+                api::send(&cx.http, Method::POST, &cx.url(&format!("/api/v1/requests/{id}/decision")), Some(&body))
+                    .await
+                    .map(|()| if approve { "Approved.".into() } else { "Declined.".into() })
+            }
+            Action::RemoveRequest(id) => {
+                api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/requests/{id}")), None)
+                    .await
+                    .map(|()| "Withdrawn.".into())
+            }
             Action::Cover { .. } | Action::Picture { .. } | Action::None | Action::StartSearch(_) => return,
         };
         let notice = cx.settle(notice);
@@ -308,6 +325,8 @@ async fn fetch_me(cx: Context) {
 async fn refresh_jobs(cx: Context) {
     let url = cx.url("/api/v1/downloads");
     let hunts = cx.url("/api/v1/hunts");
+    let wishlist = cx.url("/api/v1/wishlist");
+    let requests = cx.url("/api/v1/requests");
     loop {
         if let Ok(jobs) = cx.settle(api::get::<Vec<DownloadJob>>(&cx.http, &url).await)
             && cx.tx.send(Message::Jobs(jobs)).is_err()
@@ -316,6 +335,17 @@ async fn refresh_jobs(cx: Context) {
         }
         if let Ok(found) = cx.settle(api::get::<Vec<Hunt>>(&cx.http, &hunts).await)
             && cx.tx.send(Message::Hunts(found)).is_err()
+        {
+            return;
+        }
+        // Not everyone may see these; a refusal just leaves the screen empty.
+        if let Ok(found) = api::get::<Vec<WishlistItem>>(&cx.http, &wishlist).await
+            && cx.tx.send(Message::Wishlist(found)).is_err()
+        {
+            return;
+        }
+        if let Ok(found) = api::get::<Vec<MusicRequest>>(&cx.http, &requests).await
+            && cx.tx.send(Message::Requests(found)).is_err()
         {
             return;
         }
@@ -343,7 +373,7 @@ async fn listen(cx: Context) {
             while let Some(Ok(chunk)) = body.next().await {
                 for topic in parser.push(&chunk) {
                     match topic.as_str() {
-                        "downloads" | "progress" | "hunts" => cx.jobs_changed.notify_one(),
+                        "downloads" | "progress" | "hunts" | "wishlist" | "requests" => cx.jobs_changed.notify_one(),
                         "session" | "people" => {
                             tokio::spawn(fetch_me(cx.clone()));
                         }

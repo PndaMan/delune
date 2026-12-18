@@ -14,7 +14,7 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { Button } from "@/components/ui/button"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
-import { formatTrackTime } from "@/lib/format"
+import { formatTrackTime, plural } from "@/lib/format"
 import { useMe } from "@/lib/session"
 import {
   type SoundcloudArtist,
@@ -37,10 +37,6 @@ export function SoundcloudGlyph({ className }: { className?: string }) {
       />
     </svg>
   )
-}
-
-function compact(n: number) {
-  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n)
 }
 
 function when(at: number | null) {
@@ -83,7 +79,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
               {a.verified && <BadgeCheck className="size-4 shrink-0" style={{ color: ORANGE }} aria-label="Verified" />}
             </p>
             <p className="text-[13.5px] text-muted-foreground">
-              {compact(a.followers)} followers · {a.tracks.toLocaleString()} tracks
+              {plural(a.tracks, "track")}
             </p>
           </div>
           <div className="flex w-full gap-2 sm:w-auto">
@@ -120,14 +116,12 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
           </ul>
         )}
         {a.recent.length > 4 && (
-          <button
-            type="button"
-            onClick={() => setShowAll((v) => !v)}
-            className="flex w-full items-center justify-center gap-1 border-t py-2.5 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent/50"
-          >
-            {showAll ? "Fewer" : `${a.recent.length - 4} more`}
-            <ChevronDown className={cn("size-4 transition-transform", showAll && "rotate-180")} />
-          </button>
+          <div className="border-t p-2">
+            <Button variant="ghost" size="sm" className="w-full" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Fewer" : `${a.recent.length - 4} more`}
+              <ChevronDown className={cn("transition-transform", showAll && "rotate-180")} />
+            </Button>
+          </div>
         )}
       </div>
     </section>
@@ -138,7 +132,7 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
   const [open, setOpen] = useState(false)
   const meta = [when(track.published_at), track.duration_secs ? formatTrackTime(track.duration_secs) : null]
     .filter(Boolean)
-    .join(" · ")
+    .join(", ")
   return (
     <li className={cn("rounded-xl", open && "bg-accent/40")}>
       <button

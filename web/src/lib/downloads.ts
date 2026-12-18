@@ -4,6 +4,7 @@ import { api, type Candidate, type CandidateFile, type DownloadJob, type JobFile
 import { plural } from "@/lib/format"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
+import type { BulkResult, ClearDownloads } from "@/lib/api.generated"
 import { useRemoval, withoutId } from "@/lib/removal"
 
 /** All download jobs: refreshed by progress events, or polled while those are down. */
@@ -133,4 +134,27 @@ function describeWaiting(username: string, file: JobFile | undefined): string {
       : `Waiting in ${username}'s queue`
   }
   return `${username} is about to start sending`
+}
+
+/** Clear every finished or every failed download, or pause everything running: all of yours, or anyone's if you may. */
+export function useBulkDownloads() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (action: "clear-finished" | "clear-failed" | "pause-all"): Promise<BulkResult> => {
+      const res =
+        action === "pause-all"
+          ? await fetch("/api/v1/downloads/pause-all", { method: "POST" })
+          : await fetch("/api/v1/downloads/clear", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ which: action === "clear-finished" ? "finished" : "failed" } satisfies ClearDownloads),
+            })
+      if (!res.ok) throw await toApiError(res)
+      return (await res.json()) as BulkResult
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["downloads"] })
+      void client.invalidateQueries({ queryKey: ["hunts"] })
+    },
+  })
 }

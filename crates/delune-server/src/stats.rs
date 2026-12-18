@@ -72,6 +72,7 @@ async fn compute(app: &AppState) -> Result<LibraryStats, String> {
     let mut artists: HashSet<String> = HashSet::new();
     let mut qualities: HashMap<(String, &'static str), (u32, u64)> = HashMap::new();
     let mut genres: HashMap<String, (u32, u64)> = HashMap::new();
+    let mut hires_albums: HashSet<String> = HashSet::new();
     let mut offset = 0;
     loop {
         let page = navidrome.songs(offset, PAGE).await.map_err(|e| format!("Navidrome didn't answer: {e}."))?;
@@ -81,7 +82,9 @@ async fn compute(app: &AppState) -> Result<LibraryStats, String> {
             let bytes = song.size.unwrap_or(0);
             stats.bytes += bytes;
             stats.seconds += u64::from(song.duration.unwrap_or(0));
-            let entry = qualities.entry(quality_of(song)).or_default();
+            let quality = quality_of(song);
+            let hires = quality.1 == "hires";
+            let entry = qualities.entry(quality).or_default();
             entry.0 += 1;
             entry.1 += bytes;
             if let Some(genre) = song.genre.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
@@ -93,6 +96,9 @@ async fn compute(app: &AppState) -> Result<LibraryStats, String> {
                 artists.insert(artist.to_lowercase());
             }
             let album_key = song.album_id.clone().unwrap_or_else(|| format!("{:?}\u{1f}{:?}", song.artist, song.album));
+            if hires {
+                hires_albums.insert(album_key.clone());
+            }
             albums.entry(album_key).or_insert_with(|| (song.artist.clone().unwrap_or_default(), song.year));
         }
         offset += got;
@@ -102,6 +108,8 @@ async fn compute(app: &AppState) -> Result<LibraryStats, String> {
     }
     stats.albums = u32::try_from(albums.len()).unwrap_or(u32::MAX);
     stats.artists = u32::try_from(artists.len()).unwrap_or(u32::MAX);
+    stats.hires_albums = u32::try_from(hires_albums.len()).unwrap_or(u32::MAX);
+    stats.navidrome_version = navidrome.ping().await.ok().and_then(|info| info.server_version);
 
     let order = |tier: &str| match tier {
         "hires" => 0,
@@ -169,6 +177,15 @@ pub struct StatsParams {
     fresh: bool,
 }
 
+/// The stats as one person may see them: Navidrome's version only for people who run the server.
+fn for_viewer(stats: &LibraryStats, runs_server: bool) -> LibraryStats {
+    let mut stats = stats.clone();
+    if !runs_server {
+        stats.navidrome_version = None;
+    }
+    stats
+}
+
 /// `GET /api/v1/stats`
 #[utoipa::path(
     get,
@@ -182,20 +199,22 @@ pub struct StatsParams {
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn stats(State(app): State<AppState>, _user: CurrentUser, Query(params): Query<StatsParams>) -> Response {
+pub async fn stats(State(app): State<AppState>, user: CurrentUser, Query(params): Query<StatsParams>) -> Response {
+    // Navidrome's version is a server detail: only for people who run the server.
+    let shown = |stats: &LibraryStats| Json(for_viewer(stats, user.permissions.settings)).into_response();
     // One count at a time; anyone arriving meanwhile gets its answer.
     let mut cache = CACHE.lock().await;
     if !params.fresh
         && let Some((at, stats)) = cache.as_ref()
         && at.elapsed() < KEEP_FOR
     {
-        return Json(stats.as_ref().clone()).into_response();
+        return shown(stats);
     }
     match compute(&app).await {
         Ok(stats) => {
             let stats = Arc::new(stats);
             *cache = Some((Instant::now(), stats.clone()));
-            Json(stats.as_ref().clone()).into_response()
+            shown(&stats)
         }
         Err(message) => error(StatusCode::SERVICE_UNAVAILABLE, "stats-unavailable", &message),
     }
@@ -267,6 +286,13 @@ pub async fn cover(State(app): State<AppState>, _user: CurrentUser, UrlPath(id):
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn navidrome_version_is_only_for_people_who_run_the_server() {
+        let stats = LibraryStats { navidrome_version: Some("0.60.1".into()), ..LibraryStats::default() };
+        assert_eq!(for_viewer(&stats, true).navidrome_version.as_deref(), Some("0.60.1"));
+        assert_eq!(for_viewer(&stats, false).navidrome_version, None);
+    }
     use super::*;
 
     fn song(suffix: &str, depth: Option<u8>, rate: Option<u32>, bitrate: Option<u32>) -> delune_navidrome::Song {

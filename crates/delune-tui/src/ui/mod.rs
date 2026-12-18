@@ -1,6 +1,7 @@
 //! Rendering. Pure functions of [`App`] — no I/O, no state changes.
 
 mod downloads;
+mod lists;
 mod review;
 mod search;
 mod theme;
@@ -26,6 +27,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Screen::Search => search::draw(frame, body, app),
         Screen::Downloads => downloads::draw(frame, body, app),
         Screen::Review => review::draw(frame, body, app),
+        Screen::Wishlist => lists::draw_wishlist(frame, body, app),
+        Screen::Requests => lists::draw_requests(frame, body, app),
+        Screen::History => lists::draw_history(frame, body, app),
     };
     draw_footer(frame, footer, app, &keys);
     if let Some(hunt) = app.picking_hunt()
@@ -51,10 +55,13 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let mut spans = vec![Span::styled(" ☾ delune ", bold(ACCENT)), Span::raw("  ")];
     let active = app.active_downloads();
     let waiting = app.waiting_for_review();
-    let tabs: [(&str, &str, Screen, usize); 3] = [
+    let tabs: [(&str, &str, Screen, usize); 6] = [
         ("1", "Search", Screen::Search, 0),
         ("2", "Downloads", Screen::Downloads, active),
         ("3", "Review", Screen::Review, waiting),
+        ("4", "Wishlist", Screen::Wishlist, 0),
+        ("5", "Requests", Screen::Requests, app.requests_to_decide()),
+        ("6", "History", Screen::History, 0),
     ];
     for (key, label, screen, count) in tabs {
         let current = app.screen == screen;
@@ -62,7 +69,7 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
         spans.push(Span::styled(format!(" {key} "), if current { fg(ACCENT).bg(SELECTED_BG) } else { fg(FAINT) }));
         spans.push(Span::styled(format!("{label} "), style));
         if count > 0 {
-            let color = if screen == Screen::Review { WARN } else { ACCENT };
+            let color = if matches!(screen, Screen::Review | Screen::Requests) { WARN } else { ACCENT };
             spans.push(Span::styled(format!("{count} "), if current { fg(color).bg(SELECTED_BG) } else { fg(color) }));
         }
         spans.push(Span::raw(" "));
@@ -200,7 +207,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Everywhere",
         &[
-            ("F1 F2 F3", "Search, Downloads, Review (1 2 3 outside the box)"),
+            ("F1 … F6", "Search, Downloads, Review, Wishlist, Requests, History"),
+            ("1 … 6", "the same, outside the box"),
             ("/", "search"),
             ("j k  ↑ ↓", "move"),
             ("g G", "first, last"),
@@ -235,6 +243,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     ("Review", &[("i", "import"), ("x", "discard"), ("f", "find another copy"), ("J K", "scroll the report")]),
+    ("Wishlist", &[("enter", "search Soulseek for it now"), ("x", "remove")]),
+    ("Requests", &[("a d", "approve, decline"), ("x", "withdraw")]),
+    ("History", &[("enter", "open the download")]),
 ];
 
 fn draw_help(frame: &mut Frame<'_>) {

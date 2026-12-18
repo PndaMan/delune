@@ -358,7 +358,7 @@ function AlbumRow({
   const job = downloads.data?.find((j) => j.username === username && j.folder === node.path && j.status !== "cancelled")
   const year = /\b(19|20)\d{2}\b/.exec(albumName)?.[0]
   const albumTitle = artwork.data?.album ?? albumFromFolder(displayName(albumName))
-  const title = disc ? `${albumTitle} · ${node.name.trim()}` : albumTitle
+  const title = disc ? `${albumTitle}, ${node.name.trim()}` : albumTitle
   const artist = artwork.data?.artist ?? parent
   const status: CoverStatus | undefined =
     job && (job.status === "queued" || job.status === "downloading")
@@ -385,7 +385,7 @@ function AlbumRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-medium">{title}</span>
         <span className="block truncate text-[13px] text-muted-foreground">
-          {[artist, year].filter(Boolean).join(" · ") || displayName(node.name)}
+          {[artist, year].filter(Boolean).join(", ") || displayName(node.name)}
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5 text-[12.5px] sm:flex-row sm:items-center sm:gap-4">

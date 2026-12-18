@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { CircleCheck, Search } from "lucide-react"
+import { useEffect } from "react"
 
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { plural } from "@/lib/format"
 import { ApiError } from "@/lib/api"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
+import { useRememberOpened } from "@/lib/recent"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -17,6 +19,11 @@ import { PageFrame } from "@/pages/placeholder-pages"
 export function ArtistPage({ name }: { name: string }) {
   const artist = useArtist(name)
   const views = useMusicViews()
+  const remember = useRememberOpened()
+  const opened = artist.data
+  useEffect(() => {
+    if (opened) remember({ kind: "artist", title: opened.name, artist: null, cover: opened.picture ?? null })
+  }, [opened, remember])
 
   if (artist.isError && !(artist.error instanceof ApiError && artist.error.status === 404)) {
     return (
@@ -59,10 +66,9 @@ export function ArtistPage({ name }: { name: string }) {
             {[
               info?.in_library.length ? `${plural(info.in_library.length, "album")} in your library` : null,
               info?.albums.length ? `${info.albums.length} released` : null,
-              info?.listeners ? `${info.listeners.toLocaleString()} followers on Deezer` : null,
             ]
               .filter(Boolean)
-              .join(" · ") || (artist.isPending ? "Looking them up" : "")}
+              .join(", ") || (artist.isPending ? "Looking them up" : "")}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button size="lg" nativeButton={false} render={<Link to="/" search={{ q: info?.name ?? name }} />}>

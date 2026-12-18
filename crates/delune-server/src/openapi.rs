@@ -140,6 +140,8 @@ use utoipa::OpenApi;
         crate::downloads::list,
         crate::downloads::create,
         crate::downloads::remove,
+        crate::downloads::clear,
+        crate::downloads::pause_all,
         crate::downloads::stop,
         crate::downloads::resume_one,
         crate::downloads::another_source,

@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router"
-import { ChevronRight, Disc3, Mic2, Music2, Sparkles } from "lucide-react"
+import { ChevronRight, Disc3, Layers, Mic2, Music2 } from "lucide-react"
 import { memo, useMemo } from "react"
 
 import { Cover } from "@/components/cover"
+import { Button } from "@/components/ui/button"
 import { useMusicViews } from "@/components/music-views"
 import { CatalogueMark } from "@/components/source-marks"
 import type { Candidate } from "@/lib/api"
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils"
 export type SearchKind = "all" | "artists" | "albums" | "tracks"
 
 const KINDS: { id: SearchKind; label: string; icon: typeof Music2 }[] = [
-  { id: "all", label: "All", icon: Sparkles },
+  { id: "all", label: "All", icon: Layers },
   { id: "artists", label: "Artists", icon: Mic2 },
   { id: "albums", label: "Albums", icon: Disc3 },
   { id: "tracks", label: "Tracks", icon: Music2 },
@@ -73,12 +74,11 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
   // Found through an album: look the artist up for their picture.
   const info = useArtist(artist.picture ? "" : artist.name)
   const picture = artist.picture ?? info.data?.picture
-  const fans = artist.listeners ?? info.data?.listeners
   return (
     <Link
       to="/artist/$name"
       params={{ name: artist.name }}
-      className="group flex w-full items-center gap-4 rounded-full border bg-card/60 py-2 pr-5 pl-2 outline-none transition-colors hover:border-primary/50 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring sm:w-auto sm:max-w-md"
+      className="group flex w-fit max-w-full items-center gap-4 rounded-full pr-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Cover
         src={picture ?? undefined}
@@ -86,14 +86,10 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
         alt=""
         className="size-14 shrink-0 rounded-full shadow-md"
       />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Artist</span>
-        <span className="block truncate text-[18px] font-semibold">{artist.name}</span>
-        {fans ? (
-          <span className="block text-[12.5px] text-muted-foreground">{fans.toLocaleString()} fans on Deezer</span>
-        ) : null}
+      <span className="min-w-0">
+        <span className="block truncate text-[18px] font-semibold group-hover:underline">{artist.name}</span>
+        <span className="block text-[13px] text-muted-foreground">Artist</span>
       </span>
-      <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
     </Link>
   )
 }
@@ -116,11 +112,6 @@ export function ArtistGrid({ artists }: { artists: ArtistHit[] }) {
               className="mx-auto aspect-square w-full rounded-full shadow-md transition-transform group-hover:scale-[1.03]"
             />
             <span className="mt-2 block truncate text-[14px] font-medium">{artist.name}</span>
-            {artist.listeners ? (
-              <span className="block truncate text-[12px] text-muted-foreground">
-                {artist.listeners.toLocaleString()} fans
-              </span>
-            ) : null}
           </Link>
         </li>
       ))}
@@ -188,13 +179,9 @@ export function TrackList({
         ))}
       </ul>
       {onMore && limit && hits.length > limit && (
-        <button
-          type="button"
-          onClick={onMore}
-          className="mt-2 flex items-center gap-1 px-1 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          All {plural(hits.length, "copy", "copies")} of these songs <ChevronRight className="size-4" />
-        </button>
+        <Button variant="outline" size="sm" onClick={onMore} className="mt-3">
+          All {plural(hits.length, "copy", "copies")} of these songs <ChevronRight />
+        </Button>
       )}
     </div>
   )
@@ -218,12 +205,12 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-medium">{hit.title}</span>
           <span className="block truncate text-[12.5px] text-muted-foreground">
-            {where.filter(Boolean).join(" · ")}
+            {where.filter(Boolean).join(", ")}
           </span>
           <span className="block truncate text-[12px] text-muted-foreground/80">
             {album.username}
-            {album.free_slot ? " · ready now" : album.queue_length ? ` · ${album.queue_length} waiting` : ""}
-            {speed ? ` · ${speed}` : ""}
+            {album.free_slot ? ", ready now" : album.queue_length ? `, ${album.queue_length} waiting` : ""}
+            {speed ? `, ${speed}` : ""}
           </span>
         </span>
         <span className="shrink-0 text-right text-[12.5px]">

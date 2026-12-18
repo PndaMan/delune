@@ -57,15 +57,11 @@ export function BestCopyButton({
       </Button>
       {start.isError &&
         (start.error instanceof ApiError && start.error.code === "in-library" ? (
-          <p className="mt-1.5 text-sm text-q-lossless">
-            In library{" "}
-            <button
-              type="button"
-              className="ml-2 font-medium text-foreground underline-offset-2 hover:underline"
-              onClick={() => start.mutate(huntRequest({ ...album, again: true }))}
-            >
+          <p className="mt-1.5 flex items-center gap-3 text-sm text-q-lossless">
+            In library
+            <Button variant="outline" size="sm" onClick={() => start.mutate(huntRequest({ ...album, again: true }))}>
               Get again
-            </button>
+            </Button>
           </p>
         ) : (
           <p className="mt-1.5 text-sm text-destructive">{errorText(start.error)}</p>

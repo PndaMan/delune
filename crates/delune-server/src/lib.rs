@@ -459,6 +459,8 @@ pub fn router(state: AppState) -> Router {
             put(uploads::piece)
                 .layer(axum::extract::DefaultBodyLimit::max(usize::try_from(uploads::MAX_CHUNK).unwrap_or(usize::MAX))),
         )
+        .route("/api/v1/downloads/clear", post(downloads::clear))
+        .route("/api/v1/downloads/pause-all", post(downloads::pause_all))
         .route("/api/v1/downloads/{id}", delete(downloads::remove))
         .route("/api/v1/downloads/{id}/stop", post(downloads::stop))
         .route("/api/v1/downloads/{id}/resume", post(downloads::resume_one))
