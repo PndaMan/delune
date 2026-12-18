@@ -68,7 +68,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               </span>
             )}
           </p>
-          {request.note && <p className="mt-1 text-[13.5px] text-muted-foreground">“{request.note}”</p>}
+          {request.note && <p className="mt-1 truncate text-[13.5px] text-muted-foreground">“{request.note}”</p>}
           {request.reason && <p className="mt-1 text-[13.5px] text-muted-foreground">{request.reason}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">

@@ -988,7 +988,6 @@ function Devices() {
         >
           <ChevronRight className={cn("size-4 transition-transform", open && "rotate-90")} />
           Signed in on {plural(devices.data.length, "device")}
-          {elsewhere > 0 && !open && <span className="text-muted-foreground/70">, {elsewhere} elsewhere</span>}
         </button>
         {open && elsewhere > 0 && (
           <Button variant="ghost" size="sm" disabled={others.isPending} onClick={() => others.mutate()}>
