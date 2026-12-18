@@ -35,6 +35,7 @@ final class AppModel {
     let inbox = InboxModel()
     let wishlist = WishlistModel()
     let hunts = HuntsModel()
+    let playlists = PlaylistsModel()
 
     @ObservationIgnored private var reauth: Task<Bool, Never>? = nil
     @ObservationIgnored private var pollTask: Task<Void, Never>? = nil
@@ -254,6 +255,7 @@ final class AppModel {
         inbox.reset()
         wishlist.reset()
         hunts.reset()
+        playlists.reset()
         ExploreModel.shared.reset()
         DiaryModel.shared.reset()
     }
@@ -320,16 +322,23 @@ final class AppModel {
     func handle(topic: String) {
         lastTopic = (lastTopic.seq + 1, topic)
         switch topic {
-        case "progress": Task { await downloads.refresh() }
+        case "progress":
+            Task { await downloads.refresh() }
+            playlists.live(playlists: false)
         case "downloads":
             // A download moving on moves its request and its hunt too.
             Task { await downloads.refresh() }
             Task { await RequestsModel.shared.refresh() }
             Task { await hunts.refresh() }
+            playlists.live(playlists: false)
         case "requests": Task { await RequestsModel.shared.refresh() }
         case "notifications": Task { await inbox.refresh() }
         case "wishlist": Task { await wishlist.refresh() }
-        case "hunts": Task { await hunts.refresh() }
+        case "hunts":
+            Task { await hunts.refresh() }
+            // A saved playlist's missing albums follow their hunts.
+            playlists.live(playlists: false)
+        case "playlists": playlists.live(playlists: true)
         case "soulseek": Task { await refreshSoulseek() }
         case "session": Task { await refreshSession() }
         case "explore": Task { await ExploreModel.shared.refresh() }
@@ -352,6 +361,7 @@ final class AppModel {
         Task { await inbox.refresh() }
         Task { await wishlist.refresh() }
         Task { await hunts.refresh() }
+        playlists.live(playlists: true)
         Task { await refreshSoulseek() }
         Task { await RequestsModel.shared.refresh() }
         Task { await ExploreModel.shared.refresh() }
@@ -391,6 +401,7 @@ final class AppModel {
                 await downloads.refresh()
                 await inbox.refresh()
                 await hunts.refresh()
+                playlists.live(playlists: false)
             }
         }
     }

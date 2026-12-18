@@ -9,10 +9,10 @@ import type { QueryClient } from "@tanstack/react-query"
 export type KeyPrefix = readonly string[]
 
 const MAP: Record<string, readonly KeyPrefix[]> = {
-  // Progress only moves numbers in the download list.
-  progress: [["downloads"]],
-  // A download changing state moves what Review, the library, requests and hunts show.
-  downloads: [["downloads"], ["library"], ["requests"], ["hunts"]],
+  // Progress moves numbers in the download list, and a saved playlist's missing albums.
+  progress: [["downloads"], ["playlists"]],
+  // A download changing state moves what Review, the library, requests, hunts and playlists show.
+  downloads: [["downloads"], ["library"], ["requests"], ["hunts"], ["playlists"]],
   requests: [["requests"]],
   notifications: [["notifications"]],
   wishlist: [["wishlist"]],
@@ -31,7 +31,9 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   automation: [["automation"]],
   "import-options": [["import-options"]],
   external: [["external"]],
-  hunts: [["hunts"]],
+  // A hunt moving on changes what a saved playlist says about the album.
+  hunts: [["hunts"], ["playlists"]],
+  playlists: [["playlists"]],
   explore: [["explore"]],
   diary: [["diary"]],
   // Server addresses, and the trash's days the library check shows.

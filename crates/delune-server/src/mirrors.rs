@@ -26,7 +26,8 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, AuthMode, NavidromePlaylist, NavidromePlaylistRequest, ResolvedTrack};
+use delune_core::Provider;
+use delune_core::api::{ApiError, AuthMode, NavidromePlaylist, NavidromePlaylistRequest, ResolvedLink, ResolvedTrack};
 use delune_library::merge::{same_song, title_key};
 use delune_navidrome::Song;
 use serde::{Deserialize, Serialize};
@@ -38,7 +39,7 @@ use crate::playlists::{lead_artist, named_for};
 use crate::store::Database;
 
 /// Songs kept per playlist; the rest of a longer one is left out.
-const MAX_SONGS: usize = 1000;
+pub(crate) const MAX_SONGS: usize = 1000;
 /// Playlists one person may have mirrored.
 const MAX_PER_PERSON: usize = 200;
 /// Songs asked for per library search.
@@ -53,12 +54,38 @@ pub struct MirrorSong {
     pub artist: Option<String>,
     /// The album the original's service puts it on, when it says.
     pub album: Option<String>,
+    #[serde(default)]
+    pub duration_secs: Option<u32>,
+    /// Its album in [`Mirror::albums`], once saved.
+    #[serde(default)]
+    pub on: Option<u32>,
+    /// The library has it, when last looked.
+    #[serde(default)]
+    pub have: bool,
 }
 
 impl From<&ResolvedTrack> for MirrorSong {
     fn from(track: &ResolvedTrack) -> Self {
-        Self { title: track.title.clone(), artist: track.artist.clone(), album: track.album.clone() }
+        Self {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            duration_secs: track.duration_secs,
+            on: None,
+            have: false,
+        }
     }
+}
+
+/// An album some of a saved playlist's songs are on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MirrorAlbum {
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    pub cover: Option<String>,
+    pub deezer_id: Option<u64>,
+    pub track_count: Option<u32>,
 }
 
 /// A pasted playlist and the Navidrome playlist made from it.
@@ -78,6 +105,22 @@ pub struct Mirror {
     /// Unix seconds.
     #[serde(default)]
     pub synced_at: Option<u64>,
+    /// How saved playlists name it in links.
+    #[serde(default)]
+    pub id: String,
+    /// Kept in the person's Playlists. A mirror made only for Navidrome isn't.
+    #[serde(default)]
+    pub saved: bool,
+    #[serde(default)]
+    pub provider: Option<Provider>,
+    /// Unix seconds.
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub albums: Vec<MirrorAlbum>,
+    /// When the library was last asked which songs it has. Unix seconds.
+    #[serde(default)]
+    pub checked_at: Option<u64>,
 }
 
 /// Every mirror, and which are waiting to be synced after an import.
@@ -89,6 +132,8 @@ pub struct Mirrors {
     syncing: tokio::sync::Mutex<()>,
     /// (owner, key) of mirrors a sync is already planned for.
     planned: Mutex<HashSet<(String, String)>>,
+    /// Ids of saved playlists whose songs are being looked for in the library.
+    pub(crate) checking: Mutex<HashSet<String>>,
 }
 
 fn now() -> u64 {
@@ -106,7 +151,16 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 impl Mirrors {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
-        let items = db.load("playlist-mirrors").unwrap_or_default();
+        let mut items: Vec<Mirror> = db.load("playlist-mirrors").unwrap_or_default();
+        // Mirrors from before saved playlists get an id.
+        let mut named = false;
+        for mirror in items.iter_mut().filter(|m| m.id.is_empty()) {
+            mirror.id = crate::store::new_id("pl");
+            named = true;
+        }
+        if named {
+            db.save("playlist-mirrors", &items);
+        }
         Self { store: Some(db.clone()), items: Mutex::new(items), ..Self::default() }
     }
 
@@ -127,7 +181,7 @@ impl Mirrors {
         let mirror = if let Some(mirror) = items.iter_mut().find(|m| m.owner == owner && m.key == key) {
             url.clone_into(&mut mirror.url);
             title.clone_into(&mut mirror.title);
-            mirror.songs = songs;
+            mirror.songs = carry_over(&mirror.songs, songs);
             mirror.clone()
         } else {
             if items.iter().filter(|m| m.owner == owner).count() >= MAX_PER_PERSON {
@@ -141,6 +195,12 @@ impl Mirrors {
                 songs,
                 navidrome_id: None,
                 synced_at: None,
+                id: crate::store::new_id("pl"),
+                saved: false,
+                provider: None,
+                created_at: now(),
+                albums: Vec::new(),
+                checked_at: None,
             };
             items.push(mirror.clone());
             mirror
@@ -164,6 +224,101 @@ impl Mirrors {
         self.save(&items);
     }
 
+    /// Keep `owner`'s pasted playlist in their Playlists, with the albums its songs
+    /// are on. The same link saved again updates the one there is. `None` when they
+    /// have too many; otherwise the playlist and whether it's new.
+    pub fn keep(
+        &self,
+        owner: &str,
+        key: &str,
+        url: &str,
+        link: &ResolvedLink,
+        albums: Vec<(MirrorAlbum, Vec<String>, bool)>,
+    ) -> Option<(Mirror, bool)> {
+        let mut songs: Vec<MirrorSong> = link.tracks.iter().take(MAX_SONGS).map(MirrorSong::from).collect();
+        let (albums, placed) = place(&mut songs, albums);
+        let mut items = self.lock();
+        let fresh = !items.iter().any(|m| m.owner == owner && m.key == key);
+        if fresh && items.iter().filter(|m| m.owner == owner).count() >= MAX_PER_PERSON {
+            return None;
+        }
+        if fresh {
+            items.push(Mirror {
+                owner: owner.to_owned(),
+                key: key.to_owned(),
+                url: String::new(),
+                title: String::new(),
+                songs: Vec::new(),
+                navidrome_id: None,
+                synced_at: None,
+                id: crate::store::new_id("pl"),
+                saved: true,
+                provider: None,
+                created_at: now(),
+                albums: Vec::new(),
+                checked_at: None,
+            });
+        }
+        let mirror = items.iter_mut().find(|m| m.owner == owner && m.key == key)?;
+        url.clone_into(&mut mirror.url);
+        link.title.clone_into(&mut mirror.title);
+        mirror.provider = Some(link.provider);
+        if !mirror.saved {
+            mirror.saved = true;
+            mirror.created_at = now();
+        }
+        // What the library was found to have stays until it's looked at again.
+        let old = std::mem::take(&mut mirror.songs);
+        mirror.songs = carry_over(&old, songs);
+        for (song, whole) in mirror.songs.iter_mut().zip(placed) {
+            song.have |= whole;
+        }
+        mirror.albums = albums;
+        let mirror = mirror.clone();
+        self.save(&items);
+        Some((mirror, fresh))
+    }
+
+    /// The saved playlist `id`, whoever's it is.
+    #[must_use]
+    pub fn by_id(&self, id: &str) -> Option<Mirror> {
+        self.lock().iter().find(|m| m.saved && m.id == id).cloned()
+    }
+
+    /// `owner`'s saved playlists, newest first.
+    #[must_use]
+    pub fn saved_by(&self, owner: &str) -> Vec<Mirror> {
+        let mut saved: Vec<Mirror> = self.lock().iter().filter(|m| m.saved && m.owner == owner).cloned().collect();
+        saved.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        saved
+    }
+
+    /// Take saved playlist `id` out of delune: the playlist it was, if there was one.
+    pub fn forget(&self, id: &str) -> Option<Mirror> {
+        let mut items = self.lock();
+        let at = items.iter().position(|m| m.saved && m.id == id)?;
+        let gone = items.remove(at);
+        self.save(&items);
+        Some(gone)
+    }
+
+    /// Note which of saved playlist `id`'s songs the library has. `found` follows
+    /// its songs as they were when the library was asked.
+    fn checked(&self, id: &str, asked: &[MirrorSong], found: &[bool]) {
+        let mut items = self.lock();
+        if let Some(mirror) = items.iter_mut().find(|m| m.id == id) {
+            if mirror.songs.len() == asked.len()
+                && mirror.songs.iter().zip(asked).all(|(a, b)| a.title == b.title && a.artist == b.artist)
+            {
+                for (song, have) in mirror.songs.iter_mut().zip(found) {
+                    song.have = *have;
+                }
+            }
+            mirror.checked_at = Some(now());
+        }
+        self.save(&items);
+    }
+
     /// Keys of `owner`'s mirrors of playlists called `title` (what hunts remember).
     #[must_use]
     pub fn named(&self, owner: &str, title: &str) -> Vec<String> {
@@ -173,6 +328,43 @@ impl Mirrors {
             .map(|m| m.key.clone())
             .collect()
     }
+}
+
+/// The new songs, keeping what was known about the same songs before (their album,
+/// whether the library has them).
+fn carry_over(old: &[MirrorSong], new: Vec<MirrorSong>) -> Vec<MirrorSong> {
+    let mut used = vec![false; old.len()];
+    new.into_iter()
+        .map(|mut song| {
+            let same =
+                old.iter().enumerate().position(|(i, o)| !used[i] && o.title == song.title && o.artist == song.artist);
+            if let Some(i) = same {
+                used[i] = true;
+                song.have = old[i].have;
+                song.on = song.on.or(old[i].on);
+            }
+            song
+        })
+        .collect()
+}
+
+/// Put each song on the album that lists it (each listing used once), in the
+/// playlist's order. The albums, and for each song whether its album is in the
+/// library whole.
+fn place(songs: &mut [MirrorSong], albums: Vec<(MirrorAlbum, Vec<String>, bool)>) -> (Vec<MirrorAlbum>, Vec<bool>) {
+    let mut whole = vec![false; songs.len()];
+    let mut kept = Vec::with_capacity(albums.len());
+    for (album, titles, in_library) in albums.into_iter().take(MAX_SONGS) {
+        let index = count(kept.len());
+        for title in titles {
+            if let Some(i) = songs.iter().position(|s| s.on.is_none() && s.title == title) {
+                songs[i].on = Some(index);
+                whole[i] = in_library;
+            }
+        }
+        kept.push(album);
+    }
+    (kept, whole)
 }
 
 /// Whether a library song is the original's song: the same title (however
@@ -221,26 +413,11 @@ fn in_order(songs: &[MirrorSong], mut find: impl FnMut(&MirrorSong) -> Option<St
     (ids, missing)
 }
 
-/// Why a mirror couldn't be synced.
-#[derive(Debug, thiserror::Error)]
-pub enum SyncError {
-    #[error("Navidrome isn't connected")]
-    NoNavidrome,
-    #[error("no such playlist")]
-    Gone,
-    #[error(transparent)]
-    Navidrome(#[from] delune_navidrome::Error),
-}
-
-/// Find each of the mirror's songs in the library and make the Navidrome playlist
-/// match, making it (and giving it to its owner) if there's none yet.
-pub async fn sync(app: &AppState, owner: &str, key: &str) -> Result<NavidromePlaylist, SyncError> {
-    let Some(navidrome) = &app.navidrome else { return Err(SyncError::NoNavidrome) };
-    let _turn = app.mirrors.syncing.lock().await;
-    let mirror = app.mirrors.get(owner, key).ok_or(SyncError::Gone)?;
-
-    let mut searches = Vec::with_capacity(mirror.songs.len());
-    for song in &mirror.songs {
+/// Each song's id in the library, in the playlist's order; `None` for songs it
+/// doesn't have.
+async fn find_in_library(navidrome: &delune_navidrome::Client, songs: &[MirrorSong]) -> Vec<Option<String>> {
+    let mut searches = Vec::with_capacity(songs.len());
+    for song in songs {
         let lead = lead_artist(song.artist.as_deref());
         let mut found = Vec::new();
         // Title and artist first; the title alone when that finds nothing that fits.
@@ -260,9 +437,54 @@ pub async fn sync(app: &AppState, owner: &str, key: &str) -> Result<NavidromePla
         }
         searches.push(found);
     }
-    let mut results = searches.iter();
-    let (ids, missing) =
-        in_order(&mirror.songs, |song| results.next().and_then(|found| pick(found, song)).map(|s| s.id.clone()));
+    songs.iter().zip(&searches).map(|(song, found)| pick(found, song).map(|s| s.id.clone())).collect()
+}
+
+/// Look up which of saved playlist `id`'s songs the library has, in the
+/// background, and tell clients. One look at a time per playlist.
+pub fn check(app: &AppState, id: &str) {
+    let Some(navidrome) = app.navidrome.clone() else { return };
+    if !app.mirrors.checking.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned()) {
+        return;
+    }
+    let (app, id) = (app.clone(), id.to_owned());
+    tokio::spawn(async move {
+        if let Some(mirror) = app.mirrors.by_id(&id) {
+            let found = find_in_library(&navidrome, &mirror.songs).await;
+            let have: Vec<bool> = found.iter().map(Option::is_some).collect();
+            app.mirrors.checked(&id, &mirror.songs, &have);
+        }
+        app.mirrors.checking.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        crate::events::changed(&app, crate::events::Topic::Playlists);
+    });
+}
+
+/// Why a mirror couldn't be synced.
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error("Navidrome isn't connected")]
+    NoNavidrome,
+    #[error("no such playlist")]
+    Gone,
+    #[error(transparent)]
+    Navidrome(#[from] delune_navidrome::Error),
+}
+
+/// Find each of the mirror's songs in the library and make the Navidrome playlist
+/// match, making it (and giving it to its owner) if there's none yet.
+pub async fn sync(app: &AppState, owner: &str, key: &str) -> Result<NavidromePlaylist, SyncError> {
+    let Some(navidrome) = &app.navidrome else { return Err(SyncError::NoNavidrome) };
+    let _turn = app.mirrors.syncing.lock().await;
+    let mirror = app.mirrors.get(owner, key).ok_or(SyncError::Gone)?;
+
+    let found = find_in_library(navidrome, &mirror.songs).await;
+    let mut each = found.iter().cloned();
+    let (ids, missing) = in_order(&mirror.songs, |_| each.next().flatten());
+    if mirror.saved {
+        let have: Vec<bool> = found.iter().map(Option::is_some).collect();
+        app.mirrors.checked(&mirror.id, &mirror.songs, &have);
+        crate::events::changed(app, crate::events::Topic::Playlists);
+    }
 
     let mut id = None;
     if let Some(existing) = &mirror.navidrome_id {
@@ -291,32 +513,47 @@ pub async fn sync(app: &AppState, owner: &str, key: &str) -> Result<NavidromePla
     Ok(NavidromePlaylist { id, name: mirror.title, added: count(ids.len()), missing })
 }
 
-/// After a hunt from playlist `title` was imported: once Navidrome has scanned, sync
-/// `owner`'s mirrors of it again so the new songs join. Best effort, in the background.
-pub fn after_import(app: &AppState, owner: &str, title: &str) {
+/// After a hunt of `owner`'s was imported (from playlist `title`, if any): once
+/// Navidrome has scanned, sync their mirrors of that playlist again so the new songs
+/// join, and look again at which songs their saved playlists with that album have.
+/// Best effort, in the background.
+pub fn after_import(app: &AppState, owner: &str, title: Option<&str>, artist: &str, album: &str) {
     if app.navidrome.is_none() {
         return;
     }
     let keys: Vec<String> = {
         let mut planned = app.mirrors.planned.lock().unwrap_or_else(PoisonError::into_inner);
-        app.mirrors
-            .named(owner, title)
+        title
+            .map(|title| app.mirrors.named(owner, title))
+            .unwrap_or_default()
             .into_iter()
             .filter(|key| planned.insert((owner.to_owned(), key.clone())))
             .collect()
     };
-    if keys.is_empty() {
+    let same = |a: &MirrorAlbum| {
+        names_match(&normalize(&a.artist), &normalize(artist)) && names_match(&normalize(&a.album), &normalize(album))
+    };
+    let ids: Vec<String> = {
+        let mut checking = app.mirrors.checking.lock().unwrap_or_else(PoisonError::into_inner);
+        app.mirrors
+            .saved_by(owner)
+            .into_iter()
+            .filter(|m| !keys.contains(&m.key) && m.albums.iter().any(same))
+            .map(|m| m.id)
+            .filter(|id| checking.insert(id.clone()))
+            .collect()
+    };
+    if keys.is_empty() && ids.is_empty() {
         return;
     }
     let (app, owner) = (app.clone(), owner.to_owned());
     tokio::spawn(async move {
         tokio::time::sleep(SCAN_WAIT).await;
-        if let Some(navidrome) = &app.navidrome {
-            for _ in 0..120 {
-                match navidrome.scan_status().await {
-                    Ok(status) if status.scanning => tokio::time::sleep(Duration::from_secs(5)).await,
-                    _ => break,
-                }
+        let Some(navidrome) = app.navidrome.clone() else { return };
+        for _ in 0..120 {
+            match navidrome.scan_status().await {
+                Ok(status) if status.scanning => tokio::time::sleep(Duration::from_secs(5)).await,
+                _ => break,
             }
         }
         for key in keys {
@@ -325,7 +562,22 @@ pub fn after_import(app: &AppState, owner: &str, title: &str) {
                 tracing::warn!(%error, %owner, "couldn't bring a Navidrome playlist up to date after an import");
             }
         }
+        for id in ids {
+            if let Some(mirror) = app.mirrors.by_id(&id) {
+                let found = find_in_library(&navidrome, &mirror.songs).await;
+                let have: Vec<bool> = found.iter().map(Option::is_some).collect();
+                app.mirrors.checked(&id, &mirror.songs, &have);
+            }
+            app.mirrors.checking.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        }
+        crate::events::changed(&app, crate::events::Topic::Playlists);
     });
+}
+
+/// Whether saved playlist `id`'s songs are about to be looked for in the library.
+#[must_use]
+pub fn being_checked(app: &AppState, id: &str) -> bool {
+    app.mirrors.checking.lock().unwrap_or_else(PoisonError::into_inner).contains(id)
 }
 
 /// `POST /api/v1/playlists/navidrome`: make a pasted playlist into a Navidrome
@@ -386,7 +638,14 @@ mod tests {
     }
 
     fn wanted(title: &str, artist: &str, album: Option<&str>) -> MirrorSong {
-        MirrorSong { title: title.into(), artist: Some(artist.into()), album: album.map(Into::into) }
+        MirrorSong {
+            title: title.into(),
+            artist: Some(artist.into()),
+            album: album.map(Into::into),
+            duration_secs: None,
+            on: None,
+            have: false,
+        }
     }
 
     #[test]

@@ -1066,6 +1066,17 @@ export type MemberDefaultsUpdate = { role: Role | null; permissions: Permissions
 
 export type MinQuality = "any" | "lossless" | "hi-res"
 
+export type MissingState =
+  | "not-started"
+  | "free-flac"
+  | "bandcamp"
+  | "looking"
+  | "downloading"
+  | "review"
+  | "no-flac"
+  | "no-full-copy"
+  | "not-found"
+
 export type MusicBrainzMatch = {
   /**
    * The exact release, when matched by barcode or ISRC.
@@ -1694,6 +1705,105 @@ export type RoomPerson = {
 export type RoomSummary = { name: string; members: number; joined: boolean; unread: number }
 
 export type RoomView = { name: string; joined: boolean; members: Array<RoomPerson>; messages: Array<ChatMessage> }
+
+export type SavePlaylistRequest = {
+  /**
+   * A Spotify, Deezer or Apple Music playlist link.
+   */
+  url: string
+  albums: Array<PlaylistAlbum>
+}
+
+export type SavedAlbum = {
+  artist: string
+  album: string
+  year: number | null
+  cover: string | null
+  deezer_id: number | null
+  /**
+   * The playlist's songs on it the library doesn't have.
+   */
+  missing: number
+  /**
+   * What's happening about them; none when nothing is missing.
+   */
+  state: MissingState | null
+  /**
+   * The album hunt getting it, if any.
+   */
+  hunt_id: string | null
+  /**
+   * Downloaded so far, 0 to 100, while downloading.
+   */
+  progress: number | null
+  /**
+   * The free copy's page, for Bandcamp and the Internet Archive.
+   */
+  free_url: string | null
+}
+
+export type SavedPlaylist = {
+  id: string
+  owner: string
+  title: string
+  provider: Provider | null
+  /**
+   * The link as last pasted.
+   */
+  url: string
+  /**
+   * Unix seconds.
+   */
+  created_at: number
+  songs: Array<SavedSong>
+  albums: Array<SavedAlbum>
+  /**
+   * Songs the library doesn't have.
+   */
+  missing: number
+  /**
+   * The Navidrome playlist made from it, if any.
+   */
+  navidrome_id: string | null
+  /**
+   * That playlist in Navidrome's web app, when its address is set.
+   */
+  navidrome_link: string | null
+}
+
+export type SavedPlaylistGet = {
+  /**
+   * Indexes into [`SavedPlaylist::albums`].
+   */
+  albums: Array<number>
+}
+
+export type SavedPlaylistSummary = {
+  id: string
+  title: string
+  provider: Provider | null
+  songs: number
+  missing: number
+  /**
+   * Up to four album covers, for a mosaic.
+   */
+  covers: Array<string>
+  /**
+   * Unix seconds.
+   */
+  created_at: number
+}
+
+export type SavedSong = {
+  title: string
+  artist: string | null
+  duration_secs: number | null
+  /**
+   * Its album in [`SavedPlaylist::albums`], when one was found.
+   */
+  album: number | null
+  in_library: boolean
+}
 
 export type SearchEvent =
   | { type: "resolved"; link: ResolvedLink }

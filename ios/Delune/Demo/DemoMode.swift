@@ -58,6 +58,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case appearance
     // Out now, concerts and upgrades (DemoFixtures+Watch.swift).
     case upgrades, concertCity = "concert-city", artistConcerts = "artist-concerts"
+    // Saved playlists (DemoFixtures+Playlists.swift).
+    case playlists, playlist, playlistMissing = "playlist-missing"
     // People, invites and the server's addresses (DemoFixtures+People.swift).
     case people, person, personReadOnly = "person-readonly", memberDefaults = "people-defaults", invite,
          inviteDone = "invite-done", resetPassword = "reset-password", serverSettings = "server-settings",

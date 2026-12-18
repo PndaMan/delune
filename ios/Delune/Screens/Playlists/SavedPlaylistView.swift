@@ -1,0 +1,256 @@
+import SwiftUI
+
+/// A saved playlist: its songs in the original's order, missing ones dimmed with a mark for
+/// what's happening about their album. Right after pasting (`justSaved`) it shows in the Search
+/// tab with what's missing first, each with its action.
+struct SavedPlaylistView: View {
+    let id: String
+    var initial: SavedPlaylist? = nil
+    /// In the Search tab, straight after Get: missing albums first, the menu in the header.
+    var justSaved = false
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var actions = MissingActions()
+    @State private var showingMissing = false
+    @State private var confirmingRemove = false
+
+    private var playlist: SavedPlaylist? { app.playlists.playlists[id] ?? initial }
+    /// Someone else's (an admin looking): nothing to get or remove.
+    private var readOnly: Bool { playlist.map { $0.owner != app.me?.username } ?? true }
+
+    var body: some View {
+        if justSaved {
+            content
+        } else {
+            content
+                .detailPage(playlist?.title ?? "")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if let playlist { menu(playlist) }
+                    }
+                }
+        }
+    }
+
+    private var content: some View {
+        List {
+            if let playlist {
+                header(playlist).titleRow()
+                if let problem = actions.problem {
+                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                }
+                let sections = justSaved ? playlist.missingGroups() : []
+                if !sections.isEmpty {
+                    Section {
+                        ForEach(sections) { section in
+                            MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: readOnly)
+                        }
+                    } header: {
+                        SectionHeader("Missing")
+                    }
+                    Section {
+                        songs(playlist)
+                    } header: {
+                        SectionHeader("Songs")
+                    }
+                } else {
+                    songs(playlist)
+                }
+            } else if let error = app.loadFailure(app.playlists.errors[id]) {
+                ErrorState(error) { Task { await app.playlists.refresh(id) } }.titleRow()
+            } else {
+                LoadingState().titleRow()
+            }
+            Color.clear.frame(height: 80).titleRow()
+        }
+        .listStyle(.plain)
+        .listSectionSeparator(.hidden)
+        .nightSky()
+        .refreshable { await app.playlists.refresh(id) }
+        .task {
+            if let initial, app.playlists.playlists[id] == nil { app.playlists.store(initial) }
+            await app.playlists.refresh(id)
+        }
+        .onAppear { app.playlists.appeared(id) }
+        .onDisappear { app.playlists.disappeared(id) }
+        .navigationDestination(isPresented: $showingMissing) { MissingView(id: id) }
+        .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
+            HuntDetailView(huntID: hunt.id, fallback: hunt)
+        }
+        .confirmationDialog("Remove \(playlist?.title ?? "playlist")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { remove(navidrome: false) }
+            if playlist?.navidromeId != nil {
+                Button("Remove from Navidrome too", role: .destructive) { remove(navidrome: true) }
+            }
+        }
+    }
+
+    // MARK: Header
+
+    @ViewBuilder
+    private func header(_ playlist: SavedPlaylist) -> some View {
+        if justSaved {
+            HStack(alignment: .center, spacing: Spacing.m) {
+                PlaylistMosaic(covers: playlist.covers, size: 72)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.title)
+                        .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                        .tracking(-0.5)
+                        .foregroundStyle(.ink)
+                        .lineLimit(2)
+                    Text(playlist.facts)
+                        .font(.plex(.detail))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                }
+                Spacer(minLength: Spacing.xs)
+                menu(playlist)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
+            .padding(.top, Spacing.m)
+        } else {
+            VStack(spacing: Spacing.xs) {
+                PlaylistMosaic(covers: playlist.covers, size: 200)
+                    .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+                    .padding(.bottom, Spacing.s)
+                Text(playlist.title)
+                    .plexStyle(.title)
+                    .foregroundStyle(.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                Text(playlist.facts)
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                if playlist.missing > 0 {
+                    Button { showingMissing = true } label: {
+                        HStack(spacing: 4) {
+                            Text("\(playlist.missing) missing")
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                        }
+                        .font(.plex(.bodyMedium))
+                        .monospacedDigit()
+                        .foregroundStyle(.brand)
+                        .padding(.vertical, Spacing.xxs)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, Spacing.m)
+        }
+    }
+
+    private func menu(_ playlist: SavedPlaylist) -> some View {
+        Menu {
+            if let link = playlist.navidromeLink, let url = URL(string: link) {
+                Link(destination: url) {
+                    Label("Open in Navidrome", systemImage: "play.circle")
+                }
+            }
+            if playlist.missing > 0 {
+                Button { showingMissing = true } label: {
+                    Label("Missing (\(playlist.missing))", systemImage: "circle.dashed")
+                }
+                ShareLink(item: playlist.missingList) {
+                    Label("Share missing list", systemImage: "square.and.arrow.up")
+                }
+            }
+            if !readOnly {
+                Divider()
+                Button(role: .destructive) { confirmingRemove = true } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
+    }
+
+    // MARK: Songs
+
+    private func songs(_ playlist: SavedPlaylist) -> some View {
+        ForEach(Array(playlist.songs.enumerated()), id: \.offset) { _, song in
+            SavedSongRow(song: song, album: playlist.album(of: song)).flatListRow()
+        }
+    }
+
+    // MARK: Removing
+
+    private func remove(navidrome: Bool) {
+        let id = id
+        let playlists = app.playlists
+        if justSaved {
+            Router.shared.goHome()
+        } else {
+            dismiss()
+        }
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            await playlists.remove(id, navidrome: navidrome)
+        }
+    }
+}
+
+/// One song: its album's cover, title, artist, and its length, or a mark when the library
+/// doesn't have it.
+struct SavedSongRow: View {
+    let song: SavedSong
+    let album: SavedAlbum?
+
+    private var state: MissingState? {
+        guard !song.inLibrary else { return nil }
+        guard let album else { return .notFound }
+        return album.state ?? .notStarted
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let album {
+                    CoverArt.album(album.cover, artist: album.artist, album: album.album, size: CoverSize.small)
+                } else {
+                    CoverArt(nil, size: CoverSize.small)
+                }
+            }
+            .opacity(state == nil ? 1 : 0.5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title)
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                if let artist = song.artist ?? album?.artist {
+                    Text(artist)
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .opacity(state == nil ? 1 : 0.5)
+            Spacer(minLength: Spacing.xs)
+            if let state {
+                Image(systemName: state.symbol)
+                    .font(.system(size: 17))
+                    .foregroundStyle(state.tint)
+                    .accessibilityLabel("Missing")
+            } else if let seconds = song.durationSecs {
+                Text(Format.trackTime(Double(seconds)))
+                    .font(.plex(.footnote))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkTertiary)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+#Preview {
+    NavigationStack { SavedPlaylistView(id: DemoFixtures.savedPlaylistID) }
+        .environment(AppModel.shared)
+        .environment(Router.shared)
+}

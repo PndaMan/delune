@@ -12,6 +12,7 @@ export function ConfirmStrip({
   onConfirm,
   onCancel,
   className,
+  children,
 }: {
   question: string
   action?: string
@@ -19,6 +20,8 @@ export function ConfirmStrip({
   onConfirm: () => void
   onCancel: () => void
   className?: string
+  /** An option that goes with the answer, e.g. a checkbox. */
+  children?: React.ReactNode
 }) {
   return (
     <div
@@ -27,6 +30,7 @@ export function ConfirmStrip({
       className={cn("flex flex-wrap items-center gap-3 bg-destructive/8 px-4 py-3 sm:px-5", className)}
     >
       <p className="min-w-0 flex-1 text-[14px]">{question}</p>
+      {children}
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {cancel}
       </Button>

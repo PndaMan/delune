@@ -25,13 +25,28 @@ describe("events to queries", () => {
     for (const topic of serverTopics()) expect(KNOWN_TOPICS).toContain(topic)
   })
 
-  test("progress only touches the download list", () => {
-    expect(staleAfter("progress", [["downloads"], ["library", "stats"], ["hunts"], ["requests"]])).toEqual(["downloads"])
+  test("progress only touches the download list and saved playlists", () => {
+    expect(
+      staleAfter("progress", [["downloads"], ["library", "stats"], ["hunts"], ["requests"], ["playlists", "p1"]]),
+    ).toEqual(["downloads", "playlists/p1"])
   })
 
-  test("a download changing state moves Review, the library, requests and hunts", () => {
-    const keys = [["downloads"], ["library", "stats"], ["library", "recent"], ["requests"], ["hunts"], ["wishlist"]]
-    expect(staleAfter("downloads", keys)).toEqual(["downloads", "library/stats", "library/recent", "requests", "hunts"])
+  test("a download changing state moves Review, the library, requests, hunts and playlists", () => {
+    const keys = [["downloads"], ["library", "stats"], ["library", "recent"], ["requests"], ["hunts"], ["wishlist"], ["playlists"]]
+    expect(staleAfter("downloads", keys)).toEqual([
+      "downloads",
+      "library/stats",
+      "library/recent",
+      "requests",
+      "hunts",
+      "playlists",
+    ])
+  })
+
+  test("saved playlists refresh on their own topic and when a hunt moves", () => {
+    const keys = [["playlists"], ["playlists", "p1"], ["hunts"], ["downloads"]]
+    expect(staleAfter("playlists", keys)).toEqual(["playlists", "playlists/p1"])
+    expect(staleAfter("hunts", keys)).toEqual(["playlists", "playlists/p1", "hunts"])
   })
 
   test("each screen's own topic refreshes it, and nothing else", () => {
@@ -51,6 +66,7 @@ describe("events to queries", () => {
     ]
     expect(staleAfter("notifications", keys)).toEqual(["notifications"])
     expect(staleAfter("hunts", keys)).toEqual(["hunts"])
+    expect(staleAfter("playlists", keys)).toEqual([])
     expect(staleAfter("wishlist", keys)).toEqual(["wishlist"])
     expect(staleAfter("requests", keys)).toEqual(["requests"])
     expect(staleAfter("soulseek", keys)).toEqual(["soulseek"])

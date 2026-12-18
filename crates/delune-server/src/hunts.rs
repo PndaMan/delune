@@ -1391,37 +1391,43 @@ fn requested(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<R
     ),
 )]
 pub async fn get_free(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
-    let hunt = match requested(&app, &user, &id) {
-        Ok(hunt) => hunt,
-        Err(response) => return *response,
-    };
+    match take_free(&app, &user, &id) {
+        Ok(hunt) => Json(hunt).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Start fetching hunt `id`'s free copy for `user`: the hunt as it is afterwards.
+pub(crate) fn take_free(app: &AppState, user: &CurrentUser, id: &str) -> Result<Hunt, Box<Response>> {
+    let hunt = requested(app, user, id)?;
+    let fail = |status, code: &str, message: &str| Err(Box::new(error(status, code, message)));
     if hunt.download_id.is_some() {
-        return error(StatusCode::CONFLICT, "already-downloading", "A copy of this is already downloading.");
+        return fail(StatusCode::CONFLICT, "already-downloading", "A copy of this is already downloading.");
     }
     let Some(offer) = hunt.free_offer.clone() else {
-        return error(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
+        return fail(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
     };
     if offer.source != FreeSource::InternetArchive {
-        return error(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
+        return fail(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
     }
     if hunt.requested_by == user.username
-        && let Some(refused) = crate::quotas::refuse(&app, &user.username, false)
+        && let Some(refused) = crate::quotas::refuse(app, &user.username, false)
     {
-        return refused;
+        return Err(Box::new(refused));
     }
     let tracks = expected(&hunt);
     let album = crate::free_flac::FreeAlbum { artist: &hunt.artist, title: &hunt.album, tracks: &tracks };
-    let job = match crate::free_flac::get(&app, &offer, album, &hunt.requested_by, Some(&id)) {
+    let job = match crate::free_flac::get(app, &offer, album, &hunt.requested_by, Some(id)) {
         Ok(job) => job,
         Err(crate::free_flac::NotFetchable::OpenItThere) => {
-            return error(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
+            return fail(StatusCode::CONFLICT, "open-it-there", "That one is only to be had on its own page.");
         }
         Err(crate::free_flac::NotFetchable::Unknown) => {
-            return error(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
+            return fail(StatusCode::CONFLICT, "no-free-copy", "There's no free copy of this on offer.");
         }
     };
     tracing::info!(%id, job = %job.id, by = %user.username, "getting the free copy");
-    let updated = app.hunts.update(&id, |h| {
+    let updated = app.hunts.update(id, |h| {
         h.attempts.push(HuntAttempt {
             username: crate::free_flac::source_name(offer.source).to_owned(),
             folder: offer.url.clone(),
@@ -1438,8 +1444,8 @@ pub async fn get_free(State(app): State<AppState>, user: CurrentUser, UrlPath(id
         h.free_offer = None;
         h.message = None;
     });
-    changed(&app);
-    Json(updated).into_response()
+    changed(app);
+    updated.map_or_else(|| fail(StatusCode::NOT_FOUND, "no-such-hunt", "That album isn't being looked for."), Ok)
 }
 
 /// `DELETE /api/v1/hunts/{id}/free`: not now. That source isn't offered for this
