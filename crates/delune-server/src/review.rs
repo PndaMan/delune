@@ -193,6 +193,38 @@ pub fn apply_faults(checked: &mut Checked, album: &Album<'_>, accepted: bool) {
     report.faults = faults;
 }
 
+/// Lossy files are a fault: delune keeps and shares lossless music only. Unless
+/// someone accepted them, they block importing like any other fault.
+pub fn apply_lossless_only(checked: &mut Checked, accepted: bool) {
+    let report = &mut checked.report;
+    let lossy =
+        report.tracks.iter().filter(|t| !t.skipped && !t.quality.is_some_and(|q| q.codec.is_lossless())).count();
+    if lossy == 0 {
+        return;
+    }
+    report.faults.push(if lossy == 1 {
+        "1 file isn't lossless".to_owned()
+    } else {
+        format!("{lossy} files aren't lossless")
+    });
+    if !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+}
+
+/// Whether a checked download may go into the library with nobody looking: nothing
+/// blocks it (faults do, unless someone accepted them), no file needs a look, and
+/// every file is lossless.
+fn imports_itself(report: &ReviewReport) -> bool {
+    report.blocked_reason.is_none()
+        && report.conflicts.is_empty()
+        && report
+            .tracks
+            .iter()
+            .filter(|t| !t.skipped)
+            .all(|t| !t.suspect_transcode && t.problem.is_none() && t.quality.is_some_and(|q| q.codec.is_lossless()))
+}
+
 /// Inspect and verify one audio file, describing anything wrong with it.
 fn examine(path: &Path) -> Result<(StagedTrack, Option<verify::Verification>, Option<String>), String> {
     let info = inspect::inspect(path).map_err(|e| e.to_string())?;
@@ -496,20 +528,20 @@ fn tell_arrival(app: &AppState, report: &ReviewReport, actor: &str, owner: Optio
     }
 }
 
-/// A download just passed its checks. If it belongs to someone who manages delune and
-/// nothing about it needs a look, it goes straight into the library; everyone else's,
-/// and anything flagged, waits in Review.
+/// A download just passed its checks. If nothing about it needs a look, it goes
+/// straight into the library when it belongs to someone who approves imports, or is
+/// music someone with "Import without approval" added themselves. Everyone else's,
+/// and anything flagged or lossy, waits in Review.
 pub async fn auto_import(app: &AppState, id: &str) {
     let Some(owner) = app.downloads.owner(id).flatten() else { return };
-    if !app.accounts.person(&owner).is_some_and(|p| p.permissions.approve) {
+    let upload = app.downloads.get(id).is_some_and(|job| crate::uploads::is_upload(&job));
+    let trusted =
+        app.accounts.person(&owner).is_some_and(|p| p.permissions.approve || (upload && p.permissions.skip_approval));
+    if !trusted {
         return;
     }
     let Some((JobStatus::Ready, _, Some(checked))) = app.downloads.review(id) else { return };
-    let report = &checked.report;
-    let clean = report.blocked_reason.is_none()
-        && report.conflicts.is_empty()
-        && report.tracks.iter().all(|t| !t.suspect_transcode && t.problem.is_none());
-    if !clean {
+    if !imports_itself(&checked.report) {
         tracing::info!(%id, "left for review: something about it needs a look");
         return;
     }
@@ -772,6 +804,29 @@ pub(crate) mod tests {
         let mut no_list = checked_with(&["A", "B"]);
         apply_faults(&mut no_list, &Album { expected: &[], had: &[], whole: true }, false);
         assert!(no_list.report.blocked_reason.is_some(), "a hunt's download can't pass unchecked");
+    }
+
+    #[test]
+    fn only_clean_lossless_albums_import_themselves() {
+        let whole = checked_with(&["A", "B"]);
+        assert!(imports_itself(&whole.report));
+
+        let mut lossy = checked_with(&["A", "B"]);
+        lossy.report.tracks[1].quality = Some(delune_core::Quality::lossy(delune_core::Codec::Mp3, 320));
+        assert!(!imports_itself(&lossy.report), "a lossy file never goes in by itself");
+        apply_lossless_only(&mut lossy, false);
+        assert_eq!(lossy.report.faults, ["1 file isn't lossless"]);
+        assert!(lossy.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+
+        let mut accepted = checked_with(&["A"]);
+        accepted.report.tracks[0].quality = None;
+        apply_lossless_only(&mut accepted, true);
+        assert!(accepted.report.blocked_reason.is_none(), "someone accepted it in Review");
+        assert!(!imports_itself(&accepted.report), "but it still doesn't go in by itself");
+
+        let mut faulty = checked_with(&["A"]);
+        apply_faults(&mut faulty, &Album { expected: &twelve(), had: &[], whole: true }, false);
+        assert!(!imports_itself(&faulty.report), "half an album waits");
     }
 
     /// Fetch a one-track album for `owner` and wait until its checks are done.

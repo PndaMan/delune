@@ -37,6 +37,14 @@ const MAX_SESSION_FILES: usize = 10_000;
 const AUDIO: &[&str] = &["flac", "alac", "wav", "aif", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "oga", "wv", "ape"];
 const IMAGES: &[&str] = &["jpg", "jpeg", "png", "webp"];
 
+/// What an upload's job is named after, in place of a Soulseek user.
+const SOURCE: &str = "upload";
+
+/// Whether this job is music someone uploaded.
+pub(crate) fn is_upload(job: &delune_core::api::DownloadJob) -> bool {
+    job.folder.is_empty() && job.username == SOURCE
+}
+
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
@@ -141,7 +149,7 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, mut form: Mu
     if let Some(denied) = user.refuse_unless(|p| p.download, "add music") {
         return denied;
     }
-    let (job, _cancel) = crate::downloads::begin_external(&app, "upload", "Upload", None, &user.username);
+    let (job, _cancel) = crate::downloads::begin_external(&app, SOURCE, "Upload", None, &user.username);
     let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
     if let Err(e) = tokio::fs::create_dir_all(&staging).await {
         crate::downloads::finish_external(&app, &job.id, Err(format!("Couldn't store the upload: {e}"))).await;
@@ -557,7 +565,7 @@ pub async fn finish(
     let (title, artist) = (clean(request.title), clean(request.artist));
     let (job, _cancel) = crate::downloads::begin_external(
         &app,
-        "upload",
+        SOURCE,
         title.as_deref().unwrap_or("Upload"),
         artist.as_deref(),
         &user.username,
@@ -797,6 +805,173 @@ mod tests {
         assert_eq!(call("DELETE", gone.clone(), &token, Vec::new(), false).await.0, StatusCode::NO_CONTENT);
         assert!(!app.upload_sessions.lock().contains_key(&id));
         assert_eq!(call("DELETE", gone, &token, Vec::new(), false).await.0, StatusCode::NOT_FOUND);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Deezer and Navidrome in one: a two-track album "Moon Songs" by Test Artist, and
+    /// a count of the scans asked for.
+    async fn stand_in() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use axum::extract::{OriginalUri, State as Shared};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let scans = std::sync::Arc::new(AtomicUsize::new(0));
+        let tracks = serde_json::json!([
+            {"title": "First", "track_position": 1, "disk_number": 1, "duration": 1},
+            {"title": "Second", "track_position": 2, "disk_number": 1, "duration": 1},
+        ]);
+        let answer = move |Shared(scans): Shared<std::sync::Arc<AtomicUsize>>, OriginalUri(uri): OriginalUri| {
+            let tracks = tracks.clone();
+            async move {
+                let path = uri.path();
+                let ok = |extra: serde_json::Value| {
+                    let mut body = serde_json::json!({"status": "ok", "version": "1.16.1"});
+                    if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+                        body.extend(extra.clone());
+                    }
+                    Json(serde_json::json!({ "subsonic-response": body }))
+                };
+                if path.contains("startScan") {
+                    scans.fetch_add(1, Ordering::SeqCst);
+                    return ok(serde_json::json!({"scanStatus": {"scanning": true, "count": 0}}));
+                }
+                if path.contains("getScanStatus") {
+                    return ok(serde_json::json!({"scanStatus": {"scanning": false, "count": 2}}));
+                }
+                if path.starts_with("/rest") {
+                    return ok(serde_json::json!({}));
+                }
+                let album = serde_json::json!({
+                    "id": 7, "title": "Moon Songs", "nb_tracks": 2, "artist": {"name": "Test Artist"},
+                    "tracks": {"data": tracks},
+                });
+                Json(match path {
+                    "/search/album" => serde_json::json!({"data": [album]}),
+                    "/album/7" => album,
+                    "/album/7/tracks" => serde_json::json!({"data": tracks}),
+                    _ => serde_json::json!({"error": {"code": 800}}),
+                })
+            }
+        };
+        let router = axum::Router::new().fallback(answer).with_state(scans.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (url, scans)
+    }
+
+    /// Who an upload goes straight into the library for, and that Navidrome is asked to
+    /// pick it up when it does.
+    #[tokio::test]
+    async fn uploads_go_in_by_role_and_navidrome_rescans() {
+        use delune_core::api::JobStatus;
+        const WHOLE: &[&str] = &["01 - First.wav", "02 - Second.wav"];
+        let root = std::env::temp_dir().join(format!("delune-upload-roles-{}", std::process::id()));
+        let library = root.join("music");
+        std::fs::create_dir_all(&library).unwrap();
+        let (url, scans) = stand_in().await;
+        let credentials = delune_navidrome::Credentials { username: "aidan".into(), password: "x".into() };
+        let accounts = std::sync::Arc::new(crate::accounts::Accounts::in_memory(Some(url.clone())));
+        accounts.signed_in("aidan", true);
+        let (kim, _) = accounts.signed_in("kim", false);
+        let (sam, _) = accounts.signed_in("sam", false);
+        let mut trusted = accounts.person("kim").unwrap().permissions;
+        trusted.skip_approval = true;
+        accounts.set_person_permissions("kim", trusted);
+        let db = std::sync::Arc::new(crate::store::Database::in_memory());
+        let endpoints = crate::explore::sources::Endpoints {
+            deezer: url.clone(),
+            listenbrainz: url.clone(),
+            listenbrainz_labs: url.clone(),
+            musicbrainz: url.clone(),
+        };
+        let app = AppState {
+            accounts,
+            data_dir: root.join("data"),
+            library: std::sync::Arc::new(crate::review::LibrarySettings {
+                library_dir: Some(library.clone()),
+                ..Default::default()
+            }),
+            navidrome: Some(delune_navidrome::Client::new(&url, credentials).unwrap()),
+            explore: std::sync::Arc::new(crate::explore::Explore::with(&db, endpoints, None)),
+            db,
+            ..AppState::default()
+        };
+        let router = crate::router(app.clone());
+
+        // Send two tracks the way the app does: a session, a piece per file, finish.
+        let upload = |token: String, tracks: &'static [&'static str]| {
+            let router = router.clone();
+            let app = app.clone();
+            async move {
+                let call = |method: &str, uri: String, body: Vec<u8>, json: bool| {
+                    let mut request = axum::http::Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header("authorization", format!("Bearer {token}"));
+                    if json {
+                        request = request.header("content-type", "application/json");
+                    }
+                    router.clone().oneshot(request.body(Body::from(body)).unwrap())
+                };
+                let response = call("POST", "/api/v1/uploads/sessions".into(), Vec::new(), false).await.unwrap();
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                let session: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let id = session["id"].as_str().unwrap().to_owned();
+                for (index, name) in tracks.iter().enumerate() {
+                    let uri = format!(
+                        "/api/v1/uploads/sessions/{id}/files/{index}?name={}&offset=0",
+                        name.replace(' ', "%20")
+                    );
+                    assert_eq!(call("PUT", uri, wav(), false).await.unwrap().status(), StatusCode::OK);
+                }
+                let body = br#"{"title":"Moon Songs","artist":"Test Artist"}"#.to_vec();
+                let response = call("POST", format!("/api/v1/uploads/sessions/{id}/finish"), body, true).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                let job: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let job = job["id"].as_str().unwrap().to_owned();
+                // Settled: imported, or checked and waiting.
+                for _ in 0..400 {
+                    let found = app.downloads.list().into_iter().find(|j| j.id == job).unwrap();
+                    let checked = matches!(
+                        app.downloads.review(&job),
+                        Some((_, delune_core::api::ReviewState::Ready | delune_core::api::ReviewState::Failed, _))
+                    );
+                    if found.status == JobStatus::Imported || (checked && found.status == JobStatus::Ready) {
+                        // An import may still follow a finished check; give it a moment.
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        return (job.clone(), app.downloads.list().into_iter().find(|j| j.id == job).unwrap());
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                panic!("the upload was never checked");
+            }
+        };
+
+        // A member's upload waits in Review, even when it's clean and whole.
+        let (_, job) = upload(sam, WHOLE).await;
+        assert_eq!(job.status, JobStatus::Ready, "a member's upload waits for review");
+
+        // Someone who may import without approval: half an album isn't something
+        // delune would share, so it waits too.
+        let (half, job) = upload(kim.clone(), &["01 - First.wav"]).await;
+        assert_eq!(job.status, JobStatus::Ready, "half an album waits for review");
+        let blocked = app.downloads.review(&half).and_then(|(_, _, c)| c).unwrap().report;
+        assert!(blocked.faults.iter().any(|f| f.starts_with("Missing")), "{:?}", blocked.faults);
+
+        // The whole album goes straight in, and Navidrome is asked to find it.
+        let (_, job) = upload(kim, WHOLE).await;
+        assert_eq!(job.status, JobStatus::Imported, "{:?}", app.downloads.review(&job.id).and_then(|r| r.2));
+        assert!(library.join("Test Artist").exists());
+        let mut asked = false;
+        for _ in 0..200 {
+            if scans.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                asked = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(asked, "Navidrome was asked to rescan");
+
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -54,6 +54,7 @@ enum DemoScreen: String, CaseIterable, Sendable {
          exploreLibrary = "explore-library", exploreEmpty = "explore-empty", exploreOutdated = "explore-outdated",
          profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
+    case addMusic = "add-music", addMusicFailed = "add-music-failed"
     case appearance
     // Out now, concerts and upgrades (DemoFixtures+Watch.swift).
     case upgrades, concertCity = "concert-city", artistConcerts = "artist-concerts"

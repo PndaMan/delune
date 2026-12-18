@@ -128,7 +128,8 @@ pub(crate) async fn deezer_checked(
     path: &str,
     query: &[(&str, &str)],
 ) -> Result<Option<Value>, Unreachable> {
-    deezer_at(app, DEEZER, path, query).await
+    // Deezer itself unless a test stands a fake in (Explore's endpoints say where).
+    deezer_at(app, &app.explore.services.endpoints.deezer, path, query).await
 }
 
 /// [`deezer_checked`] against `base` instead of Deezer itself, so tests can stand
