@@ -374,6 +374,8 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         Err(_) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "import-failed", "Import stopped unexpectedly.")),
     };
 
+    forget_their_ratings(app, id, &root, &checked.plan).await;
+
     // Tracks added to an album the library had must agree with it on every album tag,
     // or players show them as a second album.
     if checked.plan.retag
@@ -443,6 +445,25 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     let scan_started = app.navidrome.is_some();
     tracing::info!(%id, files = imported.len(), %folder, scan_started, "imported into the library");
     Ok(ImportResult { imported: u32::try_from(imported.len()).unwrap_or(u32::MAX), folder, scan_started })
+}
+
+/// Ratings in downloaded files are whoever shared them's, not ours: a Soulseek
+/// download's are taken out (and nothing else), and no file delune imported fills
+/// Navidrome's ratings.
+async fn forget_their_ratings(app: &AppState, id: &str, root: &Path, plan: &Plan) {
+    let arrived: Vec<String> = plan.tracks.iter().filter(|t| !t.skip).map(|t| t.destination.clone()).collect();
+    if app.downloads.get(id).is_some_and(|job| !crate::downloads::is_external(&job)) {
+        let (root, files) = (root.to_owned(), arrived.clone());
+        let stripped = tokio::task::spawn_blocking(move || {
+            files.iter().filter(|f| delune_library::rating::strip(&root.join(f)).unwrap_or(false)).count()
+        })
+        .await
+        .unwrap_or(0);
+        if stripped > 0 {
+            tracing::info!(%id, stripped, "took the sharer's ratings out of the files");
+        }
+    }
+    app.diaries.imported_into(arrived.iter().filter_map(|f| f.rsplit_once('/').map(|(dir, _)| dir.to_owned())));
 }
 
 /// An album reached the library: tell only the people it's for. Whoever's download it
