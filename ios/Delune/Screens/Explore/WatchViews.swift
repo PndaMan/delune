@@ -86,7 +86,8 @@ struct ArtistConcerts: View {
     @State private var found: Concerts?
 
     var body: some View {
-        Group {
+        // A stack, not a Group: an empty Group drops its .task, so nothing would load.
+        VStack(alignment: .leading, spacing: 0) {
             if let found, let city = found.city, !found.concerts.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionHeader("Concerts near \(city)")
@@ -336,6 +337,8 @@ struct UpgradesView: View {
                     Text(album.targetLabel).foregroundStyle(album.target == .hiRes ? Color.qualityHiRes : Color.qualityLossless)
                 }
                 .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.top, 2)
             }
             Spacer(minLength: Spacing.xs)
