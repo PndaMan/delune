@@ -70,6 +70,9 @@ jobs:
 
   build:
     needs: preflight
+    # Pull requests are built and tested by the simulator job; building for devices too only
+    # takes a second macOS runner from the queue. Pushes, tags and manual runs still build it.
+    if: github.event_name != 'pull_request'
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -225,8 +228,8 @@ jobs:
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+          # Boot in the background: the build below takes longer than booting.
           xcrun simctl boot "$SIM" || true
-          xcrun simctl bootstatus "$SIM" -b
       - name: Build for the simulator
         working-directory: ios
         run: |
@@ -238,6 +241,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
       - name: Screenshots
