@@ -1,8 +1,8 @@
 # Round 3: Explore and Profile (2026-12-19)
 
 Mean **6.71 → 6.94** over 31 screens (iOS and web). Graded from code first, then screenshots: web
-with Playwright (phone 390×844, desktop 1440, mocked API, 150 ms), iOS from CI demo shots. iOS
-grades are provisional until this PR's CI shots confirm them.
+with Playwright (phone 390×844, desktop 1440, mocked API, 150 ms), iOS from CI demo shots (PR #85's
+run confirms every iOS screen that changed).
 
 | Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | What changed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -76,6 +76,11 @@ the conflicts query waits on `/diary` to learn whether file sync is on).
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-home-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-home-phone-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-diary-conflicts-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-diary-conflicts-phone-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-diary-cant-rate-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/web-diary-cant-rate-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-profile-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-profile-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-explore-album-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-explore-album-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-diary-conflicts-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-diary-conflicts-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-concert-city-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-concert-city-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-upgrades-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui-round-3-explore-profile/ios-upgrades-after.jpg?raw=true) |
 
 ### Worst left
 
