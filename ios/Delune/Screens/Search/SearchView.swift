@@ -50,6 +50,11 @@ struct SearchView: View {
             guard was, !now, path.isEmpty else { return }
             model.clear()
         }
+        .onChange(of: router.pendingAlbum, initial: true) { _, album in
+            guard let album else { return }
+            router.pendingAlbum = nil
+            path = [.album(album)]
+        }
         .onChange(of: router.searchReset) {
             path = []
             model.clear()

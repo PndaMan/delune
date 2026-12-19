@@ -98,6 +98,7 @@ final class AppModel {
     }
 
     func wentToBackground() {
+        WidgetPublisher.shared.publishNow()
         connection.stop()
         pollTask?.cancel()
         pollTask = nil
@@ -258,6 +259,7 @@ final class AppModel {
         playlists.reset()
         ExploreModel.shared.reset()
         DiaryModel.shared.reset()
+        WidgetPublisher.shared.clear()
     }
 
     // MARK: Calling the server
@@ -346,6 +348,7 @@ final class AppModel {
         case "all": refreshAll()
         default: break
         }
+        WidgetPublisher.shared.changed(topic)
     }
 
     /// What a screen that never loaded should say: its own failure, or that the server can't be
@@ -366,6 +369,7 @@ final class AppModel {
         Task { await RequestsModel.shared.refresh() }
         Task { await ExploreModel.shared.refresh() }
         if DiaryModel.shared.loaded { Task { await DiaryModel.shared.refresh() } }
+        WidgetPublisher.shared.changed("all")
     }
 
     /// Who's signed in and what they may do. A session that ended shows sign-in.

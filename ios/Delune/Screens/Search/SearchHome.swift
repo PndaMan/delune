@@ -13,17 +13,25 @@ struct SearchHome: View {
     @State private var version: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageTitle("Search").padding(.horizontal, Spacing.page)
-                recentRow
-                library
-                server
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    PageTitle("Search") { IdentifyButton() }.padding(.horizontal, Spacing.page)
+                    recentRow
+                    IdentifiedShelf()
+                    library
+                    server
+                }
+                // Room for the search field and tab bar floating at the bottom.
+                .padding(.bottom, 120)
             }
-            // Room for the search field and tab bar floating at the bottom.
-            .padding(.bottom, 120)
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .task {
+                guard DemoMode.screen == .searchIdentified else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                proxy.scrollTo("identified", anchor: .top)
+            }
         }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .refreshable { await load() }
         .task {
             recent.load()

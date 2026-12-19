@@ -74,6 +74,8 @@
 			</dict>
 		</dict>
 	</array>
+	<key>DeluneAppGroup</key>
+	<string>group.$(DELUNE_BUNDLE_ID)</string>
 	<key>DeluneAPNsEnvironment</key>
 	<string>$(DELUNE_APNS_SERVER_ENV)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -89,6 +91,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the QR code your delune server shows to connect.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Listen for the song that's playing so delune can name it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>delune connects to your music server on this network.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
