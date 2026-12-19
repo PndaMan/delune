@@ -111,7 +111,7 @@ struct RoomChatView: View {
             if let room, room.joined {
                 ChatThread(
                     messages: room.messages, me: model.me, showsSenders: true,
-                    empty: "You're in. New messages show up here.",
+                    empty: "No messages yet",
                     placeholder: model.online ? "Say something in \(name)" : (model.status?.summary ?? "Offline"),
                     canSend: model.online,
                     send: { [name] text in

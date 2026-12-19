@@ -267,7 +267,7 @@ function Live({
       {running.length === 0 ? (
         <p className="text-[15px] text-muted-foreground">Nobody right now</p>
       ) : (
-        <ul className="overflow-hidden rounded-2xl border bg-card/50">
+        <ul>
           {running.map((u) => (
             <LiveRow key={u.id} upload={u} onCancel={onCancel} onBan={onBan} />
           ))}
@@ -285,7 +285,7 @@ function Live({
             {plural(queued.length, "file")} waiting, for {plural(waitingPeople, "person", "people")}
           </button>
           {showQueue && (
-            <ul className="mt-1 overflow-hidden rounded-2xl border bg-card/50">
+            <ul className="mt-1">
               {queued.slice(0, 200).map((u) => (
                 <LiveRow key={u.id} upload={u} onCancel={onCancel} onBan={onBan} />
               ))}
@@ -323,7 +323,7 @@ function LiveRow({
         : formatBytes(u.size)
 
   return (
-    <li className="border-b px-4 py-3 last:border-b-0 sm:px-5">
+    <li className="border-b py-3 last:border-b-0">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px]">{title}</p>
@@ -405,7 +405,6 @@ function BlockButton({
 }
 
 function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: string) => void }) {
-  const most = Math.max(1, ...people.map((p) => p.bytes))
   return (
     <section>
       <SectionTitle title="Who downloads from you" />
@@ -429,12 +428,7 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
                   </Link>
                   <span className="ml-auto shrink-0 text-[13px] tabular-nums">{formatBytes(p.bytes)}</span>
                 </div>
-                <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary/70" style={{ width: `${(p.bytes / most) * 100}%` }} />
-                </div>
-                <p className="mt-1 text-[12.5px] text-muted-foreground">
-                  {plural(p.files, "file")}, last {formatAgo(p.last_at)}
-                </p>
+                <p className="text-[12.5px] text-muted-foreground">{plural(p.files, "file")}</p>
               </div>
               <BlockButton
                 username={p.username}
@@ -478,9 +472,7 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
       </div>
       <div className="shrink-0 text-right">
         <p className="text-[13px] tabular-nums">{plural(a.people, "person", "people")}</p>
-        <p className="text-[12.5px] text-muted-foreground tabular-nums">
-          {plural(a.files, "file")}, {formatBytes(a.bytes)}
-        </p>
+        <p className="text-[12.5px] text-muted-foreground tabular-nums">{formatBytes(a.bytes)}</p>
       </div>
     </li>
   )
@@ -494,12 +486,12 @@ function Recent({ records }: { records: UploadRecord[] }) {
   return (
     <section>
       <SectionTitle title="Recently" />
-      <ul className="overflow-hidden rounded-2xl border bg-card/50">
+      <ul>
         {records.slice(0, shown).map((r, i) => {
           const { title, album } = trackOf(r.filename)
           const sent = r.status === "completed"
           return (
-            <li key={`${r.finished_at}-${i}`} className="flex items-center gap-3 border-b px-4 py-2.5 last:border-b-0 sm:px-5">
+            <li key={`${r.finished_at}-${i}`} className="flex items-center gap-3 border-b py-2.5 last:border-b-0">
               <span
                 className={cn(
                   "flex size-7 shrink-0 items-center justify-center rounded-full",
