@@ -108,7 +108,6 @@ struct SoulseekScreen: View {
             await model.loadOverview()
         case .rooms:
             try? await app.api { try await $0.refreshRooms() }
-            try? await Task.sleep(for: .seconds(1.5))
             await model.loadOverview()
         case .uploads:
             await model.uploads.loadAll()

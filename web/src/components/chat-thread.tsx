@@ -13,14 +13,19 @@ type Props = {
   onSend: (text: string) => Promise<unknown>
   disabled?: boolean
   empty: React.ReactNode
+  /** Rooms: a name over each run of someone else's lines. */
+  senders?: boolean
 }
 
+const GROUP_GAP = 5 * 60
+const TIME_GAP = 15 * 60
+
 /**
- * A chat log and a composer. Lines from the same person within a few minutes group
- * under one name, the way people read chat. New lines keep the view at the bottom
- * unless you've scrolled up to read.
+ * A chat log and a composer, as bubbles like iOS: ours on the right, theirs on the left.
+ * Lines from one person within a few minutes join up; a time sits between quiet stretches.
+ * New lines keep the view at the bottom unless you've scrolled up to read.
  */
-export function ChatThread({ messages, self, placeholder, onSend, disabled, empty }: Props) {
+export function ChatThread({ messages, self, placeholder, onSend, disabled, empty, senders }: Props) {
   const log = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -28,6 +33,8 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
     const el = log.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [messages.length])
+
+  const mine = (m: ChatMessage) => m.outgoing || (!!self && m.from === self)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -37,28 +44,35 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
           const el = e.currentTarget
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
         }}
-        className="scrollbar-themed min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+        className="scrollbar-themed min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6"
         aria-live="polite"
       >
         {messages.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center text-[15px] text-muted-foreground">{empty}</div>
         ) : (
-          <ol className="space-y-0.5">
+          <ol>
             {messages.map((m, i) => {
               const previous = messages[i - 1]
-              const grouped = previous && previous.from === m.from && m.at - previous.at < 5 * 60
-              const own = m.outgoing || (!!self && m.from === self)
+              const own = mine(m)
+              const timeAbove = !previous || m.at - previous.at >= TIME_GAP
+              const starts = timeAbove || previous.from !== m.from || m.at - previous.at >= GROUP_GAP
               return (
-                <li key={m.id} className={cn("group grid grid-cols-[1fr_auto] gap-x-3", !grouped && "pt-3")}>
-                  {!grouped && (
-                    <p className={cn("col-span-2 text-[13.5px] font-semibold", own ? "text-primary" : "text-foreground")}>
-                      {own ? "You" : m.from}
-                    </p>
+                <li key={m.id} className={cn("flex flex-col", own ? "items-end" : "items-start", starts ? "pt-3" : "pt-0.5")}>
+                  {timeAbove && (
+                    <time className="w-full pt-2 pb-2 text-center text-[12px] text-muted-foreground/80">{chatTime(m.at)}</time>
                   )}
-                  <p className="text-[15px] leading-relaxed break-words whitespace-pre-wrap">{m.text}</p>
-                  <time className="pt-1 text-[11.5px] text-muted-foreground/0 group-hover:text-muted-foreground/70">
-                    {chatTime(m.at)}
-                  </time>
+                  {senders && !own && starts && (
+                    <p className="px-3 pb-1 text-[12.5px] font-medium text-muted-foreground">{m.from}</p>
+                  )}
+                  <p
+                    title={chatTime(m.at)}
+                    className={cn(
+                      "max-w-[min(80%,34rem)] rounded-[20px] px-3.5 py-2 text-[15px] leading-snug break-words whitespace-pre-wrap",
+                      own ? "bg-primary text-primary-foreground" : "bg-accent text-foreground",
+                    )}
+                  >
+                    {m.text}
+                  </p>
                 </li>
               )
             })}

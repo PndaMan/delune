@@ -165,7 +165,7 @@ struct RoomsRows: View {
                     .flatListRow()
                 }
                 if open.isEmpty, needle.isEmpty {
-                    Text("Rooms show up once Soulseek connects.")
+                    Text("No rooms yet")
                         .font(.plex(.body))
                         .foregroundStyle(.inkSecondary)
                         .padding(.vertical, Spacing.m)
@@ -231,8 +231,8 @@ struct RoomsRows: View {
 
     private func refresh() async {
         refreshing = true
+        // The fresh list also arrives on the chat stream; no fixed wait for it.
         try? await app.api { try await $0.refreshRooms() }
-        try? await Task.sleep(for: .seconds(1.5))
         await model.loadOverview()
         refreshing = false
         Haptics.light()
