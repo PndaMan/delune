@@ -12,6 +12,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Self-hosted runner (orca): Web UI, Rust and Minimum Rust version use it only when ALL of these hold,
+# otherwise ubuntu-latest:
+#   - the repo variable ORCA_RUNNER is "on" (off by default);
+#   - the event is a push, or a pull request from a branch of PndaMan/delune (never a fork);
+#   - neither the actor nor the pull request's author is Dependabot.
+# A fork's or a bot's code must never run on the owner's machine. A fork can edit this file, so this rule is
+# not the only guard: the runner refuses forks, bots and other repos itself, and outside contributors' runs
+# need approval. Jobs here get no secrets and a read-only token.
+# Static Linux binaries (musl-tools from apt) and Install script (shellcheck, dash) stay on ubuntu-latest:
+# orca is NixOS, with no apt and neither tool.
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -19,7 +29,7 @@ env:
 jobs:
   web:
     name: Web UI
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     defaults:
       run:
         working-directory: web
@@ -38,7 +48,7 @@ jobs:
 
   rust:
     name: Rust
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     needs: web
     steps:
       - uses: actions/checkout@v5
@@ -68,7 +78,7 @@ jobs:
 
   msrv:
     name: Minimum Rust version
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
