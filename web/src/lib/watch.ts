@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
-import type { Concert, Concerts, Explore, Hunt, HuntBatch, Upgrades } from "@/lib/api.generated"
+import type { Concert, Concerts, Explore, Hunt, HuntBatch, UpgradeAlbum, Upgrades } from "@/lib/api.generated"
+import { huntFailure, withHunts } from "@/lib/hunt-starts"
+import { huntRequest } from "@/lib/hunts"
+import { useOptimisticStart } from "@/lib/optimistic"
+import { useMe } from "@/lib/session"
 
 export type { Concert, Concerts, UpgradeAlbum, Upgrades } from "@/lib/api.generated"
 
@@ -54,19 +58,36 @@ export function useUpgrades(enabled = true) {
   })
 }
 
+const UPGRADES = ["automation", "upgrades"]
+
+/** An upgrade as the hunt it starts, looking for a better copy. */
+const upgradeHunt = (album: UpgradeAlbum) =>
+  huntRequest({ artist: album.artist, album: album.title, year: album.year, cover: album.cover, again: true })
+
+/** Upgrades show as hunts at once, so the album reads as looking for a better copy straight away. */
 export function useUpgrade() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => call<Hunt>("POST", `/library/upgrades/${encodeURIComponent(id)}`),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  const me = useMe()
+  return useOptimisticStart({
+    queryKey: ["hunts"],
+    start: (id: string) => call<Hunt>("POST", `/library/upgrades/${encodeURIComponent(id)}`),
+    show: (id, cache) => {
+      const album = cache.getQueryData<Upgrades>(UPGRADES)?.albums.find((a) => a.id === id)
+      return withHunts(album ? [upgradeHunt(album)] : [], me.username)
+    },
+    failed: huntFailure,
+    alsoRefresh: [{ queryKey: UPGRADES }],
   })
 }
 
 export function useUpgradeAll() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => call<HuntBatch>("POST", "/library/upgrades/all"),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+  const me = useMe()
+  return useOptimisticStart({
+    queryKey: ["hunts"],
+    start: () => call<HuntBatch>("POST", "/library/upgrades/all"),
+    show: (_vars: void, cache) =>
+      withHunts((cache.getQueryData<Upgrades>(UPGRADES)?.albums ?? []).map(upgradeHunt), me.username),
+    key: () => "all",
+    alsoRefresh: [{ queryKey: UPGRADES }],
   })
 }
 

@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
 import type {
   MissingState,
   PlaylistAlbum,
+  PlaylistAlbums,
   SavedAlbum,
   SavedPlaylist,
   SavedPlaylistSummary,
@@ -11,6 +12,7 @@ import type {
 } from "@/lib/api.generated"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
+import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
@@ -82,17 +84,21 @@ const busy = (p: SavedPlaylist | undefined) =>
 
 export function useSavedPlaylists() {
   const live = useStreamLive()
+  const select = useWithStarts<SavedPlaylistSummary[]>(["playlists"])
   return useQuery({
     queryKey: ["playlists"],
     queryFn: ({ signal }) => call<SavedPlaylistSummary[]>("GET", "/playlists/saved", undefined, signal),
+    select,
     refetchInterval: fallback(live, 30_000),
   })
 }
 
 export function useSavedPlaylist(id: string | null) {
   const live = useStreamLive()
+  const select = useWithStarts<SavedPlaylist>(["playlists", id])
   return useQuery({
     queryKey: ["playlists", id],
+    select,
     enabled: !!id,
     queryFn: ({ signal }) =>
       call<SavedPlaylist>("GET", `/playlists/saved/${encodeURIComponent(id ?? "")}`, undefined, signal),
@@ -101,30 +107,71 @@ export function useSavedPlaylist(id: string | null) {
   })
 }
 
+/** A saved playlist as it looks the moment it's saved, from what the paste already found. */
+export function placeholderPlaylist(
+  url: string,
+  albums: PlaylistAlbum[],
+  found: PlaylistAlbums | undefined,
+): SavedPlaylistSummary {
+  return markStarting({
+    id: `starting:${url}`,
+    title: found?.title ?? "",
+    provider: found?.provider ?? null,
+    songs: found?.songs ?? albums.reduce((n, a) => n + a.songs.length, 0),
+    missing: albums.filter((a) => !a.in_library).reduce((n, a) => n + a.songs.length, 0),
+    covers: albums.flatMap((a) => (a.cover ? [a.cover] : [])).slice(0, 4),
+    created_at: Math.floor(Date.now() / 1000),
+  })
+}
+
 /** Save a pasted playlist; saving the same link again updates it. */
 export function useSavePlaylist() {
   const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: (body: { url: string; albums: PlaylistAlbum[] }) => call<SavedPlaylist>("POST", "/playlists/saved", body),
-    onSuccess: (playlist) => {
-      client.setQueryData(["playlists", playlist.id], playlist)
-      void client.invalidateQueries({ queryKey: ["playlists"], exact: true })
+  return useOptimisticStart({
+    // The paste screen shows why it failed itself.
+    quiet: true,
+    queryKey: ["playlists"],
+    start: (body: { url: string; albums: PlaylistAlbum[] }) => call<SavedPlaylist>("POST", "/playlists/saved", body),
+    show: ({ url, albums }, cache) => {
+      const found = cache.getQueryData<PlaylistAlbums>(["playlist-albums", url])
+      return (list: SavedPlaylistSummary[] = []) =>
+        // Saving again updates the one already there, so nothing new shows.
+        list.some((p) => p.title && p.title === found?.title)
+          ? list
+          : [placeholderPlaylist(url, albums, found), ...list]
     },
+    label: ({ url }) => client.getQueryData<PlaylistAlbums>(["playlist-albums", url])?.title ?? null,
+    key: ({ url }) => url,
+    onSuccess: (playlist) => client.setQueryData(["playlists", playlist.id], playlist),
   })
 }
+
+/** The albums "Get" covers, by index: these, or everything "Get all" covers when none are given. */
+const gotten = (playlist: SavedPlaylist, albums: number[]) =>
+  albums.length ? new Set(albums) : new Set(playlist.albums.flatMap((a, i) => (getsAll(a) ? [i] : [])))
 
 /** Get some of a playlist's albums, by index; none means everything "Get all" covers. */
 export function useGetMissing(id: string) {
   const client = useQueryClient()
-  return useMutation({
-    mutationFn: (albums: number[]) =>
+  return useOptimisticStart({
+    queryKey: ["playlists", id],
+    start: (albums: number[]) =>
       call<SavedPlaylist>("POST", `/playlists/saved/${encodeURIComponent(id)}/get`, { albums }),
-    onSuccess: (playlist) => {
-      client.setQueryData(["playlists", id], playlist)
-      void client.invalidateQueries({ queryKey: ["playlists"], exact: true })
-      void client.invalidateQueries({ queryKey: ["hunts"] })
+    // They show as looking at once; the server's answer says where each really got to.
+    show: (albums) => (playlist: SavedPlaylist | undefined) => {
+      if (!playlist) return playlist
+      const these = gotten(playlist, albums)
+      return markStarting({
+        ...playlist,
+        albums: playlist.albums.map((a, i) =>
+          these.has(i) && (a.state === "not-started" || a.state === "free-flac")
+            ? markStarting({ ...a, state: "looking" as const })
+            : a,
+        ),
+      })
     },
+    alsoRefresh: [{ queryKey: ["playlists"], exact: true }, { queryKey: ["hunts"] }],
+    onSuccess: (playlist) => client.setQueryData(["playlists", id], playlist),
   })
 }
 

@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
 import type { AlbumFollow } from "@/lib/api.generated"
+import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
+import { useMe } from "@/lib/session"
 import type { MinQuality } from "@/lib/wishlist"
 
 export type PreferredQuality = "highest" | "cd"
@@ -46,14 +48,34 @@ export function useAutomation() {
 }
 
 export function useFollows() {
-  return useQuery({ queryKey: ["follows"], queryFn: () => call<Follow[]>("GET", "/follows") })
+  const select = useWithStarts<Follow[]>(["follows"])
+  return useQuery({ queryKey: ["follows"], queryFn: () => call<Follow[]>("GET", "/follows"), select })
 }
 
+/** Placeholder ids are below zero, so they never meet a Deezer id. */
+let nextPlaceholder = -1
+
+/** Following shows at once; the server finds the artist on Deezer meanwhile. */
 export function useFollow() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (artist: string) => call<Follow>("POST", "/follows", { artist }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["follows"] }),
+  const me = useMe()
+  return useOptimisticStart({
+    queryKey: ["follows"],
+    start: (artist: string) => call<Follow>("POST", "/follows", { artist }),
+    show: (artist) => {
+      const placeholder = markStarting<Follow>({
+        artist,
+        deezer_id: nextPlaceholder--,
+        picture: null,
+        added_by: me.username,
+        since: Math.floor(Date.now() / 1000),
+        last_checked: null,
+        seen: [],
+      })
+      return (list: Follow[] = []) =>
+        list.some((f) => f.artist.toLowerCase() === artist.toLowerCase()) ? list : [placeholder, ...list]
+    },
+    label: (artist) => artist,
+    key: (artist) => artist.toLowerCase(),
   })
 }
 
@@ -69,17 +91,38 @@ export type { AlbumFollow }
 
 /** Albums kept complete: what's missing, and anything added later, goes on the wishlist. */
 export function useAlbumFollows() {
-  return useQuery({ queryKey: ["follows", "albums"], queryFn: () => call<AlbumFollow[]>("GET", "/follows/albums") })
+  const select = useWithStarts<AlbumFollow[]>(["follows", "albums"])
+  return useQuery({
+    queryKey: ["follows", "albums"],
+    queryFn: () => call<AlbumFollow[]>("GET", "/follows/albums"),
+    select,
+  })
 }
 
 export function useFollowAlbum() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (album: { artist: string; album: string }) => call<AlbumFollow>("POST", "/follows/albums", album),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["follows"] })
-      void client.invalidateQueries({ queryKey: ["wishlist"] })
+  const me = useMe()
+  return useOptimisticStart({
+    queryKey: ["follows", "albums"],
+    start: (album: { artist: string; album: string }) => call<AlbumFollow>("POST", "/follows/albums", album),
+    show: ({ artist, album }) => {
+      const placeholder = markStarting<AlbumFollow>({
+        id: nextPlaceholder--,
+        artist,
+        title: album,
+        cover: null,
+        added_by: me.username,
+        since: Math.floor(Date.now() / 1000),
+        last_checked: null,
+        tracks: 0,
+        queued: [],
+      })
+      const same = (f: AlbumFollow) =>
+        f.artist.toLowerCase() === artist.toLowerCase() && f.title.toLowerCase() === album.toLowerCase()
+      return (list: AlbumFollow[] = []) => (list.some(same) ? list : [placeholder, ...list])
     },
+    label: ({ album }) => album,
+    key: ({ artist, album }) => `${artist}\u0000${album}`.toLowerCase(),
+    alsoRefresh: [{ queryKey: ["follows"] }, { queryKey: ["wishlist"] }],
   })
 }
 

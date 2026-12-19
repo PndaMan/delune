@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type Candidate, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
+import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useRemoval, withoutId } from "@/lib/removal"
+import { useMe } from "@/lib/session"
 
 export type MinQuality = "any" | "lossless" | "hi-res"
 
@@ -43,19 +45,48 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export function useWishlist() {
   const live = useStreamLive()
+  const select = useWithStarts<WishlistItem[]>(["wishlist"])
   return useQuery({
     queryKey: ["wishlist"],
     queryFn: () => call<WishlistItem[]>("GET", ""),
+    select,
     refetchInterval: fallback(live, 30_000),
   })
 }
 
+export type NewWishlistItem = { query: string; auto_download?: boolean; min_quality?: MinQuality; cover?: string | null }
+
+/** A wishlist item as it looks the moment it's added: not searched yet. */
+export function placeholderWish(item: NewWishlistItem, addedBy: string): WishlistItem {
+  return markStarting({
+    id: `starting:${item.query}`,
+    query: item.query,
+    track: null,
+    playlist: null,
+    added_by: addedBy,
+    added_at: Math.floor(Date.now() / 1000),
+    auto_download: item.auto_download ?? false,
+    min_quality: item.min_quality ?? "lossless",
+    paused: false,
+    last_searched: null,
+    last_matches: 0,
+    best: null,
+    download_id: null,
+    cover: item.cover ?? null,
+  })
+}
+
 export function useAddToWishlist() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (item: { query: string; auto_download?: boolean; min_quality?: MinQuality; cover?: string | null }) =>
-      call<WishlistItem>("POST", "", item),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
+  const me = useMe()
+  return useOptimisticStart({
+    queryKey: ["wishlist"],
+    start: (item: NewWishlistItem) => call<WishlistItem>("POST", "", item),
+    show: (item) => (list: WishlistItem[] = []) =>
+      list.some((w) => w.query.toLowerCase() === item.query.toLowerCase())
+        ? list
+        : [placeholderWish(item, me.username), ...list],
+    label: (item) => item.query,
+    key: (item) => item.query.toLowerCase(),
   })
 }
 
