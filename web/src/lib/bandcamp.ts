@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { ApiError, type DownloadJob, toApiError } from "@/lib/api"
+import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 
 /** An album on Bandcamp, to buy there or fetch again. */
 export type BandcampOffer = {
@@ -81,9 +82,11 @@ export function useBandcampAccount() {
 }
 
 export function useBandcampPurchases(enabled: boolean) {
+  const select = useWithStarts<BandcampPurchase[]>(["bandcamp", "purchases"])
   return useQuery({
     queryKey: ["bandcamp", "purchases"],
     queryFn: () => call<BandcampPurchase[]>("GET", "/purchases"),
+    select,
     enabled,
     staleTime: 60_000,
   })
@@ -109,17 +112,20 @@ export const useLinkBandcamp = () =>
 export const useUnlinkBandcamp = () => useAccountMutation(() => call<BandcampAccount>("DELETE", "/account"))
 export const useSyncBandcamp = () => useAccountMutation(() => call<BandcampAccount>("POST", "/purchases/sync"))
 
+/** The purchase shows as starting (`isStarting`) until its download job is there. */
 export function useDownloadPurchase() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, format }: { id: string; format?: string }) =>
+  return useOptimisticStart({
+    queryKey: ["bandcamp", "purchases"],
+    start: ({ id, format }: { id: string; format?: string }) =>
       call<DownloadJob>("POST", `/purchases/${encodeURIComponent(id)}/download`, {
         format: format ?? null,
       } satisfies BandcampDownload),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["bandcamp", "purchases"] })
-      void client.invalidateQueries({ queryKey: ["downloads"] })
-    },
+    show:
+      ({ id }) =>
+      (list: BandcampPurchase[] | undefined) =>
+        list?.map((p) => (p.id === id ? markStarting({ ...p }) : p)),
+    key: ({ id }) => id,
+    alsoRefresh: [{ queryKey: ["downloads"] }],
   })
 }
 
