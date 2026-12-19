@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Profile's "Explore listens to": the albums you play most, which your picks are built from.
+/// Profile's "Most played": the albums you play most, which Explore's picks are built from.
 /// Long-press one to leave it out, or put it back.
 struct SeedShelf: View {
     private var model: ExploreModel { ExploreModel.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
-            SectionHeader("Explore listens to")
+            SectionHeader("Most played")
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Spacing.m) {
                     ForEach(model.seeds) { seed in
@@ -24,7 +24,7 @@ struct SeedShelf: View {
 
     private func tile(_ seed: Seed) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            CoverArt.album(seed.cover, artist: seed.artist, album: seed.album, size: 104, cornerRadius: Radius.lg, state: .inLibrary)
+            CoverArt.album(seed.cover, artist: seed.artist, album: seed.album, size: 104, cornerRadius: Radius.lg)
                 .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
             Text(seed.album)
                 .font(.plex(size: 13.5, weight: .medium, relativeTo: .footnote))

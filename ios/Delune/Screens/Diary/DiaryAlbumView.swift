@@ -35,6 +35,17 @@ struct DiaryAlbumView: View {
         .background { AlbumGlow(cover: album?.cover, artist: album?.artist, album: album?.album) }
         .nightSky()
         .detailPage(album?.album ?? "")
+        .toolbar {
+            if let entry {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenu {
+                        Button { editingNote = true } label: {
+                            Label(entry.note?.isEmpty == false ? "Edit note" : "Add note", systemImage: "text.quote")
+                        }
+                    }
+                }
+            }
+        }
         .task { await load() }
         .glassSheet(isPresented: $editingNote, detents: [.medium]) {
             if let entry {
@@ -87,36 +98,34 @@ struct DiaryAlbumView: View {
                 .padding(.top, Spacing.m)
 
             if !model.canRate {
-                SignInAgainLine(text: "delune can't reach your ratings")
+                SignInAgainLine(text: "Can't reach your ratings")
                     .padding(.top, Spacing.s)
             }
 
             if let note = entry?.note, !note.isEmpty {
-                Text("\u{201C}\(note)\u{201D}")
-                    .font(.plex(size: 15, weight: .italic, relativeTo: .body))
-                    .foregroundStyle(.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, Spacing.m)
+                // Tap the note to change it; a new one starts from the ⋯ menu.
+                Button { editingNote = true } label: {
+                    Text("\u{201C}\(note)\u{201D}")
+                        .font(.plex(size: 15, weight: .italic, relativeTo: .body))
+                        .foregroundStyle(.inkSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Edit note")
+                .padding(.top, Spacing.m)
             }
 
-            HStack(spacing: Spacing.xs) {
-                if entry != nil {
-                    Button { editingNote = true } label: {
-                        Label("Note", systemImage: "text.quote")
-                    }
-                    .buttonStyle(.glass)
-                } else {
-                    Button {
-                        Task { await log(album) }
-                    } label: {
-                        Label("Log", systemImage: "book")
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(logging)
+            if entry == nil {
+                Button {
+                    Task { await log(album) }
+                } label: {
+                    Label("Log", systemImage: "book")
                 }
+                .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+                .buttonStyle(.glass)
+                .disabled(logging)
+                .padding(.top, Spacing.m)
             }
-            .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
-            .padding(.top, Spacing.m)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, Spacing.page)

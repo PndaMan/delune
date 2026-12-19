@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Bookmark, CalendarClock, Check, CircleCheck } from "lucide-react"
+import { Bookmark } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { type RadarRelease, useRadar } from "@/lib/alerts"
 import { useMe } from "@/lib/session"
 import { useAddToWishlist } from "@/lib/wishlist"
+import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
 const DAY = 86_400_000
@@ -85,7 +86,7 @@ export function RadarStrip() {
   if (!me.permissions.search || !releases.length) return null
   return (
     <section>
-      <SectionHeader title="New from artists you follow" to="/radar" />
+      <SectionHeader title="New releases" to="/radar" />
       <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
         {releases.map((release) => (
           <ReleaseCard key={release.id} release={release} compact />
@@ -100,17 +101,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
   const add = useAddToWishlist()
   const client = useQueryClient()
   const [wished, setWished] = useState(release.wished)
-  const status = release.in_library ? (
-    <span className="flex items-center gap-1 text-q-lossless">
-      <CircleCheck className="size-3.5" /> In your library
-    </span>
-  ) : release.downloading ? (
-    <span className="text-primary">Downloading</span>
-  ) : wished ? (
-    <span className="flex items-center gap-1 text-muted-foreground">
-      <Check className="size-3.5" /> On your wishlist
-    </span>
-  ) : null
+  const canWish = !release.in_library && !release.downloading
 
   return (
     <li className={compact ? "w-[132px] shrink-0 snap-start sm:w-[152px]" : "min-w-0"}>
@@ -119,31 +110,31 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
         onClick={() => views.openAlbum({ artist: release.artist, title: release.title })}
         className="group block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="relative">
-          <Cover
-            src={release.cover ?? undefined}
-            alt=""
-            status={release.in_library ? { kind: "in-library" } : undefined}
-            className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
-          />
-          {release.upcoming && (
-            <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-background/80 px-2 py-0.5 text-[11.5px] backdrop-blur">
-              <CalendarClock className="size-3" /> Soon
-            </span>
-          )}
-        </div>
+        <Cover
+          src={release.cover ?? undefined}
+          alt=""
+          status={
+            release.in_library
+              ? { kind: "in-library" }
+              : release.downloading
+                ? { kind: "downloading", progress: 0 }
+                : undefined
+          }
+          className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
+        />
         <span className="mt-2 block truncate text-[14px] font-medium">{release.title}</span>
-        <span className="block truncate text-[12.5px] text-muted-foreground">
-          {release.artist}, {release.kind === "ep" ? "EP" : release.kind === "single" ? "Single" : "Album"}
-        </span>
-        <span className="block text-[12.5px] text-muted-foreground">{when(release)}</span>
+        <span className="block truncate text-[12.5px] text-muted-foreground">{release.artist}</span>
       </button>
-      <div className="mt-1.5 min-h-8 text-[12.5px]">
-        {status ?? (
+      <div className="flex min-h-8 items-center justify-between gap-1">
+        <span className="truncate text-[12.5px] text-muted-foreground">{when(release)}</span>
+        {canWish && (
           <Button
-            variant="outline"
-            size="sm"
-            disabled={add.isPending}
+            variant="ghost"
+            size="icon"
+            className="-mr-2 shrink-0"
+            disabled={wished || add.isPending}
+            aria-label={wished ? "On your wishlist" : "Add to wishlist"}
+            title={wished ? "On your wishlist" : "Add to wishlist"}
             onClick={() =>
               add.mutate(
                 { query: `${release.artist} ${release.title}`, cover: release.cover },
@@ -156,7 +147,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
               )
             }
           >
-            <Bookmark /> {release.upcoming ? "Get it when it's out" : "Add to wishlist"}
+            <Bookmark className={cn(wished && "fill-current text-primary")} />
           </Button>
         )}
       </div>
