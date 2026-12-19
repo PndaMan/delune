@@ -547,6 +547,12 @@ export type Explore = {
    * The city this person set for concerts, when they did.
    */
   concert_city: string | null
+  /**
+   * More shelves, strongest first: similar artists, sound-alikes, genres, decades,
+   * rediscoveries, friends and the server. Each opens a page that keeps going
+   * (`GET /api/v1/explore/shelf/{id}`).
+   */
+  shelves: Array<Shelf>
 }
 
 export type ExploreReason =
@@ -1441,12 +1447,18 @@ export type Preferences = {
    * Where to look, in order. Each source the server knows appears once.
    */
   sources: Array<SourceChoice>
+  /**
+   * Let others on this server see what they play: on Explore's Friends shelf, and
+   * counted in what's most played here. Off until they turn it on.
+   */
+  share_listening: boolean
 }
 
 export type PreferencesUpdate = {
   auto_playlists: boolean | null
   quality: MinQuality | null
   sources: Array<SourceChoice> | null
+  share_listening: boolean | null
 }
 
 export type PreferredQuality = "highest" | "cd"
@@ -1993,6 +2005,62 @@ export type SharingStatus = {
    */
   scheduled: boolean
 }
+
+export type Shelf = {
+  /**
+   * Like `similar:1234` or `decade:1990`.
+   */
+  id: string
+  kind: ShelfKind
+  /**
+   * Like "Similar to Burial" or "1990s".
+   */
+  title: string
+  items: Array<ShelfItem>
+}
+
+export type ShelfItem = {
+  /**
+   * `deezer:302127` when the library doesn't have it (the pick routes take it), else
+   * `library:{navidrome album id}`.
+   */
+  id: string
+  artist: string
+  album: string
+  year: number | null
+  /**
+   * Served by delune.
+   */
+  cover: string | null
+  deezer_album: number | null
+  /**
+   * Navidrome's id for it, when the library has it.
+   */
+  library_album: string | null
+  /**
+   * Where it plays in Navidrome, when the library has it and Navidrome's address is set.
+   */
+  navidrome_link: string | null
+  /**
+   * On Friends: the first name of who is playing it.
+   */
+  by: string | null
+  state: PickState | null
+}
+
+export type ShelfKind =
+  | "because"
+  | "similar"
+  | "sounds-like"
+  | "genre"
+  | "decade"
+  | "rediscover"
+  | "friends"
+  | "popular"
+  | "just-added"
+  | "chart"
+
+export type ShelfPage = { id: string; kind: ShelfKind; title: string; items: Array<ShelfItem>; next: string | null }
 
 export type SoulseekProfile = {
   description: string

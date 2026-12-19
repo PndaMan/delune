@@ -144,6 +144,17 @@ async fn stand_in(library: bool) -> (String, Asked) {
             }),
         )
         .route(
+            "/chart/0/albums",
+            get(|| async {
+                let album = |id: u64, title: &str| {
+                    let mut a = deezer_album(id, title, "album", 100);
+                    a["artist"] = json!({ "name": format!("Chart Artist {id}") });
+                    a
+                };
+                axum::Json(json!({ "data": (900..906).map(|id| album(id, &format!("Chart {id}"))).collect::<Vec<_>>() }))
+            }),
+        )
+        .route(
             "/album/{id}",
             get(|Path(id): Path<u64>| async move {
                 axum::Json(json!({ "id": id, "nb_tracks": 9, "duration": 2400, "record_type": "album" }))
@@ -594,4 +605,42 @@ fn a_cover_on_any_other_host_is_never_passed_on() {
         assert_eq!(served, lookup, "{cover}");
         assert!(!served.contains("evil"), "{served}");
     }
+}
+
+#[tokio::test]
+async fn shelves_build_behind_the_picks_and_open_as_pages() {
+    let w = world().await;
+    w.app.explore.shelves.set_on(true);
+    w.built(&w.ada).await;
+    let mut view = w.built(&w.ada).await;
+    for _ in 0..600 {
+        if !view.shelves.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        view = w.built(&w.ada).await;
+    }
+    let chart = view.shelves.iter().find(|s| s.id == "chart").expect("a chart shelf");
+    assert_eq!(chart.title, "Charts");
+    assert!(
+        chart
+            .items
+            .iter()
+            .all(|i| i.id.starts_with("deezer:") && i.cover.as_deref().is_some_and(|c| c.starts_with("/api/")))
+    );
+    let picks: Vec<&str> = all_picks(&view).iter().map(|p| p.id.as_str()).collect();
+    for shelf in &view.shelves {
+        assert!(shelf.items.iter().all(|i| !picks.contains(&i.id.as_str())), "never one of the picks");
+    }
+    // A shelf's album opens like a pick, for ada only.
+    let id = &chart.items[0].id;
+    assert_eq!(w.call("GET", &format!("/api/v1/explore/picks/{id}"), &w.ada, None).await.0, StatusCode::OK);
+    assert_eq!(w.call("GET", &format!("/api/v1/explore/picks/{id}"), &w.sam, None).await.0, StatusCode::NOT_FOUND);
+    // A "because" row keeps going as a page.
+    let row = view.rows.iter().find_map(|r| r.seed.as_ref()).expect("a because row");
+    let (status, page) = w.call("GET", &format!("/api/v1/explore/shelf/because:{}", row.key), &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page["title"].as_str().unwrap().starts_with("Because you play"));
+    let (status, _) = w.call("GET", &format!("/api/v1/explore/shelf/because:{}", row.key), &w.sam, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

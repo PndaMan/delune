@@ -25,6 +25,7 @@
 //! leaves Explore empty.
 
 pub mod rank;
+pub mod shelves;
 pub mod sources;
 #[cfg(test)]
 mod tests;
@@ -114,6 +115,10 @@ struct Saved {
     /// Their plays couldn't be read at that build.
     #[serde(default)]
     unreadable: bool,
+    /// Their most played library albums at that build, for Rediscover, and for Friends
+    /// and Popular when they share their listening. Never shown to anyone else otherwise.
+    #[serde(default)]
+    played: Vec<PlayedAlbum>,
 }
 
 impl Saved {
@@ -161,6 +166,7 @@ pub struct Explore {
     refreshed: Mutex<HashMap<String, Instant>>,
     pub(crate) services: sources::Services,
     plays: Option<Arc<dyn PlaySource>>,
+    pub(crate) shelves: shelves::Shelves,
 }
 
 impl std::fmt::Debug for Explore {
@@ -179,6 +185,7 @@ impl Explore {
     fn new(store: Option<Arc<Database>>, endpoints: Endpoints, plays: Option<Arc<dyn PlaySource>>) -> Self {
         let saved = store.as_ref().and_then(|db| db.load("explore")).unwrap_or_default();
         Self {
+            shelves: shelves::Shelves::open(store.clone()),
             store,
             saved: Mutex::new(saved),
             building: Mutex::default(),
@@ -197,7 +204,10 @@ impl Explore {
     /// Talking to stand-ins for the outside services, for tests.
     #[cfg(test)]
     pub(crate) fn with(db: &Arc<Database>, endpoints: Endpoints, plays: Option<Arc<dyn PlaySource>>) -> Self {
-        Self::new(Some(db.clone()), endpoints, plays)
+        let explore = Self::new(Some(db.clone()), endpoints, plays);
+        // Shelves ask outside services by themselves; tests of the picks count those calls.
+        explore.shelves.set_on(false);
+        explore
     }
 
     fn serves(&self, username: &str) -> bool {
@@ -300,6 +310,8 @@ pub fn rebuild(app: &AppState, username: &str) {
             break;
         }
         changed(&app);
+        // The shelves follow the picks: their seeds and plays changed.
+        shelves::rebuild(&app, &username, false);
     });
 }
 
@@ -361,6 +373,8 @@ async fn build(app: &AppState, username: &str) {
         _ => None,
     };
     let played = with_listenbrainz(app, username, played).await;
+    let snapshot = played.as_deref().map(shelves::snapshot).unwrap_or_default();
+    app.explore.change(username, |s| s.played = snapshot);
     let saved = app.explore.get(username);
     let left_out: HashSet<String> = saved.left_out.iter().cloned().collect();
     let penalties = saved.penalties();
@@ -560,6 +574,12 @@ async fn owned(app: &AppState, username: &str, saved: &Saved) -> Option<Owned> {
             }
         }
     }
+    getting(app, username, &mut owned);
+    Some(owned)
+}
+
+/// Add what `username` is getting, asked for or wished for to `owned`.
+fn getting(app: &AppState, username: &str, owned: &mut Owned) {
     for hunt in app.hunts.snapshot() {
         // Anyone getting it means it's coming to the library.
         if hunt.requested_by == username || hunt_active(hunt.status) {
@@ -573,7 +593,6 @@ async fn owned(app: &AppState, username: &str, saved: &Saved) -> Option<Owned> {
     for item in app.wishlist.snapshot().into_iter().filter(|w| w.added_by == username) {
         owned.searches.push(crate::artwork::normalize(&item.query));
     }
-    Some(owned)
 }
 
 fn seed_view(seed: &SeedAlbum) -> Seed {
@@ -730,7 +749,9 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         new_releases: crate::watch::releases::picks(app, username),
         concerts: Vec::new(),
         concert_city: None,
+        shelves: shelves::shown(app, username),
     };
+    rotate_hero(&mut out, username, now() / (24 * 60 * 60));
     (out.concert_city, out.concerts) = crate::watch::concerts::of(app, username);
     let mut picks: Vec<&mut Pick> = out
         .hero
@@ -739,7 +760,30 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         .chain(out.new_releases.iter_mut())
         .collect();
     mark(app, username, &mut picks);
+    shelves::mark(app, username, &mut out.shelves);
     out
+}
+
+/// A different big pick each day: the hero, or the first pick of one of the "because"
+/// rows, by the day and the person. The one it replaces takes its place in that row.
+fn rotate_hero(out: &mut ExploreView, username: &str, day: u64) {
+    let Some(hero) = out.hero.take() else { return };
+    let rows: Vec<usize> = out
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind == ExploreRowKind::Because && !r.picks.is_empty())
+        .map(|(i, _)| i)
+        .collect();
+    let person = username.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+    let choices = u64::try_from(rows.len()).unwrap_or(0) + 1;
+    let turn = usize::try_from(day.wrapping_add(person) % choices).unwrap_or(0);
+    let Some(&row) = turn.checked_sub(1).and_then(|i| rows.get(i)) else {
+        out.hero = Some(hero);
+        return;
+    };
+    let next = std::mem::replace(&mut out.rows[row].picks[0], hero);
+    out.hero = Some(next);
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -748,7 +792,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 /// One of `username`'s picks, from Explore's rows or their new releases. Nobody else's.
 fn find_pick(app: &AppState, username: &str, id: &str) -> Option<Pick> {
-    app.explore.get(username).pick(id).cloned().or_else(|| crate::watch::releases::pick(app, username, id))
+    app.explore
+        .get(username)
+        .pick(id)
+        .cloned()
+        .or_else(|| crate::watch::releases::pick(app, username, id))
+        .or_else(|| app.explore.shelves.pick(username, id))
 }
 
 /// A followed artist's new album also goes on the wishlist by itself; once someone hunts
@@ -815,6 +864,7 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
         return error(StatusCode::TOO_MANY_REQUESTS, "too-soon", "Your picks were just refreshed. Try again soon.");
     }
     rebuild(&app, &user.username);
+    shelves::rebuild(&app, &user.username, true);
     StatusCode::ACCEPTED.into_response()
 }
 
