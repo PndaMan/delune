@@ -104,7 +104,7 @@ export function useRatingConflicts(enabled: boolean) {
 }
 
 function ratingFailed(error: unknown) {
-  toast(isCantRate(error) ? "Can't reach your Navidrome ratings." : errorText(error), "error")
+  toast(isCantRate(error) ? "Can't reach your ratings" : errorText(error), "error")
 }
 
 export function useRateAlbum(albumId: string) {

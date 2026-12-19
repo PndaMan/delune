@@ -205,14 +205,14 @@ struct PickView: View {
     }
 }
 
-/// "Similar to:" and the albums of yours a pick came from, each with its cover.
+/// "Like" and the albums of yours a pick came from, each with its cover.
 private struct SimilarTo: View {
     let titles: [String]
     let seeds: [Seed]
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Text("Similar to:")
+            Text("Like")
                 .foregroundStyle(.inkSecondary)
             ForEach(Array(titles.prefix(2)), id: \.self) { title in
                 HStack(spacing: 6) {
