@@ -1,6 +1,6 @@
 # Round 3: downloads and account (2026-12-19)
 
-Mean **6.80 → 6.94** over 31 screens. Graded from code first (every state), then web Playwright shots
+Mean **6.80 → 6.95** over 31 screens. Graded from code first (every state), then web Playwright shots
 (phone 390×844, desktop 1440, mocked API, 150 ms per request). iOS grades for changed screens are
 provisional until the PR's CI shots confirm them.
 
@@ -19,7 +19,7 @@ provisional until the PR's CI shots confirm them.
 | Web Playlist | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | - |
 | Web Missing | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | - |
 | Web Sign in | 5→7 | 7 | 7 | 7 | 7 | 6→7 | 7 | 7 | no "Sign in with your Navidrome account."; footer is iOS's "Checked by Navidrome, never stored" |
-| iOS Downloads | 5 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | blocked: #74 and #76 touch DownloadsView.swift (request rows below changed) |
+| iOS Downloads | 5 | 7 | 7 | 7→8 | 7 | 7→8 | 7 | 7 | a + in the top bar opens Files (it was under ⋯), as web has; request rows shorter |
 | iOS Downloads, empty | 8 | 7 | 7 | 8 | 8 | 7 | 7 | 7 | blocked: #74, #76 |
 | iOS Downloads, offline | 7 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | blocked: #74, #76 |
 | iOS Download sheet | 6 | 7 | 7 | 7 | 7 | 7 | 7 | 7 | blocked: #74, #76 ("434 MB of 434 MB" when done) |
@@ -59,6 +59,8 @@ Add music 680 → 700, Playlists 506 → 506. No load paths changed; copy and la
   iOS "You have 6 of 10". Read `playlist-import.tsx`, `PlaylistImportView.swift`.
 - Web History: the person picker sits in the title row; first names. Read `history-page.tsx`.
 - Web Sign in: no subtitle; "Checked by Navidrome, never stored" as on iOS. Read `sign-in-page.tsx`, `SignInView.swift`.
+- iOS Downloads: a + in the top bar opens Files to add music; it was only under ⋯. Web already had one.
+  Read `DownloadsView.swift`.
 - iOS Pairing: no "Or type its address" label. Read `PairingView.swift`.
 - Also read: `downloads-page.tsx`, `playlists-page.tsx`, `saved-playlist.tsx`, `wishlist-sheet.tsx`,
   `HistoryScreen.swift`, `Playlists/*.swift`, `DownloadsView.swift`.
