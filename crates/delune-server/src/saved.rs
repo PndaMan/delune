@@ -677,6 +677,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn playlists_made_only_for_navidrome_join_their_owners_playlists() {
+        let dir = std::env::temp_dir().join(format!("delune-legacy-mirrors-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Arc::new(crate::store::Database::open(&dir).unwrap());
+        // As kept before saved playlists: no id, not saved, no albums.
+        let song = |title: &str, artist: &str, album: Option<&str>| serde_json::json!({ "title": title, "artist": artist, "album": album });
+        db.save(
+            "playlist-mirrors",
+            &serde_json::json!([{
+                "owner": "sam",
+                "key": "Spotify/Playlist/x",
+                "url": "https://open.spotify.com/playlist/x",
+                "title": "Night bus",
+                "songs": [
+                    song("Archangel", "Burial", Some("Untrue")),
+                    song("Near Dark", "Burial, Kode9", Some("untrue")),
+                    song("Loner", "Burial", None),
+                ],
+                "navidrome_id": "nd-1",
+                "synced_at": 1_700_000_000u64,
+            }]),
+        );
+        let mirrors = crate::mirrors::Mirrors::open(&db);
+        let [mine] = &mirrors.saved_by("sam")[..] else { panic!("sam's playlist is in Playlists") };
+        assert_eq!((mine.provider, mine.created_at), (Some(Provider::Spotify), 1_700_000_000));
+        assert_eq!(mine.navidrome_id.as_deref(), Some("nd-1"), "the same Navidrome playlist");
+        assert_eq!(mine.albums.len(), 1, "songs land on the album their service named");
+        let on: Vec<_> = mine.songs.iter().map(|s| s.on).collect();
+        assert_eq!(on, [Some(0), Some(0), None]);
+        assert!(mirrors.saved_by("ann").is_empty());
+        // Brought in once, for good.
+        let again = crate::mirrors::Mirrors::open(&db);
+        assert_eq!(again.saved_by("sam")[0].id, mine.id);
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        let (admins, _) = accounts.signed_in("root", true);
+        let app = AppState { accounts, mirrors: Arc::new(again), ..AppState::default() };
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: String, token: &str| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(if method == "POST" { "{}" } else { "" }))
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap())
+            }
+        };
+        let one = format!("/api/v1/playlists/saved/{}", mine.id);
+        let (status, list) = call("GET", "/api/v1/playlists/saved".into(), &sams).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8_lossy(&list).contains("Night bus"), "listed for its owner");
+        assert_eq!(call("GET", one.clone(), &sams).await.0, StatusCode::OK);
+
+        assert_eq!(&call("GET", "/api/v1/playlists/saved".into(), &anns).await.1[..], b"[]");
+        assert_eq!(call("GET", one.clone(), &anns).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call("DELETE", one.clone(), &anns).await.0, StatusCode::NOT_FOUND);
+
+        assert_eq!(call("GET", one.clone(), &admins).await.0, StatusCode::OK);
+        assert_eq!(call("POST", format!("{one}/get"), &admins).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call("DELETE", one.clone(), &admins).await.0, StatusCode::FORBIDDEN);
+        assert!(app.mirrors.by_id(&mine.id).is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn saving_needs_search_and_sane_albums() {
         use delune_core::api::Permissions;
         let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
