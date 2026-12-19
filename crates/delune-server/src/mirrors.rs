@@ -108,7 +108,8 @@ pub struct Mirror {
     /// How saved playlists name it in links.
     #[serde(default)]
     pub id: String,
-    /// Kept in the person's Playlists. A mirror made only for Navidrome isn't.
+    /// Kept in the person's Playlists. Every mirror is; ones made only for Navidrome,
+    /// before saved playlists, are brought in when opened.
     #[serde(default)]
     pub saved: bool,
     #[serde(default)]
@@ -152,13 +153,19 @@ impl Mirrors {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
         let mut items: Vec<Mirror> = db.load("playlist-mirrors").unwrap_or_default();
-        // Mirrors from before saved playlists get an id.
-        let mut named = false;
-        for mirror in items.iter_mut().filter(|m| m.id.is_empty()) {
-            mirror.id = crate::store::new_id("pl");
-            named = true;
+        // Mirrors from before saved playlists get an id, and join their owner's Playlists.
+        let mut changed = false;
+        for mirror in &mut items {
+            if mirror.id.is_empty() {
+                mirror.id = crate::store::new_id("pl");
+                changed = true;
+            }
+            if !mirror.saved {
+                bring_in(mirror);
+                changed = true;
+            }
         }
-        if named {
+        if changed {
             db.save("playlist-mirrors", &items);
         }
         Self { store: Some(db.clone()), items: Mutex::new(items), ..Self::default() }
@@ -182,12 +189,15 @@ impl Mirrors {
             url.clone_into(&mut mirror.url);
             title.clone_into(&mut mirror.title);
             mirror.songs = carry_over(&mirror.songs, songs);
+            if !mirror.saved {
+                bring_in(mirror);
+            }
             mirror.clone()
         } else {
             if items.iter().filter(|m| m.owner == owner).count() >= MAX_PER_PERSON {
                 return None;
             }
-            let mirror = Mirror {
+            let mut mirror = Mirror {
                 owner: owner.to_owned(),
                 key: key.to_owned(),
                 url: url.to_owned(),
@@ -202,6 +212,7 @@ impl Mirrors {
                 albums: Vec::new(),
                 checked_at: None,
             };
+            bring_in(&mut mirror);
             items.push(mirror.clone());
             mirror
         };
@@ -268,7 +279,11 @@ impl Mirrors {
             mirror.created_at = now();
         }
         // What the library was found to have stays until it's looked at again.
-        let old = std::mem::take(&mut mirror.songs);
+        // Which album each was on named the old albums; these replace them.
+        let mut old = std::mem::take(&mut mirror.songs);
+        for song in &mut old {
+            song.on = None;
+        }
         mirror.songs = carry_over(&old, songs);
         for (song, whole) in mirror.songs.iter_mut().zip(placed) {
             song.have |= whole;
@@ -327,6 +342,46 @@ impl Mirrors {
             .filter(|m| m.owner == owner && m.title == title && m.navidrome_id.is_some())
             .map(|m| m.key.clone())
             .collect()
+    }
+}
+
+/// Put a mirror made only for Navidrome in its owner's Playlists: its service from
+/// its key, and its songs on the albums the original's service named.
+fn bring_in(mirror: &mut Mirror) {
+    mirror.saved = true;
+    mirror.provider = mirror.provider.or_else(|| {
+        let service = mirror.key.split('/').next();
+        Provider::ALL.into_iter().find(|p| Some(p.name()) == service)
+    });
+    if mirror.created_at == 0 {
+        mirror.created_at = mirror.synced_at.unwrap_or_else(now);
+    }
+    if !mirror.albums.is_empty() {
+        return;
+    }
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for song in &mut mirror.songs {
+        let (Some(artist), Some(album)) = (lead_artist(song.artist.as_deref()), song.album.as_deref().map(str::trim))
+        else {
+            continue;
+        };
+        if album.is_empty() {
+            continue;
+        }
+        let name = (normalize(artist), normalize(album));
+        let at = seen.iter().position(|n| *n == name).unwrap_or_else(|| {
+            seen.push(name);
+            mirror.albums.push(MirrorAlbum {
+                artist: artist.to_owned(),
+                album: album.to_owned(),
+                year: None,
+                cover: None,
+                deezer_id: None,
+                track_count: None,
+            });
+            seen.len() - 1
+        });
+        song.on = Some(count(at));
     }
 }
 
