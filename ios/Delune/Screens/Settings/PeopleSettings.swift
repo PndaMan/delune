@@ -484,8 +484,9 @@ struct LimitRows: View {
             if editable, value != nil {
                 Button("No limit") { change(kind, to: nil) }
                     .font(.plex(.detail))
-                    .foregroundStyle(.brand)
-                    .buttonStyle(.borderless)
+                    .foregroundStyle(.ink)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
             }
             Text(Quota.label(value, kind))
                 .font(.plex(.bodyMedium))

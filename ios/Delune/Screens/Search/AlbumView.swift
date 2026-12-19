@@ -20,6 +20,11 @@ struct AlbumView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
+                if !artist.isEmpty, !owned {
+                    BandcampOfferButton(artist: artist, album: title)
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.top, Spacing.s)
+                }
                 tracks
             }
             .padding(.bottom, Spacing.xl)
@@ -59,6 +64,8 @@ struct AlbumView: View {
                 info = found
                 loading = false
             }
+            RecentlyOpened.shared.record(.album(found?.title ?? title, artist: found?.artist ?? artist,
+                                                cover: found?.cover ?? album.cover))
         }
     }
 
@@ -135,14 +142,17 @@ struct AlbumView: View {
                 }
             } else if let tracks = info?.tracks, !tracks.isEmpty {
                 ForEach(tracks, id: \.self) { track in
-                    TrackLine(number: track.position, title: track.title, duration: track.durationSecs) {
-                        if let other = track.artist, other != artist {
-                            Text(other)
-                                .font(.plex(.footnote))
-                                .foregroundStyle(.inkSecondary)
-                                .lineLimit(1)
+                    NavigationLink(value: SearchRoute.song(song(track))) {
+                        TrackLine(number: track.position, title: track.title, duration: track.durationSecs) {
+                            if let other = track.artist, other != artist {
+                                Text(other)
+                                    .font(.plex(.footnote))
+                                    .foregroundStyle(.inkSecondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
+                    .buttonStyle(.plain)
                     .contextMenu {
                         Button {
                             Router.shared.search("\(track.artist ?? artist) \(track.title)")
@@ -161,6 +171,11 @@ struct AlbumView: View {
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.xl)
+    }
+
+    private func song(_ track: AlbumTrack) -> SongRef {
+        SongRef(title: track.title, artist: track.artist ?? (artist.isEmpty ? nil : artist), album: title,
+                year: info?.year ?? album.year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs)
     }
 
     // MARK: Actions

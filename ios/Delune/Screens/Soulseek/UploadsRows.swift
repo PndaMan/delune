@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// The Uploads part: the seed ratio, a month of traffic, who's downloading from us right now, who
+/// The Uploads part: what went out and came in, a month of traffic, who's downloading from us right now, who
 /// takes the most, what they take, and what went lately.
 struct UploadsRows: View {
     @Environment(AppModel.self) private var app
@@ -86,8 +86,17 @@ struct UploadsRows: View {
                 }
             }
         } header: {
-            CountedHeader(title: "Sending now", count: sending.count)
-                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+            HStack(alignment: .center) {
+                CountedHeader(title: "Sending now", count: sending.count)
+                Spacer(minLength: Spacing.xs)
+                if model.hasFinished {
+                    Button("Clear finished") { Task { await model.clearFinished() } }
+                        .font(.plex(.bodyMedium))
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
         }
     }
 
@@ -270,7 +279,7 @@ struct UploadsRows: View {
     }
 }
 
-/// The seed ratio as the page's big number, what it means, the period in two figures, and a
+/// Sent and received for the period in two big figures, and a
 /// chart of each day: what went out above the line, what came in below.
 private struct Balance: View {
     var history: TransferHistory
@@ -281,66 +290,20 @@ private struct Balance: View {
 
     @State private var picked: Date?
 
-    private var ratio: SeedRatio { SeedRatio(up: history.uploadedBytes, down: history.downloadedBytes) }
     private var days: [TransferDay] { TransferDays.days(history.hours, count: period.days) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(ratio.text)
-                .font(.plex(size: 64, weight: .bold, relativeTo: .largeTitle))
-                .tracking(-1.6)
-                .monospacedDigit()
-                .foregroundStyle(ratioColor)
-                .contentTransition(.numericText())
-                .padding(.top, Spacing.l)
-            Text(ratio.verdict)
-                .font(.plex(.body))
-                .foregroundStyle(.inkSecondary)
-                .padding(.top, 2)
-
-            HStack(spacing: Spacing.l) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.xl) {
                 figure(Format.bytes(history.uploadedBytes), "sent", systemImage: "arrow.up", tint: .brand)
                 figure(Format.bytes(history.downloadedBytes), "received", systemImage: "arrow.down", tint: .inkSecondary)
             }
             .padding(.top, Spacing.l)
 
-            Text(footnote)
-                .font(.plex(.footnote))
-                .foregroundStyle(.inkSecondary)
-                .padding(.top, Spacing.xs)
-
-            // A gentle nudge when we take more than we give: sharing more is the fix.
-            if ratio.standing == .taking, app.canSettings {
-                Button("Share more") { SettingsNavigation.shared.path.append(SettingsRoute.sharing) }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .padding(.top, Spacing.s)
-            }
-
             chart.padding(.top, Spacing.xl)
         }
         .padding(.bottom, Spacing.xs)
         .animation(.smooth, value: history)
-    }
-
-    private var ratioColor: Color {
-        switch ratio.standing {
-        case .generous: .qualityLossless
-        case .taking: .qualityHiRes
-        default: .ink
-        }
-    }
-
-    private var footnote: String {
-        let files = history.filesSent == 1 ? "1 file" : "\(history.filesSent.formatted()) files"
-        let people = history.people == 1 ? "1 person" : "\(history.people.formatted()) people"
-        var text = "\(files) to \(people)"
-        if period != .all {
-            text += ", \(Format.bytes(history.allTimeUploadedBytes)) sent all time"
-        }
-        if sharing?.settings.enabled == false { text = "Sharing is off. " + text }
-        return text
     }
 
     private func figure(_ value: String, _ label: String, systemImage: String, tint: Color) -> some View {
@@ -349,9 +312,11 @@ private struct Balance: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(tint)
             Text(value)
-                .font(.plex(.headline))
+                .font(.plex(size: 28, weight: .bold, relativeTo: .title))
+                .tracking(-0.6)
                 .monospacedDigit()
                 .foregroundStyle(.ink)
+                .contentTransition(.numericText())
             Text(label)
                 .font(.plex(.detail))
                 .foregroundStyle(.inkSecondary)

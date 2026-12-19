@@ -71,6 +71,11 @@ struct SearchResults: View {
                 BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover)
                     .padding(.top, Spacing.s)
             }
+            if let link = model.resolved, !waitingForFirstAnswer {
+                ResolvedLinkActions(link: link, url: model.query ?? model.text,
+                                    nothingFound: model.status == .done && model.candidates.isEmpty)
+                    .padding(.top, Spacing.xs)
+            }
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
@@ -123,18 +128,10 @@ struct SearchResults: View {
                 HStack(spacing: Spacing.m) {
                     CoverArt(artist.picture, size: 56, cornerRadius: 28)
                         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(artist.name)
-                            .font(.plex(size: 18, weight: .semibold, relativeTo: .headline))
-                            .foregroundStyle(.ink)
-                            .lineLimit(1)
-                        if let listeners = artist.listeners {
-                            Text("\(SearchFormat.count(listeners)) fans on Deezer")
-                                .font(.plex(.footnote))
-                                .monospacedDigit()
-                                .foregroundStyle(.inkSecondary)
-                        }
-                    }
+                    Text(artist.name)
+                        .font(.plex(size: 18, weight: .semibold, relativeTo: .headline))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 14, weight: .semibold))
@@ -202,6 +199,14 @@ struct SearchResults: View {
                         SongRow(hit: hit, context: model.searchedFor ?? model.query)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            model.openSong = SongRef(title: hit.title, artist: hit.candidate.parent,
+                                                     album: Format.albumName(hit.candidate.title))
+                        } label: {
+                            Label("Song and words", systemImage: "quote.bubble")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Spacing.page)
@@ -606,6 +611,7 @@ struct CandidateMenu: View {
 /// Sort, quality, ready-now and format in one glass menu instead of a rail of chips.
 struct ResultFilterMenu: View {
     @Environment(SearchModel.self) private var model
+    @State private var showHidden = false
 
     var body: some View {
         @Bindable var model = model
@@ -636,15 +642,14 @@ struct ResultFilterMenu: View {
                     }
                 }
             }
-            if !model.hiddenHere.isEmpty {
-                Section("Hidden") {
-                    ForEach(model.hiddenHere, id: \.self) { name in
-                        Button {
-                            model.setHidden(name, false)
-                        } label: {
-                            Label("Show \(name) again", systemImage: "eye")
-                        }
+            if !model.hidden.isEmpty {
+                Section {
+                    Button {
+                        showHidden = true
+                    } label: {
+                        Label("Hidden people \(model.hidden.count)", systemImage: "eye.slash")
                     }
+                    .menuActionDismissBehavior(.enabled)
                 }
             }
             if model.filtersActive {
@@ -657,6 +662,14 @@ struct ResultFilterMenu: View {
         }
         .menuActionDismissBehavior(.disabled)
         .accessibilityLabel("Filters")
+        .task(id: model.hidden.count) {
+            if DemoMode.screen == .hiddenPeople, !model.hidden.isEmpty { showHidden = true }
+        }
+        .sheet(isPresented: $showHidden) {
+            HiddenPeopleView()
+                .environment(model)
+                .presentationDetents([.medium, .large])
+        }
         .sensoryFeedback(.selection, trigger: model.visible.count)
     }
 }
@@ -709,7 +722,7 @@ enum ProviderName {
         case "tidal": "Tidal"
         case "deezer": "Deezer"
         case "youtube-music", "youtube": "YouTube Music"
-        case "soundcloud": "SoundCloud"
+        case "soundcloud", "sound-cloud": "SoundCloud"
         case "bandcamp": "Bandcamp"
         case "spotify": "Spotify"
         case "apple-music", "apple": "Apple Music"

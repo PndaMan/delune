@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Where Settings can push. Admin groups only show for people who manage delune.
 enum SettingsRoute: Hashable, Sendable {
-    case account, notifications, appearance, server
+    case account, devices, notifications, appearance, server
     case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
     case soulseek
     case libraryHub, duplicates, tags, storage
@@ -11,6 +11,7 @@ enum SettingsRoute: Hashable, Sendable {
     case diary, diaryAlbum(String), diaryConflicts
     /// Saved playlists, one of them, and what it's missing.
     case playlists, playlist(String), playlistMissing(String)
+    case libraryCheck, naming, follows, bandcamp
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.

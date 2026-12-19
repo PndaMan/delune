@@ -32,6 +32,7 @@ struct ExploreView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     PageTitle("Explore").padding(.horizontal, Spacing.page)
                     content
+                    if model.loaded { ExploreShelves() }
                 }
                 .padding(.bottom, Spacing.section)
             }
@@ -51,6 +52,8 @@ struct ExploreView: View {
                 switch route {
                 case .album(let album): AlbumView(album: album)
                 case .artist(let name): ArtistView(name: name)
+                case .radar: RadarView()
+                case .song(let song): SongView(song: song)
                 default: EmptyView()
                 }
             }

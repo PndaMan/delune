@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// The Search tab: tonight's moon and the home feed, the type-ahead while typing, results while
+/// The Search tab: what you opened lately and the library, the type-ahead while typing, results while
 /// (and after) Soulseek answers, and a pasted playlist as albums to get.
 struct SearchView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @State private var model = SearchModel()
     @State private var path: [SearchRoute] = []
+    /// The field is active. Its close button ends that; it leaves the text, so the results stayed.
+    @State private var searching = false
     @Namespace private var zoom
 
     var body: some View {
@@ -16,7 +18,7 @@ struct SearchView: View {
                 .nightSky()
                 .deluneTopBar("Search")
                 // In the search tab, iOS 26 puts this field in the tab bar.
-                .searchable(text: $model.text, prompt: "Artist, album or a link")
+                .searchable(text: $model.text, isPresented: $searching, prompt: "Artist, album or a link")
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onSubmit(of: .search) { submit(model.text) }
@@ -27,6 +29,11 @@ struct SearchView: View {
         }
         .environment(\.searchZoom, zoom)
         .environment(model)
+        .onChange(of: model.openSong) { _, song in
+            guard let song else { return }
+            model.openSong = nil
+            path.append(.song(song))
+        }
         .onChange(of: router.pendingSearch, initial: true) { _, query in
             guard let query else { return }
             router.pendingSearch = nil
@@ -37,6 +44,11 @@ struct SearchView: View {
             guard pending else { return }
             router.pendingRadar = false
             path = [.radar]
+        }
+        // The field's close (x) button: back to Search as it opens, like clearing the text.
+        .onChange(of: searching) { was, now in
+            guard was, !now, path.isEmpty else { return }
+            model.clear()
         }
         .onChange(of: router.searchReset) {
             path = []
@@ -66,6 +78,8 @@ struct SearchView: View {
             RadarView()
         case .stats:
             StatsView()
+        case .song(let song):
+            SongView(song: song)
         }
     }
 
@@ -74,7 +88,7 @@ struct SearchView: View {
         if model.isTyping {
             SearchSuggestions { submit($0) }
         } else if model.status == .idle {
-            SearchHome { submit($0) }
+            SearchHome(open: { path.append($0) })
         } else if let link = model.resolved, link.isPlaylist {
             PlaylistImportView(link: link, url: model.query ?? model.text)
         } else {
@@ -142,6 +156,21 @@ struct SearchView: View {
         case .stats, .statsForbidden:
             try? await Task.sleep(for: .milliseconds(300))
             path = [.stats]
+        case .song:
+            try? await Task.sleep(for: .milliseconds(300))
+            let album = DemoCatalogue.okComputer
+            path = [.song(SongRef(title: album.tracks[4], artist: album.artist, album: album.title, year: album.year, cover: album.cover,
+                                  durationSecs: Double(album.lengths[4])))]
+        case .hiddenPeople:
+            submit("radiohead ok computer")
+            for _ in 0..<40 where model.visible.count < 3 {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            for candidate in model.visible.prefix(2) { model.setHidden(candidate.username, true) }
+        case .linkBandcamp:
+            submit(DemoFixtures.demoBandcampLink)
+        case .linkSoundcloud:
+            submit(DemoFixtures.demoSoundcloudLink)
         case .artistFailed:
             try? await Task.sleep(for: .milliseconds(300))
             path = [.artist("Radiohead")]
@@ -185,7 +214,7 @@ struct SearchSuggestions: View {
 
             ForEach(model.suggestedArtists, id: \.name) { artist in
                 NavigationLink(value: SearchRoute.artist(artist.name)) {
-                    FlatRow(artist.name, detail: artist.listeners.map { "\(SearchFormat.count($0)) fans" } ?? "Artist") {
+                    FlatRow(artist.name, detail: "Artist") {
                         CoverArt(artist.picture, size: 44, cornerRadius: 22)
                     }
                 }

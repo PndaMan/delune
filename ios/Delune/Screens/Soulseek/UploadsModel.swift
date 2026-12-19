@@ -26,6 +26,20 @@ final class UploadsModel {
 
     var queued: [SoulseekUpload] { live.filter { $0.status == .queued }.sorted { $0.queuedAt < $1.queuedAt } }
 
+    /// Uploads that ended but are still in the live list.
+    var hasFinished: Bool { live.contains { [.completed, .failed, .cancelled].contains($0.status) } }
+
+    func clearFinished() async {
+        do {
+            try await app.api { try await $0.clearFinishedUploads() }
+            live.removeAll { [.completed, .failed, .cancelled].contains($0.status) }
+            Haptics.success()
+        } catch {
+            Haptics.error()
+        }
+        await loadLive()
+    }
+
     /// Sharing off, nothing ever sent and nothing going: say so instead of empty charts.
     var notSharing: Bool {
         guard let sharing, let history else { return false }

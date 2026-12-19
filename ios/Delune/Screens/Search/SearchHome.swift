@@ -1,256 +1,62 @@
 import SwiftUI
 
-/// Search before anything is typed: tonight's moon, then what's happening (spec A1, A2).
+/// Search before anything is typed: what you opened lately as big covers, then the library and
+/// the server as plain rows. New releases and recent imports live in Explore.
 struct SearchHome: View {
-    let submit: (String) -> Void
+    /// Pushes a screen in the Search tab.
+    let open: (SearchRoute) -> Void
 
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
-    @Environment(SearchModel.self) private var model
-    @State private var recent: [RecentAlbum] = []
-    @State private var radar: [RadarRelease] = []
+    @State private var recent = RecentlyOpened.shared
     @State private var stats: LibraryStats?
-
-    private let phase = MoonPhase.tonight
+    @State private var version: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                hero
-                soulseekProblem
-                recents
-                reviewBanner
-                onTheWay
-                radarShelf
-                recentShelf
+                PageTitle("Search").padding(.horizontal, Spacing.page)
+                recentRow
                 library
+                server
             }
-            // Room for the search field and tab bar floating at the bottom, so the last rows
-            // ("On the way") can scroll clear of them.
+            // Room for the search field and tab bar floating at the bottom.
             .padding(.bottom, 120)
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .refreshable { await load() }
-        .task { await load() }
-        // Imports change what's recent; follows change the radar.
-        .onTopic(["downloads", "follows"]) { await load() }
+        .task {
+            recent.load()
+            await load()
+        }
+        // Imports change the library's numbers.
+        .onTopic(["downloads"]) { await load() }
     }
 
     private func load() async {
-        // Side by side: one round trip, not three.
-        async let r = try? await app.api { try await $0.recentlyAdded() }
-        async let d = try? await app.api { try await $0.radar() }
         async let s = try? await app.api { try await $0.libraryStats() }
-        let (recent, radar, stats) = await (r, d, s)
+        async let h = try? await app.api { try await $0.health() }
+        let (fresh, health) = await (s, h)
         withAnimation(.smooth) {
-            self.recent = recent ?? []
-            self.radar = radar ?? []
-            self.stats = stats
+            stats = fresh
+            version = health?.version
         }
     }
 
-    // MARK: Hero
-
-    private var hero: some View {
-        VStack(spacing: 0) {
-            MoonView(illumination: phase.illumination, waxing: phase.waxing, size: 136, glow: true)
-                .padding(.top, Spacing.xl)
-                .accessibilityElement()
-                .accessibilityLabel("\(phase.name), \(percentLit) percent lit")
-            Text("Find something\nto listen to")
-                .plexStyle(.display)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.ink)
-                .padding(.top, Spacing.l)
-            if app.canHunt {
-                Button { router.go(.wishlist) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bookmark")
-                        Text("Wishlist")
-                        if app.wishlist.waiting > 0 {
-                            Text(app.wishlist.waiting > 99 ? "99+" : "\(app.wishlist.waiting)")
-                                .font(.plex(size: 11, weight: .semibold, relativeTo: .caption))
-                                .monospacedDigit()
-                                .foregroundStyle(.onBrand)
-                                .padding(.horizontal, 6)
-                                .frame(minWidth: 18, minHeight: 18)
-                                .background(.brand, in: .capsule)
-                        }
-                    }
-                    .font(.plex(.bodyMedium))
-                    .foregroundStyle(.ink)
-                }
-                .buttonStyle(.glass)
-                .padding(.top, Spacing.xl)
-                .accessibilityLabel(app.wishlist.waiting > 0 ? "Wishlist, \(app.wishlist.waiting) waiting" : "Wishlist")
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.page)
-    }
-
-    private var percentLit: Int { Int((phase.illumination * 100).rounded()) }
-
-    /// Only when Soulseek is down: searches won't find anything until it's back.
-    @ViewBuilder
-    private var soulseekProblem: some View {
-        if app.canSoulseek, let status = app.soulseek, status.state == .stopped || status.state == .notConfigured {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                Image(systemName: "exclamationmark.triangle")
-                Text(status.state == .notConfigured ? "Soulseek isn't set up" : "\(status.summary). Searches won't find anything until it's back.")
-            }
-            .font(.plex(.detail))
-            .foregroundStyle(.danger)
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.l)
-        }
-    }
-
-    // MARK: Recent searches
+    // MARK: Recent
 
     @ViewBuilder
-    private var recents: some View {
-        if !model.recents.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(model.recents.prefix(4), id: \.self) { q in
-                    HStack(spacing: Spacing.s) {
-                        Button { submit(q) } label: {
-                            HStack(spacing: Spacing.s) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.inkTertiary)
-                                    .frame(width: 22)
-                                Text(q)
-                                    .font(.plex(.body))
-                                    .foregroundStyle(.ink)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            withAnimation(.smooth) { model.forget(q) }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.inkTertiary)
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove \(q) from recent searches")
-                    }
-                    .padding(.vertical, 6)
-                    .contextMenu {
-                        Button { submit(q) } label: { Label("Search again", systemImage: "magnifyingglass") }
-                        Button(role: .destructive) { model.forget(q) } label: { Label("Remove", systemImage: "trash") }
-                    }
-                }
-            }
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.xl)
-        }
-    }
-
-    // MARK: Review
-
-    @ViewBuilder
-    private var reviewBanner: some View {
-        let ready = app.downloads.readyForReview
-        if !ready.isEmpty {
-            Button { router.go(.review) } label: {
-                HStack(spacing: Spacing.m) {
-                    ZStack(alignment: .leading) {
-                        ForEach(Array(ready.prefix(3).enumerated().reversed()), id: \.offset) { index, job in
-                            CoverArt.folder(artist: job.parent, album: job.title, size: 52)
-                                .shadow(color: .black.opacity(0.4), radius: 6, x: 2)
-                                .offset(x: CGFloat(index) * 12)
-                        }
-                    }
-                    .frame(width: 52 + CGFloat(min(ready.count, 3) - 1) * 12, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(ready.count == 1 ? "1 album waiting for review" : "\(ready.count) albums waiting for review")
-                            .font(.plex(.rowTitle))
-                            .foregroundStyle(.qualityHiRes)
-                        Text(reviewNames(ready))
-                            .font(.plex(.detail))
-                            .foregroundStyle(.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.section)
-        }
-    }
-
-    private func reviewNames(_ jobs: [DownloadJob]) -> String {
-        let names = jobs.prefix(3).map { Format.albumName($0.title) }
-        return names.joined(separator: ", ") + (jobs.count > 3 ? " and more" : "")
-    }
-
-    // MARK: On the way
-
-    @ViewBuilder
-    private var onTheWay: some View {
-        let running = Array(app.downloads.active.filter(\.isRunning).prefix(6))
-        if !running.isEmpty {
-            SectionHeader("On the way") { router.go(.tab(.downloads)) }
-                .padding(.horizontal, Spacing.page)
-            VStack(spacing: 0) {
-                ForEach(running) { job in
-                    Button { router.go(.tab(.downloads)) } label: {
-                        FlatRow(Format.albumName(job.title), detail: JobDescription.describe(job)) {
-                            CoverArt.folder(artist: job.parent, album: job.title, size: CoverSize.row,
-                                            progress: job.status == .downloading ? job.progress : nil)
-                        } trailing: {
-                            if job.status == .downloading {
-                                Text("\(Int((job.progress * 100).rounded()))%")
-                                    .font(.plex(.footnote))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.inkSecondary)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, Spacing.page)
-        }
-    }
-
-    // MARK: Shelves
-
-    @ViewBuilder
-    private var radarShelf: some View {
-        let releases = Array(radar.filter { !$0.inLibrary }.prefix(12))
-        if app.permissions?.search ?? true, !releases.isEmpty {
-            LinkedHeader("New from artists you follow", link: "All releases", route: .radar)
+    private var recentRow: some View {
+        if !recent.items.isEmpty {
+            SectionHeader("Recent").padding(.horizontal, Spacing.page)
             Shelf {
-                ForEach(releases) { release in
-                    RadarCard(release: release, width: 140)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var recentShelf: some View {
-        if !recent.isEmpty {
-            SectionHeader("Recently added").padding(.horizontal, Spacing.page)
-            Shelf {
-                ForEach(recent) { album in
-                    let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
-                    NavigationLink(value: SearchRoute.album(hit)) {
-                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: hit.zoomID, width: 140, inLibrary: true) {
-                            Text([album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
+                ForEach(recent.items) { item in
+                    RecentTile(item: item)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                withAnimation(.smooth) { recent.forget(item) }
+                            } label: { Label("Remove", systemImage: "trash") }
                         }
-                    }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -261,51 +67,169 @@ struct SearchHome: View {
     @ViewBuilder
     private var library: some View {
         if app.permissions?.search ?? true, let stats, stats.songs > 0 {
-            LinkedHeader("Your library", link: "All stats", route: .stats)
-            NavigationLink(value: SearchRoute.stats) {
-                LibraryHeadline(stats: stats, compact: true)
+            SectionHeader("Library") { open(.stats) }
+                .padding(.horizontal, Spacing.page)
+            VStack(spacing: 0) {
+                ForEach(LibraryFacts.rows(stats), id: \.label) { row in
+                    ValueRow(row.label, value: row.value)
+                }
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, Spacing.page)
+        }
+    }
+
+    // MARK: Server
+
+    @ViewBuilder
+    private var server: some View {
+        let status = app.canSoulseek ? app.soulseek : nil
+        let navidrome = stats?.navidromeVersion.map { $0.split(separator: " ").first.map(String.init) ?? $0 }
+        if status != nil || version != nil || navidrome != nil {
+            SectionHeader("Server").padding(.horizontal, Spacing.page)
+            VStack(spacing: 0) {
+                if let status {
+                    Button { router.go(.soulseek(.home)) } label: {
+                        ValueRow("Soulseek", value: Self.soulseekWord(status.state), valueColor: Self.soulseekColor(status.state))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let navidrome {
+                    ValueRow("Navidrome", value: navidrome)
+                }
+                if let version {
+                    ValueRow("delune", value: version)
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+        }
+    }
+
+    static func soulseekWord(_ state: SoulseekState) -> String {
+        switch state {
+        case .online: "Online"
+        case .connecting, .reconnecting: "Connecting"
+        case .stopped: "Offline"
+        case .notConfigured: "Not set up"
+        case .unknown: "Checking"
+        }
+    }
+
+    private static func soulseekColor(_ state: SoulseekState) -> Color {
+        switch state {
+        case .online: .statusGood
+        case .stopped, .notConfigured: .statusBad
+        default: .inkSecondary
         }
     }
 }
 
-/// A section header whose link pushes a screen in the Search tab.
-struct LinkedHeader: View {
-    let title: String
-    let link: String
-    let route: SearchRoute
+/// The library as rows of numbers (Search before typing).
+enum LibraryFacts {
+    struct Fact: Hashable {
+        var label: String
+        var value: String
+        init(_ label: String, _ value: String) {
+            self.label = label
+            self.value = value
+        }
+    }
 
-    init(_ title: String, link: String, route: SearchRoute) {
-        self.title = title
-        self.link = link
-        self.route = route
+    /// Albums, artists, songs, hi-res songs and this month's imports, each only when there's any.
+    static func rows(_ stats: LibraryStats, now: Date = Date()) -> [Fact] {
+        var rows: [Fact] = [
+            Fact("Albums", SearchFormat.count(stats.albums)),
+            Fact("Artists", SearchFormat.count(stats.artists)),
+            Fact("Songs", SearchFormat.count(stats.songs)),
+        ]
+        if let albums = stats.hiresAlbums {
+            if albums > 0 { rows.append(Fact("Hi-res albums", SearchFormat.count(albums))) }
+        } else {
+            let hires = stats.qualities.filter { $0.tier == "hires" }.reduce(0) { $0 + $1.count }
+            if hires > 0 { rows.append(Fact("Hi-res songs", SearchFormat.count(hires))) }
+        }
+        let month = month(now)
+        if let added = stats.imports?.first(where: { $0.label == month })?.count, added > 0 {
+            rows.append(Fact("Added this month", SearchFormat.count(added)))
+        }
+        return rows
+    }
+
+    /// "2026-12", the way the server names months.
+    static func month(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+    }
+}
+
+/// A plain row: a name, and its value on the right.
+struct ValueRow: View {
+    let label: String
+    let value: String
+    var valueColor: Color = .inkSecondary
+
+    init(_ label: String, value: String, valueColor: Color = .inkSecondary) {
+        self.label = label
+        self.value = value
+        self.valueColor = valueColor
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .plexStyle(.section)
+        HStack(spacing: Spacing.s) {
+            Text(label)
+                .font(.plex(.body))
                 .foregroundStyle(.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Spacing.xs)
-            NavigationLink(value: route) {
-                HStack(spacing: 4) {
-                    Text(link)
-                    Image(systemName: "arrow.right").font(.system(size: 12, weight: .semibold))
+            Text(value)
+                .font(.plex(.body))
+                .monospacedDigit()
+                .foregroundStyle(valueColor)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 13)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.hairline).frame(height: 0.5)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One thing opened lately: an album's cover, or an artist's round picture.
+private struct RecentTile: View {
+    let item: OpenedItem
+    private let size: CGFloat = 150
+
+    var body: some View {
+        switch item.kind {
+        case .album:
+            let hit = AlbumHit(title: item.title, artist: item.artist, cover: item.cover)
+            NavigationLink(value: SearchRoute.album(hit)) {
+                AlbumTile(cover: item.cover, title: item.title, artist: item.artist, zoomID: hit.zoomID, width: size) {
+                    Text(item.artist)
                 }
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
-                .fixedSize()
             }
             .buttonStyle(.plain)
+        case .artist:
+            NavigationLink(value: SearchRoute.artist(item.title)) {
+                VStack(spacing: 0) {
+                    CoverArt(item.cover, size: size, cornerRadius: size / 2)
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    Text(item.title)
+                        .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                        .padding(.top, Spacing.xs)
+                    Text("Artist")
+                        .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                        .foregroundStyle(.inkSecondary)
+                        .padding(.top, 2)
+                }
+                .frame(width: size)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(item.title), artist")
         }
-        .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.section)
-        .padding(.bottom, Spacing.s)
     }
 }
 

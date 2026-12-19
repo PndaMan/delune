@@ -98,6 +98,7 @@ extension Router {
         case .memberDefaults: [.people, .memberDefaults]
         case .serverSettings, .serverSettingsLocked, .serverSettingsReadOnly: [.server]
         case .accountSources: [.account]
+        case .devices: [.devices]
         default: []
         }
         SettingsNavigation.shared.path = NavigationPath(path)

@@ -64,17 +64,23 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case people, person, personReadOnly = "person-readonly", memberDefaults = "people-defaults", invite,
          inviteDone = "invite-done", resetPassword = "reset-password", serverSettings = "server-settings",
          serverSettingsLocked = "server-settings-locked", serverSettingsReadOnly = "server-settings-readonly",
-         accountSources = "account-sources"
+         accountSources = "account-sources", devices
     case huntFree = "hunt-free"
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryTags = "library-tags",
          libraryStorage = "library-storage"
     // The album diary (DemoFixtures+Diary.swift).
     case diary, diaryAlbum = "diary-album", diaryConflicts = "diary-conflicts"
+    // Round 3: what the iPhone used to send to the web (DemoFixtures+Round3.swift).
+    case libraryCheck = "library-check", fileNaming = "file-naming", transferSettings = "transfer-settings",
+         sharingSettings = "sharing-settings", follows, bandcamp, readyToCheck = "ready-to-check",
+         reviewPlaying = "review-playing", reviewSpectrogram = "review-spectrogram"
     // Empty, failed and offline screens (see `DemoScreen.failure`).
     case downloadsOffline = "downloads-offline", historyEmpty = "history-empty", wishlistFailed = "wishlist-failed",
          searchNothing = "search-nothing", searchFailed = "search-failed", soulseekOffline = "soulseek-offline",
          statsForbidden = "stats-forbidden", radarEmpty = "radar-empty", artistFailed = "artist-failed"
+    // A song's words, everyone hidden from results, and pasted Bandcamp and SoundCloud links.
+    case song, hiddenPeople = "hidden-people", linkBandcamp = "link-bandcamp", linkSoundcloud = "link-soundcloud"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

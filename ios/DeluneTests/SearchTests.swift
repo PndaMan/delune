@@ -177,3 +177,38 @@ import Testing
         #expect(!model.isTyping)
     }
 }
+
+// MARK: - Search before typing
+
+@Suite struct SearchHomeTests {
+    @Test func openedItemsAreNewestFirstWithoutRepeats() {
+        var list: [OpenedItem] = []
+        list = RecentlyOpened.recording(.album("OK Computer", artist: "Radiohead", cover: "a"), in: list)
+        list = RecentlyOpened.recording(.artist("Burial", picture: nil), in: list)
+        list = RecentlyOpened.recording(.album("ok computer", artist: "radiohead", cover: nil), in: list)
+        #expect(list.map(\.title) == ["ok computer", "Burial"])
+        // Opened again without a cover: the one it had stays.
+        #expect(list.first?.cover == "a")
+        for n in 0..<20 { list = RecentlyOpened.recording(.artist("Artist \(n)", picture: nil), in: list) }
+        #expect(list.count == RecentlyOpened.limit)
+    }
+
+    @Test func albumAndArtistOfTheSameNameAreDifferent() {
+        let list = RecentlyOpened.recording(.album("Burial", artist: "Burial", cover: nil),
+                                            in: [.artist("Burial", picture: nil)])
+        #expect(list.count == 2)
+    }
+
+    @Test func libraryRowsAreCountsWithoutBars() {
+        let month = LibraryFacts.month(Date(timeIntervalSince1970: 1_796_000_000))
+        var stats = DemoFixtures.stats
+        stats.imports = [StatShare(label: month, count: 23, bytes: 0)]
+        let rows = LibraryFacts.rows(stats, now: Date(timeIntervalSince1970: 1_796_000_000))
+        #expect(rows.map(\.label) == ["Albums", "Artists", "Songs", "Hi-res albums", "Added this month"])
+        stats.hiresAlbums = nil
+        #expect(LibraryFacts.rows(stats).map(\.label).contains("Hi-res songs"))
+        #expect(rows.last?.value == "23")
+        stats.imports = [StatShare(label: "2001-01", count: 4, bytes: 0)]
+        #expect(!LibraryFacts.rows(stats).map(\.label).contains("Added this month"))
+    }
+}

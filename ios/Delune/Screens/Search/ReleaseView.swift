@@ -29,7 +29,6 @@ struct ReleaseView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero
                 facts
-                notes
                 tracklist
                 otherFiles
             }
@@ -90,6 +89,12 @@ struct ReleaseView: View {
                 Text(SearchFormat.quality(candidate.quality))
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
+                if candidate.mixedQuality {
+                    Text("lowest")
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.inkTertiary)
+                        .accessibilityLabel("Not every file is this quality; this is the lowest")
+                }
             }
             .padding(.top, Spacing.xl)
             Text(albumTitle)
@@ -115,64 +120,28 @@ struct ReleaseView: View {
 
     // MARK: Facts
 
-    /// Length and size under the title, then who's sharing it: one flat row, no grid.
+    /// One line: who has it, how big, and whether it can start now. A warning when most earlier
+    /// downloads from them failed; +N when this copy fills in tracks the library is missing.
     private var facts: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            Text([SearchFormat.length(candidate.durationSecs), Format.bytes(candidate.totalBytes)].joined(separator: ", "))
-                .font(.plex(.detail))
-                .monospacedDigit()
+        let parts = [candidate.username, Format.plural(candidate.audioFiles, "track"), candidate.durationSecs.flatMap { $0 > 0 ? SearchFormat.length($0) : nil },
+                     Format.bytes(candidate.totalBytes), SearchFormat.speed(candidate.avgSpeed)].compactMap { $0 }
+        let availability = candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead"
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if peerMostlyFailed, let peer = candidate.peer {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.danger)
+                    .accessibilityLabel("\(peer.filesFailed) of \(peer.filesDone + peer.filesFailed) files from \(candidate.username) failed before")
+            }
+            Text("\(parts.joined(separator: ", ")), \(Text(availability).foregroundStyle(candidate.freeSlot ? Color.qualityLossless : Color.inkSecondary))")
                 .foregroundStyle(.inkSecondary)
-            HStack(spacing: Spacing.s) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.inkSecondary)
-                Text(candidate.username)
-                    .font(.plex(size: 16, weight: .medium, relativeTo: .body))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                Spacer(minLength: Spacing.xs)
-                if let speed = SearchFormat.speed(candidate.avgSpeed) {
-                    Text(speed)
-                        .font(.plex(.detail))
-                        .monospacedDigit()
-                        .foregroundStyle(.inkSecondary)
-                }
-                Text(candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead")
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                .monospacedDigit()
+                .lineLimit(2)
+            if fillsIn > 0 {
+                Text("+\(fillsIn)")
+                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
                     .monospacedDigit()
-                    .foregroundStyle(candidate.freeSlot ? Color.qualityLossless : Color.ink)
-            }
-        }
-        .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.s)
-    }
-
-    @ViewBuilder
-    private var notes: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let peer = candidate.peer, peer.filesDone + peer.filesFailed > 0 {
-                let total = peer.filesDone + peer.filesFailed
-                if peer.filesFailed > peer.filesDone {
-                    Text("\(peer.filesFailed) of \(total) files from \(candidate.username) failed before")
-                        .foregroundStyle(.danger)
-                } else {
-                    Text(trackRecord(peer))
-                        .foregroundStyle(.inkSecondary)
-                }
-            }
-            if let holding, holding.owned {
-                let quality = holding.qualityLabel.map { " as \($0)" } ?? ""
-                if missing.isEmpty {
-                    Label("Already in your library\(quality)", systemImage: "checkmark.circle")
-                        .foregroundStyle(.qualityLossless)
-                } else {
-                    Label("You have \(audio.count - missing.count) of \(audio.count)\(quality)", systemImage: "checkmark.circle")
-                        .foregroundStyle(.qualityHiRes)
-                }
-            }
-            if candidate.mixedQuality {
-                Label("Mixed quality, lowest shown", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.qualityHiRes)
+                    .accessibilityLabel("Fills in \(Format.plural(fillsIn, "missing track"))")
             }
         }
         .font(.plex(.detail))
@@ -180,10 +149,15 @@ struct ReleaseView: View {
         .padding(.top, Spacing.m)
     }
 
-    private func trackRecord(_ peer: PeerHistory) -> String {
-        var text = "\(Format.plural(peer.filesDone, "file")) from \(candidate.username) before"
-        if peer.filesFailed > 0 { text += ", \(peer.filesFailed) failed" }
-        return text
+    private var peerMostlyFailed: Bool {
+        guard let peer = candidate.peer else { return false }
+        return peer.filesFailed > peer.filesDone
+    }
+
+    /// Tracks this copy adds to an album the library has part of.
+    private var fillsIn: Int {
+        guard let holding, holding.owned, !missing.isEmpty, missing.count < audio.count else { return 0 }
+        return missing.count
     }
 
     // MARK: Tracks
@@ -327,13 +301,14 @@ struct ReleaseView: View {
                         .multilineTextAlignment(.center)
                 }
                 if !allTicked && !selected.isEmpty {
-                    Button("Pick all") {
+                    Button {
                         withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
+                    } label: {
+                        Label("Every track", systemImage: "checklist.checked")
+                            .font(.plex(.bodyMedium))
+                            .foregroundStyle(.ink)
                     }
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
-                    .buttonStyle(.plain)
-                    .padding(.vertical, 4)
+                    .buttonStyle(.glass)
                 }
             } else {
                 RequestAction(candidate: candidate, cover: artwork?.cover)

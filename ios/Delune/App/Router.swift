@@ -301,8 +301,9 @@ final class Router {
         case .searchFixed: search(DemoFixtures.demoTypoQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))
+        case .song, .hiddenPeople, .linkBandcamp, .linkSoundcloud: go(.tab(.search))
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
-             .serverSettingsLocked, .serverSettingsReadOnly, .accountSources:
+             .serverSettingsLocked, .serverSettingsReadOnly, .accountSources, .devices:
             openPeopleDemoScreen(screen)
         case .libraryHub, .libraryDuplicates, .libraryTags, .libraryStorage:
             go(.settings)
@@ -314,6 +315,9 @@ final class Router {
             }
             SettingsNavigation.shared.path = NavigationPath(route)
         case .diary, .diaryAlbum, .diaryConflicts: openDiaryDemoScreen(screen)
+        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck,
+             .reviewPlaying, .reviewSpectrogram:
+            openRound3DemoScreen(screen)
         }
     }
 }

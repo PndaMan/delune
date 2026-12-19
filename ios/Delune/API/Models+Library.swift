@@ -97,6 +97,10 @@ struct LibraryStats: Codable, Sendable, Equatable {
     var importers: [StatShare]? = nil
     /// The Soulseek users delune downloaded most from; `count` is files.
     var topPeers: [StatShare]? = nil
+    /// Albums with any hi-res song; nil from older servers.
+    var hiresAlbums: Int? = nil
+    /// Navidrome's version, for people with server settings; nil otherwise.
+    var navidromeVersion: String? = nil
 }
 
 // MARK: - Soulseek
