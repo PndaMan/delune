@@ -177,7 +177,7 @@ export function UpgradesPanel() {
   if (!upgrades.data.albums.length) {
     return (
       <p className="text-[15px] text-muted-foreground">
-        {upgrades.data.checked_at ? "Every album is as good as it gets" : "Looking through the library"}
+        {upgrades.data.checked_at ? "Nothing to upgrade" : "Looking through the library"}
       </p>
     )
   }
@@ -244,7 +244,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
         </Button>
       ) : (
         canHunt && (
-          <Button size="sm" disabled={upgrade.isPending} onClick={() => upgrade.mutate(album.id)}>
+          <Button variant="outline" size="sm" disabled={upgrade.isPending} onClick={() => upgrade.mutate(album.id)}>
             {upgrade.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowUpCircle />} Upgrade
           </Button>
         )

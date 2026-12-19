@@ -28,7 +28,7 @@ function CantRate() {
   const signOut = useSignOut()
   return (
     <div className="mt-4 flex items-center gap-3 text-[14px] text-muted-foreground">
-      <span className="flex-1">Can't reach your Navidrome ratings.</span>
+      <span className="flex-1">Can't reach your ratings</span>
       {me.mode === "navidrome" && (
         <Button variant="outline" onClick={() => signOut.mutate()}>
           Sign in again
@@ -63,7 +63,7 @@ export function DiaryPage() {
           to="/diary/conflicts"
           className="mt-4 flex items-center justify-between rounded-lg px-1 py-2 text-[15px] outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span>Rating conflicts</span>
+          <span>Conflicts</span>
           <span className="text-muted-foreground">{conflicts}</span>
         </Link>
       )}
@@ -185,7 +185,7 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
   )
 }
 
-/** Songs whose file rating and Navidrome rating disagree: pick which one stays. */
+/** Songs whose file rating and Navidrome rating disagree: tap the one to keep. */
 export function DiaryConflictsPage() {
   const diary = useDiary()
   const enabled = !!diary.data?.file_sync
@@ -202,7 +202,7 @@ export function DiaryConflictsPage() {
       ) : conflicts.isError ? (
         <ErrorState error={conflicts.error} retry={() => void conflicts.refetch()} />
       ) : !conflicts.data?.length ? (
-        <EmptyState illumination={1} title="No conflicts" />
+        <EmptyState illumination={1} title="All settled" />
       ) : (
         <ol className="mt-6">
           {conflicts.data.map((conflict) => (
@@ -220,19 +220,31 @@ function ConflictRow({ conflict }: { conflict: RatingConflict }) {
   return (
     <li className="flex flex-wrap items-center gap-4 border-b border-border/50 py-3 last:border-0">
       <Cover src={conflict.cover} alt="" className="size-12 rounded-lg" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-36 flex-1">
         <span className="block truncate text-[15px] font-medium">{conflict.title}</span>
         <span className="block truncate text-[13.5px] text-muted-foreground">
           {conflict.artist ?? "Unknown artist"}
         </span>
       </span>
-      <span className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => keep("navidrome")} disabled={resolve.isPending}>
-          Keep Navidrome's <Stars value={conflict.navidrome} size={11} />
-        </Button>
-        <Button variant="outline" onClick={() => keep("file")} disabled={resolve.isPending}>
-          Keep the file's <Stars value={conflict.file} size={11} />
-        </Button>
+      <span className="ml-16 flex gap-2 sm:ml-0">
+        {(
+          [
+            ["navidrome", "Navidrome", conflict.navidrome],
+            ["file", "File", conflict.file],
+          ] as const
+        ).map(([side, label, stars]) => (
+          <Button
+            key={side}
+            variant="outline"
+            className="h-auto flex-col gap-1 px-3 py-1.5"
+            onClick={() => keep(side)}
+            disabled={resolve.isPending}
+            aria-label={`Keep ${label === "File" ? "the file's" : "Navidrome's"}, ${stars === 1 ? "1 star" : `${stars} stars`}`}
+          >
+            {label}
+            <Stars value={stars} size={11} />
+          </Button>
+        ))}
       </span>
     </li>
   )
