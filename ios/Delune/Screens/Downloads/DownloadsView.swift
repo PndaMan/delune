@@ -50,6 +50,13 @@ struct DownloadsView: View {
             list
                 .nightSky()
                 .deluneTopBar("Downloads") { moreMenu }
+                .toolbar {
+                    if app.canDownload {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Add music", systemImage: "plus") { picking = true }
+                        }
+                    }
+                }
                 .navigationDestination(for: DownloadsRoute.self) { route in
                     switch route {
                     case .requests: RequestsView()
@@ -282,13 +289,10 @@ struct DownloadsView: View {
         }
     }
 
-    /// Add music, Wishlist, History and the bulk actions, under ⋯ in the top bar.
+    /// Wishlist, History and the bulk actions, under ⋯ in the top bar; Add music is its own +.
     @ViewBuilder
     private var moreMenu: some View {
         if app.canDownload {
-            Button { picking = true } label: {
-                Label("Add music", systemImage: "plus")
-            }
             Button { router.showingWishlist = true } label: {
                 Label("Wishlist", systemImage: "bookmark")
             }

@@ -64,14 +64,8 @@ struct PlaylistImportView: View {
                 header
                 switch phase {
                 case .loading:
-                    VStack(spacing: Spacing.l) {
-                        LoadingState()
-                        Text("Finding the album for each of \(Format.plural(link.tracks.count, "song"))")
-                            .font(.plex(.body))
-                            .foregroundStyle(.inkSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
+                    LoadingState()
+                        .frame(maxWidth: .infinity)
                 case .failed(let message):
                     ErrorState(message) { Task { await load() } }
                 case .loaded(let playlist):
@@ -136,12 +130,6 @@ struct PlaylistImportView: View {
                 .font(.plex(size: 17, weight: .regular, relativeTo: .body))
                 .monospacedDigit()
                 .foregroundStyle(Color.ink.opacity(0.85))
-            if let summary {
-                Text(summary)
-                    .font(.plex(.detail))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkSecondary)
-            }
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
@@ -152,15 +140,6 @@ struct PlaylistImportView: View {
     private var facts: String {
         let songs = playlist?.songs ?? link.tracks.count
         return "\(ProviderName.of(playlist?.provider ?? link.provider)) playlist, \(Format.plural(songs, "song"))"
-    }
-
-    /// "8 albums, 2 already in your library": facts the list itself doesn't sum up.
-    private var summary: String? {
-        guard let playlist, !playlist.albums.isEmpty else { return nil }
-        let owned = playlist.albums.filter(\.inLibrary).count
-        var text = Format.plural(playlist.albums.count, "album")
-        if owned > 0 { text += ", \(owned) already in your library" }
-        return text
     }
 
     // MARK: Albums
@@ -223,7 +202,7 @@ struct PlaylistImportView: View {
     private func songsLine(_ album: PlaylistAlbum) -> String {
         if album.inLibrary { return "In your library" }
         if let owned = album.ownedTracks, owned > 0, let total = album.trackCount {
-            return "You have \(owned) of \(total). \(album.songs.joined(separator: ", "))"
+            return "You have \(owned) of \(total)"
         }
         return album.songs.joined(separator: ", ")
     }

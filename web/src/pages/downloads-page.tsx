@@ -45,7 +45,7 @@ import {
 import { toast } from "@/lib/toast"
 import { isActive, useHunts } from "@/lib/hunts"
 import { canRemove } from "@/lib/roles"
-import { requesterLabel, useMe } from "@/lib/session"
+import { personName, requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
 import { DELETE_DOWNLOAD } from "@/lib/removal"
 import { parseTrackName } from "@/lib/track-name"
@@ -205,7 +205,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
           <p className="truncate text-[16px] font-semibold">{artwork.data?.album ?? job.title}</p>
           <p className="truncate text-sm text-muted-foreground">
             {artwork.data?.artist ?? job.parent}
-            {requester && <span className="text-muted-foreground/70">, for {requester}</span>}
+            {requester && <span className="text-muted-foreground/70">, for {personName(requester)}</span>}
             <span className="sm:hidden">
               {running || job.status === "failed" ? `, ${Math.round(progress * 100)}%` : ""}
             </span>
