@@ -78,6 +78,7 @@ fn job(id: &str, owner: &str) -> DownloadJob {
         error: None,
         hunt_id: None,
         faults_accepted: false,
+        finding_another: false,
     }
 }
 
