@@ -22,10 +22,6 @@ on:
         description: "Fetch and count only; write nothing to the feed repo"
         default: false
         type: boolean
-  # Temporary: a dry run on this branch's pushes, to check the key. Remove before merging.
-  push:
-    branches: [claude/tf-feedback-feed]
-    paths: [.github/workflows/tf-feedback.yml, .github/scripts/tf-feedback*.mjs]
 
 permissions:
   contents: read
@@ -37,7 +33,7 @@ concurrency:
 env:
   FEED_REPO: ${{ vars.TF_FEED_REPO || 'PndaMan/testflight-feedback' }}
   DATA_BRANCH: tf-feedback-data
-  DRY: ${{ (github.event_name == 'push' || inputs.dry_run) && '1' || '0' }}
+  DRY: ${{ inputs.dry_run && '1' || '0' }}
 
 jobs:
   fetch:
