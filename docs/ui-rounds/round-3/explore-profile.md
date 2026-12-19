@@ -42,8 +42,8 @@ run confirms every iOS screen that changed).
 
 Files touched by open PRs, left alone: `ExploreView.swift`, `ExploreShelves.swift` (#74),
 `ExploreModel.swift` (#76), `SettingsView.swift` (Profile, #74), `SearchHome.swift` (RadarCard, #67
-and #74), `ArtistView.swift` (#74, and the Search/Artist area). So iOS Explore (all its states),
-the Profile list and the iOS New releases cards wait for those to land.
+and #74), `ArtistView.swift` (#74, and the Search/Artist area). #74 merged while this round ran;
+iOS Explore (all its states), the Profile list and the iOS New releases cards are next round's.
 
 ### Changelog
 
@@ -59,7 +59,7 @@ the Profile list and the iOS New releases cards wait for those to land.
 - Web New releases: title, artist, date and a bookmark icon; the cover's tick or ring replaces "In
   your library" and "Downloading"; no Soon badge or kind. The Search strip uses the same card and
   is titled "New releases". Read `radar-page.tsx`.
-- Web Out now: covers only; Get best copy is on the album. Upgrades: outline Upgrade per row,
+- Web Out now: covers only (landed first in #84, same change). Upgrades: outline Upgrade per row,
   "Nothing to upgrade". Read `watch-rows.tsx`.
 - Read, no change: `StatsView.swift`, `RadarView.swift`, `ComponentGallery.swift`,
   `stats-page.tsx`, `diary-route.tsx`.
