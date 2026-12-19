@@ -1601,7 +1601,7 @@ mod tests {
         let (sams, _) = accounts.signed_in("sam", false);
         let (anns, _) = accounts.signed_in("ann", false);
         // A Soulseek that's never online: its searches fail.
-        let mut config = delune_soulseek::Config::new("x", "x");
+        let mut config = delune_soulseek::Config::new("nobody", crate::store::new_id("never-sent"));
         config.server = "127.0.0.1:9".into();
         let app = AppState { accounts, soulseek: Some(delune_soulseek::Client::start(config)), ..AppState::default() };
         let mut failed = waiting_job("job1", 1);
