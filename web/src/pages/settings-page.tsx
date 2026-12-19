@@ -755,7 +755,8 @@ function PreferencesRows() {
   // Playlists are made in Navidrome, from what this person may get.
   const playlists = me.mode === "navidrome" && me.permissions.search && me.permissions.download
   const getting = me.permissions.download || me.permissions.request
-  if (!playlists && !getting) return null
+  const explores = me.mode === "navidrome" && (me.permissions.search || me.permissions.request)
+  if (!playlists && !getting && !explores) return null
   const sources = preferences.sources
   const setSources = (next: typeof sources) => set.mutate({ ...preferences, sources: next })
   const move = (from: number, to: number) => {
@@ -774,6 +775,15 @@ function PreferencesRows() {
             <Switch
               checked={preferences.auto_playlists}
               onCheckedChange={(auto_playlists) => set.mutate({ ...preferences, auto_playlists })}
+            />
+          </label>
+        )}
+        {me.mode === "navidrome" && (me.permissions.search || me.permissions.request) && (
+          <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
+            <span className="min-w-0 flex-1 text-[15px]">Share what I play</span>
+            <Switch
+              checked={preferences.share_listening}
+              onCheckedChange={(share_listening) => set.mutate({ ...preferences, share_listening })}
             />
           </label>
         )}

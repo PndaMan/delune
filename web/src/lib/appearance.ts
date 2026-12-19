@@ -17,6 +17,7 @@ export type Preferences = {
   auto_playlists: boolean
   quality: import("@/lib/wishlist").MinQuality
   sources: SourceChoice[]
+  share_listening: boolean
 }
 
 export const THEMES: { id: Theme; label: string; swatch: [string, string] }[] = [

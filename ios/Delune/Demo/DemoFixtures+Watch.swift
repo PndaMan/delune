@@ -68,6 +68,7 @@ extension DemoFixtures {
         watched.newReleases = newReleases
         watched.concerts = demoConcerts
         watched.concertCity = concertCity
+        watched.shelves = demoShelves
         return watched
     }()
 

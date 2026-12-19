@@ -110,6 +110,65 @@ struct Explore: Codable, Sendable, Equatable {
     /// Upcoming concerts near `concertCity`, soonest first.
     var concerts: [Concert]? = nil
     var concertCity: String? = nil
+    /// More shelves, strongest first. Missing from older servers.
+    var shelves: [ExploreShelf]? = nil
+}
+
+/// What a shelf on Explore is.
+enum ShelfKind: String, Codable, Sendable {
+    case because, similar
+    case soundsLike = "sounds-like"
+    case genre, decade, rediscover, friends, popular
+    case justAdded = "just-added"
+    case chart
+    case unknown
+
+    init(from decoder: any Decoder) throws {
+        self = ShelfKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+/// An album on a shelf: one the library has (play it), or one it doesn't (get it).
+struct ShelfItem: Codable, Sendable, Equatable, Hashable, Identifiable {
+    /// `deezer:302127` when the library doesn't have it (the pick routes take it), else `library:{id}`.
+    var id: String
+    var artist: String
+    var album: String
+    var year: Int?
+    var cover: String?
+    var deezerAlbum: Int64?
+    /// Navidrome's id, when the library has it.
+    var libraryAlbum: String?
+    /// Where it plays in Navidrome.
+    var navidromeLink: String?
+    /// On Friends: who is playing it.
+    var by: String? = nil
+    var state: PickState?
+
+    var inLibrary: Bool { libraryAlbum != nil }
+
+    /// As a pick, for Get best copy and the album page.
+    var pick: Pick {
+        Pick(id: id, artist: artist, album: album, year: year, cover: cover, deezerAlbum: deezerAlbum, because: [],
+             tracks: nil, durationSecs: nil, state: state)
+    }
+}
+
+/// A shelf on Explore with its first albums. Its page keeps going.
+struct ExploreShelf: Codable, Sendable, Equatable, Identifiable {
+    var id: String
+    var kind: ShelfKind
+    var title: String
+    var items: [ShelfItem]
+}
+
+/// `GET /api/v1/explore/shelf/{id}`: a page of a shelf; `next` goes back as the cursor.
+struct ShelfPage: Codable, Sendable, Equatable {
+    var id: String
+    var kind: ShelfKind
+    var title: String
+    var items: [ShelfItem]
+    var next: String?
 }
 
 struct PickSong: Codable, Sendable, Equatable, Hashable {
@@ -157,6 +216,11 @@ extension DeluneAPI {
     func dismissPick(_ id: String) async throws { try await call("POST", "/explore/picks/\(id.pathEscaped)/dismiss") }
 
     func undismissPick(_ id: String) async throws { try await call("POST", "/explore/picks/\(id.pathEscaped)/undismiss") }
+
+    /// A page of one of your shelves; `cursor` is the last page's `next`. 404 when it isn't yours.
+    func shelf(_ id: String, cursor: String?) async throws -> ShelfPage {
+        try await get("/explore/shelf/\(id.pathEscaped)", query: cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
+    }
 
     /// Leave one of your albums out of your picks, or put it back.
     func setSeed(_ key: String, leftOut: Bool) async throws -> Seed {

@@ -7,6 +7,8 @@ enum ExploreRoute: Hashable, Sendable {
     case pick(String)
     /// A whole row of picks, by its place in the feed.
     case row(Int)
+    /// A shelf's page that keeps going, by its id, with its title.
+    case shelf(String, String)
 }
 
 /// The Explore tab's navigation, so demo screenshots can push into it.
@@ -46,6 +48,7 @@ struct ExploreView: View {
                 switch route {
                 case .pick(let id): PickView(pickID: id)
                 case .row(let index): PickRowView(index: index)
+                case .shelf(let id, let title): ShelfView(id: id, title: title)
                 }
             }
             .navigationDestination(for: SearchRoute.self) { route in
@@ -117,22 +120,73 @@ struct ExploreView: View {
                     .padding(.horizontal, Spacing.page)
                     .padding(.top, Spacing.xs)
             }
-            ForEach(Array(model.rows.enumerated()), id: \.offset) { index, row in
-                SectionHeader(row.title(fromLibrary: model.fromLibrary)) { navigation.path.append(ExploreRoute.row(index)) }
-                    .padding(.horizontal, Spacing.page)
-                Shelf {
-                    ForEach(row.picks) { pick in
-                        PickCard(pick: pick, width: 150)
-                    }
+            // The picks' rows and the shelves, taking turns, strongest first.
+            ForEach(feed, id: \.id) { entry in
+                switch entry {
+                case .row(let index, let row): pickRow(index, row)
+                case .shelf(let shelf): ExploreShelfSection(shelf: shelf)
                 }
             }
         }
     }
 
+    private enum FeedEntry {
+        case row(Int, ExploreRow)
+        case shelf(ExploreShelf)
+
+        var id: String {
+            switch self {
+            case .row(let index, _): "row-\(index)"
+            case .shelf(let shelf): shelf.id
+            }
+        }
+    }
+
+    private var feed: [FeedEntry] {
+        let rows = Array(model.rows.enumerated()).map { FeedEntry.row($0.offset, $0.element) }
+        let shelves = model.shelves.map(FeedEntry.shelf)
+        var out: [FeedEntry] = []
+        for i in 0..<max(rows.count, shelves.count) {
+            if i < rows.count { out.append(rows[i]) }
+            if i < shelves.count { out.append(shelves[i]) }
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func pickRow(_ index: Int, _ row: ExploreRow) -> some View {
+        let title = row.title(fromLibrary: model.fromLibrary)
+        SectionHeader(title) {
+            // A "because" row keeps going on its own page; more from artists you play is one page.
+            if row.kind == .because, let seed = row.seed {
+                navigation.path.append(ExploreRoute.shelf("because:\(seed.key)", title))
+            } else {
+                navigation.path.append(ExploreRoute.row(index))
+            }
+        }
+        .padding(.horizontal, Spacing.page)
+        Shelf {
+            ForEach(row.picks) { pick in
+                PickCard(pick: pick, width: 150)
+                    .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                        content
+                            .scaleEffect(phase.isIdentity ? 1 : 0.93)
+                            .opacity(phase.isIdentity ? 1 : 0.75)
+                    }
+            }
+        }
+    }
+
     private func openDemoScreen() async {
-        guard let screen = DemoMode.screen, screen == .pick || screen == .pickDismissed else { return }
+        guard let screen = DemoMode.screen, screen == .pick || screen == .pickDismissed || screen == .exploreShelf else {
+            return
+        }
         try? await Task.sleep(for: .milliseconds(400))
-        if let hero = model.hero { navigation.path.append(ExploreRoute.pick(hero.id)) }
+        if screen == .exploreShelf {
+            if let shelf = model.shelves.first { navigation.path.append(ExploreRoute.shelf(shelf.id, shelf.title)) }
+        } else if let hero = model.hero {
+            navigation.path.append(ExploreRoute.pick(hero.id))
+        }
     }
 }
 

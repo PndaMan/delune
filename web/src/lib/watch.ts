@@ -1,13 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
-import type { Concert, Concerts, Explore, Hunt, HuntBatch, UpgradeAlbum, Upgrades } from "@/lib/api.generated"
+import type {
+  Concert,
+  Concerts,
+  Explore,
+  Hunt,
+  HuntBatch,
+  ShelfPage,
+  UpgradeAlbum,
+  Upgrades,
+} from "@/lib/api.generated"
 import { huntFailure, withHunts } from "@/lib/hunt-starts"
 import { huntRequest } from "@/lib/hunts"
 import { useOptimisticStart } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 
-export type { Concert, Concerts, UpgradeAlbum, Upgrades } from "@/lib/api.generated"
+export type { Concert, Concerts, Shelf, ShelfItem, UpgradeAlbum, Upgrades } from "@/lib/api.generated"
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
@@ -26,6 +35,22 @@ export function useExplore(enabled = true) {
     queryFn: () => call<Explore>("GET", "/explore"),
     enabled,
     staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
+/** One of your shelves, a page at a time from the server; `next` is the cursor for the page after. */
+export function useShelfPages(id: string) {
+  return useInfiniteQuery({
+    queryKey: ["explore", "shelf", id],
+    queryFn: ({ pageParam }) =>
+      call<ShelfPage>(
+        "GET",
+        `/explore/shelf/${encodeURIComponent(id)}${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`,
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
+    staleTime: 10 * 60_000,
     retry: false,
   })
 }

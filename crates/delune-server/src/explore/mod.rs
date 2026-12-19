@@ -860,11 +860,12 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
     if let Some(denied) = refuse(&user) {
         return denied;
     }
+    // The shelves turn every time (their answers are kept); the picks at most every ten minutes.
+    shelves::rebuild(&app, &user.username, true);
     if !app.explore.may_refresh(&user.username) {
         return error(StatusCode::TOO_MANY_REQUESTS, "too-soon", "Your picks were just refreshed. Try again soon.");
     }
     rebuild(&app, &user.username);
-    shelves::rebuild(&app, &user.username, true);
     StatusCode::ACCEPTED.into_response()
 }
 
@@ -916,11 +917,13 @@ pub async fn dismiss(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     if let Some(denied) = refuse(&user) {
         return denied;
     }
+    // An album from a shelf can be dismissed too: it stays off the shelves.
+    let from_shelf = app.explore.shelves.pick(&user.username, &id);
     let found = app.explore.change(&user.username, |saved| {
         if saved.dismissed.iter().any(|d| d.id == id) {
             return true;
         }
-        let Some(pick) = saved.pick(&id).cloned() else { return false };
+        let Some(pick) = saved.pick(&id).cloned().or(from_shelf) else { return false };
         let seeds = saved.behind.get(&id).cloned().unwrap_or_default();
         saved.dismissed.push(Dismissal { id: id.clone(), artist: artist_key(&pick.artist), seeds, at: now() });
         saved.remove(&id);
@@ -929,6 +932,7 @@ pub async fn dismiss(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     if !found {
         return no_pick();
     }
+    app.explore.shelves.forget(&user.username, &id);
     changed(&app);
     StatusCode::NO_CONTENT.into_response()
 }
