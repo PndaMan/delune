@@ -92,13 +92,9 @@ struct SoulseekUserView: View {
                     .foregroundStyle(.danger)
                     .padding(.top, Spacing.xs)
             } else if user == nil {
-                HStack(spacing: Spacing.xs) {
-                    ProgressView().controlSize(.small)
-                    Text("Asking the Soulseek server")
-                }
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
-                .padding(.top, Spacing.xs)
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.top, Spacing.s)
             }
         }
         .padding(.top, Spacing.m)
@@ -184,13 +180,9 @@ struct SoulseekUserView: View {
                 }
             }
         } else if user?.exists == true {
-            HStack(spacing: Spacing.s) {
-                ProgressView()
-                Text("Fetching everything \(username) shares")
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
-            }
-            .padding(.vertical, Spacing.xl)
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.xl)
             .listRowSeparator(.hidden)
             .flatListRow()
         }
@@ -208,7 +200,7 @@ struct SoulseekUserView: View {
             if let saved = tree.savedAt, loadingTree {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Saved \(Format.ago(saved)), checking for anything new")
+                    Text("Saved \(Format.ago(saved))")
                 }
                 .font(.plex(.footnote))
                 .foregroundStyle(.inkSecondary)

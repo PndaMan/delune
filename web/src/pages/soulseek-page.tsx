@@ -1,8 +1,11 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
-import { ArrowRight, Star, X } from "lucide-react"
+import { ArrowRight, LoaderCircle, X } from "lucide-react"
 import { useState } from "react"
 
+import { EmptyState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
+import { Moon } from "@/components/moon"
+import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { useChatEvents, useChatOverview } from "@/lib/chat"
 import { useFavourites } from "@/lib/favourites"
@@ -56,13 +59,13 @@ function Tabs() {
         : "people"
   const tab = (active: boolean) =>
     cn(
-      "relative flex h-10 items-center gap-2 rounded-xl px-4 text-[14.5px] transition-colors",
+      "relative flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-[14.5px] whitespace-nowrap transition-colors sm:flex-none sm:px-4",
       active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
     )
   return (
     <nav
       aria-label="Soulseek"
-      className="-mx-1 flex gap-1 overflow-x-auto rounded-2xl border bg-card/50 p-1 [scrollbar-width:none]"
+      className="flex w-full gap-0.5 rounded-2xl border bg-card/50 p-1 sm:w-auto sm:gap-1"
     >
       <Link
         to="/soulseek"
@@ -104,7 +107,22 @@ function Count({ n }: { n: number }) {
   )
 }
 
-/** This delune on the network: what it shares and what has moved. */
+/** Who delune is on the network: its name when connected, what's wrong when not. */
+function Connection() {
+  const status = useSoulseekStatus()
+  const { illumination, text, tone } = describeSoulseek(status.data, status.isError)
+  const online = status.data?.state === "online"
+  return (
+    <p className="mb-6 flex items-center gap-3 text-[16px]">
+      <Moon illumination={illumination} size={26} glow={online} className={cn(tone === "wait" && "animate-pulse")} />
+      <span className={cn("truncate", tone === "bad" ? "text-destructive" : online ? "font-medium" : "text-muted-foreground")}>
+        {online ? status.data?.username : text}
+      </span>
+    </p>
+  )
+}
+
+/** What this delune shares and what has moved, as plain rows under everything else. */
 function Stats() {
   const stats = useSoulseekStats()
   if (!stats.data) return null
@@ -116,12 +134,11 @@ function Stats() {
       s.uploads_running || s.uploads_waiting ? `${s.uploads_running} now, ${s.uploads_waiting} waiting` : "Idle",
     ],
     ["Downloading", s.downloads_running ? plural(s.downloads_running, "release") : "Idle"],
-    ["Downloaded", formatBytes(s.downloaded_bytes)],
-    ["Uploaded", formatBytes(s.uploaded_bytes)],
-    ...(s.distributed_children ? [["Relaying searches to", plural(s.distributed_children, "client")]] : []),
+    ["Sent", formatBytes(s.uploaded_bytes)],
+    ["Received", formatBytes(s.downloaded_bytes)],
   ]
   return (
-    <dl className="mb-8 max-w-xl">
+    <dl className="mt-12 max-w-xl">
       {items.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
           <dt className="text-[15px] text-muted-foreground">{label}</dt>
@@ -132,39 +149,67 @@ function Stats() {
   )
 }
 
+/** A person as a flat row: their initial, their name, and what's at the end. */
+function PersonRow({
+  username,
+  detail,
+  tint = "primary",
+  onOpen,
+  trailing,
+}: {
+  username: string
+  detail?: React.ReactNode
+  tint?: "primary" | "star"
+  onOpen: () => void
+  trailing: React.ReactNode
+}) {
+  return (
+    <li className="flex items-center rounded-xl transition-colors hover:bg-accent/50">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-full font-semibold",
+            tint === "star" ? "bg-yellow-400/15 text-yellow-400" : "bg-primary/15 text-primary",
+          )}
+        >
+          {initial(username)}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[15.5px]">{username}</span>
+        {detail && <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{detail}</span>}
+      </button>
+      {trailing}
+    </li>
+  )
+}
+
 /** People starred from their profile: their shares are kept, so these open straight away. */
 function Favourites({ onOpen }: { onOpen: (username: string) => void }) {
   const favourites = useFavourites()
   const list = favourites.data ?? []
   if (!list.length) return null
   return (
-    <section className="mt-12">
-      <h2 className="flex items-center gap-2 type-title text-[19px]">
-        <Star className="size-[18px] fill-yellow-400 text-yellow-400" strokeWidth={1.8} /> Favourites
-      </h2>
-      <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+    <section className="mt-10 max-w-xl">
+      <h2 className="type-title text-[19px]">Favourites</h2>
+      <ul className="mt-2">
         {list.map((f) => (
-          <li
+          <PersonRow
             key={f.username}
-            className="flex items-center rounded-xl border bg-card/50 transition-colors hover:bg-accent/60"
-          >
-            <button
-              type="button"
-              onClick={() => onOpen(f.username)}
-              className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left outline-none"
-            >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-yellow-400/15 font-semibold text-yellow-400">
-                {initial(f.username)}
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[15px]">{f.username}</span>
-                <span className="block truncate text-[12.5px] text-muted-foreground">
-                  {f.saved_at ? `${f.files.toLocaleString()} files` : "Saving their shares…"}
-                </span>
-              </span>
-            </button>
-            <FavouriteStar username={f.username} className="mr-2 size-9 border-transparent bg-transparent" />
-          </li>
+            username={f.username}
+            tint="star"
+            onOpen={() => onOpen(f.username)}
+            detail={
+              f.saved_at ? (
+                `${f.files.toLocaleString()} files`
+              ) : (
+                <LoaderCircle className="size-3.5 animate-spin" aria-label="Saving their shares" />
+              )
+            }
+            trailing={<FavouriteStar username={f.username} className="size-10 border-transparent bg-transparent" />}
+          />
         ))}
       </ul>
     </section>
@@ -180,15 +225,11 @@ export function PeopleTab() {
   const browse = (username: string) => void navigate({ to: "/soulseek/users/$username", params: { username } })
 
   if (!me.permissions.search) {
-    return (
-      <p className="max-w-[60ch] pb-24 text-[15px] text-muted-foreground">
-        Ask an admin for search access.
-      </p>
-    )
+    return <EmptyState illumination={0.1} title="No access" className="pb-24" />
   }
   return (
     <div className="pb-24">
-      <Stats />
+      <Connection />
       <form
         className="flex max-w-xl gap-2"
         onSubmit={(e) => {
@@ -216,37 +257,31 @@ export function PeopleTab() {
       <Favourites onOpen={browse} />
 
       {recent.length > 0 && (
-        <section className="mt-12">
+        <section className="mt-10 max-w-xl">
           <h2 className="type-title text-[19px]">Recently browsed</h2>
-          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          <ul className="mt-2">
             {recent.map((username) => (
-              <li
+              <PersonRow
                 key={username}
-                className="flex items-center rounded-xl border bg-card/50 transition-colors hover:bg-accent/60"
-              >
-                <button
-                  type="button"
-                  onClick={() => browse(username)}
-                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
-                >
-                  <span className="flex size-9 items-center justify-center rounded-full bg-primary/15 font-semibold text-primary">
-                    {initial(username)}
-                  </span>
-                  <span className="truncate text-[15px]">{username}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => forget(username)}
-                  aria-label={`Forget ${username}`}
-                  className="mr-2 rounded-md p-2 text-muted-foreground/60 hover:text-foreground"
-                >
-                  <X className="size-4" />
-                </button>
-              </li>
+                username={username}
+                onOpen={() => browse(username)}
+                trailing={
+                  <button
+                    type="button"
+                    onClick={() => forget(username)}
+                    aria-label={`Forget ${username}`}
+                    className="flex size-10 items-center justify-center rounded-md text-muted-foreground/60 hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                }
+              />
             ))}
           </ul>
         </section>
       )}
+
+      <Stats />
     </div>
   )
 }

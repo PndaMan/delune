@@ -199,38 +199,23 @@ export function SharingSettingsPanel() {
         <Field label="Shared folder name">
           <input value={settings.share_name} onChange={(e) => edit({ share_name: e.target.value })} className={input} />
         </Field>
-        <Field label="Upload slots">
-          <input
-            type="number"
-            min={1}
-            max={20}
-            value={settings.slots}
-            onChange={(e) => edit({ slots: Number(e.target.value) })}
-            className={input}
-          />
-        </Field>
-        <Field label="Files per person">
-          <input
-            type="number"
+        <div className="sm:col-span-2">
+          <NumberRow label="Upload slots" min={1} max={20} value={settings.slots} onChange={(slots) => edit({ slots })} />
+          <NumberRow
+            label="Files per person"
             min={1}
             max={10000}
             value={settings.queue_per_user}
-            onChange={(e) => edit({ queue_per_user: Number(e.target.value) })}
-            className={input}
+            onChange={(queue_per_user) => edit({ queue_per_user })}
           />
-        </Field>
-        <Field
-          label="Pass searches on to others"
-        >
-          <input
-            type="number"
+          <NumberRow
+            label="Pass searches on to others"
             min={0}
             max={50}
             value={settings.distributed_children}
-            onChange={(e) => edit({ distributed_children: Math.max(0, Number(e.target.value) || 0) })}
-            className={input}
+            onChange={(distributed_children) => edit({ distributed_children: Math.max(0, distributed_children || 0) })}
           />
-        </Field>
+        </div>
         <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
           <Switch
             checked={settings.refuse_leechers}
@@ -273,6 +258,35 @@ export function SharingSettingsPanel() {
       </div>
       <SaveBar draft={draft} />
     </div>
+  )
+}
+
+/** A label and a short number box on one flat row. */
+function NumberRow({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <label className="flex items-center justify-between gap-4 border-b py-2.5">
+      <span className="text-[14.5px]">{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className={cn(input, "w-24 text-right tabular-nums")}
+      />
+    </label>
   )
 }
 

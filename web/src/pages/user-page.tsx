@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi } from "@tanstack/react-router"
+import { Link, getRouteApi } from "@tanstack/react-router"
 import { useWindowVirtualizer } from "@tanstack/react-virtual"
-import { ChevronRight, Folder, FolderOpen, LoaderCircle, Lock, Search } from "lucide-react"
+import { ChevronRight, Folder, FolderOpen, LoaderCircle, Lock, MessageCircle, Search } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Cover, type CoverStatus } from "@/components/cover"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
+import { Button } from "@/components/ui/button"
 import { ReleaseModal } from "@/components/release-modal"
 import { api, type Candidate, type ShareFolder, type SoulseekUser, errorText } from "@/lib/api"
 import { SearchContext, useArtwork } from "@/lib/artwork"
@@ -16,7 +17,7 @@ import { TIER_TEXT } from "@/lib/quality"
 import { useLibraryAlbum } from "@/lib/library"
 import { useRecentList } from "@/lib/recent"
 import { buildTree, displayName, initiallyOpen, type TreeNode, visibleRows } from "@/lib/share-tree"
-import { initial } from "@/lib/session"
+import { initial, useMe } from "@/lib/session"
 import { albumFromFolder, artistFromFolder } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 
@@ -59,6 +60,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
   const picture = user?.profile?.has_picture ? `/api/v1/soulseek/users/${encodeURIComponent(username)}/picture` : null
   const speed = user ? formatSpeed(user.avg_speed) : null
   const presence = user?.presence ?? "offline"
+  const canMessage = useMe().permissions.soulseek
 
   return (
     <header className="flex flex-col gap-6 pt-10 pb-8 sm:flex-row sm:items-center sm:pt-14">
@@ -93,35 +95,40 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
               {presence === "online" ? "Online" : presence === "away" ? "Away" : "Offline"}
               {user.country ? ` in ${countryName(user.country)}` : ""}
             </p>
-            <dl className="mt-4 flex flex-wrap gap-x-7 gap-y-2 text-sm">
-              <Fact label="Shares" value={`${user.files.toLocaleString()} files, ${user.folders.toLocaleString()} folders`} />
-              {speed && <Fact label="Upload speed" value={speed} />}
-              {user.profile && (
-                <Fact
-                  label="Queue"
-                  value={user.profile.slots_free ? "Free slot now" : `${plural(user.profile.queue_size, "person", "people")} waiting`}
-                  good={user.profile.slots_free}
-                />
-              )}
-            </dl>
+            <p className="mt-3 text-[14.5px] text-muted-foreground tabular-nums">
+              {user.files.toLocaleString()} files in {user.folders.toLocaleString()} folders
+            </p>
+            {(speed || user.profile) && (
+              <p className="text-[14.5px] text-muted-foreground tabular-nums">
+                {speed}
+                {speed && user.profile && ", "}
+                {user.profile &&
+                  (user.profile.slots_free ? (
+                    <span className="text-q-lossless">{speed ? "free slot now" : "Free slot now"}</span>
+                  ) : (
+                    <span className="text-q-hires">{plural(user.profile.queue_size, "person", "people")} waiting</span>
+                  ))}
+              </p>
+            )}
             {user.profile?.description.trim() && (
               <p className="mt-4 max-w-[70ch] text-[14.5px] whitespace-pre-line text-muted-foreground">
                 {user.profile.description.trim()}
               </p>
             )}
+            {canMessage && (
+              <Button
+                variant="outline"
+                className="mt-5 rounded-full"
+                nativeButton={false}
+                render={<Link to="/soulseek/messages/$username" params={{ username: user.username }} />}
+              >
+                <MessageCircle /> Message
+              </Button>
+            )}
           </>
         ) : null}
       </div>
     </header>
-  )
-}
-
-function Fact({ label, value, good }: { label: string; value: string; good?: boolean }) {
-  return (
-    <div>
-      <dt className="text-[12.5px] text-muted-foreground">{label}</dt>
-      <dd className={cn("text-[15px]", good && "text-q-lossless")}>{value}</dd>
-    </div>
   )
 }
 
@@ -217,7 +224,7 @@ function Shares({ username }: { username: string }) {
       {tree.data.saved_at && (
         <p className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin" />
-          Saved {savedWhen(tree.data.saved_at)}, checking for anything new
+          Saved {savedWhen(tree.data.saved_at)}
         </p>
       )}
       {openError && <p className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">{openError}</p>}
