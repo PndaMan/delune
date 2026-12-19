@@ -1,0 +1,99 @@
+# TestFlight feedback for every app on the App Store Connect team, read straight from App Store Connect.
+# Daily at 05:00 UTC (07:00 SAST), before the morning feedback sweep. Apps are listed from the API on every run, so a
+# new app is included with no change here. Covers testers' screenshot and crash submissions from the last 7 days.
+#
+# This repo is public, so nothing about the feedback stays here: no artifact, and the log shows only totals. Each new
+# submission becomes an issue in the private feed repo (labels tf-feedback, app:<bundle id>, tf-crash or
+# tf-screenshot), with its screenshots on that repo's tf-feedback-data branch and the latest per-app table in
+# summary.md there. Writing there needs the TF_FEED_TOKEN secret: a fine-grained token for that one repo with
+# Contents and Issues read and write. The App Store Connect key only reads, and is only in the fetch step.
+name: TestFlight feedback
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Only submissions on or after this ISO date (e.g. 2026-11-20). Empty = the last 7 days"
+        default: ""
+        type: string
+      dry_run:
+        description: "Fetch and count only; write nothing to the feed repo"
+        default: false
+        type: boolean
+  # Temporary: a dry run on this branch's pushes, to check the key. Remove before merging.
+  push:
+    branches: [claude/tf-feedback-feed]
+    paths: [.github/workflows/tf-feedback.yml, .github/scripts/tf-feedback*.mjs]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tf-feedback
+  cancel-in-progress: false
+
+env:
+  FEED_REPO: ${{ vars.TF_FEED_REPO || 'PndaMan/testflight-feedback' }}
+  DATA_BRANCH: tf-feedback-data
+  DRY: ${{ (github.event_name == 'push' || inputs.dry_run) && '1' || '0' }}
+
+jobs:
+  fetch:
+    if: github.repository == 'PndaMan/delune'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: echo "OUT=$RUNNER_TEMP/tf-feedback" >> "$GITHUB_ENV"
+      - name: Fetch beta feedback from App Store Connect
+        run: node .github/scripts/tf-feedback.mjs
+        env:
+          P8: ${{ secrets.ASC_API_KEY_P8 }}
+          # Identifiers, not secrets; the repo secrets win when set.
+          KEY_ID: ${{ secrets.ASC_API_KEY_ID || 'M3JAK4JZUH' }}
+          ISSUER: ${{ secrets.ASC_API_ISSUER_ID || '0472905f-9d27-41c7-886d-69e4d1687bd1' }}
+          PUBLIC_LOG: "1"
+          # Passed as data, never spliced into the script.
+          SINCE: ${{ inputs.since }}
+      - name: Check the feed token
+        if: env.DRY != '1'
+        env:
+          TOKEN: ${{ secrets.TF_FEED_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Add the TF_FEED_TOKEN secret (fine-grained token for $FEED_REPO: Contents and Issues read and write)"; exit 1; }
+      - name: Save screenshots and the summary to the feed repo
+        if: env.DRY != '1'
+        env:
+          GH_TOKEN: ${{ secrets.TF_FEED_TOKEN }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/data"; mkdir -p "$d"; cd "$d"
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          url="https://github.com/$FEED_REPO"
+          if git -c http.extraheader="$auth" fetch -q --depth 1 "$url" "$DATA_BRANCH"; then
+            git checkout -q -b "$DATA_BRANCH" FETCH_HEAD
+          else
+            git checkout -q --orphan "$DATA_BRANCH"
+          fi
+          (cd "$OUT" && find . -type f \( -name 'screenshot-*.png' -o -name 'screenshot-*.jpg' \) -print0 \
+            | xargs -0 -r cp --parents -t "$d")
+          cp "$OUT/summary.md" "$d/summary.md"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -qm "TestFlight feedback $(date -u +%F)"
+          git -c http.extraheader="$auth" push -q "$url" "HEAD:refs/heads/$DATA_BRANCH"
+      - name: Open issues for new feedback
+        if: env.DRY != '1'
+        run: node .github/scripts/tf-feedback-issues.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.TF_FEED_TOKEN }}
+          REPO: ${{ env.FEED_REPO }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
