@@ -7,23 +7,28 @@
 #     never marked "latest": install.sh reads /releases/latest for the server, so iOS releases must not
 #     take that spot. The AltStore source is also kept on a rolling `ios-altstore` release, whose URL never
 #     changes: https://github.com/<repo>/releases/download/ios-altstore/altstore-source.json
-#   - The simulator job (pull requests, pushes to feat/ios-* branches, and Run workflow > mode: test) builds
-#     once for the iOS 26 simulator, runs the unit tests, then launches the app in demo mode once per
+#   - The simulator job (pull requests, pushes to feat/ios-* branches, nightly, and Run workflow > mode: test)
+#     builds once for the iOS 26 simulator, runs the unit tests, then launches the app in demo mode once per
 #     screen (`-demo -demo-screen <name>`) and saves screenshots as the `ios-screenshots` artifact.
+#   - Pull requests always start this workflow, but a cheap Linux `changes` job skips every other job unless
+#     the iOS app's inputs changed (ios/, this file, docs/assets/logo.svg for the icon). The app's models and
+#     demo fixtures are Swift under ios/, so server changes don't affect it. Skipped jobs count as passed, so
+#     "Simulator tests and screenshots" can be a required check.
+#   - A pull request shoots only the screens whose files changed (ios/screens.json); shared code shoots all.
+#     The nightly run and Run workflow shoot every screen on main.
 #
 # No third-party Swift packages, so nothing to resolve or cache but XcodeGen and DerivedData.
 name: iOS
 
 on:
+  # No path filter: the `changes` job decides, so a skipped run still reports its checks.
   pull_request:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios.yml"
   push:
     branches: [main, "feat/ios-**"]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+      - "docs/assets/logo.svg"
     # Path filters don't apply to tag pushes.
     tags: ["ios-v*"]
   workflow_dispatch:
@@ -33,19 +38,63 @@ on:
         default: build
         type: choice
         options: [build, test]
+  schedule:
+    # Nightly: every screen on main.
+    - cron: "23 4 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # By event too, so the nightly run and a push to main don't cancel each other.
+  group: ios-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   XCODEGEN_VERSION: "2.46.0"
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.pick.outputs.ios }}
+      screens: ${{ steps.pick.outputs.screens }}
+      light: ${{ steps.pick.outputs.light }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+      - name: Every screen is in ios/screens.json
+        run: python3 ios/scripts/screens.py check
+      - name: Pick screens
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed() {
+            case "$EVENT" in
+              pull_request) git diff --name-only HEAD^1 HEAD ;;
+              push)
+                # Tags, new branches and force pushes we can't diff: take everything.
+                [[ "$GITHUB_REF" == refs/heads/* && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]] &&
+                  git fetch -q --depth=1 origin "$BEFORE" && git diff --name-only "$BEFORE" HEAD ;;
+              *) return 1 ;;
+            esac
+          }
+          if files=$(changed); then
+            printf '%s\n' "$files" | python3 ios/scripts/screens.py select | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 ios/scripts/screens.py select all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   preflight:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     container: swift:6.0-noble
@@ -72,7 +121,7 @@ jobs:
     needs: preflight
     # Pull requests are built and tested by the simulator job; building for devices too only
     # takes a second macOS runner from the queue. Pushes, tags and manual runs still build it.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -163,16 +212,17 @@ jobs:
 
   simulator:
     name: Simulator tests and screenshots
-    needs: preflight
+    needs: [changes, preflight]
     if: >-
-      github.event_name == 'pull_request' ||
+      github.event_name == 'pull_request' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'test') ||
       startsWith(github.ref, 'refs/heads/feat/ios')
     runs-on: macos-26
     timeout-minutes: 40
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
-      # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift).
+      # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift). Each one
+      # needs an entry in ios/screens.json, the source files it's drawn from; the `changes` job checks.
       SCREENS: people person person-readonly people-defaults invite invite-done reset-password server-settings server-settings-locked server-settings-readonly account-sources library-hub library-duplicates library-tags library-storage explore explore-album explore-album-not-for-me explore-shelf explore-needs-plays explore-needs-sign-in explore-library explore-empty explore-outdated profile-explore profile search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox inbox-empty wishlist history components cover-states search-home search-typeahead search-running search-cleared release-sheet search-results-owned release-repeat album artist radar stats playlist-import downloads-empty review-empty requests sign-in pairing review-detail review-deleted download-sheet hunt-free appearance downloads-offline history-empty wishlist-failed search-nothing search-fixed search-failed soulseek-offline stats-forbidden radar-empty artist-failed upgrades concert-city artist-concerts diary diary-album diary-conflicts add-music add-music-failed playlists playlist playlist-missing devices library-check file-naming transfer-settings sharing-settings follows bandcamp ready-to-check review-playing review-spectrogram song hidden-people link-bandcamp link-soundcloud identify identify-match identify-owned identify-none identify-failed search-identified widgets
       # The same app in Blue hour (`-demo-appearance light`), saved as <screen>-light.png.
       LIGHT_SCREENS: explore explore-album profile search-home search-results downloads review settings appearance inbox album release-sheet sign-in identify-match
@@ -245,7 +295,13 @@ jobs:
           xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
       - name: Screenshots
+        if: needs.changes.outputs.screens != ''
+        env:
+          # The screens this run shoots: all of them, or on a pull request those whose files changed.
+          SHOOT: ${{ needs.changes.outputs.screens }}
+          SHOOT_LIGHT: ${{ needs.changes.outputs.light }}
         run: |
+          echo "Shooting $(wc -w <<<"$SHOOT") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$SHOOT_LIGHT") light"
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
@@ -256,7 +312,7 @@ jobs:
           # The first launch after install is slow (font registration, caches), so throw one away.
           xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
           sleep 10
-          for screen in $SCREENS; do
+          for screen in $SHOOT; do
             xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
             # Demo data arrives in about a second; the search stream finishes in about three.
             sleep 6
@@ -269,7 +325,7 @@ jobs:
               sample "$PID" 3 -file "shots/$screen.sample.txt" >/dev/null 2>&1 || true
             fi
           done
-          for screen in $LIGHT_SCREENS; do
+          for screen in $SHOOT_LIGHT; do
             xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" -demo-appearance light >/dev/null
             sleep 6
             xcrun simctl io "$SIM" screenshot --type=png "shots/$screen-light.png"
