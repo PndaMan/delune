@@ -104,15 +104,18 @@ struct RequestRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                Text(status)
-                    .font(.plex(.footnote))
-                    .foregroundStyle(statusColor)
-                    .lineLimit(2)
+                // The Approve button already says it's waiting.
+                if !canDecide {
+                    Text(status)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(statusColor)
+                        .lineLimit(1)
+                }
                 if let note = request.note, !note.isEmpty {
                     Text("\u{201C}\(note)\u{201D}")
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
                 if let reason = request.reason, request.status == .declined {
                     Text(reason)
@@ -148,14 +151,13 @@ struct RequestRow: View {
     private var detail: String {
         var parts = [request.artist ?? "Unknown artist"]
         if !mine { parts.append("for \(request.requestedBy.firstName)") }
-        if let quality = request.qualityLabel { parts.append(quality) }
         return parts.joined(separator: ", ")
     }
 
     private var status: String {
         guard let by = request.decidedBy, request.status != .pending else { return request.statusLabel }
         if request.status == .declined { return "Declined by \(by.firstName)" }
-        return "\(request.statusLabel), approved by \(by.firstName)"
+        return request.statusLabel
     }
 
     private var statusColor: Color {

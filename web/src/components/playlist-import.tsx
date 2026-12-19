@@ -95,11 +95,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   if (albums.isPending) {
     return (
       <div className="pb-24">
-        <p className="flex items-center gap-2 text-[15px] text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" />
-          Finding the album for each of {plural(link.tracks.length, "song")}
-        </p>
-        <ul className="mt-5 space-y-2">
+        <ul className="space-y-2">
           {[0, 1, 2, 3].map((i) => (
             <li key={i} className="h-20 animate-pulse rounded-2xl bg-muted/40" />
           ))}
@@ -114,7 +110,6 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   if (!list.length) {
     return <EmptyState illumination={0.1} title="No albums found" />
   }
-  const owned = list.filter((a) => a.in_library).length
   const canGet = me.permissions.search && me.permissions.download
 
   if (saved.data) {
@@ -159,12 +154,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
 
   return (
     <div className="pb-28">
-      <p className="text-[15px] text-muted-foreground">
-        {plural(list.length, "album")}
-        {owned ? `, ${owned} already in your library` : ""}
-      </p>
-
-      <ul className="mt-4 space-y-1">
+      <ul className="space-y-1">
         {list.map((album) => {
           const key = keyOf(album)
           const on = !album.in_library && !skipped.has(key)

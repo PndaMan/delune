@@ -10,7 +10,7 @@ import type { DownloadJob } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads } from "@/lib/downloads"
 import { type MusicRequest, REQUEST_STATUS, useRequests } from "@/lib/requests"
-import { useMe } from "@/lib/session"
+import { personName, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -104,7 +104,25 @@ export function HistoryPage() {
     .sort()
 
   return (
-    <PageFrame title="History" wide>
+    <PageFrame
+      title="History"
+      wide
+      action={
+        me.permissions.approve &&
+        people.length > 1 && (
+          <Choice
+            value={person}
+            onChange={setPerson}
+            options={[
+              { value: "everyone", label: "Everyone" },
+              ...people.map((p) => ({ value: p, label: p === me.username ? "You" : personName(p) })),
+            ]}
+            label="Whose history"
+            className="h-9 rounded-full px-3 text-[14px]"
+          />
+        )
+      }
+    >
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {FILTERS.map(([id, label]) => (
           <button
@@ -117,18 +135,6 @@ export function HistoryPage() {
             {label}
           </button>
         ))}
-        {me.permissions.approve && people.length > 1 && (
-          <Choice
-            value={person}
-            onChange={setPerson}
-            options={[
-              { value: "everyone", label: "Everyone" },
-              ...people.map((p) => ({ value: p, label: p === me.username ? "You" : p })),
-            ]}
-            label="Whose history"
-            className="ml-auto h-9 rounded-full px-3 text-[14px]"
-          />
-        )}
       </div>
 
       {downloads.isPending || requests.isPending ? (
@@ -203,7 +209,7 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
               )}
             >
               {entry.what}
-              {showWho && entry.who && <span className="text-muted-foreground">, for {entry.who}</span>}
+              {showWho && entry.who && <span className="text-muted-foreground">, for {personName(entry.who)}</span>}
             </p>
           </div>
         </button>

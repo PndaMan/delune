@@ -117,5 +117,8 @@ export function requesterLabel(me: Me, requestedBy: string | null): string | nul
   return me.permissions.approve && requestedBy && requestedBy !== me.username ? requestedBy : null
 }
 
+/** "maya" → "Maya": people by their first name, as on the iPhone. */
+export const personName = (username: string) => username.charAt(0).toUpperCase() + username.slice(1)
+
 /** "sam" → "S", for avatars. */
 export const initial = (name: string) => (name.trim()[0] ?? "?").toUpperCase()

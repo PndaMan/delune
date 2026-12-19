@@ -112,14 +112,14 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
     )
       .then(() => {
         void client.invalidateQueries({ queryKey: ["downloads"] })
-        toast(`Checking ${plural(tracks, "track")}; they'll be in Review shortly`)
+        toast(`Checking ${plural(tracks, "track")}`)
         reset()
         onClose()
       })
       .catch((e: unknown) => {
         setProgress(null)
         if (e instanceof DOMException && e.name === "AbortError") return
-        setError(e instanceof UploadError ? e.message : "The upload didn't work. Check your connection and try again.")
+        setError(e instanceof UploadError ? e.message : "Couldn't upload")
       })
       .finally(() => {
         stopper.current = null
@@ -146,11 +146,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-3xl border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl outline-none sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[560px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-6">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="type-title text-[22px]">Add music you have</Dialog.Title>
-              <Dialog.Description className="mt-1 text-[14px] text-muted-foreground">
-                Tracks, a folder or a zip. They're checked like any download, named from their tags, joined to the album
-                if you already have part of it, and wait in Review.
-              </Dialog.Description>
+              <Dialog.Title className="type-title text-[22px]">Add music</Dialog.Title>
             </div>
             <Dialog.Close
               disabled={busy}
@@ -174,9 +170,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
             )}
           >
             <Upload className="size-7 text-muted-foreground" />
-            <p className="text-[14.5px]">
-              <span className="max-sm:hidden">Drop files or a folder here, or </span>choose them:
-            </p>
+            <p className="text-[14.5px] max-sm:hidden">Drop files or a folder here</p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="outline" onClick={() => filesInput.current?.click()} disabled={busy}>
                 <FileAudio /> Tracks or a zip
@@ -249,12 +243,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 </label>
               </div>
               <label className="flex items-center justify-between gap-3">
-                <span>
-                  <span className="block text-[14.5px]">Keep this album complete</span>
-                  <span className="block text-[13px] text-muted-foreground">
-                    Look for any tracks it's missing, now and as the artist adds them.
-                  </span>
-                </span>
+                <span className="text-[14.5px]">Keep this album complete</span>
                 <Switch checked={follow} onCheckedChange={setFollow} disabled={busy} />
               </label>
             </div>
@@ -276,9 +265,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   <div className="h-full bg-primary transition-[width]" style={{ width: `${progress * 100}%` }} />
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3">
-                  <p className="text-[12.5px] text-muted-foreground">
-                    Keep this open; a dropped connection picks up again.
-                  </p>
+                  <p className="text-[12.5px] text-muted-foreground">Keep this open</p>
                   {progress < 1 && (
                     <Button variant="ghost" size="sm" onClick={stop}>
                       Stop
@@ -288,7 +275,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
               </div>
             ) : (
               <Button size="lg" className="h-12 w-full rounded-xl" disabled={!files.length} onClick={upload}>
-                <Upload /> {files.length ? `Add ${plural(files.length, "file")}` : "Choose something to add"}
+                <Upload /> {files.length ? `Add ${plural(files.length, "file")}` : "Add"}
               </Button>
             )}
           </div>

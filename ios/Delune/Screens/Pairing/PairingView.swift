@@ -28,7 +28,7 @@ struct PairingView: View {
                         .foregroundStyle(.ink)
                         .multilineTextAlignment(.center)
                         .padding(.top, Spacing.m)
-                    Text("Scan the code from Settings on the web.")
+                    Text("Scan the code in Settings on the web")
                         .font(.plex(.body))
                         .foregroundStyle(.inkSecondary)
                         .multilineTextAlignment(.center)
@@ -53,15 +53,8 @@ struct PairingView: View {
                             .transition(.opacity)
                     }
 
-                    Text("Or type its address")
-                        .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, Spacing.l)
-                        .padding(.bottom, Spacing.s)
-
                     HStack(spacing: 10) {
-                        TextField("http://server:7474", text: $address)
+                        TextField("Server address", text: $address)
                             .textContentType(.URL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
@@ -80,6 +73,7 @@ struct PairingView: View {
                         .buttonBorderShape(.circle)
                         .tint(.surface)
                     }
+                    .padding(.top, Spacing.l)
 
                     Button {
                         connect(address)

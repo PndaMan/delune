@@ -60,15 +60,15 @@ export function huntLabel(hunt: Hunt): string {
   const tries = hunt.attempts.filter((a) => a.outcome !== "running").length
   switch (hunt.status) {
     case "searching":
-      return tries ? "Looking for another copy" : "Looking for the best copy"
+      return tries ? "Looking for another copy" : "Looking"
     case "downloading":
-      return tries ? `Trying copy ${tries + 1}` : "Downloading the best copy"
+      return tries ? `Trying copy ${tries + 1}` : "Downloading"
     case "checking":
-      return "Checking every track"
+      return "Checking"
     case "review":
       return "Ready to review"
     case "needs-pick":
-      return "No perfect copy. Pick one"
+      return "Pick a copy"
     case "watching":
       return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":

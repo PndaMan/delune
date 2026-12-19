@@ -127,7 +127,7 @@ export async function uploadFiles(
         // smaller pieces, and try again.
         failures += 1
         if (failures > RETRIES) {
-          throw new UploadError("The connection keeps dropping. Check it and try again.")
+          throw new UploadError("Connection lost")
         }
         piece = Math.max(MIN_PIECE, Math.floor(piece / 2))
         await wait(Math.min(30_000, 1000 * 2 ** (failures - 1)), signal)

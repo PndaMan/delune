@@ -274,6 +274,11 @@ struct HuntDetailView: View {
         }
     }
 
+    /// A free copy to get or an album to review: that's the sheet's main button.
+    private var hasPrimary: Bool {
+        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || hunt.status == .review
+    }
+
     /// Open by default when you need to pick, like the web.
     private var defaultOpen: Bool { hunt.status == .needsPick }
     private var triedOpen: Bool { showingTried ?? defaultOpen }
@@ -297,17 +302,21 @@ struct HuntDetailView: View {
                         .disabled(working)
                     }
                     if hunt.canRetry {
-                        Button(action: retry) {
+                        let retryButton = Button(action: retry) {
                             Group {
-                                if working { ProgressView().tint(.onBrand) } else { Label("Search again", systemImage: "arrow.clockwise") }
+                                if working { ProgressView() } else { Label("Search again", systemImage: "arrow.clockwise") }
                             }
                             .font(.plex(.bodyMedium))
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(.brand)
                         .controlSize(.large)
                         .disabled(working)
+                        // One primary per sheet: Get or Review wins when it's there.
+                        if hasPrimary {
+                            retryButton.buttonStyle(.glass)
+                        } else {
+                            retryButton.buttonStyle(.glassProminent).tint(.brand)
+                        }
                     }
                 }
             }
