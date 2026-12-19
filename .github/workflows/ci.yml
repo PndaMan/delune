@@ -42,7 +42,7 @@ jobs:
     needs: web
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: web-dist
           path: web/dist
@@ -83,7 +83,7 @@ jobs:
     needs: web
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: web-dist
           path: web/dist
@@ -117,7 +117,7 @@ jobs:
     needs: web
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: web-dist
           path: web/dist
