@@ -421,13 +421,13 @@ import Testing
     }
 
     @Test func labelsSayWhereItIs() throws {
-        #expect(try hunt(.searching).label == "Looking for the best copy")
+        #expect(try hunt(.searching).label == "Looking")
         #expect(try hunt(.searching, tried: [.failed]).label == "Looking for another copy")
-        #expect(try hunt(.downloading, tried: [.running]).label == "Downloading the best copy")
+        #expect(try hunt(.downloading, tried: [.running]).label == "Downloading")
         #expect(try hunt(.downloading, tried: [.failed, .stalled, .running]).label == "Trying copy 3")
-        #expect(try hunt(.checking).label == "Checking every track")
+        #expect(try hunt(.checking).label == "Checking")
         #expect(try hunt(.review).label == "Ready to review")
-        #expect(try hunt(.needsPick).label == "No perfect copy. Pick one")
+        #expect(try hunt(.needsPick).label == "Pick a copy")
         #expect(try hunt(.watching).label == "Waiting for a better copy")
         #expect(try hunt(.done).label == "In your library")
         #expect(try hunt(.cancelled).label == "Stopped")

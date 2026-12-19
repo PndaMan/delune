@@ -51,7 +51,7 @@ struct UploadJob: Codable, Sendable, Equatable {
         case failed
     }
 
-    static let keepsDropping = "The connection keeps dropping."
+    static let keepsDropping = "Connection lost"
     static let signedOut = "Sign in to continue."
 
     /// Names the job's folder.

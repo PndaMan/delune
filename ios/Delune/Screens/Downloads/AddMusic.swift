@@ -240,7 +240,7 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let failure = sending.failure {
-                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger)
+                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 1)
                 } else {
                     StatusLine(text: sending.progress > 0 ? "Sending" : "Getting ready", systemImage: nil, color: .inkSecondary,
                                spinning: sending.progress == 0)

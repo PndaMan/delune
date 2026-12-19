@@ -21,7 +21,6 @@ export function SignInPage() {
         <div className="flex flex-col items-center text-center">
           <Moon illumination={Math.max(tonight.illumination, 0.12)} waxing={tonight.waxing} size={112} glow />
           <h1 className="type-display mt-8 text-[clamp(2.4rem,9vw,3.2rem)]">delune</h1>
-          <p className="mt-2 text-[15px] text-muted-foreground">Sign in with your Navidrome account.</p>
         </div>
 
         <form
@@ -68,7 +67,7 @@ export function SignInPage() {
         </form>
 
         <p className="mt-8 text-center text-[13px] leading-relaxed text-muted-foreground/80">
-          Your password goes to your Navidrome server to be checked. delune doesn't store it.
+          Checked by Navidrome, never stored
         </p>
       </div>
     </main>
