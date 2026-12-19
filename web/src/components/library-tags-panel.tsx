@@ -62,14 +62,14 @@ export function LibraryTagsPanel() {
 
   if (tags.isPending) {
     return (
-      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
+      <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" /> Reading tags
       </p>
     )
   }
   if (tags.isError) {
     return (
-      <div className="flex items-center gap-3 px-5 py-6">
+      <div className="flex items-center gap-3 px-1 py-6">
         <p className="min-w-0 flex-1 text-destructive">{errorText(tags.error)}</p>
         <Button variant="outline" onClick={() => void tags.refetch()}>
           Try again
@@ -79,8 +79,8 @@ export function LibraryTagsPanel() {
   }
   const findings = tags.data.findings
   return (
-    <div>
-      <div className="flex items-center gap-3 border-b px-5 py-4">
+    <div className="border-t">
+      <div className="flex items-center gap-3 border-b px-1 py-3">
         <p className="min-w-0 flex-1 text-[15px]">
           {findings.length ? plural(findings.length, "album") : "Nothing to fix"}
         </p>
@@ -113,7 +113,7 @@ export function LibraryTagsPanel() {
         )}
       </div>
       {findings.length > 0 && (
-        <ul className="divide-y">
+        <ul className="divide-y border-b">
           {findings.map((finding) => (
             <TagRow key={finding.id} finding={finding} onDone={refresh} busy={all.isPending} />
           ))}
@@ -131,7 +131,7 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
     onSettled: onDone,
   })
   return (
-    <li className="flex items-start gap-3 px-5 py-4">
+    <li className="flex items-start gap-3 px-1 py-4">
       <div className="flex shrink-0 items-center gap-1.5">
         {finding.cover_problem === "missing" && (
           <>
