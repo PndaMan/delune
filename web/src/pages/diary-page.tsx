@@ -7,7 +7,6 @@ import { Stars } from "@/components/stars"
 import { Button } from "@/components/ui/button"
 import {
   type DiaryEntry,
-  type RatingConflict,
   dayOf,
   groupByMonth,
   loggedLine,
@@ -16,8 +15,6 @@ import {
   useDiaryAlbum,
   useRateAlbum,
   useRateSong,
-  useRatingConflicts,
-  useResolveConflict,
 } from "@/lib/diary"
 import { useMe, useSignOut } from "@/lib/session"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -53,20 +50,10 @@ function BackToDiary() {
 export function DiaryPage() {
   const diary = useDiary()
   const data = diary.data
-  const conflicts = data?.file_sync ? data.conflicts : 0
 
   return (
     <PageFrame title="Diary">
       {data && !data.can_rate && <CantRate />}
-      {conflicts > 0 && (
-        <Link
-          to="/diary/conflicts"
-          className="mt-4 flex items-center justify-between rounded-lg px-1 py-2 text-[15px] outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span>Rating conflicts</span>
-          <span className="text-muted-foreground">{conflicts}</span>
-        </Link>
-      )}
       {diary.isPending ? (
         <LoadingState />
       ) : diary.isError ? (
@@ -182,58 +169,5 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
         ))}
       </ol>
     </div>
-  )
-}
-
-/** Songs whose file rating and Navidrome rating disagree: pick which one stays. */
-export function DiaryConflictsPage() {
-  const diary = useDiary()
-  const enabled = !!diary.data?.file_sync
-  const conflicts = useRatingConflicts(enabled)
-
-  return (
-    <div className="mx-auto w-full max-w-[900px] px-5 pb-24 sm:px-10">
-      <BackToDiary />
-      <h1 className="type-display mt-2 text-[44px]">Conflicts</h1>
-      {diary.isPending || (enabled && conflicts.isPending) ? (
-        <LoadingState />
-      ) : diary.isError ? (
-        <ErrorState error={diary.error} retry={() => void diary.refetch()} />
-      ) : conflicts.isError ? (
-        <ErrorState error={conflicts.error} retry={() => void conflicts.refetch()} />
-      ) : !conflicts.data?.length ? (
-        <EmptyState illumination={1} title="No conflicts" />
-      ) : (
-        <ol className="mt-6">
-          {conflicts.data.map((conflict) => (
-            <ConflictRow key={conflict.id} conflict={conflict} />
-          ))}
-        </ol>
-      )}
-    </div>
-  )
-}
-
-function ConflictRow({ conflict }: { conflict: RatingConflict }) {
-  const resolve = useResolveConflict()
-  const keep = (side: "navidrome" | "file") => resolve.mutate({ id: conflict.id, keep: side })
-  return (
-    <li className="flex flex-wrap items-center gap-4 border-b border-border/50 py-3 last:border-0">
-      <Cover src={conflict.cover} alt="" className="size-12 rounded-lg" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{conflict.title}</span>
-        <span className="block truncate text-[13.5px] text-muted-foreground">
-          {conflict.artist ?? "Unknown artist"}
-        </span>
-      </span>
-      <span className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => keep("navidrome")} disabled={resolve.isPending}>
-          Keep Navidrome's <Stars value={conflict.navidrome} size={11} />
-        </Button>
-        <Button variant="outline" onClick={() => keep("file")} disabled={resolve.isPending}>
-          Keep the file's <Stars value={conflict.file} size={11} />
-        </Button>
-      </span>
-    </li>
   )
 }

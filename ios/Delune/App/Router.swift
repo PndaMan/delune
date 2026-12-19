@@ -314,7 +314,7 @@ final class Router {
             default: [.libraryHub]
             }
             SettingsNavigation.shared.path = NavigationPath(route)
-        case .diary, .diaryAlbum, .diaryConflicts: openDiaryDemoScreen(screen)
+        case .diary, .diaryAlbum: openDiaryDemoScreen(screen)
         case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck,
              .reviewPlaying, .reviewSpectrogram:
             openRound3DemoScreen(screen)

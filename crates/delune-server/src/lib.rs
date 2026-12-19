@@ -465,8 +465,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/diary/albums/{id}", get(diary::album))
         .route("/api/v1/diary/albums/{id}/rating", put(diary::rate_album))
         .route("/api/v1/diary/songs/{id}/rating", put(diary::rate_song))
-        .route("/api/v1/diary/conflicts", get(diary::conflicts))
-        .route("/api/v1/diary/conflicts/{id}/resolve", post(diary::resolve))
         .route("/api/v1/playlists/albums", get(playlists::albums))
         .route("/api/v1/playlists/navidrome", post(mirrors::create))
         .route("/api/v1/playlists/saved", get(saved::list).post(saved::save))

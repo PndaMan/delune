@@ -211,7 +211,6 @@ struct SettingsView: View {
         case .upgrades: UpgradesView()
         case .diary: DiaryView()
         case .diaryAlbum(let id): DiaryAlbumView(albumID: id)
-        case .diaryConflicts: DiaryConflictsView()
         case .playlists: PlaylistsView()
         case .playlist(let id): SavedPlaylistView(id: id)
         case .playlistMissing(let id): MissingView(id: id)
