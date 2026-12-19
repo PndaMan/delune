@@ -8,8 +8,9 @@
 //
 // Env: P8, KEY_ID, ISSUER (the key), OUT, BUNDLES (optional comma list to report as missing when not visible),
 // SINCE (ISO date; empty = SINCE_DAYS back, default 7), PUBLIC_LOG=1 (public repo: the log and job summary get only
-// totals, never app names or feedback; the per-app table goes to OUT/summary.md).
-import { createPrivateKey, sign } from "node:crypto";
+// totals, never app names or feedback; the per-app table goes to OUT/summary.md), OWNER_EMAIL_SHA256 (sha256 of the
+// owner's lowercased tester email: submissions from that address get fromOwner true; no email is ever written out).
+import { createHash, createPrivateKey, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -87,7 +88,11 @@ for (let next = "/v1/apps?limit=200&fields[apps]=bundleId,name"; next;) {
 const seen = new Set(apps.map((a) => a.bundleId));
 const missing = wanted.filter((b) => !seen.has(b));
 
-const FIELDS = "createdDate,comment,deviceModel,osVersion,locale,timeZone,architecture,connectionType," +
+// The tester's email is read only to compare its hash with the owner's; it's never stored or printed.
+const ownerHash = (process.env.OWNER_EMAIL_SHA256 ?? "").toLowerCase();
+const isOwner = (email) =>
+  Boolean(ownerHash && email && createHash("sha256").update(String(email).trim().toLowerCase()).digest("hex") === ownerHash);
+const FIELDS = "email,createdDate,comment,deviceModel,osVersion,locale,timeZone,architecture,connectionType," +
   "appUptimeInMilliseconds,batteryPercentage,screenWidthInPoints,screenHeightInPoints,deviceFamily,buildBundleId,build";
 async function list(app, kind, extraField) {
   const items = [];
@@ -123,7 +128,7 @@ async function save(app, kind, { d, build }) {
     locale: a.locale, timeZone: a.timeZone, connectionType: a.connectionType, batteryPercentage: a.batteryPercentage,
     appUptimeInMilliseconds: a.appUptimeInMilliseconds,
     screen: a.screenWidthInPoints ? `${a.screenWidthInPoints}x${a.screenHeightInPoints}` : null,
-    comment: a.comment ?? "", screenshotFiles: [],
+    comment: a.comment ?? "", fromOwner: isOwner(a.email), screenshotFiles: [],
   };
   writeFileSync(join(dir, "comment.txt"), (a.comment ?? "") + "\n");
   for (const [i, s] of (a.screenshots ?? []).entries()) {

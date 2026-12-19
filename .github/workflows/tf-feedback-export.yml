@@ -27,6 +27,8 @@ jobs:
           KEY_ID: ${{ secrets.ASC_API_KEY_ID || 'M3JAK4JZUH' }}
           ISSUER: ${{ secrets.ASC_API_ISSUER_ID || '0472905f-9d27-41c7-886d-69e4d1687bd1' }}
           PUBLIC_LOG: "1"
+          # sha256 of the owner's lowercased TestFlight email (the address itself stays out of this public repo).
+          OWNER_EMAIL_SHA256: "f5759dd1fc2eade9bf22f5167ee8db3939ec4cf634324eebaa24ef0dc4411841"
           SINCE: "2000-01-01"
       - name: Encrypt
         run: |
