@@ -1,0 +1,46 @@
+# One-off: exports all TestFlight feedback, encrypted to a public key whose private half only the requesting session
+# holds, so nothing readable lands in this public repo. Runs on pushes to this branch only.
+name: TestFlight feedback export (encrypted)
+
+on:
+  push:
+    branches: [claude/tf-feedback-export]
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    if: github.repository == 'PndaMan/delune'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: echo "OUT=$RUNNER_TEMP/tf-feedback" >> "$GITHUB_ENV"
+      - name: Fetch all beta feedback from App Store Connect
+        run: node .github/scripts/tf-feedback.mjs
+        env:
+          P8: ${{ secrets.ASC_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_API_KEY_ID || 'M3JAK4JZUH' }}
+          ISSUER: ${{ secrets.ASC_API_ISSUER_ID || '0472905f-9d27-41c7-886d-69e4d1687bd1' }}
+          PUBLIC_LOG: "1"
+          SINCE: "2000-01-01"
+      - name: Encrypt
+        run: |
+          set -euo pipefail
+          enc="$RUNNER_TEMP/enc"; mkdir -p "$enc"
+          tar -C "$OUT" -czf "$RUNNER_TEMP/fb.tgz" .
+          openssl rand -out "$RUNNER_TEMP/k" 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RUNNER_TEMP/fb.tgz" -out "$enc/fb.tgz.enc" -pass "file:$RUNNER_TEMP/k"
+          openssl pkeyutl -encrypt -pubin -inkey .github/scripts/tf-export-pub.pem -pkeyopt rsa_padding_mode:oaep \
+            -in "$RUNNER_TEMP/k" -out "$enc/k.enc"
+          rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/fb.tgz"
+          ls -la "$enc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tf-export-encrypted
+          path: ${{ runner.temp }}/enc
+          retention-days: 1
