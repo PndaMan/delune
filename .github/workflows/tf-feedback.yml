@@ -46,6 +46,15 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
       - run: echo "OUT=$RUNNER_TEMP/tf-feedback" >> "$GITHUB_ENV"
+      - name: First run looks back 30 days
+        env:
+          GH_TOKEN: ${{ secrets.TF_FEED_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || exit 0
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          if [ -z "$(git -c http.extraheader="$auth" ls-remote "https://github.com/$FEED_REPO" "refs/heads/$DATA_BRANCH")" ]; then
+            echo "SINCE_DAYS=30" >> "$GITHUB_ENV"
+          fi
       - name: Fetch beta feedback from App Store Connect
         run: node .github/scripts/tf-feedback.mjs
         env:

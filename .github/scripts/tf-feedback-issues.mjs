@@ -101,6 +101,7 @@ for (const i of [...index].reverse()) { // oldest first, so issue numbers follow
     await label(fromLabel, i.fromOwner ? "5319e7" : "bfdadc",
       i.fromOwner ? "Owner's own feedback: auto-fix, merge and ship" : "Another tester: fix on a branch, merge only on the owner's yes");
     const title = `[${i.app}] ${i.kind} · build ${i.build ?? "?"} · ${oneLine(i.comment, 70) || "no comment"}`;
+    await new Promise((r) => setTimeout(r, 1000)); // stay under GitHub's content-creation rate limit
     await gh("POST", "/issues", { title: title.slice(0, 250), body, labels: ["tf-feedback", appLabel, `tf-${i.kind}`, i.fromOwner ? "from:owner" : "from:tester"] });
     created++;
   } else if (i.kind === "crash" && i.crashLog && !prev.hasLog) {
