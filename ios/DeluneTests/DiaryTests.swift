@@ -16,7 +16,7 @@ import Testing
            "rating":4,"suggested":null,"note":null,"something_new":true},
           {"id":"d2","album_id":"x2","album":"Kid A","logged_at":1763553600,"source":"scrobbled"}
          ],
-         "can_rate":true,"file_sync":false,"conflicts":0,"later_field":[1,2]}
+         "can_rate":true,"file_sync":false,"later_field":[1,2]}
         """)
         #expect(diary.entries.count == 2)
         let first = diary.entries[0]
@@ -29,7 +29,7 @@ import Testing
         #expect(second.artist == nil && second.year == nil && second.cover == nil && second.note == nil)
         #expect(second.source == .unknown, "A source this app doesn't know still decodes")
         #expect(second.stars == .unrated)
-        #expect(diary.canRate && !diary.fileSync && diary.conflicts == 0)
+        #expect(diary.canRate && !diary.fileSync)
     }
 
     @Test func albumWithSongsAndNoEntry() throws {
@@ -46,15 +46,6 @@ import Testing
         #expect(album.entry == nil)
     }
 
-    @Test func conflicts() throws {
-        let conflicts = try decode([RatingConflict].self, """
-        [{"id":"c1","song_id":"s9","title":"We Carry On","artist":"Portishead","album":"Third","cover":null,
-          "navidrome":5,"file":3}]
-        """)
-        #expect(conflicts.first?.songId == "s9")
-        #expect(conflicts.first?.navidrome == 5 && conflicts.first?.file == 3)
-    }
-
     @Test func bodiesEncodeLikeTheServerReads() throws {
         func json(_ value: some Encodable) throws -> [String: Any] {
             try #require(try JSONSerialization.jsonObject(with: APIClient.encoder.encode(value)) as? [String: Any])
@@ -65,8 +56,6 @@ import Testing
         #expect(try json(DiaryNote(note: ""))["note"] is NSNull)
         #expect(try json(DiaryNote(note: "Lights off"))["note"] as? String == "Lights off")
         #expect(try json(RatingUpdate(rating: 4))["rating"] as? Int == 4)
-        #expect(try json(ConflictChoice(keep: .file))["keep"] as? String == "file")
-        #expect(try json(ConflictChoice(keep: .navidrome))["keep"] as? String == "navidrome")
     }
 
     @Test func diaryAddedNotifications() throws {
@@ -143,7 +132,6 @@ import Testing
         ("/diary/AbC123", .diary("AbC123")),
         ("/Diary/AbC123", .diary("AbC123")),
         ("/diary/a%20b?from=push", .diary("a b")),
-        ("/diary/conflicts", .diary(nil)),
         ("delune://open/diary/XyZ", .diary("XyZ")),
         ("https://music.example.com/diary/XyZ", .diary("XyZ")),
         ("/diaryish", .tab(.search)),
@@ -169,7 +157,7 @@ import Testing
     @Test func diaryAndAlbums() async throws {
         let diary = try await api.diary()
         #expect(diary.entries.count == 6)
-        #expect(diary.fileSync && diary.conflicts > 0)
+        #expect(diary.fileSync)
         let suggested = try await api.diaryAlbum(DemoFixtures.diarySuggestedAlbumID)
         #expect(suggested.stars == .suggested(4))
         #expect(!suggested.songs.isEmpty)
@@ -184,11 +172,5 @@ import Testing
         let noted = try await api.setDiaryNote(diary.entries[0].id, note: "Lights off")
         #expect(noted.note == "Lights off")
         try await api.deleteDiaryEntry(diary.entries[0].id)
-    }
-
-    @Test func conflicts() async throws {
-        let conflicts = try await api.ratingConflicts()
-        #expect(conflicts.count == 2)
-        try await api.resolveConflict(conflicts[0].id, keep: .navidrome)
     }
 }

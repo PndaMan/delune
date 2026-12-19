@@ -17,7 +17,7 @@ extension DemoFixtures {
     static var diaryRoutes: [Route] {
         [
             diaryRoute("GET", "/diary") { _ in
-                .ok(Diary(entries: diaryEntries, canRate: true, fileSync: true, conflicts: ratingConflicts.count))
+                .ok(Diary(entries: diaryEntries, canRate: true, fileSync: true))
             },
             diaryRoute("POST", "/diary") { request in
                 let id = bodyValue(request, "album_id") as? String ?? ""
@@ -55,8 +55,6 @@ extension DemoFixtures {
                 return .ok(album)
             },
             diaryRoute("PUT", "/diary/songs/:id/rating") { _ in .empty },
-            diaryRoute("GET", "/diary/conflicts") { _ in .ok(ratingConflicts) },
-            diaryRoute("POST", "/diary/conflicts/:id/resolve") { _ in .empty },
         ]
     }
 
@@ -151,24 +149,14 @@ extension DemoFixtures {
             },
             entry: logged)
     }
-
-    // MARK: Conflicts
-
-    static let ratingConflicts: [RatingConflict] = [
-        RatingConflict(id: "c1", songId: "nd-third-6", title: "We Carry On", artist: "Portishead", album: "Third",
-                       cover: DemoCovers.address(artist: "Portishead", album: "Third"), navidrome: 5, file: 3),
-        RatingConflict(id: "c2", songId: "nd-untrue-2", title: "Archangel", artist: "Burial", album: "Untrue",
-                       cover: DemoCovers.address(artist: "Burial", album: "Untrue"), navidrome: 4, file: 5),
-    ]
 }
 
 extension Router {
-    /// `-demo-screen diary...`: the Diary in Profile, Kid A's page with its suggestion, or Conflicts.
+    /// `-demo-screen diary...`: the Diary in Profile, or Kid A's page with its suggestion.
     func openDiaryDemoScreen(_ screen: DemoScreen) {
         go(.settings)
         let path: [SettingsRoute] = switch screen {
         case .diaryAlbum: [.diary, .diaryAlbum(DemoFixtures.diarySuggestedAlbumID)]
-        case .diaryConflicts: [.diary, .diaryConflicts]
         default: [.diary]
         }
         SettingsNavigation.shared.path = NavigationPath(path)

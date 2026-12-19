@@ -7,8 +7,8 @@ enum SettingsRoute: Hashable, Sendable {
     case soulseek
     case libraryHub, duplicates, tags, storage, splitAlbums, splitAlbum(String)
     case concerts, upgrades
-    /// The album diary, one album in it (by Navidrome id), and rating conflicts.
-    case diary, diaryAlbum(String), diaryConflicts
+    /// The album diary, and one album in it (by Navidrome id).
+    case diary, diaryAlbum(String)
     /// Saved playlists, one of them, and what it's missing.
     case playlists, playlist(String), playlistMissing(String)
     case libraryCheck, naming, follows, bandcamp
