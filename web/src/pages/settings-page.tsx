@@ -321,44 +321,37 @@ function SettingsPane({
 function LibraryGroup() {
   const me = useMe()
   return (
-    <div className="space-y-14">
+    <div className="space-y-12">
       {me.permissions.settings && (
-        <Part title="File naming" hint="How folders and files are named when a release is imported.">
+        <Part title="File naming">
           <NamingEditor editable />
         </Part>
       )}
       {me.permissions.settings && (
-        <Part
-          title="Lyrics and artwork"
-          hint="Added to every import. Lyrics come from LRCLIB, with timings where it has them."
-        >
+        <Part title="Lyrics and artwork">
           <ImportOptionsPanel editable />
         </Part>
       )}
       {me.permissions.approve && (
-        <Part title="Upgrades" hint="Albums a FLAC copy could replace. The old one goes once you import the new.">
+        <Part title="Upgrades">
           <UpgradesPanel />
         </Part>
       )}
       {me.permissions.delete && (
-        <Part
-          title="Library check"
-          hint="Albums split over folders or showing up twice, tracks in an album twice, and the changes you can undo."
-        >
+        <Part title="Library check">
+          {/* The library check's rows are padded for a card. */}
           <div className="overflow-hidden rounded-2xl border bg-card/40">
             <LibraryHealthPanel />
           </div>
         </Part>
       )}
       {me.permissions.delete && (
-        <Part title="Tags and covers" hint="What MusicBrainz and Deezer say is missing or wrong. Undo is under Recent changes.">
-          <div className="overflow-hidden rounded-2xl border bg-card/40">
-            <LibraryTagsPanel />
-          </div>
+        <Part title="Tags and covers">
+          <LibraryTagsPanel />
         </Part>
       )}
       {(me.permissions.people || me.permissions.settings) && (
-        <Part title="Storage" hint="Each person's share is what came in through their downloads and requests.">
+        <Part title="Storage">
           <StoragePanel />
         </Part>
       )}
@@ -391,11 +384,11 @@ function OtherSourcesGroup() {
   )
 }
 
-function Part({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+function Part({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="text-[16px] font-semibold">{title}</h3>
-      <p className="mt-0.5 mb-4 max-w-[62ch] text-[14px] text-muted-foreground">{hint}</p>
+      <h3 className={cn("text-[16px] font-semibold", !hint && "mb-2")}>{title}</h3>
+      {hint && <p className="mt-0.5 mb-4 max-w-[62ch] text-[14px] text-muted-foreground">{hint}</p>}
       {children}
     </section>
   )
@@ -559,7 +552,7 @@ function AppearancePicker() {
           </button>
         ))}
       </div>
-      <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label="Accent colour" className="flex max-w-md justify-between gap-1">
         {ACCENTS.map((a) => (
           <button
             key={a.id}
@@ -568,13 +561,18 @@ function AppearancePicker() {
             aria-checked={accent === a.id}
             onClick={() => set.mutate({ theme, accent: a.id })}
             className={cn(
-              "flex h-10 items-center gap-2 rounded-full border px-3.5 text-[14px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              accent === a.id
-                ? "border-transparent bg-foreground text-background"
-                : "text-muted-foreground hover:text-foreground",
+              "group flex min-w-11 flex-col items-center gap-2 rounded-xl py-1 text-[12.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              accent === a.id ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <span className="size-3.5 rounded-full" style={{ background: a.color }} aria-hidden />
+            <span
+              className={cn(
+                "size-8 rounded-full ring-offset-[3px] ring-offset-background transition-shadow",
+                accent === a.id ? "ring-2 ring-foreground" : "group-hover:ring-1 group-hover:ring-foreground/30",
+              )}
+              style={{ background: a.color }}
+              aria-hidden
+            />
             {a.label}
           </button>
         ))}
@@ -586,11 +584,11 @@ function AppearancePicker() {
 
 type ImportOptions = { lyrics: "off" | "sidecar" | "embed" | "both"; embed_cover: boolean }
 
-const LYRICS_CHOICES: { id: ImportOptions["lyrics"]; label: string; description: string }[] = [
-  { id: "sidecar", label: "Beside the track", description: "A .lrc file next to each song; most players read it" },
-  { id: "embed", label: "In the file", description: "Stored in the track's tags" },
-  { id: "both", label: "Both", description: "A .lrc file and the tags" },
-  { id: "off", label: "Off", description: "No lyrics" },
+const LYRICS_CHOICES: { value: ImportOptions["lyrics"]; label: string }[] = [
+  { value: "sidecar", label: "Beside the track" },
+  { value: "embed", label: "In the file" },
+  { value: "both", label: "Both" },
+  { value: "off", label: "Off" },
 ]
 
 function ImportOptionsPanel({ editable }: { editable: boolean }) {
@@ -619,46 +617,29 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
   if (!options.data) return <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
   const o = options.data
   return (
-    <div className="overflow-hidden rounded-2xl border bg-card/40">
-      <div className="flex items-start gap-4 border-b px-5 py-4">
-        <Mic2 className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px]">Lyrics</p>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
-            {LYRICS_CHOICES.find((c) => c.id === o.lyrics)?.description}
-          </p>
-          <div role="radiogroup" aria-label="Lyrics" className="mt-3 inline-flex flex-wrap rounded-xl border bg-card/60 p-1">
-            {LYRICS_CHOICES.map((choice) => (
-              <button
-                key={choice.id}
-                type="button"
-                role="radio"
-                aria-checked={o.lyrics === choice.id}
-                disabled={!editable}
-                onClick={() => save.mutate({ ...o, lyrics: choice.id })}
-                className="h-8 rounded-lg px-3 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default aria-checked:bg-accent aria-checked:text-foreground"
-              >
-                {choice.label}
-              </button>
-            ))}
-          </div>
-        </div>
+    <div className="divide-y border-y">
+      <div className="flex items-center gap-4 px-1 py-3">
+        <Mic2 className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+        <span className="min-w-0 flex-1 text-[15px]">Lyrics</span>
+        <Choice
+          value={o.lyrics}
+          onChange={(lyrics) => save.mutate({ ...o, lyrics })}
+          options={LYRICS_CHOICES}
+          label="Lyrics"
+          className="h-9"
+          disabled={!editable}
+        />
       </div>
-      <label className={cn("flex items-start gap-4 px-5 py-4", editable && "cursor-pointer")}>
-        <ImageIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">Cover art inside each track</span>
-          <span className="mt-0.5 block text-[13px] text-muted-foreground">
-            As well as a cover file in the folder. Albums without one get theirs from Deezer.
-          </span>
-        </span>
+      <label className={cn("flex items-center gap-4 px-1 py-3", editable && "cursor-pointer")}>
+        <ImageIcon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+        <span className="min-w-0 flex-1 text-[15px]">Cover art in each track</span>
         <Switch
           checked={o.embed_cover}
           disabled={!editable}
           onCheckedChange={(embed_cover) => save.mutate({ ...o, embed_cover })}
-          className="mt-1"
         />
       </label>
+      {save.isError && <p className="px-1 py-2 text-sm text-destructive">{errorText(save.error)}</p>}
     </div>
   )
 }
@@ -913,9 +894,13 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
                   className="h-9 sm:flex-1"
                 />
               ) : (
-                <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
-                  {saved[key] ?? "Not set"}
-                  {locked && <span className="mt-0.5 block text-[13px]">Set by DELUNE_PUBLIC_URL</span>}
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-muted-foreground">
+                  <span className="min-w-0 truncate">{saved[key] ?? "Not set"}</span>
+                  {locked && (
+                    <Lock className="size-3.5 shrink-0" aria-label="Set by DELUNE_PUBLIC_URL">
+                      <title>Set by DELUNE_PUBLIC_URL</title>
+                    </Lock>
+                  )}
                 </span>
               )}
             </div>
@@ -1098,9 +1083,10 @@ function PeopleSettings() {
         ))}
       </ul>
 
-      <div className="mt-6 divide-y border-t">
+      <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">New members</h3>
+      <div className="divide-y border-y">
         <div className="flex items-center gap-4 px-1 py-3">
-          <span className="min-w-0 flex-1 text-[15px]">New members</span>
+          <span className="min-w-0 flex-1 text-[15px]">Role</span>
           <Choice
             value={current.role}
             onChange={(role) => {
@@ -1117,13 +1103,13 @@ function PeopleSettings() {
           disabled={defaultQuota.isPending}
           who="New members"
         />
-        {me.permissions.settings && (
-          <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
-            <span className="min-w-0 flex-1 text-[15px]">Imports need approval</span>
-            <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.mutate(checked)} />
-          </label>
-        )}
       </div>
+      {me.permissions.settings && (
+        <label className="mt-8 flex cursor-pointer items-center gap-4 border-y px-1 py-3">
+          <span className="min-w-0 flex-1 text-[15px]">Imports need approval</span>
+          <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.mutate(checked)} />
+        </label>
+      )}
       {error && <p className="mt-2 text-sm text-destructive">{errorText(error)}</p>}
     </div>
   )
@@ -1219,16 +1205,26 @@ function PersonDetail({
           />
         </div>
         <StorageRow username={person.username} />
-        {!person.admin && (
-          <LimitRows
-            quota={person.quota}
-            onSave={(quota) => setQuota.mutate(quota)}
-            disabled={busy || setQuota.isPending || !mayEditQuota(me, person)}
-            who={name}
-            today={person.albums_today}
-            active={person.active}
-          />
-        )}
+      </div>
+
+      {!person.admin && (
+        <>
+          <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">Limits</h3>
+          <div className="divide-y border-y">
+            <LimitRows
+              quota={person.quota}
+              onSave={(quota) => setQuota.mutate(quota)}
+              disabled={busy || setQuota.isPending || !mayEditQuota(me, person)}
+              who={name}
+              today={person.albums_today}
+              active={person.active}
+            />
+          </div>
+        </>
+      )}
+
+      <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">{name} can</h3>
+      <div className="divide-y border-y">
         {PERMISSION_LABELS.map(({ key, label }) => (
           <label
             key={key}
@@ -1277,26 +1273,21 @@ function PersonDetail({
       )}
 
       {(canSignOut || adminControl || canReset) && (
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div className="mt-8 divide-y border-y">
           {canReset && (
-            <Button variant="outline" onClick={() => setResetting(true)}>
-              <KeyRound /> Reset password
-            </Button>
+            <ActionRow icon={KeyRound} onClick={() => setResetting(true)}>
+              Reset password
+            </ActionRow>
           )}
           {canSignOut && (
-            <Button variant="outline" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-              <LogOut /> Sign out everywhere
-            </Button>
+            <ActionRow icon={LogOut} disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+              Sign out everywhere
+            </ActionRow>
           )}
           {adminControl && (
-            <Button
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
-              disabled={busy}
-              onClick={() => setConfirm({ kind: "remove" })}
-            >
-              <UserMinus /> Remove from Navidrome
-            </Button>
+            <ActionRow icon={UserMinus} destructive disabled={busy} onClick={() => setConfirm({ kind: "remove" })}>
+              Remove from Navidrome
+            </ActionRow>
           )}
         </div>
       )}
@@ -1315,6 +1306,36 @@ function PersonDetail({
       {canReset && <ResetPasswordDialog person={person} open={resetting} onClose={() => setResetting(false)} />}
       {error && <p className="mt-3 text-sm text-destructive">{errorText(error)}</p>}
     </div>
+  )
+}
+
+/** A flat row that does something, as on iPhone: icon, verb, nothing else. */
+function ActionRow({
+  icon: Icon,
+  destructive,
+  disabled,
+  onClick,
+  children,
+}: {
+  icon: typeof KeyRound
+  destructive?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-4 px-1 py-3 text-left text-[15px] outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-50",
+        destructive ? "text-destructive" : "text-foreground",
+      )}
+    >
+      <Icon className={cn("size-5 shrink-0", !destructive && "text-muted-foreground")} strokeWidth={1.8} />
+      {children}
+    </button>
   )
 }
 
@@ -1365,7 +1386,7 @@ function LimitRows({
     const value = shown[key]
     return (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
-        <span className="min-w-0 flex-1 text-[15px]">
+        <span className="min-w-0 flex-1 text-[15px] whitespace-nowrap">
           {title}
           {now !== undefined && now > 0 && <span className="ml-2 text-muted-foreground">{now} {nowLabel}</span>}
         </span>

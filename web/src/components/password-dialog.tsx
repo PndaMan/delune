@@ -160,7 +160,7 @@ function Handoff({ shown, copyText, shareText, onDone }: { shown: string; copyTe
           Done
         </Button>
       </div>
-      {failed && <p className="text-sm text-destructive">Couldn't copy. Select it and copy by hand.</p>}
+      {failed && <p className="text-sm text-destructive">Couldn't copy</p>}
     </div>
   )
 }
@@ -215,14 +215,19 @@ function ResetPassword({ person, onClose }: { person: Person; onClose: () => voi
 
 /** Make someone a Navidrome account, then pass on how to sign in. Navidrome admins only. */
 export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [joined, setJoined] = useState<string | null>(null)
+  const close = () => {
+    onClose()
+    setJoined(null)
+  }
   return (
-    <Sheet open={open} onClose={onClose} title="Invite someone">
-      <Invite onClose={onClose} />
+    <Sheet open={open} onClose={close} title={joined ? `${joined}'s in` : "Invite"}>
+      <Invite onClose={close} onJoined={setJoined} />
     </Sheet>
   )
 }
 
-function Invite({ onClose }: { onClose: () => void }) {
+function Invite({ onClose, onJoined }: { onClose: () => void; onJoined: (name: string) => void }) {
   const client = useQueryClient()
   const choice = usePasswordChoice()
   const addresses = useAddresses()
@@ -237,6 +242,7 @@ function Invite({ onClose }: { onClose: () => void }) {
     onSuccess: (people, made) => {
       client.setQueryData<People>(["people"], people)
       setDone(made)
+      onJoined(made.name.split(/\s+/)[0] || made.username)
     },
   })
 
