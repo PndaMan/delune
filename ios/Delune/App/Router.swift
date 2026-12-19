@@ -286,7 +286,7 @@ final class Router {
             default: [.playlists, .playlist(id), .playlistMissing(id)]
             }
             SettingsNavigation.shared.path = NavigationPath(routes)
-        case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .exploreLibrary, .exploreEmpty, .exploreOutdated, .pick, .pickDismissed: go(.tab(.explore))
+        case .explore, .exploreNeedsPlays, .exploreNeedsSignIn, .exploreLibrary, .exploreEmpty, .exploreOutdated, .pick, .pickDismissed, .exploreShelf: go(.tab(.explore))
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)

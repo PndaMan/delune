@@ -6,6 +6,7 @@ import { useMusicViews } from "@/components/music-views"
 import { SectionHeader } from "@/components/section-header"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
+import { ExploreShelves } from "@/components/explore-shelves"
 import { ConcertsRow, OutNow } from "@/components/watch-rows"
 import { useLibraryStats, useRecentAlbums } from "@/lib/library-stats"
 import { useRecentlyOpened } from "@/lib/recent"
@@ -24,6 +25,7 @@ export function HomeFeed() {
       <ServerProblem />
       <RecentlyOpened />
       <OutNow />
+      <ExploreShelves />
       <RadarStrip />
       <ConcertsRow />
       <RecentlyAdded />

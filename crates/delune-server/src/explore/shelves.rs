@@ -185,6 +185,15 @@ impl Shelves {
         }
     }
 
+    /// Take a dismissed album off `username`'s shelves.
+    pub(crate) fn forget(&self, username: &str, id: &str) {
+        let Some(mut set) = self.set(username) else { return };
+        for shelf in &mut set.shelves {
+            shelf.items.retain(|i| i.id != id);
+        }
+        self.save(username, set);
+    }
+
     /// An album from `username`'s own shelves, as a pick: never anyone else's.
     pub(crate) fn pick(&self, username: &str, id: &str) -> Option<Pick> {
         let from_pages =
@@ -1192,6 +1201,10 @@ mod tests {
         assert!(w.app.explore.shelves.pick("cy", "deezer:77").is_some());
         assert!(w.app.explore.shelves.pick("sam", "deezer:77").is_none());
         assert_eq!(w.call("POST", "/api/v1/explore/picks/deezer:77/get", &w.sam, None).await.0, StatusCode::NOT_FOUND);
+        let dismiss = "/api/v1/explore/picks/deezer:77/dismiss";
+        assert_eq!(w.call("POST", dismiss, &w.sam, None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(w.call("POST", dismiss, &w.cy, None).await.0, StatusCode::NO_CONTENT);
+        assert!(w.ctx("cy").await.owned.dismissed.contains("deezer:77"), "off cy's shelves from now on");
     }
 
     #[test]

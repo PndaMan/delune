@@ -83,6 +83,14 @@ struct SettingsView: View {
                         ))
                         .flatListRow()
                     }
+                    if app.me?.mode == .navidrome, app.canExplore {
+                        // Off until turned on: Friends and Most played here on others' Explore.
+                        SettingsToggle(title: "Share what I play", isOn: Binding(
+                            get: { app.shareListening },
+                            set: { on in Task { await app.setShareListening(on) } }
+                        ))
+                        .flatListRow()
+                    }
                     Button { navigation.pairing = true } label: {
                         SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
                     }
