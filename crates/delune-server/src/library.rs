@@ -30,6 +30,8 @@ pub struct LibraryCache {
     entries: Mutex<HashMap<String, (Instant, LibraryMatch)>>,
     /// The library's artists and albums, for fixing typos in searches.
     names: Mutex<Option<(Instant, std::sync::Arc<Vec<String>>)>>,
+    /// Held while the names are read, so concurrent searches share one read.
+    reading_names: tokio::sync::Mutex<()>,
 }
 
 impl LibraryCache {
@@ -60,8 +62,25 @@ const NAMES_PAGE: u32 = 500;
 const NAMES_MOST: u32 = 20_000;
 
 /// Every artist in the library, and each album as "artist album", for fixing
-/// typos in what people search for. Read from Navidrome at most every half hour.
+/// typos in what people search for. Read from Navidrome at most every half hour;
+/// past that, searches get the last names at once while fresh ones are read.
 pub async fn known_names(app: &AppState) -> std::sync::Arc<Vec<String>> {
+    let cached = app.library_cache.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    match cached {
+        Some((at, names)) if at.elapsed() < NAMES_FOR => names,
+        Some((_, names)) => {
+            let app = app.clone();
+            tokio::spawn(async move { read_names(&app).await });
+            names
+        }
+        None => read_names(app).await,
+    }
+}
+
+/// Read the names from Navidrome, once however many ask at the same time.
+async fn read_names(app: &AppState) -> std::sync::Arc<Vec<String>> {
+    let _reading = app.library_cache.reading_names.lock().await;
+    // Someone else may have just read them.
     let cached = app.library_cache.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some((at, names)) = cached
         && at.elapsed() < NAMES_FOR

@@ -1,7 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
 import { ArrowDownToLine, Check, CircleCheck, CircleMinus, LoaderCircle, Pause, Play, Search, X } from "lucide-react"
-import { useDeferredValue, useState } from "react"
+import { useState } from "react"
 
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
@@ -24,6 +24,7 @@ import {
 } from "@/lib/wishlist"
 import { canRemove } from "@/lib/roles"
 import { useMe } from "@/lib/session"
+import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
 const QUALITY_OPTIONS = (Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((value) => ({
@@ -37,7 +38,8 @@ const QUALITY_OPTIONS = (Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((v
  */
 export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("")
-  const search = useMusicSearch(useDeferredValue(query))
+  // A pause in typing, not every key, asks Deezer.
+  const search = useMusicSearch(useDebounced(query, 150))
   const wishlist = useWishlist()
   const follows = useFollows()
   const albumFollows = useAlbumFollows()

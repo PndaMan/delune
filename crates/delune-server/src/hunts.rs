@@ -361,22 +361,8 @@ fn failures(hunt: &Hunt) -> usize {
 
 /// A Deezer album's tracks, with discs and lengths.
 pub(crate) async fn deezer_tracks(app: &AppState, id: u64) -> Option<Vec<HuntTrack>> {
-    let found = crate::music::deezer(app, &format!("/album/{id}/tracks"), &[("limit", "500")]).await?;
-    let items = found.get("data")?.as_array()?;
-    let number = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-    let tracks: Vec<HuntTrack> = items
-        .iter()
-        .enumerate()
-        .filter_map(|(i, t)| {
-            Some(HuntTrack {
-                disc: number(t, "disk_number").unwrap_or(1),
-                position: number(t, "track_position").unwrap_or_else(|| u32::try_from(i + 1).unwrap_or(1)),
-                title: t.get("title")?.as_str()?.trim().to_owned(),
-                duration_secs: number(t, "duration"),
-            })
-        })
-        .collect();
-    (!tracks.is_empty()).then_some(tracks)
+    // Kept a week, shared with Explore's picks: a tracklist seldom changes.
+    crate::explore::sources::deezer_songs(app, id).await.ok().filter(|tracks| !tracks.is_empty())
 }
 
 /// The album on Deezer: its id, title, artist, year and cover.
@@ -1147,7 +1133,16 @@ pub(crate) async fn with_deezer(app: &AppState, mut request: HuntRequest) -> Hun
     if request.tracks.is_empty()
         && let Some(id) = request.deezer_id
     {
-        request.tracks = deezer_tracks(app, id).await.unwrap_or_default();
+        // [`in_library`] reads the library next: start that now, so it's ready (a
+        // lookup is kept a minute) by the time the tracklist is.
+        let (artist, album) = (request.artist.trim().to_owned(), request.album.trim().to_owned());
+        let warm = async {
+            if !request.again && !artist.is_empty() && !album.is_empty() {
+                crate::library::lookup(app, Some(&artist), &album, None).await;
+            }
+        };
+        let (tracks, ()) = tokio::join!(deezer_tracks(app, id), warm);
+        request.tracks = tracks.unwrap_or_default();
     }
     request
 }

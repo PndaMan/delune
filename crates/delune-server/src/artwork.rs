@@ -43,6 +43,29 @@ pub struct Artwork {
     pub cover: String,
 }
 
+/// Why Deezer gave no answer. Not cached, so the lookup runs again next time.
+#[derive(Debug)]
+pub(crate) enum Unavailable {
+    Network,
+    /// Deezer said no, usually "quota exceeded": it says so in a 200 with an `error`.
+    Refused,
+}
+
+impl From<reqwest::Error> for Unavailable {
+    fn from(_: reqwest::Error) -> Self {
+        Self::Network
+    }
+}
+
+/// A Deezer reply as `T`. Deezer reports errors, including quota errors, in a 200
+/// with an `error` field and no `data`, which would otherwise read as "nothing found".
+fn deezer_body<T: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<T, Unavailable> {
+    if body.get("error").is_some() {
+        return Err(Unavailable::Refused);
+    }
+    serde_json::from_value(body).map_err(|_| Unavailable::Network)
+}
+
 /// Shared lookup and image caches.
 #[derive(Debug)]
 pub struct ArtworkService {
@@ -138,7 +161,7 @@ impl ArtworkService {
             result = self.search_discography(artist, &album).await;
         }
         let Ok(result) = result else {
-            // Network trouble: don't cache, so it's retried next time.
+            // Network trouble or Deezer's quota: don't cache, so it's retried next time.
             return None;
         };
         let mut lookups = self.lookups.lock().unwrap_or_else(PoisonError::into_inner);
@@ -158,7 +181,7 @@ impl ArtworkService {
         album: &str,
         context: Option<&str>,
         style: Phrasing,
-    ) -> Result<Option<Artwork>, reqwest::Error> {
+    ) -> Result<Option<Artwork>, Unavailable> {
         #[derive(Deserialize)]
         struct Response {
             #[serde(default)]
@@ -191,8 +214,10 @@ impl ArtworkService {
             .send()
             .await?
             .error_for_status()?
-            .json()
-            .await?;
+            .json::<serde_json::Value>()
+            .await
+            .map_err(Unavailable::from)
+            .and_then(deezer_body)?;
 
         let wanted_artist = artist.map(normalize);
         // With nothing to confirm the artist, only a distinctive title will do: every
@@ -248,7 +273,7 @@ impl ArtworkService {
     }
 
     /// A song called `title` by `artist`, and the release it's on.
-    async fn search_single(&self, artist: &str, title: &str) -> Result<Option<Artwork>, reqwest::Error> {
+    async fn search_single(&self, artist: &str, title: &str) -> Result<Option<Artwork>, Unavailable> {
         #[derive(Deserialize)]
         struct Response {
             #[serde(default)]
@@ -279,8 +304,10 @@ impl ArtworkService {
             .send()
             .await?
             .error_for_status()?
-            .json()
-            .await?;
+            .json::<serde_json::Value>()
+            .await
+            .map_err(Unavailable::from)
+            .and_then(deezer_body)?;
         let wanted_artist = normalize(artist);
         // The release should be named for the song, as singles are.
         let best = response.data.into_iter().find(|t| {
@@ -325,7 +352,7 @@ impl ArtworkService {
         result
     }
 
-    async fn search_query(&self, query: &str) -> Result<Option<Artwork>, reqwest::Error> {
+    async fn search_query(&self, query: &str) -> Result<Option<Artwork>, Unavailable> {
         #[derive(Deserialize)]
         struct Response {
             #[serde(default)]
@@ -340,8 +367,10 @@ impl ArtworkService {
             .send()
             .await?
             .error_for_status()?
-            .json()
-            .await?;
+            .json::<serde_json::Value>()
+            .await
+            .map_err(Unavailable::from)
+            .and_then(deezer_body)?;
         Ok(pick_for_query(query, response.data))
     }
 }
@@ -393,7 +422,7 @@ fn pick_for_query(query: &str, found: Vec<QueryAlbum>) -> Option<Artwork> {
 
 impl ArtworkService {
     /// `album` among everything the artist has released.
-    async fn search_discography(&self, artist: &str, album: &str) -> Result<Option<Artwork>, reqwest::Error> {
+    async fn search_discography(&self, artist: &str, album: &str) -> Result<Option<Artwork>, Unavailable> {
         #[derive(Deserialize)]
         #[serde(bound = "T: Deserialize<'de>")]
         struct Page<T> {
@@ -420,8 +449,10 @@ impl ArtworkService {
                 .send()
                 .await?
                 .error_for_status()?
-                .json()
-                .await?
+                .json::<serde_json::Value>()
+                .await
+                .map_err(Unavailable::from)
+                .and_then(deezer_body)?
         };
         let wanted = normalize(artist);
         let Some(who) = found.data.into_iter().find(|a| names_match(&wanted, &normalize(&a.name))) else {
@@ -435,8 +466,10 @@ impl ArtworkService {
                 .send()
                 .await?
                 .error_for_status()?
-                .json()
-                .await?
+                .json::<serde_json::Value>()
+                .await
+                .map_err(Unavailable::from)
+                .and_then(deezer_body)?
         };
         Ok(releases.data.into_iter().find(|r| titles_match(album, &r.title)).and_then(|r| {
             Some(Artwork {
@@ -929,6 +962,46 @@ pub fn service() -> Arc<ArtworkService> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fake Deezer whose first `refusals` searches answer with a quota error.
+    async fn deezer_refusing(refusals: usize) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let router = axum::Router::new().route(
+            "/search/album",
+            axum::routing::get(move || {
+                let n = counted.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n < refusals {
+                        return Json(serde_json::json!({"error": {"type": "Exception", "message": "Quota limit exceeded", "code": 4}}));
+                    }
+                    Json(serde_json::json!({"data": [{
+                        "title": "Untrue", "record_type": "album", "artist": {"name": "Burial"},
+                        "cover_medium": "https://cdn-images.dzcdn.net/images/cover/x/250x250.jpg",
+                        "cover_xl": "https://cdn-images.dzcdn.net/images/cover/x/1000x1000.jpg",
+                    }]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (base, calls)
+    }
+
+    #[tokio::test]
+    async fn a_quota_error_is_not_remembered_as_no_cover() {
+        let (base, calls) = deezer_refusing(1).await;
+        let service = ArtworkService::new(&base);
+        assert!(service.find(Some("Burial"), "Untrue", None).await.is_none());
+        // Asked again once Deezer has room: found, then cached.
+        let found = service.find(Some("Burial"), "Untrue", None).await.expect("a cover once Deezer answers");
+        assert_eq!(found.album, "Untrue");
+        let asked = calls.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(service.find(Some("Burial"), "Untrue", None).await.is_some());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), asked, "the found cover is cached");
+    }
 
     fn clean(artist: Option<&str>, album: &str) -> (Option<String>, String) {
         clean_names(artist, album)

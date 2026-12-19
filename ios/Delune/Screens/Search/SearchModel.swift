@@ -183,10 +183,18 @@ final class SearchModel {
     }
 
     private func run(_ q: String, retry: Bool) async {
-        let classification = try? await app.api { try await $0.classify(q) }
-        let isLink = classification?.isLink ?? Self.looksLikeLink(q)
+        // The search starts now. Whether the words are a link only matters to the
+        // catalogue lookup beside it, so that's checked alongside, not first.
+        if !Self.looksLikeLink(q) {
+            musicTask?.cancel()
+            musicTask = Task {
+                let classification = try? await app.api { try await $0.classify(q) }
+                // A typo fix that arrived first already looked up the fixed words.
+                guard !Task.isCancelled, classification?.isLink != true, correctedFrom == nil else { return }
+                searchCatalogue(q)
+            }
+        }
         if Task.isCancelled { return }
-        if !isLink { searchCatalogue(q) }
         guard let client = app.client else { return }
 
         do {

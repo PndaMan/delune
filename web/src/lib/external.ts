@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { type DownloadJob, toApiError } from "@/lib/api"
+import { putJob } from "@/lib/downloads"
 
 /** A program delune may run to fetch a link, for sources it has no downloader for. */
 export type ExternalSource = { enabled: boolean; program: string; arguments: string[] }
@@ -38,6 +39,6 @@ export function useFetchWithCommand() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (request: FetchRequest) => call<DownloadJob>("POST", "/external/fetch", request),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["downloads"] }),
+    onSuccess: (job) => putJob(client, job),
   })
 }

@@ -12,6 +12,10 @@ final class DownloadsModel {
 
     @ObservationIgnored private var lastBytes: [String: (bytes: Int64, at: Date)] = [:]
     @ObservationIgnored private var refreshing = false
+    /// Something changed while a refresh was out: fetch once more when it's back.
+    @ObservationIgnored private var refreshAgain = false
+    /// When the list was last kept on disk: progress refreshes it often, the disk needn't follow.
+    @ObservationIgnored private var savedAt = Date.distantPast
 
     private var app: AppModel { AppModel.shared }
 
@@ -26,6 +30,7 @@ final class DownloadsModel {
     }
 
     func reset() {
+        ScreenCache.forget()
         jobs = []
         loaded = false
         speeds = [:]
@@ -33,19 +38,41 @@ final class DownloadsModel {
     }
 
     func refresh() async {
-        guard !refreshing else { return }
+        guard !refreshing else {
+            refreshAgain = true
+            return
+        }
         refreshing = true
         defer { refreshing = false }
+        // Last time's list shows at once while the fresh one loads.
+        if !loaded, jobs.isEmpty, let saved = ScreenCache.load([DownloadJob].self, "downloads") {
+            jobs = saved.filter { Removals.shared.keeps($0.id) }
+            loaded = true
+        }
+        repeat {
+            refreshAgain = false
+            await load()
+        } while refreshAgain
+    }
+
+    private func load() async {
         do {
+            // The list and the speeds are asked for together.
+            let app = app
+            async let measuring = try? app.api { try await $0.downloadSpeeds() }
             let fresh = try await app.api { try await $0.downloads() }
             // The server measures speed when it can (newer servers); otherwise estimate it here.
-            if let measured = try? await app.api({ try await $0.downloadSpeeds() }) {
+            if let measured = await measuring {
                 speeds = measured
             } else {
                 measure(fresh)
             }
             jobs = fresh.filter { Removals.shared.keeps($0.id) }
             loaded = true
+            if savedAt.timeIntervalSinceNow < -30 {
+                savedAt = Date()
+                ScreenCache.save(fresh, "downloads")
+            }
             error = nil
         } catch {
             if !loaded { self.error = APIError.message(error) }
