@@ -119,6 +119,8 @@ struct Preferences: Codable, Sendable, Equatable {
     var quality: MinQuality? = nil
     /// Where to look, in order. Older servers leave it out.
     var sources: [SourceChoice]? = nil
+    /// Others here may see what they play (Friends, Most played here). Older servers leave it out.
+    var shareListening: Bool? = nil
 }
 
 struct LoginRequest: Encodable, Sendable {
