@@ -8,8 +8,9 @@ import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useArtwork } from "@/lib/artwork"
-import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
+import { formatRuntime, formatTrackTime } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
 import { cn } from "@/lib/utils"
@@ -128,41 +129,57 @@ export function AlbumBody({
 
   return (
     <>
-      <div className="flex shrink-0 gap-4 border-b p-5 sm:gap-5 sm:p-6">
-        <Cover src={cover} pending={info.isPending} alt="" className="size-24 rounded-xl sm:size-32" />
-        <div className="min-w-0 flex-1 pr-10">
+      <div className="flex shrink-0 flex-col items-center gap-5 border-b p-5 text-center sm:flex-row sm:items-end sm:gap-6 sm:p-6 sm:text-left">
+        <Cover
+          src={cover}
+          pending={info.isPending}
+          alt=""
+          className="size-52 rounded-2xl shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)] sm:size-44"
+        />
+        <div className="w-full min-w-0 flex-1 sm:pr-10">
           {/* A plain heading, so these bodies also work as pages outside a dialog. */}
-          <h2 className="type-title text-[21px] leading-tight text-balance sm:text-[26px]">{title}</h2>
+          <h2 className="type-title text-[24px] leading-tight text-balance sm:text-[30px]">{title}</h2>
           {artist && (
             <Link
               to="/artist/$name"
               params={{ name: artist }}
               onClick={onClose}
-              className="mt-1 block truncate text-[16px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="mt-1 block truncate text-[17px] font-medium text-primary underline-offset-4 hover:underline"
             >
               {artist}
             </Link>
           )}
-          <p className="mt-1.5 text-[13.5px] text-muted-foreground">
-            {[
-              info.data?.year,
-              info.data?.tracks.length ? plural(info.data.tracks.length, "track") : null,
-              runtime ? formatRuntime(runtime) : null,
-            ]
-              .filter(Boolean)
-              .join(", ")}
+          <p className="mt-1 flex items-center justify-center gap-1.5 text-[13.5px] text-muted-foreground sm:justify-start">
+            {owned && <CircleCheck className="size-4 text-q-lossless" aria-label="In library" />}
+            {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
-          {owned && (
-            <p className="mt-2 flex items-center gap-1.5 text-[13.5px] text-q-lossless">
-              <CircleCheck className="size-4" /> In your library
-            </p>
-          )}
-          {artist && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <FollowButton artist={artist} size="small" />
-              {info.data?.tracks.length ? <FollowButton artist={artist} album={title} size="small" /> : null}
-            </div>
-          )}
+          <div className="mt-4 flex items-start justify-center gap-2 sm:justify-start">
+            {artist && !owned && (
+              <BestCopyButton
+                album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
+                variant="default"
+                className="min-w-44 [&_button]:h-10 [&_button]:rounded-full [&_button]:px-5"
+              />
+            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-10 rounded-full"
+                    aria-label="Find on Soulseek"
+                    nativeButton={false}
+                    render={<Link to="/" search={{ q: [artist, title].filter(Boolean).join(" ") }} onClick={onClose} />}
+                  />
+                }
+              >
+                <Search />
+              </TooltipTrigger>
+              <TooltipContent>Find on Soulseek</TooltipContent>
+            </Tooltip>
+            {artist && info.data?.tracks.length ? <FollowButton artist={artist} album={title} iconOnly /> : null}
+          </div>
         </div>
       </div>
 
@@ -187,11 +204,13 @@ export function AlbumBody({
                       durationSecs: track.duration_secs,
                     })
                   }
-                  className="flex w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
+                  className="flex min-h-11 w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                 >
-                  <span className="w-6 shrink-0 text-right text-[13px] text-muted-foreground/70">{track.position}</span>
-                  <span className="min-w-0 flex-1 truncate text-[14.5px]">{track.title}</span>
-                  <span className="shrink-0 text-[13px] text-muted-foreground">
+                  <span className="w-6 shrink-0 text-right text-[13px] text-muted-foreground/70 tabular-nums">
+                    {track.position}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{track.title}</span>
+                  <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
                     {formatTrackTime(track.duration_secs)}
                   </span>
                 </button>
@@ -199,28 +218,11 @@ export function AlbumBody({
             ))}
           </ol>
         ) : (
-          <p className="px-5 py-6 text-[14.5px] text-muted-foreground">
-            No tracklist for this one. Searching Soulseek will still find it.
-          </p>
+          <p className="px-5 py-6 text-[14.5px] text-muted-foreground">No tracklist</p>
         )}
       </div>
 
       {!owned && <BandcampOfferLine artist={artist} title={title} />}
-      <div className="flex shrink-0 flex-wrap gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
-        <Button
-          nativeButton={false}
-          render={<Link to="/" search={{ q: [artist, title].filter(Boolean).join(" ") }} onClick={onClose} />}
-          className="flex-1"
-        >
-          <Search /> Find on Soulseek
-        </Button>
-        {artist && !owned && (
-          <BestCopyButton
-            album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
-            className="flex-1"
-          />
-        )}
-      </div>
     </>
   )
 }

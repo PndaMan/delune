@@ -104,7 +104,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
             &request.requested_by,
             NotificationKind::Imported,
             request.title.clone(),
-            Some("In the library".to_owned()),
+            Some("Added".to_owned()),
             "/review",
             About::album(request.artist.as_deref(), &request.title).cover(request.cover.as_deref()),
         );
@@ -245,7 +245,7 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
                 request.title.clone(),
                 Some(match request.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
                     Some(note) => format!("{}: {note}", user.username),
-                    None => format!("{} asked for it", user.username),
+                    None => format!("Asked by {}", user.username),
                 }),
                 "/downloads",
                 About::album(request.artist.as_deref(), &request.title)
@@ -333,9 +333,7 @@ pub async fn decide(
 
     if request.requested_by != user.username {
         let (kind, title, detail) = if decision.approve {
-            let detail =
-                if request.download_id.is_some() { "Approved, downloading" } else { "Approved, looking for a copy" };
-            (NotificationKind::RequestApproved, request.title.clone(), Some(detail.to_owned()))
+            (NotificationKind::RequestApproved, request.title.clone(), Some("Approved".to_owned()))
         } else {
             (
                 NotificationKind::RequestDeclined,

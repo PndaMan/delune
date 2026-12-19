@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router"
 import { ArrowRight, ArrowUpCircle, Gem, LoaderCircle, Ticket } from "lucide-react"
 import { useState } from "react"
 
-import { BestCopyButton } from "@/components/best-copy"
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
@@ -24,7 +23,7 @@ import {
   useUpgrades,
 } from "@/lib/watch"
 
-/** New albums from artists you follow or play, each with Get best copy. */
+/** New albums from artists you follow or play: covers, each opening its album. */
 export function OutNow() {
   const me = useMe()
   const views = useMusicViews()
@@ -50,10 +49,6 @@ export function OutNow() {
               <span className="mt-2 block truncate text-[14px] font-medium">{release.album}</span>
               <span className="block truncate text-[12.5px] text-muted-foreground">{release.artist}</span>
             </button>
-            <BestCopyButton
-              album={{ artist: release.artist, album: release.album, deezer_id: release.deezer_album, cover: release.cover }}
-              className="mt-2"
-            />
           </li>
         ))}
       </ul>

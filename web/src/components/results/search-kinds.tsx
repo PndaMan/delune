@@ -93,7 +93,7 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
 
 /** Every artist the search could mean. */
 export function ArtistGrid({ artists }: { artists: ArtistHit[] }) {
-  if (!artists.length) return <p className="px-1 py-10 text-muted-foreground">No artists by that name.</p>
+  if (!artists.length) return <p className="px-1 py-10 text-muted-foreground">No artists</p>
   return (
     <ul className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
       {artists.map((artist) => (
@@ -164,7 +164,7 @@ export function TrackList({
   if (!hits.length) {
     return (
       <p className="px-1 py-10 text-muted-foreground">
-        No single songs by that name yet. Search the song's title with the artist, like “Fred again Jungle”.
+        No songs
       </p>
     )
   }

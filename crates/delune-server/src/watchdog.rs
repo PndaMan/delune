@@ -107,22 +107,22 @@ pub fn start(app: &AppState) {
                     tracing::warn!(?state, "Soulseek has been offline for a while; restarting the session");
                     client.reconnect();
                 }
-                Action::TellAdmins => tell_admins(&app, "Soulseek is offline", "40 minutes now, still trying"),
+                Action::TellAdmins => tell_admins(&app, "Soulseek offline", Some("For 40 min")),
                 Action::TellAdminsPasswordRejected => {
-                    tell_admins(&app, "Soulseek password rejected", "Enter the new one in Settings");
+                    tell_admins(&app, "Soulseek password rejected", None);
                 }
             }
         }
     });
 }
 
-fn tell_admins(app: &AppState, title: &str, detail: &str) {
+fn tell_admins(app: &AppState, title: &str, detail: Option<&str>) {
     for admin in app.accounts.admins() {
         app.notifications.notify(
             &admin,
             NotificationKind::ServerProblem,
             title.to_owned(),
-            Some(detail.to_owned()),
+            detail.map(str::to_owned),
             "/settings/health",
         );
     }

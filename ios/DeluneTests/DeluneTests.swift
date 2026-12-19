@@ -649,21 +649,37 @@ import Testing
         #expect(InboxText.time(t + 30, now: now) == "now", "a server clock a little ahead")
     }
 
-    @Test func actorsLeadByFirstName() {
-        let asked = item("a", at: 0, title: "maya asked for Be the Cowboy", actor: "maya")
-        #expect(InboxText.parts(asked).name == "Maya")
-        #expect(InboxText.parts(asked).rest == " asked for Be the Cowboy")
-        let plain = item("b", at: 0, title: "Untrue is in the library", actor: "maya")
-        #expect(InboxText.parts(plain).name == nil)
-        #expect(InboxText.parts(plain).rest == "Untrue is in the library")
+    @Test func albumLeadsAndAFewWordsSayWhatHappened() {
+        func about(_ kind: String, title: String = "t", detail: String? = nil, actor: String? = nil,
+                   album: String? = "Untrue", artist: String? = "Burial") -> InboxItem {
+            InboxItem(id: kind, kind: kind, at: 0, title: title, detail: detail, link: nil, read: false,
+                      artist: artist, album: album, actor: actor)
+        }
+        let added = about("imported", title: "Untrue", detail: "Added by sam", actor: "sam")
+        #expect(InboxText.headline(added) == "Untrue")
+        #expect(InboxText.note(added) == "Added by Sam", "first names, not usernames")
+        #expect(InboxText.note(about("imported", detail: "New from Burial")) == "Added")
+        #expect(InboxText.note(about("review-ready", detail: "All 11 tracks, ready for review")) == "Ready to review")
+        #expect(InboxText.note(about("request-approved", detail: "Approved", actor: "aidan")) == "Approved by Aidan")
+        #expect(InboxText.note(about("new-release", title: "New from Burial", detail: "Untrue")) == "New from Burial")
+        #expect(InboxText.note(about("download-failed", detail: "Not found yet, still looking")) == "Not found")
+        // No album: the server's own title.
+        let outage = about("server-problem", title: "Soulseek offline", detail: "For 40 min", album: nil, artist: nil)
+        #expect(InboxText.headline(outage) == "Soulseek offline")
+        #expect(InboxText.note(outage) == "For 40 min")
+        // A diary prompt keeps its words.
+        #expect(InboxText.headline(about("diary-added", title: "Rate Untrue?", detail: "Burial")) == "Rate Untrue?")
     }
 
-    @Test func onlyWrittenOrCountedDetailsShow() {
+    @Test func requestsShowWhoAndWhatTheyWrote() {
         #expect(InboxText.note(item("a", at: 0, kind: "request-new", detail: "for the road trip!")) == "\u{201C}for the road trip!\u{201D}")
-        #expect(InboxText.note(item("b", at: 0, kind: "playlist-done", detail: "6 albums ready for review.")) == "6 albums ready for review")
-        #expect(InboxText.note(item("c", at: 0, kind: "review-ready", detail: "All 11 files arrived from u.")) == nil)
-        #expect(InboxText.note(item("d", at: 0, kind: "free-flac", detail: "Free FLAC on Internet Archive")) == "Free FLAC on Internet Archive")
+        #expect(InboxText.note(item("a", at: 0, kind: "request-new", detail: "maya: road trip", actor: "maya")) == "Maya: \u{201C}road trip\u{201D}")
+        #expect(InboxText.note(item("a", at: 0, kind: "request-new", detail: "Asked by maya", actor: "maya")) == "Asked by Maya")
         #expect(InboxText.note(item("d", at: 0, kind: "request-new", detail: "  ")) == nil)
+        #expect(InboxText.note(item("e", at: 0, kind: "request-declined", detail: "Declined: already have it")) == "Declined: already have it")
+        #expect(InboxText.note(item("e", at: 0, kind: "request-declined", detail: "Declined")) == "Declined")
+        #expect(InboxText.note(item("b", at: 0, kind: "playlist-done", detail: "6 albums ready for review.")) == "6 albums ready for review")
+        #expect(InboxText.note(item("f", at: 0, kind: "free-flac", detail: "Free FLAC on Internet Archive")) == "Free FLAC on Internet Archive")
     }
 
     @Test func decodesWhatItsAbout() throws {

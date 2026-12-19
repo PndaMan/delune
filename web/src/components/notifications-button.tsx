@@ -91,7 +91,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
         <div className="max-h-[min(28rem,70vh)] overflow-y-auto p-1.5">
           {items.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              Nothing yet. You'll hear here when downloads are ready and requests are answered.
+              All quiet
             </p>
           ) : (
             items.map((n) => {

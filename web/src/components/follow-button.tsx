@@ -28,10 +28,13 @@ export function FollowButton({
   artist,
   album,
   size = "default",
+  iconOnly = false,
 }: {
   artist: string
   album?: string | null
   size?: "default" | "small"
+  /** A round icon button, its words in the tooltip and for screen readers. */
+  iconOnly?: boolean
 }) {
   const me = useMe()
   const artistFollow = useArtistFollow(artist)
@@ -57,11 +60,7 @@ export function FollowButton({
       return
     }
     follow.mutate()
-    toast(
-      album
-        ? `Keeping ${album} complete: missing tracks, and any added later, go on your wishlist`
-        : `Following ${artist}: their new albums and EPs go on your wishlist`,
-    )
+    toast(album ? `Keeping ${album} complete` : `Following ${artist}`)
     setJustFollowed(true)
     window.setTimeout(() => setJustFollowed(false), 900)
   }
@@ -84,10 +83,15 @@ export function FollowButton({
             onClick={toggle}
             disabled={busy}
             aria-pressed={!!following}
+            aria-label={iconOnly ? (album ? "Keep album complete" : "Follow artist") : undefined}
             className={cn(
               "group inline-flex shrink-0 items-center gap-2 rounded-full border font-medium outline-none transition-colors",
               "focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70",
-              size === "small" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-[14px]",
+              iconOnly
+                ? "size-10 justify-center"
+                : size === "small"
+                  ? "h-8 px-3 text-[13px]"
+                  : "h-9 px-3.5 text-[14px]",
               following
                 ? "border-primary/40 bg-primary/15 text-primary hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                 : "border-border bg-card/60 text-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary",
@@ -97,14 +101,14 @@ export function FollowButton({
       >
         <Icon
           className={cn(
-            size === "small" ? "size-3.5" : "size-4",
+            size === "small" && !iconOnly ? "size-3.5" : "size-4",
             busy && "animate-spin",
             // One nudge when it's switched on, rather than motion on every hover.
             justFollowed && "origin-center animate-[wiggle_0.7s_ease-in-out]",
           )}
           strokeWidth={1.9}
         />
-        {following ? (
+        {iconOnly ? null : following ? (
           confirming ? (
             album ? (
               "Tap to stop"
