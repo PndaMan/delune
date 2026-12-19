@@ -210,8 +210,6 @@ use utoipa::OpenApi;
         crate::diary::album_by_name,
         crate::diary::rate_album,
         crate::diary::rate_song,
-        crate::diary::conflicts,
-        crate::diary::resolve
     ),
     tags(
         (name = "session", description = "Signing in, your devices and how delune looks for you"),

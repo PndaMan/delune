@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { ApiError, errorText, toApiError } from "@/lib/api"
-import type { Diary, DiaryAlbum, DiaryEntry, RatingConflict, RatingSide } from "@/lib/api.generated"
+import type { Diary, DiaryAlbum, DiaryEntry } from "@/lib/api.generated"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import { toast } from "@/lib/toast"
 
-export type { Diary, DiaryAlbum, DiaryEntry, DiarySong, RatingConflict, RatingSide } from "@/lib/api.generated"
+export type { Diary, DiaryAlbum, DiaryEntry, DiarySong } from "@/lib/api.generated"
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
@@ -95,14 +95,6 @@ export function useDiaryAlbum(albumId: string) {
   })
 }
 
-export function useRatingConflicts(enabled: boolean) {
-  return useQuery({
-    queryKey: ["diary", "conflicts"],
-    enabled,
-    queryFn: () => call<RatingConflict[]>("GET", "/diary/conflicts"),
-  })
-}
-
 function ratingFailed(error: unknown) {
   toast(isCantRate(error) ? "Can't reach your Navidrome ratings." : errorText(error), "error")
 }
@@ -145,22 +137,6 @@ export function useRateSong(albumId: string) {
       ratingFailed(error)
     },
     // The suggestion follows the song average, so ask again.
-    onSettled: () => void client.invalidateQueries({ queryKey: ["diary"] }),
-  })
-}
-
-export function useResolveConflict() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, keep }: { id: string; keep: RatingSide }) =>
-      call<void>("POST", `/diary/conflicts/${encodeURIComponent(id)}/resolve`, { keep }),
-    onSuccess: (_void, { id }) => {
-      client.setQueryData<RatingConflict[]>(["diary", "conflicts"], (list) => list?.filter((c) => c.id !== id))
-    },
-    onError: (error) => {
-      // 409: it changed meanwhile; the fresh list shows where it stands.
-      if (!(error instanceof ApiError && error.status === 409)) toast(errorText(error), "error")
-    },
     onSettled: () => void client.invalidateQueries({ queryKey: ["diary"] }),
   })
 }

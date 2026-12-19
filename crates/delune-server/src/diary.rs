@@ -12,11 +12,16 @@
 //! no rating is offered the average of its song ratings, which is never applied
 //! unless the person taps it.
 //!
+//! Navidrome's ratings come first. Every few hours (and when someone first opens their
+//! diary) delune reads everything a person rated in Navidrome: albums they rated that
+//! aren't in their diary are added quietly, and every entry takes Navidrome's rating.
+//!
 //! Ratings in the library's files follow the library owner's (the Navidrome account
-//! in delune's config) and sync both ways without replacing anything: a song rated on
-//! one side only is filled in on the other, and when both are rated differently the
-//! song is listed as a conflict for the owner to settle. Only the rating field in a
-//! file is ever written (see [`delune_library::rating`]).
+//! in delune's config) both ways: a song rated on one side only is filled in on the
+//! other, and when both are rated differently Navidrome's wins and is written to the
+//! file. Files delune imported from downloads never give Navidrome a rating: theirs
+//! came from whoever shared them. Only the rating field in a file is ever written (see
+//! [`delune_library::rating`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
@@ -31,10 +36,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, ConflictChoice, Diary, DiaryAdd, DiaryAlbum, DiaryEntry, DiaryNote, DiarySong, DiarySource,
-    NotificationKind, RatingConflict, RatingSide, RatingUpdate,
+    ApiError, Diary, DiaryAdd, DiaryAlbum, DiaryEntry, DiaryNote, DiarySong, DiarySource, NotificationKind,
+    RatingUpdate,
 };
-use delune_navidrome::{AlbumWithSongs, Client};
+use delune_navidrome::{Album, AlbumWithSongs, Client, Song};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -55,7 +60,7 @@ pub const NOTIFY_PER_DAY: usize = 2;
 const PLAYS_EVERY: Duration = Duration::from_secs(20 * 60);
 /// Songs count as played through when played this recently.
 const PLAYED_WITHIN: u64 = 3 * 86_400;
-/// How often file ratings and the owner's Navidrome ratings are compared.
+/// How often everyone's Navidrome ratings, and the files', are read.
 const FILES_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Songs asked of Navidrome per page, and pages at most.
 const PAGE: u32 = 500;
@@ -88,42 +93,13 @@ struct Person {
     /// When diary notifications were sent, for the daily limit.
     #[serde(default)]
     notified: Vec<u64>,
-}
-
-/// A song whose file and Navidrome ratings disagree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Conflict {
-    id: String,
-    song_id: String,
-    /// Relative to the library folder.
-    path: String,
-    title: String,
-    artist: Option<String>,
-    album: Option<String>,
-    cover: Option<String>,
-    navidrome: u8,
-    file: u8,
-}
-
-impl Conflict {
-    fn shown(&self) -> RatingConflict {
-        RatingConflict {
-            id: self.id.clone(),
-            song_id: self.song_id.clone(),
-            title: self.title.clone(),
-            artist: self.artist.clone(),
-            album: self.album.clone(),
-            cover: self.cover.clone(),
-            navidrome: self.navidrome,
-            file: self.file,
-        }
-    }
+    /// When their Navidrome ratings were last read in full. `None` until the first time.
+    #[serde(default)]
+    ratings_read: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct FileSync {
-    #[serde(default)]
-    conflicts: Vec<Conflict>,
     /// Navidrome song id to its file, relative to the library, from the last sync.
     #[serde(default)]
     paths: BTreeMap<String, String>,
@@ -142,6 +118,8 @@ pub struct Diaries {
     people: Mutex<BTreeMap<String, Person>>,
     files: Mutex<FileSync>,
     syncing: AtomicBool,
+    /// People whose Navidrome ratings are being read right now.
+    reading: Mutex<BTreeSet<String>>,
 }
 
 impl Diaries {
@@ -152,6 +130,7 @@ impl Diaries {
             people: Mutex::new(db.load(STORE_KEY).unwrap_or_default()),
             files: Mutex::new(db.load(SYNC_KEY).unwrap_or_default()),
             syncing: AtomicBool::new(false),
+            reading: Mutex::default(),
         }
     }
 
@@ -179,10 +158,6 @@ impl Diaries {
             db.save(SYNC_KEY, &*files);
         }
         out
-    }
-
-    fn conflicts(&self) -> Vec<Conflict> {
-        self.files.lock().unwrap_or_else(PoisonError::into_inner).conflicts.clone()
     }
 
     /// Remember library folders (relative) that delune imported downloads into.
@@ -244,6 +219,10 @@ impl Diaries {
                 }
             });
         }
+    }
+
+    fn ratings_read(&self, username: &str) -> Option<u64> {
+        self.people.lock().unwrap_or_else(PoisonError::into_inner).get(username).and_then(|p| p.ratings_read)
     }
 
     #[cfg(test)]
@@ -467,6 +446,141 @@ pub async fn check_plays(app: &AppState, username: &str) {
     app.diaries.with_person(username, |p| p.plays_seen = Some(latest));
 }
 
+// ---- Navidrome's ratings -----------------------------------------------------------
+
+/// One album's songs as Navidrome lists them for someone: their ratings, the latest
+/// play, and one song for the album's names.
+#[derive(Debug, Default)]
+struct AlbumSongs {
+    ratings: Vec<Option<u8>>,
+    played: Option<u64>,
+    first: Option<Song>,
+}
+
+/// Everything someone rated in Navidrome: rated albums (`getAlbumList2` `highest`)
+/// and every song's rating, by album (`search3`), page by page to the end.
+async fn read_rated(
+    client: &Client,
+) -> Result<(BTreeMap<String, Album>, BTreeMap<String, AlbumSongs>), delune_navidrome::Error> {
+    let full = usize::try_from(PAGE).unwrap_or(usize::MAX);
+    let mut albums = BTreeMap::new();
+    for page in 0..PAGES {
+        let batch = client.album_list("highest", page * PAGE, PAGE).await?;
+        let short = batch.len() < full;
+        let mut unrated = false;
+        for album in batch {
+            if rating(album.user_rating).is_some() {
+                albums.insert(album.id.clone(), album);
+            } else {
+                // Highest first: the rest aren't rated.
+                unrated = true;
+            }
+        }
+        if short || unrated {
+            break;
+        }
+    }
+    let mut songs: BTreeMap<String, AlbumSongs> = BTreeMap::new();
+    for page in 0..PAGES {
+        let batch = client.songs(page * PAGE, PAGE).await?;
+        let short = batch.len() < full;
+        for song in batch {
+            let Some(album_id) = song.album_id.clone() else { continue };
+            let album = songs.entry(album_id).or_default();
+            album.ratings.push(rating(song.user_rating));
+            album.played = album.played.max(seconds(song.played.as_deref()));
+            if album.first.is_none() {
+                album.first = Some(song);
+            }
+        }
+        if short {
+            break;
+        }
+    }
+    Ok((albums, songs))
+}
+
+/// Give `person`'s diary what Navidrome says: every entry takes Navidrome's rating, and
+/// albums they rated (or rated songs of) that aren't in it are added, dated from their
+/// last play, or as imported when they never played it. Returns how many were added.
+fn take_ratings(
+    person: &mut Person,
+    albums: &BTreeMap<String, Album>,
+    songs: &BTreeMap<String, AlbumSongs>,
+    at: u64,
+) -> usize {
+    let rated_songs = |id: &str| songs.get(id).map(|s| s.ratings.as_slice()).unwrap_or_default();
+    for entry in &mut person.entries {
+        // An album no longer in the library keeps what it had.
+        if !albums.contains_key(&entry.album_id) && !songs.contains_key(&entry.album_id) {
+            continue;
+        }
+        let rated = albums.get(&entry.album_id).and_then(|a| rating(a.user_rating));
+        entry.rating = rated;
+        entry.suggested = if rated.is_some() { None } else { suggest(rated_songs(&entry.album_id)) };
+    }
+    let logged: BTreeSet<String> = person.entries.iter().map(|e| e.album_id.clone()).collect();
+    let rated: BTreeSet<&String> = albums
+        .keys()
+        .chain(songs.iter().filter(|(_, s)| s.ratings.iter().any(Option::is_some)).map(|(id, _)| id))
+        .filter(|id| !logged.contains(*id))
+        .collect();
+    let added = rated.len();
+    for id in rated {
+        let album = albums.get(id);
+        let first = songs.get(id).and_then(|s| s.first.as_ref());
+        let played = album.and_then(|a| seconds(a.played.as_deref())).max(songs.get(id).and_then(|s| s.played));
+        let (logged_at, source) = match played {
+            Some(played) => (played, DiarySource::Played),
+            None => (album.and_then(|a| seconds(a.created.as_deref())).unwrap_or(at), DiarySource::Imported),
+        };
+        let stars = album.and_then(|a| rating(a.user_rating));
+        person.entries.push(DiaryEntry {
+            id: crate::store::new_id("d"),
+            album_id: id.clone(),
+            album: album.map(|a| a.name.clone()).or_else(|| first.and_then(|s| s.album.clone())).unwrap_or_default(),
+            artist: album.and_then(|a| a.artist.clone()).or_else(|| first.and_then(|s| s.artist.clone())),
+            year: album.and_then(|a| a.year).or_else(|| first.and_then(|s| s.year)),
+            cover: Some(cover_of(
+                id,
+                album.and_then(|a| a.cover_art.as_deref()).or_else(|| first.and_then(|s| s.cover_art.as_deref())),
+            )),
+            logged_at,
+            source,
+            rating: stars,
+            suggested: if stars.is_some() { None } else { suggest(rated_songs(id)) },
+            note: None,
+        });
+    }
+    if person.entries.len() > KEEP {
+        person.entries.sort_by_key(|e| e.logged_at);
+        let excess = person.entries.len() - KEEP;
+        person.entries.drain(..excess);
+    }
+    person.ratings_read = Some(at);
+    added
+}
+
+/// Read everything `username` rated in Navidrome, through their own sign-in, into
+/// their diary. Nothing is sent to them about it. Returns how many albums were added.
+///
+/// # Errors
+///
+/// When Navidrome can't be read; the diary is left as it was.
+pub async fn read_ratings(app: &AppState, username: &str) -> Result<usize, String> {
+    let Some(client) = client_for(app, username) else { return Ok(0) };
+    if !app.diaries.reading.lock().unwrap_or_else(PoisonError::into_inner).insert(username.to_owned()) {
+        return Ok(0);
+    }
+    let result = read_rated(&client).await;
+    app.diaries.reading.lock().unwrap_or_else(PoisonError::into_inner).remove(username);
+    let (albums, songs) = result.map_err(|e| e.to_string())?;
+    let added = app.diaries.with_person(username, |person| take_ratings(person, &albums, &songs, now()));
+    tracing::info!(%username, albums = albums.len(), added, "read Navidrome's ratings into the diary");
+    changed(app);
+    Ok(added)
+}
+
 /// Everyone delune can read plays for.
 fn people(app: &AppState) -> Vec<String> {
     let mut people = app.navidrome_keys.people();
@@ -495,10 +609,15 @@ pub fn start(app: &AppState) {
     });
     let files = app.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(120)).await;
+        tokio::time::sleep(Duration::from_secs(30)).await;
         let mut every = tokio::time::interval(FILES_EVERY);
         loop {
             every.tick().await;
+            for username in people(&files) {
+                if let Err(error) = read_ratings(&files, &username).await {
+                    tracing::warn!(%error, %username, "couldn't read Navidrome's ratings");
+                }
+            }
             if let Err(error) = sync_files(&files).await {
                 tracing::warn!(%error, "couldn't compare file ratings with Navidrome's");
             }
@@ -518,14 +637,11 @@ pub enum Step {
     FillNavidrome(u8),
     /// Give the file Navidrome's.
     FillFile(u8),
-    /// Both rated, differently: ask.
-    Conflict {
-        navidrome: u8,
-        file: u8,
-    },
+    /// Both rated, differently: Navidrome's wins, written over the file's.
+    ReplaceFile(u8),
 }
 
-/// Never replaces a rating: fills the side that has none, and asks when both differ.
+/// Fills the side that has no rating; when both differ, Navidrome's wins.
 #[must_use]
 pub const fn step(navidrome: Option<u8>, file: Option<u8>) -> Step {
     match (navidrome, file) {
@@ -533,8 +649,15 @@ pub const fn step(navidrome: Option<u8>, file: Option<u8>) -> Step {
         (None, Some(f)) => Step::FillNavidrome(f),
         (Some(n), None) => Step::FillFile(n),
         (Some(n), Some(f)) if n == f => Step::Agree,
-        (Some(n), Some(f)) => Step::Conflict { navidrome: n, file: f },
+        (Some(n), Some(_)) => Step::ReplaceFile(n),
     }
+}
+
+/// Write Navidrome's `stars` to the file, touching only its rating fields.
+async fn write_file(path: PathBuf, stars: u8) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || delune_library::rating::replace(&path, stars))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// What matches a file to a song: album, disc, track and title, compared loosely.
@@ -597,7 +720,7 @@ fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 /// Compare every file's rating with the owner's Navidrome ratings: fill in whichever
-/// side has none, and list songs where both differ. Nothing rated is replaced.
+/// side has none, and where both differ write Navidrome's to the file.
 ///
 /// # Errors
 ///
@@ -655,52 +778,30 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
     imported.extend(app.downloads.list().into_iter().filter_map(|job| job.imported_to));
     imported.retain(|f| !f.is_empty());
 
-    let old: HashMap<String, Conflict> = app.diaries.conflicts().into_iter().map(|c| (c.song_id.clone(), c)).collect();
     let mut paths = BTreeMap::new();
-    let mut conflicts = Vec::new();
     let (mut to_navidrome, mut to_files) = (0u32, 0u32);
     for song in &songs {
         let Some(key) = match_key(song.album.as_deref(), song.disc_number, song.track, &song.title) else { continue };
         let (Some([index]), Some(1)) = (by_key.get(&key).map(Vec::as_slice), song_keys.get(&key)) else { continue };
         let file = &files[*index];
         paths.insert(song.id.clone(), file.relative.clone());
-        let conflict = |navidrome: u8, file_rating: u8| Conflict {
-            id: old
-                .get(&song.id)
-                .filter(|c| c.navidrome == navidrome && c.file == file_rating)
-                .map_or_else(|| crate::store::new_id("rc"), |c| c.id.clone()),
-            song_id: song.id.clone(),
-            path: file.relative.clone(),
-            title: song.title.clone(),
-            artist: song.artist.clone(),
-            album: song.album.clone(),
-            cover: song.album_id.as_deref().map(|id| cover_of(id, song.cover_art.as_deref())),
-            navidrome,
-            file: file_rating,
-        };
         match step(rating(song.user_rating), file.rating) {
             Step::FillNavidrome(_) if in_folders(&file.relative, &imported) => {}
             Step::FillNavidrome(stars) => match client.set_rating(&song.id, stars).await {
                 Ok(()) => to_navidrome += 1,
                 Err(error) => tracing::debug!(%error, song = %song.id, "couldn't give Navidrome a file's rating"),
             },
-            Step::FillFile(stars) => {
+            Step::FillFile(stars) | Step::ReplaceFile(stars) => {
                 let Some(path) = inside(root, &file.relative) else { continue };
-                match tokio::task::spawn_blocking(move || delune_library::rating::fill(&path, stars)).await {
-                    Ok(Ok(None)) => to_files += 1,
-                    // Rated since it was read: theirs stays, and they're asked.
-                    Ok(Ok(Some(existing))) if existing != stars => conflicts.push(conflict(stars, existing)),
-                    Ok(Err(error)) => tracing::debug!(%error, file = %file.relative, "couldn't rate a file"),
-                    _ => {}
+                match write_file(path, stars).await {
+                    Ok(()) => to_files += 1,
+                    Err(error) => tracing::debug!(%error, file = %file.relative, "couldn't rate a file"),
                 }
             }
-            Step::Conflict { navidrome, file } => conflicts.push(conflict(navidrome, file)),
             Step::Agree | Step::Nothing => {}
         }
     }
-    let count = conflicts.len();
     app.diaries.with_files(|sync| {
-        sync.conflicts = conflicts;
         sync.paths = paths;
         sync.last_run = now();
     });
@@ -709,56 +810,20 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
         files = files.len(),
         to_navidrome,
         to_files,
-        conflicts = count,
         "compared file ratings with Navidrome's"
     );
     changed(app);
     Ok(())
 }
 
-/// The owner rated a song in delune: give its file the rating too if it has none, or
-/// list it if the file says otherwise.
+/// The owner rated a song in delune: its file takes the rating too.
 fn after_owner_rated(app: &AppState, song_id: &str, stars: u8) {
     let Some(root) = app.library.library_dir.clone() else { return };
     let Some(relative) = app.diaries.path_of(song_id) else { return };
     let Some(path) = inside(&root, &relative) else { return };
-    let (app, song_id) = (app.clone(), song_id.to_owned());
     tokio::spawn(async move {
-        let Ok(result) = tokio::task::spawn_blocking(move || delune_library::rating::fill(&path, stars)).await else {
-            return;
-        };
-        match result {
-            Ok(Some(file)) if file != stars => {
-                let song = match &app.navidrome {
-                    Some(client) => client.song(&song_id).await.ok(),
-                    None => None,
-                };
-                let conflict = Conflict {
-                    id: crate::store::new_id("rc"),
-                    song_id: song_id.clone(),
-                    path: relative,
-                    title: song.as_ref().map(|s| s.title.clone()).unwrap_or_default(),
-                    artist: song.as_ref().and_then(|s| s.artist.clone()),
-                    album: song.as_ref().and_then(|s| s.album.clone()),
-                    cover: song
-                        .as_ref()
-                        .and_then(|s| s.album_id.as_deref().map(|id| cover_of(id, s.cover_art.as_deref()))),
-                    navidrome: stars,
-                    file,
-                };
-                app.diaries.with_files(|sync| {
-                    sync.conflicts.retain(|c| c.song_id != song_id);
-                    sync.conflicts.push(conflict);
-                });
-                changed(&app);
-            }
-            Ok(Some(_)) => {
-                // They agree now: nothing to ask.
-                app.diaries.with_files(|sync| sync.conflicts.retain(|c| c.song_id != song_id));
-                changed(&app);
-            }
-            Ok(None) => {}
-            Err(error) => tracing::debug!(%error, "couldn't rate a file"),
+        if let Err(error) = write_file(path, stars).await {
+            tracing::debug!(%error, "couldn't rate a file");
         }
     });
 }
@@ -777,14 +842,17 @@ fn after_owner_rated(app: &AppState, song_id: &str, stars: u8) {
     ),
 )]
 pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Diary> {
-    let file_sync = owns_files(&app, &user.username);
-    let conflicts = if file_sync { u32::try_from(app.diaries.conflicts().len()).unwrap_or(u32::MAX) } else { 0 };
-    Json(Diary {
-        entries: app.diaries.entries(&user.username),
-        can_rate: client_for(&app, &user.username).is_some(),
-        file_sync,
-        conflicts,
-    })
+    let can_rate = client_for(&app, &user.username).is_some();
+    // The first look reads what they already rated in Navidrome, in the background.
+    if can_rate && app.diaries.ratings_read(&user.username).is_none() {
+        let (app, username) = (app.clone(), user.username.clone());
+        tokio::spawn(async move {
+            if let Err(error) = read_ratings(&app, &username).await {
+                tracing::warn!(%error, %username, "couldn't read Navidrome's ratings");
+            }
+        });
+    }
+    Json(Diary { entries: app.diaries.entries(&user.username), can_rate, file_sync: owns_files(&app, &user.username) })
 }
 
 fn valid_id(id: &str) -> bool {
@@ -1057,106 +1125,6 @@ pub async fn rate_song(
     if owns_files(&app, &user.username) {
         after_owner_rated(&app, &id, stars);
     }
-    changed(&app);
-    StatusCode::NO_CONTENT.into_response()
-}
-
-fn not_owner() -> Response {
-    error(StatusCode::FORBIDDEN, "not-allowed", "Ratings in the library's files follow the library owner's.")
-}
-
-/// `GET /api/v1/diary/conflicts`: songs whose file and Navidrome ratings disagree.
-/// Only for the library owner, whose ratings the files follow.
-#[utoipa::path(
-    get,
-    operation_id = "diary_conflicts",
-    path = "/api/v1/diary/conflicts",
-    tag = "diary",
-    responses(
-        (status = 200, description = "OK", body = Vec<delune_core::api::RatingConflict>),
-        (status = 403, description = "Not the library owner", body = delune_core::api::ApiError),
-        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
-    ),
-)]
-pub async fn conflicts(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if !owns_files(&app, &user.username) {
-        return not_owner();
-    }
-    Json(app.diaries.conflicts().iter().map(Conflict::shown).collect::<Vec<_>>()).into_response()
-}
-
-/// `POST /api/v1/diary/conflicts/{id}/resolve`: keep one side's rating, giving it to
-/// the other. Refused when either changed since it was listed.
-#[utoipa::path(
-    post,
-    operation_id = "diary_resolve_conflict",
-    path = "/api/v1/diary/conflicts/{id}/resolve",
-    tag = "diary",
-    params(("id" = String, Path)),
-    request_body = delune_core::api::ConflictChoice,
-    responses(
-        (status = 204, description = "Settled"),
-        (status = 403, description = "Not the library owner", body = delune_core::api::ApiError),
-        (status = 404, description = "No such conflict", body = delune_core::api::ApiError),
-        (status = 409, description = "It changed meanwhile", body = delune_core::api::ApiError),
-        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
-    ),
-)]
-pub async fn resolve(
-    State(app): State<AppState>,
-    user: CurrentUser,
-    UrlPath(id): UrlPath<String>,
-    Json(choice): Json<ConflictChoice>,
-) -> Response {
-    if !owns_files(&app, &user.username) {
-        return not_owner();
-    }
-    let (Some(root), Some(client)) = (app.library.library_dir.clone(), app.navidrome.clone()) else {
-        return not_owner();
-    };
-    let Some(conflict) = app.diaries.conflicts().into_iter().find(|c| c.id == id) else {
-        return error(StatusCode::NOT_FOUND, "no-such-conflict", "That's already settled.");
-    };
-    let Some(path) = inside(&root, &conflict.path) else {
-        return error(StatusCode::NOT_FOUND, "no-such-conflict", "That's already settled.");
-    };
-    // Both sides as they are now: settle only what was shown.
-    let navidrome = client.song(&conflict.song_id).await.ok().and_then(|s| rating(s.user_rating));
-    let file = {
-        let path = path.clone();
-        tokio::task::spawn_blocking(move || delune_library::rating::read(&path))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten()
-    };
-    if navidrome != Some(conflict.navidrome) || file != Some(conflict.file) {
-        app.diaries.with_files(|sync| sync.conflicts.retain(|c| c.id != id));
-        if let (Some(n), Some(f)) = (navidrome, file)
-            && n != f
-        {
-            app.diaries.with_files(|sync| {
-                sync.conflicts.push(Conflict { id: crate::store::new_id("rc"), navidrome: n, file: f, ..conflict });
-            });
-        }
-        changed(&app);
-        return error(StatusCode::CONFLICT, "changed", "That rating changed. Have another look.");
-    }
-    let done = match choice.keep {
-        RatingSide::Navidrome => {
-            let stars = conflict.navidrome;
-            tokio::task::spawn_blocking(move || delune_library::rating::replace(&path, stars))
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|r| r)
-        }
-        RatingSide::File => client.set_rating(&conflict.song_id, conflict.file).await.map_err(|e| e.to_string()),
-    };
-    if let Err(error_text) = done {
-        tracing::warn!(error = %error_text, song = %conflict.song_id, "couldn't settle a rating conflict");
-        return error(StatusCode::BAD_GATEWAY, "not-settled", "That didn't work. Try again.");
-    }
-    app.diaries.with_files(|sync| sync.conflicts.retain(|c| c.id != id));
     changed(&app);
     StatusCode::NO_CONTENT.into_response()
 }

@@ -240,9 +240,6 @@ fn main() {
         RatingUpdate,
         DiarySong,
         DiaryAlbum,
-        RatingSide,
-        RatingConflict,
-        ConflictChoice,
     );
     println!("// Generated from delune-core's API types. Don't edit by hand; regenerate with");
     println!("// cargo run -q -p delune-core --example typescript --features ts > web/src/lib/api.generated.ts");

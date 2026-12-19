@@ -91,11 +91,6 @@ const diaryRoute = createRoute({
   path: "/diary",
   component: lazyRouteComponent(() => import("@/pages/diary-page"), "DiaryPage"),
 })
-const diaryConflictsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/diary/conflicts",
-  component: lazyRouteComponent(() => import("@/pages/diary-page"), "DiaryConflictsPage"),
-})
 const diaryAlbumRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/diary/$albumId",
@@ -200,7 +195,6 @@ const routeTree = rootRoute.addChildren([
   playlistRoute,
   playlistMissingRoute,
   diaryRoute,
-  diaryConflictsRoute,
   diaryAlbumRoute,
   historyRoute,
   settingsRoute,

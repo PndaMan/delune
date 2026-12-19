@@ -22,8 +22,6 @@ final class DiaryModel {
     var entries: [DiaryEntry] { diary?.entries ?? [] }
     var months: [DiaryMonth] { DiaryMonth.group(entries) }
     var canRate: Bool { !cantRate && (diary?.canRate ?? true) }
-    /// The Conflicts row: only when the files follow your ratings and some disagree.
-    var showsConflicts: Bool { (diary?.fileSync ?? false) && (diary?.conflicts ?? 0) > 0 }
 
     func refresh() async {
         do {
@@ -110,16 +108,6 @@ final class DiaryModel {
             diary?.entries.insert(entry, at: min(index, diary?.entries.count ?? 0))
             Haptics.error()
         }
-    }
-
-    /// A conflict was settled on the Conflicts screen.
-    func conflictResolved() {
-        guard let count = diary?.conflicts, count > 0 else { return }
-        diary?.conflicts = count - 1
-    }
-
-    func conflicts(_ count: Int) {
-        diary?.conflicts = count
     }
 
     func reset() {
@@ -241,6 +229,6 @@ enum DiaryLink {
         let segments = bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
         guard segments.count >= 2, segments[0].lowercased() == "diary" else { return nil }
         let id = segments[1].trimmingCharacters(in: .whitespaces)
-        return id.isEmpty || id.lowercased() == "conflicts" ? nil : id
+        return id.isEmpty ? nil : id
     }
 }

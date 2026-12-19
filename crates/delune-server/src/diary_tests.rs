@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::extract::Query;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
-use delune_core::api::{Diary, DiaryAlbum, DiaryEntry, DiarySource, NotificationKind, RatingConflict};
+use delune_core::api::{Diary, DiaryAlbum, DiaryEntry, DiarySource, NotificationKind};
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::AudioFile as _;
 use lofty::flac::FlacFile;
@@ -65,14 +65,56 @@ fn failed(code: u32) -> axum::Json<Value> {
     )
 }
 
-const SONGS: [(&str, &str, u32); 4] =
-    [("s1", "Archangel", 1), ("s2", "Near Dark", 2), ("s3", "Ghost Hardware", 3), ("s4", "Endorphin", 4)];
+/// (id, title, track, album id).
+const SONGS: [(&str, &str, u32, &str); 6] = [
+    ("s1", "Archangel", 1, "al-untrue"),
+    ("s2", "Near Dark", 2, "al-untrue"),
+    ("s3", "Ghost Hardware", 3, "al-untrue"),
+    ("s4", "Endorphin", 4, "al-untrue"),
+    ("b1", "Safe from Harm", 1, "al-blue"),
+    ("b2", "Unfinished Sympathy", 2, "al-blue"),
+];
 
-fn song(nd: &Navidrome, person: &str, (id, title, track): (&str, &str, u32)) -> Value {
-    json!({ "id": id, "title": title, "track": track, "discNumber": 1, "album": "Untrue", "artist": "Burial",
-            "albumId": "al-untrue", "coverArt": "al-untrue",
+/// (id, name, artist, year, added).
+const ALBUMS: [(&str, &str, &str, u16, &str); 2] = [
+    ("al-untrue", "Untrue", "Burial", 2007, "2025-06-02T18:11:40.541Z"),
+    ("al-blue", "Blue Lines", "Massive Attack", 1991, "2026-03-01T10:00:00.000Z"),
+];
+
+/// Only Untrue gets played in these tests.
+fn played(nd: &Navidrome, album_id: &str) -> Option<String> {
+    if album_id == "al-untrue" { nd.played.clone() } else { None }
+}
+
+/// A song as Navidrome 0.58 writes it in `search3` and `getAlbum`.
+fn song(nd: &Navidrome, person: &str, (id, title, track, album_id): (&str, &str, u32, &str)) -> Value {
+    let (_, album, artist, year, created) = ALBUMS.iter().find(|a| a.0 == album_id).unwrap();
+    json!({ "id": id, "parent": album_id, "isDir": false, "title": title, "album": album, "artist": artist,
+            "track": track, "year": year, "genre": "Electronic", "coverArt": format!("mf-{id}_6745d1d4"),
+            "size": 31_457_280, "contentType": "audio/flac", "suffix": "flac", "duration": 241, "bitRate": 1011,
+            "path": format!("{artist}/{album}/{track:02} - {title}.flac"), "discNumber": 1, "created": created,
+            "albumId": album_id, "artistId": "ar-1", "type": "music", "isVideo": false, "bpm": 0, "comment": "",
+            "sortName": title.to_lowercase(), "mediaType": "song", "musicBrainzId": "", "channelCount": 2,
+            "samplingRate": 44_100, "bitDepth": 16,
+            "playCount": u64::from(played(nd, album_id).is_some()),
             "userRating": nd.ratings.get(&(person.to_owned(), id.to_owned())),
-            "played": nd.played })
+            "played": played(nd, album_id) })
+}
+
+/// An album as Navidrome 0.58 writes it in `getAlbumList2` and `getAlbum`.
+fn album(nd: &Navidrome, person: &str, (id, name, artist, year, created): (&str, &str, &str, u16, &str)) -> Value {
+    let songs = SONGS.iter().filter(|s| s.3 == id).count();
+    json!({ "id": id, "name": name, "artist": artist, "artistId": "ar-1", "coverArt": format!("al-{id}_6745d1d4"),
+            "songCount": songs, "duration": 241 * songs, "created": created, "year": year, "genre": "Electronic",
+            "userRating": nd.ratings.get(&(person.to_owned(), id.to_owned())), "played": played(nd, id),
+            "playCount": u64::from(played(nd, id).is_some()), "isCompilation": false, "sortName": name.to_lowercase(),
+            "musicBrainzId": "", "genres": [{ "name": "Electronic" }], "displayArtist": artist, "explicitStatus": "" })
+}
+
+fn page<T: Clone>(items: &[T], q: &[(String, String)], offset: &str, size: &str) -> Vec<T> {
+    let at: usize = param(q, offset).and_then(|o| o.parse().ok()).unwrap_or(0);
+    let count: usize = param(q, size).and_then(|o| o.parse().ok()).unwrap_or(20);
+    items.iter().skip(at).take(count).cloned().collect()
 }
 
 async fn stand_in() -> (String, Shared) {
@@ -86,13 +128,11 @@ async fn stand_in() -> (String, Shared) {
             "/rest/getAlbum",
             get(move |Query(q): Query<Vec<(String, String)>>| async move {
                 let Some(person) = who(&q) else { return failed(40) };
-                if param(&q, "id") != Some("al-untrue") {
-                    return failed(70);
-                }
+                let Some(found) = ALBUMS.iter().find(|a| Some(a.0) == param(&q, "id")) else { return failed(70) };
                 let nd = albums.lock().unwrap();
-                let songs: Vec<Value> = SONGS.iter().map(|s| song(&nd, &person, *s)).collect();
-                subsonic(&json!({ "album": { "id": "al-untrue", "name": "Untrue", "artist": "Burial", "year": 2007,
-                    "coverArt": "al-untrue", "userRating": nd.ratings.get(&(person, "al-untrue".to_owned())), "song": songs } }))
+                let mut body = album(&nd, &person, *found);
+                body["song"] = SONGS.iter().filter(|s| s.3 == found.0).map(|s| song(&nd, &person, *s)).collect();
+                subsonic(&json!({ "album": body }))
             }),
         )
         .route(
@@ -124,24 +164,33 @@ async fn stand_in() -> (String, Shared) {
                 let Some(person) = who(&q) else { return failed(40) };
                 let nd = search.lock().unwrap();
                 if param(&q, "query") == Some("") {
-                    let first = param(&q, "songOffset").unwrap_or("0") == "0";
-                    let songs: Vec<Value> =
-                        if first { SONGS.iter().map(|s| song(&nd, &person, *s)).collect() } else { Vec::new() };
+                    let all: Vec<Value> = SONGS.iter().map(|s| song(&nd, &person, *s)).collect();
+                    let songs = page(&all, &q, "songOffset", "songCount");
                     return subsonic(&json!({ "searchResult3": { "song": songs } }));
                 }
-                subsonic(&json!({ "searchResult3": { "album": [{ "id": "al-untrue", "name": "Untrue", "artist": "Burial" }] } }))
+                subsonic(&json!({ "searchResult3": { "album": [album(&nd, &person, ALBUMS[0])] } }))
             }),
         )
         .route(
             "/rest/getAlbumList2",
             get(move |Query(q): Query<Vec<(String, String)>>| async move {
-                if who(&q).is_none() {
-                    return failed(40);
-                }
+                let Some(person) = who(&q) else { return failed(40) };
                 let nd = lists.lock().unwrap();
-                subsonic(&json!({ "albumList2": { "album": [
-                    { "id": "al-untrue", "name": "Untrue", "artist": "Burial", "played": nd.played }
-                ] } }))
+                let list: Vec<Value> = match param(&q, "type") {
+                    // Rated albums only, best first, as Navidrome's `highest` does.
+                    Some("highest") => {
+                        let mut best: Vec<_> = ALBUMS
+                            .iter()
+                            .filter_map(|a| nd.ratings.get(&(person.clone(), a.0.to_owned())).map(|r| (*r, *a)))
+                            .filter(|(r, _)| *r > 0)
+                            .collect();
+                        best.sort_by_key(|a| std::cmp::Reverse(a.0));
+                        let all: Vec<Value> = best.into_iter().map(|(_, a)| album(&nd, &person, a)).collect();
+                        page(&all, &q, "offset", "size")
+                    }
+                    _ => vec![album(&nd, &person, ALBUMS[0])],
+                };
+                subsonic(&json!({ "albumList2": { "album": list } }))
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -185,6 +234,10 @@ async fn world() -> World {
     let (ada, _) = accounts.signed_in("ada", true);
     let (sam, _) = accounts.signed_in("sam", false);
     let (tom, _) = accounts.signed_in("tom", false);
+    // Reading what they rated before is tested on its own.
+    for person in ["ada", "sam", "tom"] {
+        app.diaries.with_person(person, |p| p.ratings_read = Some(1));
+    }
     World { router: crate::router(app.clone()), app, nd, ada, sam, tom, library, _dir: dir }
 }
 
@@ -276,11 +329,6 @@ async fn diaries_are_private() {
     let diary: Diary = serde_json::from_value(sam).unwrap();
     assert_eq!(diary.entries.len(), 1);
     assert!(diary.can_rate && !diary.file_sync, "only the library owner's ratings follow the files");
-    let (status, _) = w.call("GET", "/api/v1/diary/conflicts", &w.sam, None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _) =
-        w.call("POST", "/api/v1/diary/conflicts/rc1/resolve", &w.sam, Some(json!({ "keep": "file" }))).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
 
     let long = "x".repeat(500);
     let (_, changed) = w.call("PATCH", &uri, &w.sam, Some(json!({ "note": long }))).await;
@@ -392,12 +440,12 @@ fn at_most_two_notifications_a_day() {
 }
 
 #[test]
-fn the_sync_never_replaces_a_rating() {
+fn the_sync_fills_gaps_and_navidrome_wins() {
     assert_eq!(step(None, Some(4)), Step::FillNavidrome(4));
     assert_eq!(step(Some(3), None), Step::FillFile(3));
     assert_eq!(step(Some(3), Some(3)), Step::Agree);
     assert_eq!(step(None, None), Step::Nothing);
-    assert_eq!(step(Some(2), Some(5)), Step::Conflict { navidrome: 2, file: 5 }, "asked, not settled");
+    assert_eq!(step(Some(2), Some(5)), Step::ReplaceFile(2), "Navidrome's wins");
     assert!(inside(Path::new("/music"), "../etc/passwd").is_none());
     assert!(inside(Path::new("/music"), "/etc/passwd").is_none());
     assert_eq!(inside(Path::new("/music"), "a/b.flac"), Some(PathBuf::from("/music/a/b.flac")));
@@ -431,19 +479,19 @@ fn comments(path: &Path) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn files_and_navidrome_fill_each_other_and_disagreements_wait() {
+async fn files_and_navidrome_fill_each_other_and_navidrome_wins() {
     let w = world().await;
     let album = w.library.join("Burial/Untrue (2007)");
     flac(&album.join("01 - Archangel.flac"), "Archangel", 1, Some("4"));
     flac(&album.join("02 - Near Dark.flac"), "Near Dark", 2, None);
-    flac(&album.join("03 - Ghost Hardware.flac"), "Ghost Hardware", 3, Some("5"));
+    flac(&album.join("03 - Ghost Hardware.flac"), "Ghost Hardware", 3, Some("100"));
     flac(&album.join("04 - Endorphin.flac"), "Endorphin", 4, None);
     w.rate("ada", "s2", 3);
     w.rate("ada", "s3", 2);
     // Sam's ratings never reach the files.
     w.rate("sam", "s4", 1);
-    let before_ghost = std::fs::read(album.join("03 - Ghost Hardware.flac")).unwrap();
     let before_near = comments(&album.join("02 - Near Dark.flac"));
+    let before_ghost = comments(&album.join("03 - Ghost Hardware.flac"));
 
     sync_files(&w.app).await.unwrap();
 
@@ -452,38 +500,96 @@ async fn files_and_navidrome_fill_each_other_and_disagreements_wait() {
     let added: Vec<_> = near.iter().filter(|i| !before_near.contains(i)).collect();
     assert_eq!(added, [&("FMPS_RATING".to_owned(), "0.6".to_owned())], "only the rating tag was added");
     assert_eq!(near.len(), before_near.len() + 1);
-    assert_eq!(std::fs::read(album.join("03 - Ghost Hardware.flac")).unwrap(), before_ghost, "the disagreement waits");
+    let ghost = comments(&album.join("03 - Ghost Hardware.flac"));
+    let changed: Vec<_> = ghost.iter().filter(|i| !before_ghost.contains(i)).collect();
+    assert_eq!(changed, [&("RATING".to_owned(), "40".to_owned())], "Navidrome's 2 won, in the field's own scale");
+    assert_eq!(ghost.len(), before_ghost.len(), "nothing else changed");
     assert_eq!(delune_library::rating::read(&album.join("04 - Endorphin.flac")).unwrap(), None);
-
-    let (status, body) = w.call("GET", "/api/v1/diary/conflicts", &w.ada, None).await;
-    assert_eq!(status, StatusCode::OK);
-    let conflicts: Vec<RatingConflict> = serde_json::from_value(body).unwrap();
-    assert_eq!(conflicts.len(), 1);
-    assert_eq!((conflicts[0].song_id.as_str(), conflicts[0].navidrome, conflicts[0].file), ("s3", 2, 5));
     let (_, diary) = w.call("GET", "/api/v1/diary", &w.ada, None).await;
-    assert_eq!((diary["file_sync"].clone(), diary["conflicts"].clone()), (json!(true), json!(1)));
+    assert_eq!(diary["file_sync"], json!(true));
 
-    // Running again changes nothing: settled songs stay settled, the conflict stays asked.
+    // Changed in Navidrome later: the file follows. Running again sends nothing new.
+    w.rate("ada", "s3", 5);
     sync_files(&w.app).await.unwrap();
     assert_eq!(w.sent().len(), 1);
-    assert_eq!(w.app.diaries.conflicts()[0].id, conflicts[0].id, "same conflict, same id");
+    assert_eq!(delune_library::rating::read(&album.join("03 - Ghost Hardware.flac")).unwrap(), Some(5));
 
-    // Changed in Navidrome meanwhile: refused, and listed afresh.
-    w.rate("ada", "s3", 1);
-    let uri = format!("/api/v1/diary/conflicts/{}/resolve", conflicts[0].id);
-    let (status, _) = w.call("POST", &uri, &w.ada, Some(json!({ "keep": "file" }))).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(w.sent().len(), 1, "nothing was set");
-    let fresh = w.app.diaries.conflicts();
-    assert_eq!((fresh.len(), fresh[0].navidrome), (1, 1));
-
-    // Keep the file's: Navidrome gets 5, the file is untouched.
-    let uri = format!("/api/v1/diary/conflicts/{}/resolve", fresh[0].id);
-    let (status, _) = w.call("POST", &uri, &w.ada, Some(json!({ "keep": "file" }))).await;
+    // Rated in delune: Navidrome first, then the file, over what it had.
+    let (status, _) = w.call("PUT", "/api/v1/diary/songs/s1/rating", &w.ada, Some(json!({ "rating": 1 }))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(w.sent().last().unwrap(), &("ada".into(), "s3".into(), 5));
-    assert_eq!(std::fs::read(album.join("03 - Ghost Hardware.flac")).unwrap(), before_ghost);
-    assert!(w.app.diaries.conflicts().is_empty());
+    for _ in 0..200 {
+        if delune_library::rating::read(&album.join("01 - Archangel.flac")).unwrap() == Some(1) {
+            break;
+        }
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(delune_library::rating::read(&album.join("01 - Archangel.flac")).unwrap(), Some(1));
+}
+
+#[tokio::test]
+async fn what_people_rated_in_navidrome_fills_their_diary() {
+    let w = world().await;
+    w.nd.lock().unwrap().played = Some("2026-11-02T21:15:00.000Z".into());
+    // Sam rated Blue Lines (never played) and two songs of Untrue (played).
+    w.rate("sam", "al-blue", 5);
+    w.rate("sam", "s1", 4);
+    w.rate("sam", "s2", 5);
+    // Ada rated Untrue itself; none of that is Sam's.
+    w.rate("ada", "al-untrue", 2);
+
+    assert_eq!(read_ratings(&w.app, "sam").await.unwrap(), 2);
+    let entries = w.app.diaries.entries("sam");
+    let by_album = |id: &str| entries.iter().find(|e| e.album_id == id).unwrap().clone();
+    let blue = by_album("al-blue");
+    assert_eq!(
+        (blue.album.as_str(), blue.artist.as_deref(), blue.year),
+        ("Blue Lines", Some("Massive Attack"), Some(1991))
+    );
+    assert_eq!((blue.source, blue.rating, blue.suggested), (DiarySource::Imported, Some(5), None));
+    assert_eq!(blue.logged_at, seconds(Some("2026-03-01T10:00:00.000Z")).unwrap(), "dated when it was added");
+    let untrue = by_album("al-untrue");
+    assert_eq!((untrue.source, untrue.rating, untrue.suggested), (DiarySource::Played, None, Some(5)));
+    assert_eq!(untrue.logged_at, seconds(Some("2026-11-02T21:15:00.000Z")).unwrap(), "dated from the last play");
+    assert!(w.app.notifications.inbox("sam").items.is_empty(), "added quietly");
+    assert!(w.sent().is_empty(), "reading rates nothing");
+
+    // Each through their own sign-in: Ada gets Untrue with her own 2, and nothing of Sam's.
+    assert_eq!(read_ratings(&w.app, "ada").await.unwrap(), 1);
+    let ada = w.app.diaries.entries("ada");
+    assert_eq!((ada.len(), ada[0].album_id.as_str(), ada[0].rating), (1, "al-untrue", Some(2)));
+    // Tom has no key: nothing is read for him, under anyone's name.
+    assert_eq!(read_ratings(&w.app, "tom").await.unwrap(), 0);
+    assert!(w.app.diaries.entries("tom").is_empty());
+
+    // Navidrome wins on every later read: changed there, changed here; nothing added twice.
+    w.rate("sam", "al-blue", 3);
+    w.rate("sam", "al-untrue", 4);
+    assert_eq!(read_ratings(&w.app, "sam").await.unwrap(), 0);
+    let entries = w.app.diaries.entries("sam");
+    assert_eq!(entries.len(), 2);
+    let rating_of = |id: &str| entries.iter().find(|e| e.album_id == id).unwrap().rating;
+    assert_eq!((rating_of("al-blue"), rating_of("al-untrue")), (Some(3), Some(4)));
+    assert!(w.sent().is_empty());
+}
+
+#[tokio::test]
+async fn opening_the_diary_the_first_time_reads_navidromes_ratings() {
+    let w = world().await;
+    w.app.diaries.with_person("sam", |p| p.ratings_read = None);
+    w.rate("sam", "al-blue", 4);
+    let (status, _) = w.call("GET", "/api/v1/diary", &w.sam, None).await;
+    assert_eq!(status, StatusCode::OK);
+    for _ in 0..400 {
+        if !w.app.diaries.entries("sam").is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let entries = w.app.diaries.entries("sam");
+    assert_eq!((entries.len(), entries[0].rating), (1, Some(4)));
+    // Nobody else's diary moved.
+    assert!(w.app.diaries.entries("ada").is_empty());
 }
 
 #[tokio::test]
@@ -506,25 +612,9 @@ async fn an_imported_files_rating_never_reaches_navidrome() {
         Some(3),
         "ours still fills the file"
     );
-    assert!(w.app.diaries.conflicts().is_empty());
-}
-
-#[tokio::test]
-async fn keeping_navidromes_rewrites_only_the_files_rating() {
-    let w = world().await;
-    let path = w.library.join("Burial/Untrue (2007)/03 - Ghost Hardware.flac");
-    flac(&path, "Ghost Hardware", 3, Some("100"));
-    w.rate("ada", "s3", 2);
+    // Navidrome's wins over an imported file's rating, and still nothing goes the other way.
+    w.rate("ada", "s1", 2);
     sync_files(&w.app).await.unwrap();
-    let before = comments(&path);
-    let id = w.app.diaries.conflicts()[0].id.clone();
-    let (status, _) = w
-        .call("POST", &format!("/api/v1/diary/conflicts/{id}/resolve"), &w.ada, Some(json!({ "keep": "navidrome" })))
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let after = comments(&path);
-    let changed: Vec<_> = after.iter().filter(|i| !before.contains(i)).collect();
-    assert_eq!(changed, [&("RATING".to_owned(), "40".to_owned())], "same field, same scale");
-    assert_eq!(after.len(), before.len());
-    assert!(w.sent().is_empty(), "Navidrome keeps its own");
+    assert_eq!(delune_library::rating::read(&album.join("CD1/01 - Archangel.flac")).unwrap(), Some(2));
+    assert!(w.sent().is_empty());
 }
