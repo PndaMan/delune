@@ -1,3 +1,4 @@
+// CI probe: one screen file changed.
 import SwiftUI
 
 /// The bell's sheet, like Notification Centre or an activity feed: flat rows by when, the cover
