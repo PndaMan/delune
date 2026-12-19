@@ -61,7 +61,28 @@ extension DemoFixtures {
                 return .ok(hunt)
             },
             libraryRoute("GET", "/hunts") { _ in
-                screen == .downloadsEmpty ? .ok([Hunt]()) : .ok(libraryHunts.filter { !DemoDeleted.shared.contains($0.id) })
+                screen == .downloadsEmpty
+                    ? .ok([Hunt]())
+                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) })
+            },
+            // Starting: the answer is the album asked for, and it stays in the list.
+            libraryRoute("POST", "/hunts") { request in
+                guard let hunt = startedHunt(request.body) else { return .failure(400, "bad-request", "Which album?") }
+                DemoStarted.shared.add([hunt])
+                return .ok(hunt)
+            },
+            libraryRoute("POST", "/hunts/batch") { request in
+                let hunts = startedHunts(request.body)
+                DemoStarted.shared.add(hunts)
+                return .ok(HuntBatch(started: hunts.count, already: 0))
+            },
+            libraryRoute("GET", "/wishlist") { _ in
+                .ok((DemoStarted.shared.wishes + wishlist).filter { !DemoDeleted.shared.contains($0.id) })
+            },
+            libraryRoute("POST", "/wishlist") { request in
+                guard let wish = startedWish(request.body) else { return .failure(400, "bad-request", "What should it look for?") }
+                DemoStarted.shared.add(wish)
+                return .ok(wish)
             },
 
             // Account

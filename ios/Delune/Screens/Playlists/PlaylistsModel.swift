@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import SwiftUI
 
 /// Saved playlists: the list in Profile and each open playlist, kept live while one shows.
 @MainActor
@@ -11,6 +11,9 @@ final class PlaylistsModel {
     /// Open playlists by id.
     private(set) var playlists: [String: SavedPlaylist] = [:]
     private(set) var errors: [String: String] = [:]
+
+    /// How this reaches the server; tests give it their own.
+    @ObservationIgnored var server = ServerRoute.app
 
     /// Screens showing now: the list, and each playlist by id (a count, as two can be stacked).
     @ObservationIgnored private var listShowing = 0
@@ -52,8 +55,10 @@ final class PlaylistsModel {
     func refresh() async {
         await once("list") {
             do {
-                let list = try await self.app.api { try await $0.savedPlaylists() }
-                self.summaries = list.filter { Removals.shared.keeps($0.id) }
+                let list = try await self.server.api { try await $0.savedPlaylists() }
+                // A playlist being kept shows until the server has it.
+                let saving = self.summaries.filter { StartKey.isPlaceholder($0.id) && Starts.shared.isStarting($0.id) }
+                self.summaries = saving + list.filter { Removals.shared.keeps($0.id) }
                 self.loaded = true
                 self.error = nil
             } catch {
@@ -65,7 +70,9 @@ final class PlaylistsModel {
     func refresh(_ id: String) async {
         await once(id) {
             do {
-                let playlist = try await self.app.api { try await $0.savedPlaylist(id) }
+                let playlist = try await self.server.api { try await $0.savedPlaylist(id) }
+                // A Get on its way shows its albums as started; the server's answer to it says more.
+                guard !Starts.shared.isStarting(id) else { return }
                 self.store(playlist)
             } catch {
                 if self.playlists[id] == nil { self.errors[id] = APIError.message(error) }
@@ -104,26 +111,57 @@ final class PlaylistsModel {
 
     // MARK: Actions
 
-    /// Keep a pasted playlist with every album its songs are on.
+    /// Keep a pasted playlist with every album its songs are on. It shows in the list at once;
+    /// the caller waits for the kept playlist (it opens it). If the server says no, the row goes
+    /// again and the caller hears why: there's nothing to open.
     func save(url: String, albums: [PlaylistAlbum]) async throws -> SavedPlaylist {
-        let playlist = try await app.api { try await $0.savePlaylist(url: url, albums: albums) }
-        store(playlist)
-        return playlist
+        let id = StartKey.id(url)
+        let placeholder = SavedPlaylistSummary(
+            id: id, title: "New playlist", provider: nil, songs: albums.reduce(0) { $0 + $1.songs.count },
+            missing: albums.filter { !$0.inLibrary }.reduce(0) { $0 + $1.songs.count },
+            covers: Array(albums.compactMap(\.cover).prefix(4)), createdAt: Int64(Date().timeIntervalSince1970))
+        let server = server
+        let shows = loaded
+        let task = Starts.shared.run(id, show: {
+            if shows { self.summaries.removeAll { $0.id == id }; self.summaries.insert(placeholder, at: 0) }
+        }) {
+            try await server.api { try await $0.savePlaylist(url: url, albums: albums) }
+        } done: { playlist in
+            self.summaries.removeAll { $0.id == id }
+            self.store(playlist)
+        } failed: { _ in
+            self.summaries.removeAll { $0.id == id }
+        }
+        return try await task.value.get()
     }
 
-    /// Get these albums (indexes into `albums`); empty gets everything "Get all" covers.
+    /// Get these albums (indexes into `albums`); empty gets everything "Get all" covers. They
+    /// show as looking at once. The caller waits, so it still hears why if the server says no;
+    /// the albums go back as they were and the reason stays in `Starts` under the playlist's id.
     func get(_ id: String, albums: [Int]) async throws {
-        do {
-            let playlist = try await app.api { try await $0.getSavedPlaylistAlbums(id, albums: albums) }
-            store(playlist)
-            Haptics.success()
-            Task { await PushManager.shared.askAfterFirstDownload() }
-        } catch {
-            Haptics.error()
-            throw error
+        let before = playlists[id]
+        let server = server
+        let task = Starts.shared.run(id, show: {
+            guard var shown = before else { return }
+            let picked = albums.isEmpty ? shown.getAllAlbums : albums
+            for index in picked where shown.albums.indices.contains(index) {
+                shown.albums[index].state = .looking
+            }
+            self.playlists[id] = shown
+        }) {
+            try await server.api { try await $0.getSavedPlaylistAlbums(id, albums: albums) }
+        } done: { playlist in
+            self.store(playlist)
+            if server.isApp { Task { await PushManager.shared.askAfterFirstDownload() } }
+        } failed: { _ in
+            if let before { self.playlists[id] = before }
         }
-        await app.hunts.refresh()
+        _ = try await task.value.get()
+        if server.isApp { await app.hunts.refresh() }
     }
+
+    /// Why the last Get on this playlist didn't go.
+    func reason(_ id: String) -> String? { Starts.shared.reason(id) }
 
     /// Takes it out of delune, and out of Navidrome too when asked. Gone from the list at once;
     /// back if the server says no.
@@ -134,7 +172,7 @@ final class PlaylistsModel {
             take: { summaries.removeAll { $0.id == id } },
             putBack: { summaries = before }
         ) {
-            try await app.api { try await $0.removeSavedPlaylist(id, navidrome: navidrome) }
+            try await server.api { try await $0.removeSavedPlaylist(id, navidrome: navidrome) }
         }
     }
 }

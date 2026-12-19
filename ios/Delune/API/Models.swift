@@ -626,6 +626,23 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var noFlac: Bool? = nil
     /// A free lossless copy found outside Soulseek. Older servers leave it out.
     var freeOffer: FreeOffer? = nil
+    /// Why it stopped or didn't start, in a line. Newer servers may send it; the app sets it when
+    /// something tapped here didn't go.
+    var reason: String? = nil
+
+    /// Only on this phone: shown the moment Get is tapped, until the server's own hunt replaces it.
+    var isPlaceholder: Bool { StartKey.isPlaceholder(id) }
+    /// A placeholder whose start the server refused. It stays in the list with its reason.
+    var didntStart: Bool { isPlaceholder && status == .cancelled }
+
+    /// The placeholder for a hunt about to start.
+    static func placeholder(for request: HuntRequest, by username: String) -> Hunt {
+        Hunt(id: StartKey.id(request.artist, request.album), artist: request.artist, album: request.album,
+             year: request.year, cover: request.cover, tracks: request.tracks, requestedBy: username,
+             createdAt: Int64(Date().timeIntervalSince1970), status: .searching, minQuality: request.minQuality,
+             attempts: [], options: [], downloadId: nil, playlist: request.playlist, message: nil,
+             lastSearched: nil)
+    }
 
     /// Only whoever asked for it, or an admin, may get or decline its free copy.
     func mayGetFree(_ me: Me?) -> Bool {
@@ -634,7 +651,7 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     }
 
     /// Still going: everything except finished and stopped ones (web: hunts.ts isActive).
-    var isActive: Bool { status != .done && status != .cancelled }
+    var isActive: Bool { (status != .done && status != .cancelled) || didntStart }
     /// Searching, downloading or checking: something is happening right now.
     var isBusy: Bool { [.searching, .downloading, .checking].contains(status) }
     /// No FLAC anywhere, but lossy copies to get anyway (web: hunts-section.tsx).
@@ -644,6 +661,7 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
 
     /// Where it is, in a few words (web: hunts.ts huntLabel).
     var label: String {
+        if isPlaceholder { return status == .cancelled ? "Didn't start" : "Starting" }
         let tries = attempts.filter { $0.outcome != .running }.count
         switch status {
         case .searching: return tries > 0 ? "Looking for another copy" : "Looking for the best copy"
