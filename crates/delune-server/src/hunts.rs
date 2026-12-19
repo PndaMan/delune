@@ -45,6 +45,8 @@ use crate::accounts::CurrentUser;
 use crate::notifications::Notifier;
 use crate::store::Database;
 
+pub(crate) mod prep;
+
 /// People a hunt tries before it waits for the wishlist's schedule.
 pub const MAX_SOURCES: usize = 5;
 /// A download where nothing arrives for this long has stalled.
@@ -408,6 +410,7 @@ pub fn launch(app: &AppState, id: &str) {
 pub fn start(app: &AppState) {
     for hunt in app.hunts.snapshot() {
         match hunt.status {
+            HuntStatus::Searching if hunt.looking_up => prep::resume(app, &hunt),
             HuntStatus::Searching => launch(app, &hunt.id),
             HuntStatus::Downloading => {
                 // A free source's fetch ends on its own; see `job_changed`.
@@ -1103,6 +1106,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         tracks_guessed: false,
         free_offer: None,
         free_declined: Vec::new(),
+        looking_up: false,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1175,11 +1179,11 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hu
     tag = "hunts",
     request_body = delune_core::api::HuntRequest,
     responses(
-        (status = 201, description = "Started", body = delune_core::api::Hunt),
+        (status = 201, description = "Started, `looking_up` until it's searched for", body = delune_core::api::Hunt),
         (status = 200, description = "Already going", body = delune_core::api::Hunt),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
-        (status = 409, description = "Too many going, or already in the library", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -1187,13 +1191,10 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request
     if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
         return denied;
     }
-    let request = with_deezer(&app, request).await;
-    if in_library(&app, &request).await {
-        return error(StatusCode::CONFLICT, "in-library", "That album's already in your library.");
-    }
-    match create_hunt(&app, &user.username, request) {
+    // Started now; the tracklist and the library are looked at in the background.
+    match prep::insert(&app, &user.username, &request) {
         Ok((true, hunt)) => {
-            launch(&app, &hunt.id);
+            prep::look_up(&app, &user.username, vec![(hunt.id.clone(), request)], None);
             changed(&app);
             (StatusCode::CREATED, Json(hunt)).into_response()
         }
@@ -1232,27 +1233,21 @@ pub async fn create_many(
             &format!("That's more than {MAX_BATCH} albums. Start them in smaller groups."),
         );
     }
+    // Every album goes in now; each is looked up in the background, then searched for.
     let mut result = HuntBatch { started: 0, already: 0, in_library: 0 };
     let mut fresh = Vec::new();
     for request in requests {
-        let request = with_deezer(&app, request).await;
-        if in_library(&app, &request).await {
-            result.in_library += 1;
-            continue;
-        }
-        match create_hunt(&app, &user.username, request) {
+        match prep::insert(&app, &user.username, &request) {
             Ok((true, hunt)) => {
                 result.started += 1;
-                fresh.push(hunt.id);
+                fresh.push((hunt.id, request));
             }
             Ok((false, _)) => result.already += 1,
-            Err(response) if fresh.is_empty() && result.already == 0 && result.in_library == 0 => return *response,
+            Err(response) if fresh.is_empty() && result.already == 0 => return *response,
             Err(_) => break,
         }
     }
-    for id in &fresh {
-        launch(&app, id);
-    }
+    prep::look_up(&app, &user.username, fresh, None);
     changed(&app);
     Json(result).into_response()
 }
@@ -1557,6 +1552,7 @@ mod tests {
             tracks_guessed: false,
             free_offer: None,
             free_declined: Vec::new(),
+            looking_up: false,
         }
     }
 
@@ -1928,6 +1924,7 @@ mod tests {
             error: None,
             hunt_id: Some("h1".into()),
             faults_accepted: false,
+            finding_another: false,
         }
     }
 
@@ -2100,6 +2097,21 @@ mod tests {
             }
         };
 
+        // Every album starts at once, the library looked at in the background. Room for them all.
+        app.accounts.set_person_quota("sam", delune_core::api::Quota { albums_per_day: None, at_once: None });
+        let settled = |id: String| {
+            let app = app.clone();
+            async move {
+                for _ in 0..250 {
+                    match app.hunts.get(&id).unwrap() {
+                        hunt if !hunt.looking_up => return hunt,
+                        _ => tokio::time::sleep(Duration::from_millis(20)).await,
+                    }
+                }
+                panic!("never looked up");
+            }
+        };
+        let id_of = |album: &str| app.hunts.snapshot().into_iter().find(|h| h.album == album).unwrap().id;
         let batch = serde_json::json!([
             request("Untrue", &["Archangel", "Near Dark"], false),
             request("Kindred", &["Kindred", "Loner", "Ashtray Wasp"], false),
@@ -2107,18 +2119,17 @@ mod tests {
         ]);
         let (status, body) = call("/api/v1/hunts/batch", batch).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            serde_json::json!({ "started": 2, "already": 0, "in_library": 1 }),
-            "part-had albums are got whole"
-        );
-        let albums: Vec<String> = app.hunts.snapshot().into_iter().map(|h| h.album).collect();
-        assert!(!albums.contains(&"Untrue".to_owned()), "{albums:?}");
-
+        assert_eq!(body, serde_json::json!({ "started": 3, "already": 0, "in_library": 0 }));
+        let done = |hunt: &Hunt| hunt.status == HuntStatus::Done && hunt.message.as_deref() == Some(prep::IN_LIBRARY);
+        assert!(done(&settled(id_of("Untrue")).await), "had whole: done, saying why");
+        assert!(!done(&settled(id_of("Kindred")).await), "part-had albums are got whole");
+        assert!(!done(&settled(id_of("Rival Dealer")).await));
         let (status, body) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], false)).await;
-        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")));
-        let (status, _) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], true)).await;
-        assert_eq!(status, StatusCode::CREATED, "unless asked to get it again");
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(done(&settled(body["id"].as_str().unwrap().to_owned()).await));
+        let (status, body) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], true)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(!done(&settled(body["id"].as_str().unwrap().to_owned()).await), "unless asked to get it again");
 
         // What the library has, at what quality, against the quality asked for.
         let at = |title: &str, quality: delune_core::Quality| LibraryMatch {
@@ -2136,16 +2147,14 @@ mod tests {
             body["min_quality"] = min.into();
             body
         };
-        let (status, _) = call("/api/v1/hunts", wanting("Street Halo", "lossless")).await;
-        assert_eq!(status, StatusCode::CREATED, "an MP3 in the library is worth a lossless copy");
-        let (status, _) = call("/api/v1/hunts", wanting("Antidawn", "hi-res")).await;
-        assert_eq!(status, StatusCode::CREATED, "CD quality is worth a hi-res copy");
-        let (status, body) = call("/api/v1/hunts", wanting("Tunes", "lossless")).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::CONFLICT, Some("in-library")),
-            "lossless for lossless"
-        );
+        for (album, min, had) in
+            [("Street Halo", "lossless", false), ("Antidawn", "hi-res", false), ("Tunes", "lossless", true)]
+        {
+            let (status, body) = call("/api/v1/hunts", wanting(album, min)).await;
+            assert_eq!(status, StatusCode::CREATED);
+            let hunt = settled(body["id"].as_str().unwrap().to_owned()).await;
+            assert_eq!(done(&hunt), had, "{album} at {min}");
+        }
     }
 
     /// A stand-in for the Internet Archive with one netlabel album, which says "slow
