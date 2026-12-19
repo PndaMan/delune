@@ -61,7 +61,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
       <input
         value={text}
         onChange={(e) => onText(e.target.value)}
-        placeholder="Filter, -word to exclude"
+        placeholder="Filter"
         className="h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground/60"
       />
       {text && (
@@ -82,7 +82,7 @@ function HiddenPeople({ people, onUnhide }: { people: string[]; onUnhide: (u: st
   if (!people.length) return null
   return (
     <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-      Hiding results from
+      Hidden
       {people.map((u) => (
         <button
           key={u}

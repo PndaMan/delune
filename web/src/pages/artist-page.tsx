@@ -9,6 +9,7 @@ import { useMusicViews } from "@/components/music-views"
 import { SoundcloudSection } from "@/components/soundcloud"
 import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ApiError } from "@/lib/api"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
@@ -59,15 +60,27 @@ export function ArtistPage({ name }: { name: string }) {
           src={info?.picture ?? undefined}
           pending={artist.isPending}
           alt=""
-          className="size-16 shrink-0 rounded-full sm:size-20"
+          className="size-20 shrink-0 rounded-full sm:size-28"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="lg" nativeButton={false} render={<Link to="/" search={{ q: info?.name ?? name }} />}>
-              <Search /> Search Soulseek
-            </Button>
-            <FollowButton artist={info?.name ?? name} />
-          </div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <FollowButton artist={info?.name ?? name} />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-9 rounded-full"
+                  aria-label="Search Soulseek"
+                  nativeButton={false}
+                  render={<Link to="/" search={{ q: info?.name ?? name }} />}
+                />
+              }
+            >
+              <Search />
+            </TooltipTrigger>
+            <TooltipContent>Search Soulseek</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 

@@ -66,9 +66,7 @@ function RecentlyOpened() {
                   )}
                 />
                 <span className="mt-2 block truncate text-[14px] font-medium">{item.title}</span>
-                <span className="block truncate text-[12.5px] text-muted-foreground">
-                  {artist ? "Artist" : item.artist}
-                </span>
+                {!artist && <span className="block truncate text-[12.5px] text-muted-foreground">{item.artist}</span>}
               </button>
             </li>
           )

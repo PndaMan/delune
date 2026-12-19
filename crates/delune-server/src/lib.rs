@@ -1043,7 +1043,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let approved: MusicRequest = serde_json::from_slice(&body).unwrap();
         assert_eq!(approved.status, RequestStatus::Searching);
-        assert_eq!(inbox(&sam).await.items[0].detail.as_deref(), Some("Approved, looking for a copy"));
+        assert_eq!(inbox(&sam).await.items[0].detail.as_deref(), Some("Approved"));
 
         // The wishlist finds and downloads it for sam, who then imports it.
         let wish = approved.wishlist_id.clone().unwrap();

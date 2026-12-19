@@ -11,8 +11,8 @@ import { PageFrame } from "@/pages/placeholder-pages"
  */
 function Sheet({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-[860px] px-4 pt-6 pb-10 sm:px-8 sm:pt-12">
-      <div className="overflow-hidden rounded-3xl border bg-card/60">{children}</div>
+    <div className="mx-auto w-full max-w-[860px] pt-4 pb-10 sm:px-8 sm:pt-10 [&>.border-b]:border-transparent">
+      {children}
     </div>
   )
 }

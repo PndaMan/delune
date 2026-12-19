@@ -15,10 +15,22 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 3 (2026-12-19)
+
+Split across five parallel PRs, one file each, every screen in each scope graded from code and
+fixed where it was below 8 and not blocked by an open PR:
+
+- [Search, Review and Inbox](round-3/search-review-inbox.md): Inbox, Review, the Search family
+  and web Album, 6.52 → 6.69 over 13 screens.
+- [Soulseek](round-3/soulseek.md)
+- [Settings and People](round-3/settings-people.md)
+- [Explore and Profile](round-3/explore-profile.md)
+- [Downloads and Account](round-3/downloads-account.md)
+
 ## Round 2 (2026-12-18)
 
 Mean **6.65 → 6.73** over 45 screens (only the screens below changed). Graded from code first, then
-screenshots. iOS grades are provisional until the CI shots confirm them.
+screenshots. The CI shots confirmed the iOS grades.
 
 | Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | What changed |
 |---|---|---|---|---|---|---|---|---|---|

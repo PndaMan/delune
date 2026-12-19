@@ -125,7 +125,8 @@ struct InboxView: View {
     }
 }
 
-/// One notification: the person or the album, what happened, and when.
+/// One notification: the cover or the person, the album in bold, a few words on what happened,
+/// and when.
 struct InboxRow: View {
     let item: InboxItem
     var showsDot = true
@@ -134,18 +135,22 @@ struct InboxRow: View {
         HStack(alignment: .center, spacing: 12) {
             InboxArtwork(item: item)
             VStack(alignment: .leading, spacing: 2) {
-                // Two lines at most and never an ellipsis: long album names shrink a little instead.
-                headline
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                    Text(InboxText.headline(item))
+                        .font(.plex(size: 15, weight: item.read ? .medium : .semibold, relativeTo: .body))
+                        .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Text(InboxText.time(item.at))
+                        .font(.plex(.footnote))
+                        .foregroundStyle(Color.inkTertiary)
+                        .monospacedDigit()
+                }
                 if let note = InboxText.note(item) {
                     Text(note)
                         .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(InboxText.isProblem(item.kind) ? Color.danger : Color.inkSecondary)
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,21 +163,6 @@ struct InboxRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(InboxText.spoken(item))
-    }
-
-    /// The line itself, the person's name in bold, then the time in grey, as one run of text.
-    private var headline: Text {
-        let parts = InboxText.parts(item)
-        let name = Text(parts.name ?? "")
-            .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
-            .foregroundStyle(Color.ink)
-        let rest = Text(parts.rest)
-            .font(.plex(item.read ? .body : .bodyMedium))
-            .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
-        let time = Text(InboxText.time(item.at))
-            .font(.plex(.footnote))
-            .foregroundStyle(Color.inkTertiary)
-        return Text("\(name)\(rest)  \(time)")
     }
 }
 
@@ -217,28 +207,52 @@ struct InboxArtwork: View {
 
 /// How a notification reads. Pure, so it's tested.
 enum InboxText {
-    /// The title split so the person who did it can be bold, by first name.
-    static func parts(_ item: InboxItem) -> (name: String?, rest: String) {
-        if let actor = item.actor, item.title.hasPrefix(actor + " ") {
-            return (actor.firstName, String(item.title.dropFirst(actor.count)))
-        }
-        return (nil, item.title)
+    /// The bold line: the album when it's about one, else the server's title. A diary
+    /// prompt keeps its own words ("Rate Kid A?").
+    static func headline(_ item: InboxItem) -> String {
+        guard item.kind != "diary-added", let album = item.album?.trimmingCharacters(in: .whitespaces), !album.isEmpty
+        else { return item.title }
+        return album
     }
 
-    /// A second line only when it's something only the server knows and someone wrote or
-    /// counted: a request's note, a decline's reason, a playlist's tally, where a free copy is.
+    /// A few words on what happened, the same for every notification of a kind, plus what only
+    /// the server knows: who did it, a request's note, a decline's reason, a playlist's tally.
     static func note(_ item: InboxItem) -> String? {
-        guard let detail = item.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty else {
-            return nil
-        }
+        let detail = item.detail?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let who = item.actor?.firstName
         switch item.kind {
-        case "request-new", "request-declined": return "\u{201C}\(detail)\u{201D}"
-        case "free-flac": return detail
-        case "playlist-done": return detail.hasSuffix(".") ? String(detail.dropLast()).capitalisedFirst : detail.capitalisedFirst
-        // The artist, under "Rate Untrue?".
-        case "diary-added": return detail
-        default: return nil
+        case "review-ready": return "Ready to review"
+        case "pick-a-copy": return "Pick a copy"
+        case "download-failed": return "Not found"
+        case "request-approved": return who.map { "Approved by \($0)" } ?? "Approved"
+        case "imported": return who.map { "Added by \($0)" } ?? "Added"
+        case "new-release": return item.artist.map { "New from \($0)" } ?? detail
+        case "request-new":
+            let wrote = item.detail.flatMap { requestNote($0, actor: item.actor) }
+            switch (who, wrote) {
+            case let (who?, wrote?): return "\(who): \u{201C}\(wrote)\u{201D}"
+            case let (nil, wrote?): return "\u{201C}\(wrote)\u{201D}"
+            case let (who?, nil): return "Asked by \(who)"
+            case (nil, nil): return detail
+            }
+        case "request-declined":
+            let reason = detail.map { $0.hasPrefix("Declined: ") ? String($0.dropFirst(10)) : $0 }
+                .flatMap { $0 == "Declined" ? nil : $0 }
+            return reason.map { "Declined: \($0)" } ?? "Declined"
+        case "playlist-done":
+            return detail.map { $0.hasSuffix(".") ? String($0.dropLast()).capitalisedFirst : $0.capitalisedFirst }
+        default: return detail
         }
+    }
+
+    /// What someone wrote with their request, without the "maya: " the server puts first.
+    private static func requestNote(_ detail: String, actor: String?) -> String? {
+        let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let actor {
+            if text.hasPrefix(actor + ": ") { return String(text.dropFirst(actor.count + 2)).nilIfEmpty }
+            if text == "Asked by \(actor)" || text == "\(actor) asked for it" { return nil }
+        }
+        return text.nilIfEmpty
     }
 
     /// "now", "4m", "3h", "2d", "3w", then the date.
@@ -256,8 +270,7 @@ enum InboxText {
     }
 
     static func spoken(_ item: InboxItem) -> String {
-        let parts = parts(item)
-        var words = [(parts.name ?? "") + parts.rest]
+        var words = [headline(item)]
         if let note = note(item) { words.append(note) }
         words.append(When.short(item.at))
         if !item.read { words.insert("Unread", at: 0) }
@@ -297,6 +310,8 @@ enum InboxText {
 }
 
 private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+
     var capitalisedFirst: String {
         guard let first else { return self }
         return first.uppercased() + dropFirst()

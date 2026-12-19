@@ -507,7 +507,7 @@ fn tell_arrival(app: &AppState, report: &ReviewReport, actor: &str, owner: Optio
             owner,
             delune_core::api::NotificationKind::Imported,
             report.album.clone(),
-            Some(format!("Added to the library by {actor}")),
+            Some(format!("Added by {actor}")),
             "/review",
             crate::notifications::About::album(Some(&report.album_artist), &report.album).by(actor),
         );
@@ -920,7 +920,7 @@ pub(crate) mod tests {
                 .map(|n| format!("{}: {}", n.title, n.detail.unwrap_or_default()))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(titles("sam"), ["Member Album: Added to the library by aidan"], "the requester");
+        assert_eq!(titles("sam"), ["Member Album: Added by aidan"], "the requester");
         assert_eq!(titles("fan"), ["Member Album: New from Test Artist"], "a follower of the artist");
         assert!(titles("ann").is_empty(), "nobody unrelated");
         assert!(titles("aidan").is_empty(), "not whoever did it");
