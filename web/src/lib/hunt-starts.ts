@@ -53,6 +53,7 @@ export function placeholderHunt(request: HuntRequest, requestedBy: string): Hunt
     tracks_guessed: false,
     free_offer: null,
     free_declined: [],
+    looking_up: true,
   })
 }
 

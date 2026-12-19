@@ -453,6 +453,10 @@ pub struct DownloadJob {
     /// Someone looked at its album faults and wants it anyway.
     #[serde(default)]
     pub faults_accepted: bool,
+    /// Someone asked for another copy and delune is searching for one in the
+    /// background. If none turns up, this clears and `error` says why.
+    #[serde(default)]
+    pub finding_another: bool,
 }
 
 impl DownloadJob {
@@ -2244,6 +2248,11 @@ pub struct Hunt {
     /// Sources someone said "not now" to; they aren't offered for this album again.
     #[serde(default)]
     pub free_declined: Vec<FreeSource>,
+    /// Just asked for: its tracklist and whether the library has it are being looked
+    /// up in the background, before the search starts. `status` is `searching`
+    /// meanwhile. An album the library already has ends `done`, with a `message`.
+    #[serde(default)]
+    pub looking_up: bool,
 }
 
 /// Where a free, legal lossless copy of an album was found.
@@ -2306,8 +2315,10 @@ pub struct HuntPick {
     pub candidate_id: String,
 }
 
-/// `POST /api/v1/hunts/batch`: how many hunts started, how many were already going, and
-/// how many albums were skipped because the library already has every track.
+/// `POST /api/v1/hunts/batch`: how many hunts started and how many were already going.
+/// Each new hunt is `looking_up` at first; one for an album the library already has
+/// whole ends `done`, saying so in its `message`. `in_library` counts albums skipped
+/// before a hunt started, which the batch endpoint no longer does: it's 0 there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -3714,6 +3725,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            finding_another: false,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

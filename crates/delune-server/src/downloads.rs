@@ -511,6 +511,7 @@ pub fn begin_with(
         error: None,
         hunt_id,
         faults_accepted: false,
+        finding_another: false,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
@@ -573,6 +574,7 @@ pub(crate) fn begin_fetch(
         error: None,
         hunt_id,
         faults_accepted: false,
+        finding_another: false,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
@@ -886,6 +888,7 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
 
 /// `POST /api/v1/downloads/{id}/another-source`: search for the same release again and
 /// start it from the next best person, skipping everyone it has already failed with.
+/// Answers straight away; the search runs in the background (see [`find_another`]).
 #[utoipa::path(
     post,
     operation_id = "downloads_another_source",
@@ -895,9 +898,9 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
         ("id" = String, Path),
     ),
     responses(
-        (status = 201, description = "Started from someone else", body = delune_core::api::DownloadJob),
+        (status = 202, description = "Looking for someone else; the download, marked `finding_another`", body = delune_core::api::DownloadJob),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
-        (status = 404, description = "Nobody else has it", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
         (status = 503, description = "Soulseek isn't set up", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
@@ -928,17 +931,50 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
         return refused;
     }
 
-    let query = search_query(job.parent.as_deref(), &job.title);
-    let mut search = match client.search(&query).await {
-        Ok(search) => search,
-        Err(e) => {
-            return error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "soulseek-unavailable",
-                &format!("Can't search right now: {e}."),
-            );
-        }
+    if job.finding_another {
+        return (StatusCode::ACCEPTED, Json(job.clone())).into_response();
+    }
+    // Marked now, searched in the background: the answer comes as a new download, or
+    // as this one's `error` saying why there's none.
+    app.downloads.update(&id, |j| {
+        j.finding_another = true;
+        j.error = None;
+    });
+    crate::events::changed(&app, crate::events::Topic::Downloads);
+    let marked = app.downloads.get(&id).unwrap_or_else(|| job.clone());
+    let (app, actor) = (app.clone(), user.username.clone());
+    tokio::spawn(async move {
+        let outcome = find_another(&app, &client, &actor, &id).await;
+        app.downloads.update(&id, |j| {
+            j.finding_another = false;
+            if let Err(reason) = outcome {
+                j.error = Some(reason);
+            }
+        });
+        crate::events::changed(&app, crate::events::Topic::Downloads);
+    });
+    (StatusCode::ACCEPTED, Json(marked)).into_response()
+}
+
+/// Search for stopped download `id` again as `actor` and start it from the next best
+/// person, for whoever started it. `Err` is why not, in a line.
+async fn find_another(
+    app: &AppState,
+    client: &delune_soulseek::Client,
+    actor: &str,
+    id: &str,
+) -> Result<DownloadJob, String> {
+    // Still allowed, and the same stopped download someone asked about.
+    if !app.accounts.person(actor).is_some_and(|p| p.permissions.download) {
+        return Err("You can't download any more. Ask an admin.".into());
+    }
+    let jobs = app.downloads.list();
+    let Some(job) = jobs.iter().find(|j| j.id == id && matches!(j.status, JobStatus::Failed | JobStatus::Cancelled))
+    else {
+        return Err("That download changed meanwhile.".into());
     };
+    let query = search_query(job.parent.as_deref(), &job.title);
+    let mut search = client.search(&query).await.map_err(|e| format!("Couldn't search Soulseek: {e}."))?;
     let mut found = Vec::new();
     while let Some(response) = search.next().await {
         found.extend(crate::search::candidates(&response));
@@ -955,11 +991,7 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
     found.sort_by(|a, b| Candidate::compare_in(a, b, typical));
 
     let Some(best) = found.first() else {
-        return error(
-            StatusCode::NOT_FOUND,
-            "no-other-source",
-            "Nobody else is sharing this right now. Search again in a while, or add it to your wishlist.",
-        );
+        return Err("Nobody else is sharing this right now. Try again in a while.".into());
     };
     tracing::info!(%id, from = %job.username, to = %best.username, "download moved to another source");
     let request = DownloadJobRequest {
@@ -969,11 +1001,8 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
         parent: best.parent.clone(),
         files: best.files.iter().map(|f| RequestedFile { path: f.path.clone(), size: f.size }).collect(),
     };
-    let requested_by = job.requested_by.clone().unwrap_or_else(|| user.username.clone());
-    match begin(&app, request, &requested_by) {
-        Ok(job) => (StatusCode::CREATED, Json(job)).into_response(),
-        Err((status, code, message)) => error(status, code, &message),
-    }
+    let requested_by = job.requested_by.clone().unwrap_or_else(|| actor.to_owned());
+    begin(app, request, &requested_by).map_err(|(_, _, message)| message)
 }
 
 /// Starting a stopped or failed download of your own again counts like a new one: it
@@ -1433,6 +1462,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            finding_another: false,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -1476,6 +1506,7 @@ mod tests {
                 error: None,
                 hunt_id: None,
                 faults_accepted: false,
+                finding_another: false,
             },
             cancel: watch::channel(false).0,
             checked: None,
@@ -1552,6 +1583,69 @@ mod tests {
         cancel.send(true).unwrap();
         assert!(!waiting.await);
         assert_eq!(downloads.lock()[1].slot, Slot::None);
+    }
+
+    #[tokio::test]
+    async fn another_source_answers_at_once_and_says_why_none_was_found() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (anns, _) = accounts.signed_in("ann", false);
+        // A Soulseek that's never online: its searches fail.
+        let mut config = delune_soulseek::Config::new("nobody", crate::store::new_id("never-sent"));
+        config.server = "127.0.0.1:9".into();
+        let app = AppState { accounts, soulseek: Some(delune_soulseek::Client::start(config)), ..AppState::default() };
+        let mut failed = waiting_job("job1", 1);
+        failed.job.status = JobStatus::Failed;
+        failed.job.files = vec![JobFile {
+            path: "x\\01.flac".into(),
+            name: "01.flac".into(),
+            size: 10,
+            status: FileStatus::Failed,
+            bytes: 0,
+            place_in_queue: None,
+            error: Some("nope".into()),
+        }];
+        failed.job.requested_by = Some("sam".into());
+        app.downloads.lock().push(failed);
+        let router = crate::router(app.clone());
+        let call = |token: &str| {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/api/v1/downloads/job1/another-source")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap())
+            }
+        };
+
+        let (status, _) = call(&anns).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "not someone else's");
+        assert!(!app.downloads.get("job1").unwrap().finding_another);
+
+        let (status, body) = call(&sams).await;
+        assert_eq!((status, body["finding_another"].as_bool()), (StatusCode::ACCEPTED, Some(true)));
+        let mut job = app.downloads.get("job1").unwrap();
+        for _ in 0..250 {
+            if !job.finding_another {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            job = app.downloads.get("job1").unwrap();
+        }
+        assert!(!job.finding_another, "the search ended");
+        assert!(job.error.as_deref().is_some_and(|e| e.starts_with("Couldn't search Soulseek")), "{:?}", job.error);
+        assert_eq!((job.status, job.requested_by.as_deref()), (JobStatus::Failed, Some("sam")));
+        assert_eq!(app.downloads.list().len(), 1, "nothing started");
     }
 
     #[test]

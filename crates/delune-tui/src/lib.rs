@@ -241,6 +241,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            finding_another: false,
         }
     }
 
@@ -616,6 +617,7 @@ mod tests {
             tracks_guessed: false,
             free_offer: None,
             free_declined: Vec::new(),
+            looking_up: false,
         }
     }
 

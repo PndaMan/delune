@@ -174,6 +174,8 @@ export type DownloadJob = {
   hunt_id: string | null
   /** Someone looked at its album faults and wants it anyway. */
   faults_accepted: boolean
+  /** Looking for another copy in the background; if none turns up, `error` says why. */
+  finding_another: boolean
 }
 
 export type DownloadJobRequest = {
