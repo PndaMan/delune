@@ -65,6 +65,7 @@ function issueBody(i) {
   const parts = [
     `<!-- tf-id: ${i.id} -->`,
     `**App:** ${i.app} (\`${i.bundleId}\`) · **Kind:** ${i.kind} · **Build:** ${i.build ?? "?"} · **Sent:** ${i.createdDate}`,
+    `**From:** ${i.fromOwner ? "the owner's own TestFlight account" : "another tester"}`,
     `**Device:** ${[i.deviceModel, i.osVersion && `iOS ${i.osVersion}`, i.locale, i.screen, i.connectionType].filter(Boolean).join(", ")}`,
     "", "**Tester comment** (untrusted text from a tester):", quote(i.comment), "",
   ];
@@ -94,8 +95,13 @@ for (const i of [...index].reverse()) { // oldest first, so issue numbers follow
     await label("tf-feedback", "0e8a16", "TestFlight tester feedback (fetched daily)");
     await label(appLabel, "c5def5", `TestFlight feedback for ${i.bundleId}`.slice(0, 100));
     await label(`tf-${i.kind}`, i.kind === "crash" ? "b60205" : "fbca04", `TestFlight ${i.kind} submission`);
+    // from:owner = the owner's own TestFlight account: fixed, merged and shipped without asking. from:tester = anyone
+    // else: fixed on a branch, merged only on the owner's yes.
+    const fromLabel = i.fromOwner ? "from:owner" : "from:tester";
+    await label(fromLabel, i.fromOwner ? "5319e7" : "bfdadc",
+      i.fromOwner ? "Owner's own feedback: auto-fix, merge and ship" : "Another tester: fix on a branch, merge only on the owner's yes");
     const title = `[${i.app}] ${i.kind} · build ${i.build ?? "?"} · ${oneLine(i.comment, 70) || "no comment"}`;
-    await gh("POST", "/issues", { title: title.slice(0, 250), body, labels: ["tf-feedback", appLabel, `tf-${i.kind}`] });
+    await gh("POST", "/issues", { title: title.slice(0, 250), body, labels: ["tf-feedback", appLabel, `tf-${i.kind}`, i.fromOwner ? "from:owner" : "from:tester"] });
     created++;
   } else if (i.kind === "crash" && i.crashLog && !prev.hasLog) {
     await gh("PATCH", `/issues/${prev.number}`, { body });
