@@ -550,7 +550,7 @@ async fn plans(app: &AppState, ctx: &Ctx) -> Vec<Plan> {
     if app.accounts.listening_sharers().len() >= 2 {
         plans.push(Plan { source: Source::Popular, title: "Most played here".into(), strength: 0.55 });
     }
-    plans.push(Plan { source: Source::JustAdded, title: "Just added".into(), strength: 0.4 });
+    // Just added has no shelf of its own on Explore: "Recently imported" already shows it.
     plans.push(Plan { source: Source::Chart, title: "Charts".into(), strength: 0.3 });
     plans
 }
