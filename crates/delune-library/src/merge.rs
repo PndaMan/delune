@@ -281,7 +281,7 @@ pub fn album_folders(root: &Path, album_artist: &str, album: &str) -> Vec<PathBu
 
 /// Which release an album is, for matching it to another: its MusicBrainz release id
 /// when both have one, otherwise its album artist, its whole name (edition notes such as
-/// "2011 Remaster", "[Explicit]" or "50" included) and its year when both know it. Never
+/// "2011 Remaster", `[Explicit]` or "50" included) and its year when both know it. Never
 /// a loose name match: two editions of one album are two albums.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edition {
