@@ -59,14 +59,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Fit orca's memory cap
+      - name: Cargo on orca
         # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
-        # the whole runner is killed. Fewer jobs and no full debug info keep it well under.
+        # the whole runner is killed, so fewer jobs and less debug info. Its target dir lives outside the
+        # workspace (checkout cleans that), so builds stay warm without uploading a cache.
         if: runner.environment == 'self-hosted'
         run: |
-          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+          {
+            echo "CARGO_BUILD_JOBS=4"
+            echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
+            echo "CARGO_TARGET_DIR=$HOME/.cache/delune-target/$GITHUB_JOB"
+          } >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo test --workspace --locked
@@ -91,14 +96,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.90"
-      - name: Fit orca's memory cap
+      - name: Cargo on orca
         # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
-        # the whole runner is killed. Fewer jobs and no full debug info keep it well under.
+        # the whole runner is killed, so fewer jobs and less debug info. Its target dir lives outside the
+        # workspace (checkout cleans that), so builds stay warm without uploading a cache.
         if: runner.environment == 'self-hosted'
         run: |
-          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+          {
+            echo "CARGO_BUILD_JOBS=4"
+            echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
+            echo "CARGO_TARGET_DIR=$HOME/.cache/delune-target/$GITHUB_JOB"
+          } >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
       - run: cargo check --workspace --locked
 
   static:
