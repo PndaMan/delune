@@ -14,13 +14,10 @@ const BASELINE: Record<string, number> = {
   "ios/Delune/Screens/Downloads/DownloadsView.swift": 3,
   "ios/Delune/Screens/Downloads/HuntViews.swift": 4,
   "ios/Delune/Screens/Downloads/WishlistView.swift": 1,
-  "ios/Delune/Screens/Explore/ExploreView.swift": 9,
-  "ios/Delune/Screens/Explore/ShelfViews.swift": 4,
   "ios/Delune/Screens/Explore/WatchViews.swift": 13,
   "ios/Delune/Screens/Search/PlaylistImportView.swift": 8,
   "ios/Delune/Screens/Search/SearchHome.swift": 6,
   "ios/Delune/Screens/Search/SearchResults.swift": 11,
-  "ios/Delune/Screens/Settings/LibraryCheck.swift": 1,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 7,
   "ios/Delune/Screens/Settings/SettingsKit.swift": 2,
   "ios/Delune/Screens/Settings/SettingsView.swift": 1,
@@ -31,7 +28,6 @@ const BASELINE: Record<string, number> = {
   "web/src/components/watch-rows.tsx": 18,
   "web/src/pages/diary-page.tsx": 12,
   "web/src/pages/downloads-page.tsx": 8,
-  "web/src/pages/radar-page.tsx": 4,
 }
 
 const repo = join(import.meta.dir, "../..")

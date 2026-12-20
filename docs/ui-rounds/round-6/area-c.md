@@ -4,8 +4,8 @@ Pillar 2 rules, on the scale round 6 A built ([type-scale.md](type-scale.md)): a
 the page title, body 15 or more, nothing under 12 px or 11 pt, Dynamic Type, tabular figures, one-line
 row titles. Graded from code first, then web Playwright shots (phone 390×844, desktop 1440, narrow
 360×780, mocked API, 150 ms). "Sizes" counts text sizes under the page title, buttons and count badges
-aside. "Type" grades the pillar; "Overall" is the rubric mean, rounded. Mean overall over these 24
-screens **7.04 → 7.21**; mean type grade **5.75 → 7.54**.
+aside. "Type" grades the pillar; "Overall" is the rubric mean, rounded. Mean overall over these 26
+screens **7.04 → 7.19**; mean type grade **5.73 → 7.54**.
 
 The pattern for every settings page, web and iPhone, is Apple Settings': a heading, rows, and one quiet
 size for everything secondary. On the web that is headline 18 for a group's headings, body 15 for rows
@@ -35,13 +35,16 @@ and the preview at the row size, the time one step down.
 | iOS Soulseek user | 5 → 3 | 6→8 | 7→8 | status, facts and bio 16 (were 16, 14 and 15); the artist under a folder 13 |
 | iOS Uploads | 6 → 4 | 5→7 | 7 | waiting and recent rows 16, every trailing figure 13, chart dates 13 (were 12) |
 | iOS People, Person | 4 | 7 | 7 | limit rows stack at accessibility sizes; the rest needs `SettingsKit` (#93) |
-| iOS settings pages (Account, Appearance, Health, Bandcamp, Library check, Split albums) | 5 → 4 | 6→7 | 7 | errors and notes 13 (were 14), accent names 13 (were 12), Library check's icon scales |
+| iOS settings pages (Account, Appearance, Bandcamp, Library check, Split albums) | 5 → 4 | 6→7 | 7 | errors and notes 13 (were 14), accent names 13 (were 12), Library check's icon scales |
 | iOS Explore pick | 5 → 3 | 6→8 | 8 | facts 15 and tracks 15 as on Album and Release, times 13 |
 | iOS Diary album | 5 → 3 | 6→8 | 7 | tracks 15, "Logged" 13 |
+| iOS Explore root and shelves | 6 → 4 | 5→7 | 7 | on the scale once #114 merged (nine raw sizes, Plex 14.5 and 12.5 among them); icons scale; no layout change |
+| Web Radar | 4 → 3 | 6→8 | 7 | section headings 22 like Stats (were 20), tiles 14 over 13 like every shelf |
 
-Blocked, graded as is: iOS Explore root, Concerts, Upgrades and Search home (#114); iOS Diary list and
+Blocked, graded as is: iOS Concerts and Upgrades (`WatchViews.swift`, #123); iOS Diary list and
 conflicts, Profile root and the settings rows themselves (`SettingsKit.swift`, `SettingsView.swift`, #93);
-web Diary (#93); web Concerts and Upgrades rows (`watch-rows.tsx`, #114 and #123); Storage and Unplayed (#106).
+web Diary (#93); web Concerts and Upgrades rows (`watch-rows.tsx`, #123); Storage and Unplayed (#106);
+iOS Health and the web's own-downloader panel (`AdminSettings.swift`, `external-source.tsx`, #127).
 
 ## Dynamic Type at AX5 and the web at 360 px
 
@@ -65,6 +68,9 @@ web Diary (#93); web Concerts and Upgrades rows (`watch-rows.tsx`, #114 and #123
 - Shelf and grid tiles keep 14 medium over 13: Search and Artist use the same tiles (area A).
 - iOS settings values stay 14 and the section headers 15 because `SettingsKit.swift` sets them (#93).
   Next: values at row size in the secondary colour, headers 13 semibold.
+- Main's type-scale check went red when #114 merged (it shrank three baseline files and added one raw size
+  to `PlaylistImportView.swift`, area B's). The baseline here matches main: those three go down, and
+  `PlaylistImportView.swift` is allowed 8 until area B moves it onto the scale.
 - `AdaptiveRow` is a new shared component (`ios/Delune/UI/Components/AdaptiveRow.swift`) so other areas can
   use it for the same AX5 problem.
 

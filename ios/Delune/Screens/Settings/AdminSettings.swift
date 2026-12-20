@@ -92,9 +92,9 @@ struct HealthSettings: View {
             Image(systemName: icon).font(.glyph(.headline)).foregroundStyle(color).frame(width: 26).padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 Text(check.title).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                Text(check.summary).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                Text(check.summary).font(.plex(.detail)).foregroundStyle(.inkSecondary)
                 if needsYou, let fix = check.fix {
-                    Text(fix).font(.plex(.footnote)).foregroundStyle(.ink).padding(.top, 2)
+                    Text(fix).font(.plex(.detail)).foregroundStyle(.ink).padding(.top, 2)
                 }
                 if needsYou, let link = check.link {
                     Button("Fix") { router.open(link: link) }
@@ -264,10 +264,10 @@ struct SharingSettings: View {
                         if document.scanning {
                             StatusLine(text: "Indexing your library", color: .inkSecondary, spinning: true)
                         } else if let error = document.error {
-                            Text(error).font(.plex(.footnote)).foregroundStyle(.danger)
+                            Text(error).font(.plex(.detail)).foregroundStyle(.danger)
                         } else {
                             Text("\(document.files.formatted()) files in \(document.folders.formatted()) folders")
-                                .font(.plex(.footnote))
+                                .font(.plex(.detail))
                                 .foregroundStyle(.inkSecondary)
                         }
                         Spacer()
