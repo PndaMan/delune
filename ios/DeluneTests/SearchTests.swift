@@ -199,16 +199,18 @@ import Testing
         #expect(list.count == 2)
     }
 
-    @Test func libraryRowsAreCountsWithoutBars() {
-        let month = LibraryFacts.month(Date(timeIntervalSince1970: 1_796_000_000))
+    @Test func libraryIsOneAlbumCount() {
         var stats = DemoFixtures.stats
-        stats.imports = [StatShare(label: month, count: 23, bytes: 0)]
-        let rows = LibraryFacts.rows(stats, now: Date(timeIntervalSince1970: 1_796_000_000))
-        #expect(rows.map(\.label) == ["Albums", "Artists", "Songs", "Hi-res albums", "Added this month"])
-        stats.hiresAlbums = nil
-        #expect(LibraryFacts.rows(stats).map(\.label).contains("Hi-res songs"))
-        #expect(rows.last?.value == "23")
-        stats.imports = [StatShare(label: "2001-01", count: 4, bytes: 0)]
-        #expect(!LibraryFacts.rows(stats).map(\.label).contains("Added this month"))
+        #expect(LibraryFacts.headline(stats) == "\(SearchFormat.count(stats.albums)) albums")
+        stats.songs = 0
+        #expect(LibraryFacts.headline(stats) == nil)
+        #expect(LibraryFacts.month(Date(timeIntervalSince1970: 1_796_000_000)).count == 7)
+    }
+
+    @Test func soulseekShowsOnSearchOnlyWhenDown() {
+        #expect(SearchHome.isDown(.stopped))
+        #expect(SearchHome.isDown(.notConfigured))
+        #expect(!SearchHome.isDown(.online))
+        #expect(!SearchHome.isDown(.connecting))
     }
 }
