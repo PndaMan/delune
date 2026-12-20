@@ -12,6 +12,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Self-hosted runner (orca): Web UI, Rust and Minimum Rust version use it only when ALL of these hold,
+# otherwise ubuntu-latest:
+#   - the repo variable ORCA_RUNNER is "on" (off by default);
+#   - the event is a push, or a pull request from a branch of PndaMan/delune (never a fork);
+#   - neither the actor nor the pull request's author is Dependabot.
+# A fork's or a bot's code must never run on the owner's machine. A fork can edit this file, so this rule is
+# not the only guard: the runner refuses forks, bots and other repos itself, and outside contributors' runs
+# need approval. Jobs here get no secrets and a read-only token.
+# Static Linux binaries (musl-tools from apt) and Install script (shellcheck, dash) stay on ubuntu-latest:
+# orca is NixOS, with no apt and neither tool.
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -19,7 +29,7 @@ env:
 jobs:
   web:
     name: Web UI
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     defaults:
       run:
         working-directory: web
@@ -38,7 +48,7 @@ jobs:
 
   rust:
     name: Rust
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     needs: web
     steps:
       - uses: actions/checkout@v5
@@ -49,7 +59,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Cargo on orca
+        # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
+        # the whole runner is killed, so fewer jobs and less debug info. Its target dir lives outside the
+        # workspace (checkout cleans that), so builds stay warm without uploading a cache.
+        if: runner.environment == 'self-hosted'
+        run: |
+          {
+            echo "CARGO_BUILD_JOBS=4"
+            echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
+            echo "CARGO_TARGET_DIR=$HOME/.cache/delune-target/$GITHUB_JOB"
+          } >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo test --workspace --locked
@@ -68,13 +90,25 @@ jobs:
 
   msrv:
     name: Minimum Rust version
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.ORCA_RUNNER == 'on' && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'PndaMan/delune' && github.event.pull_request.user.login != 'dependabot[bot]')) && '["self-hosted","linux","orca"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.90"
+      - name: Cargo on orca
+        # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
+        # the whole runner is killed, so fewer jobs and less debug info. Its target dir lives outside the
+        # workspace (checkout cleans that), so builds stay warm without uploading a cache.
+        if: runner.environment == 'self-hosted'
+        run: |
+          {
+            echo "CARGO_BUILD_JOBS=4"
+            echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
+            echo "CARGO_TARGET_DIR=$HOME/.cache/delune-target/$GITHUB_JOB"
+          } >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
       - run: cargo check --workspace --locked
 
   static:
