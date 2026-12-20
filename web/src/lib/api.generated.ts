@@ -37,6 +37,24 @@ export type AlbumSize = {
   bytes: number
 }
 
+export type AlbumTag =
+  | "album"
+  | "album-artist"
+  | "album-artist-sort"
+  | "date"
+  | "release-date"
+  | "original-date"
+  | "year"
+  | "release-id"
+  | "release-group-id"
+  | "release-artist-id"
+  | "release-type"
+  | "version"
+  | "label"
+  | "catalog"
+  | "disc-total"
+  | "advisory"
+
 export type AlertDevice = {
   id: string
   label: string
@@ -908,6 +926,14 @@ export type LibraryHealth = {
    * Findings left out because someone chose to ignore them.
    */
   ignored: number
+  /**
+   * A newer check is running; clients hear `library` changed when it's done.
+   */
+  checking: boolean
+  /**
+   * When these findings were checked, in seconds since 1970; none before the first.
+   */
+  checked_at: number | null
 }
 
 export type LibraryMatch = {
@@ -927,6 +953,23 @@ export type LibraryMatch = {
    * The same, to compare with a copy about to be downloaded.
    */
   quality: Quality | null
+}
+
+export type LibrarySplits = {
+  /**
+   * Albums as Navidrome counts them.
+   */
+  albums: number
+  tracks: number
+  findings: Array<SplitFinding>
+  /**
+   * A newer check is running; clients hear `library` changed when it's done.
+   */
+  checking: boolean
+  /**
+   * When these findings were checked, in seconds since 1970; none before the first.
+   */
+  checked_at: number | null
 }
 
 export type LibraryState = "unknown" | "not-in-library" | "in-library"
@@ -1007,6 +1050,14 @@ export type LibraryTags = {
    * Albums with something missing that MusicBrainz and Deezer had nothing for.
    */
   unmatched: number
+  /**
+   * A newer check is running; clients hear `library` changed when it's done.
+   */
+  checking: boolean
+  /**
+   * When these findings were checked, in seconds since 1970; none before the first.
+   */
+  checked_at: number | null
 }
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null }
@@ -2242,6 +2293,65 @@ export type SpeedSchedule = {
    */
   time_zone: string
 }
+
+export type SplitBlocked = "other-album" | "copies" | "too-big"
+
+export type SplitFileChange = {
+  /**
+   * Library-relative.
+   */
+  file: string
+  changes: Array<SplitTagChange>
+}
+
+export type SplitFinding = {
+  /**
+   * Changes whenever one of its tracks does; a fix needs the current one.
+   */
+  id: string
+  artist: string
+  album: string
+  /**
+   * Library-relative, the fullest first: its cover is `folders[0]`'s.
+   */
+  folders: Array<string>
+  tracks: number
+  /**
+   * How many albums Navidrome shows it as.
+   */
+  pieces: number
+  /**
+   * The tags the tracks disagree on.
+   */
+  differs: Array<AlbumTag>
+  blocked: SplitBlocked | null
+  /**
+   * The fix as a dry run: only the tracks and tags it changes.
+   */
+  changes: Array<SplitFileChange>
+}
+
+export type SplitFixRequest = {
+  id: string
+  /**
+   * Must be `true`: the fix rewrites tags in the library's files.
+   */
+  confirm: boolean
+}
+
+export type SplitFixed = {
+  retagged: number
+  /**
+   * Restore this batch to put the old tags back.
+   */
+  batch: string
+  /**
+   * Where the old tags were saved, library-relative.
+   */
+  backup: string
+}
+
+export type SplitTagChange = { tag: AlbumTag; from: Array<string>; to: Array<string> }
 
 export type StatShare = {
   label: string

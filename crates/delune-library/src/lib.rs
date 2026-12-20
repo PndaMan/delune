@@ -11,6 +11,7 @@
 //! - [`rating`] — star ratings kept in files.
 
 pub mod album_check;
+pub mod album_tags;
 pub mod extras;
 pub mod health;
 pub mod import;
@@ -20,7 +21,9 @@ pub mod merge;
 pub mod naming;
 pub mod rating;
 pub mod spectrogram;
+pub mod splits;
 pub mod tagcheck;
+pub mod testing;
 pub mod tidy;
 pub mod trash;
 pub mod verify;

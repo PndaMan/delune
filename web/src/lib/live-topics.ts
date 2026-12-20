@@ -38,6 +38,8 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   diary: [["diary"]],
   // Server addresses, and the trash's days the library check shows.
   settings: [["settings"], ["library", "health"]],
+  // A library check finished in the background.
+  library: [["library", "health"], ["library", "tags"], ["library", "splits"]],
 }
 
 /** The queries to refresh for `topic`, or "all" when the server says it lost track. */

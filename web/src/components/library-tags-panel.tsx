@@ -60,7 +60,17 @@ export function LibraryTagsPanel() {
     onSettled: refresh,
   })
 
-  if (tags.isPending) {
+  const recheck = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/v1/library/tags/check", { method: "POST" })
+      if (!res.ok) throw await toApiError(res)
+      return (await res.json()) as LibraryTags
+    },
+    onSuccess: (data) => client.setQueryData(["library", "tags"], data),
+    onError: (e) => toast(errorText(e), "error"),
+  })
+
+  if (tags.isPending || (tags.data && tags.data.checked_at === null && tags.data.checking)) {
     return (
       <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" /> Reading tags
@@ -88,10 +98,10 @@ export function LibraryTagsPanel() {
           variant="ghost"
           size="icon"
           aria-label="Check again"
-          onClick={() => void tags.refetch()}
-          disabled={tags.isFetching || all.isPending}
+          onClick={() => recheck.mutate()}
+          disabled={tags.isFetching || all.isPending || recheck.isPending || tags.data.checking}
         >
-          <RefreshCw className={cn(tags.isFetching && "animate-spin")} />
+          <RefreshCw className={cn((tags.isFetching || recheck.isPending || tags.data.checking) && "animate-spin")} />
         </Button>
         {findings.length > 1 && (
           <Button

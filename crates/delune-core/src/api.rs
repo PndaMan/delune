@@ -2717,6 +2717,12 @@ pub struct LibraryHealth {
     pub trash_days: u32,
     /// Findings left out because someone chose to ignore them.
     pub ignored: u32,
+    /// A newer check is running; clients hear `library` changed when it's done.
+    #[serde(default)]
+    pub checking: bool,
+    /// When these findings were checked, in seconds since 1970; none before the first.
+    #[serde(default)]
+    pub checked_at: Option<u64>,
 }
 
 /// `POST /api/v1/library/health/ignore`
@@ -2842,6 +2848,12 @@ pub struct LibraryTags {
     pub findings: Vec<TagFinding>,
     /// Albums with something missing that MusicBrainz and Deezer had nothing for.
     pub unmatched: u32,
+    /// A newer check is running; clients hear `library` changed when it's done.
+    #[serde(default)]
+    pub checking: bool,
+    /// When these findings were checked, in seconds since 1970; none before the first.
+    #[serde(default)]
+    pub checked_at: Option<u64>,
 }
 
 /// `POST /api/v1/library/tags/fix`
@@ -2860,6 +2872,122 @@ pub struct TagFixed {
     pub cover: bool,
     /// Restore this batch to undo the fix.
     pub batch: String,
+}
+
+/// An album-level tag the Split albums check compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum AlbumTag {
+    Album,
+    AlbumArtist,
+    AlbumArtistSort,
+    Date,
+    ReleaseDate,
+    OriginalDate,
+    Year,
+    ReleaseId,
+    ReleaseGroupId,
+    ReleaseArtistId,
+    ReleaseType,
+    Version,
+    Label,
+    Catalog,
+    DiscTotal,
+    Advisory,
+}
+
+/// One tag on one track: what it says now and what the fix makes it. Empty means no tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitTagChange {
+    pub tag: AlbumTag,
+    pub from: Vec<String>,
+    pub to: Vec<String>,
+}
+
+/// One track a fix would retag, and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitFileChange {
+    /// Library-relative.
+    pub file: String,
+    pub changes: Vec<SplitTagChange>,
+}
+
+/// Why a split album can't be fixed from here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum SplitBlocked {
+    /// Tracks of another album are mixed in: Library check's mixed-album fix sorts it.
+    OtherAlbum,
+    /// More than one copy of some tracks: Duplicates sorts it.
+    Copies,
+    /// Too many tracks for one fix.
+    TooBig,
+}
+
+/// An album Navidrome shows as several, because its tracks disagree on album tags.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitFinding {
+    /// Changes whenever one of its tracks does; a fix needs the current one.
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+    /// Library-relative, the fullest first: its cover is `folders[0]`'s.
+    pub folders: Vec<String>,
+    pub tracks: u32,
+    /// How many albums Navidrome shows it as.
+    pub pieces: u32,
+    /// The tags the tracks disagree on.
+    pub differs: Vec<AlbumTag>,
+    pub blocked: Option<SplitBlocked>,
+    /// The fix as a dry run: only the tracks and tags it changes.
+    pub changes: Vec<SplitFileChange>,
+}
+
+/// `GET /api/v1/library/splits`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibrarySplits {
+    /// Albums as Navidrome counts them.
+    pub albums: u32,
+    pub tracks: u32,
+    pub findings: Vec<SplitFinding>,
+    /// A newer check is running; clients hear `library` changed when it's done.
+    pub checking: bool,
+    /// When these findings were checked, in seconds since 1970; none before the first.
+    pub checked_at: Option<u64>,
+}
+
+/// `POST /api/v1/library/splits/fix`: retag one split album exactly as its dry run says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitFixRequest {
+    pub id: String,
+    /// Must be `true`: the fix rewrites tags in the library's files.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitFixed {
+    pub retagged: u32,
+    /// Restore this batch to put the old tags back.
+    pub batch: String,
+    /// Where the old tags were saved, library-relative.
+    pub backup: String,
 }
 
 /// How much of the library came in through one person.

@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
+use crate::background::{self, Background};
 use crate::library_health::{after_change, count, error};
 
 /// Albums looked up per check, so one check doesn't keep Deezer busy for long. The
@@ -115,7 +116,53 @@ async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
     Some(Proposal { album, changes, cover_src, finding })
 }
 
-/// `GET /api/v1/library/tags`: albums whose tags or cover a fix would correct.
+/// The last tags and covers check: what was shown, and each album's fix.
+#[derive(Debug, Clone, Default)]
+pub struct TagsCheck {
+    albums: usize,
+    unmatched: u32,
+    proposals: Vec<Proposal>,
+}
+
+fn pick(app: &AppState) -> &Background<TagsCheck> {
+    &app.library_health.tags
+}
+
+/// Read the library and look up what needs it.
+async fn survey(app: AppState, root: std::path::PathBuf) -> Option<TagsCheck> {
+    let (albums, needing) = tokio::task::spawn_blocking(move || tagcheck::survey(&root)).await.ok()?;
+    let mut proposals = Vec::new();
+    let mut unmatched = 0;
+    for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
+        match propose(&app, album).await {
+            Some(proposal) => proposals.push(proposal),
+            None => unmatched += 1,
+        }
+    }
+    Some(TagsCheck { albums, unmatched, proposals })
+}
+
+async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "fix the library's tags") {
+        return denied;
+    }
+    let Some(root) = app.library.library_dir.clone() else {
+        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    };
+    let checked = background::answer(app, pick, force, move |app| survey(app, root.clone())).await;
+    let check = checked.value.unwrap_or_default();
+    Json(LibraryTags {
+        albums: count(check.albums),
+        findings: check.proposals.iter().map(|p| p.finding.clone()).collect(),
+        unmatched: check.unmatched,
+        checking: checked.checking,
+        checked_at: checked.at,
+    })
+    .into_response()
+}
+
+/// `GET /api/v1/library/tags`: albums whose tags or cover a fix would correct, from the
+/// last check; an old one is checked again in the background.
 #[utoipa::path(
     get,
     operation_id = "library_tags",
@@ -128,30 +175,23 @@ async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
     ),
 )]
 pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.delete, "fix the library's tags") {
-        return denied;
-    }
-    let Some(root) = app.library.library_dir.clone() else {
-        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
-    };
-    let Ok((albums, needing)) = tokio::task::spawn_blocking(move || tagcheck::survey(&root)).await else {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "check-failed", "The check stopped unexpectedly.");
-    };
-    let mut proposals = Vec::new();
-    let mut unmatched = 0;
-    for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
-        match propose(&app, album).await {
-            Some(proposal) => proposals.push(proposal),
-            None => unmatched += 1,
-        }
-    }
-    let report = LibraryTags {
-        albums: count(albums),
-        findings: proposals.iter().map(|p| p.finding.clone()).collect(),
-        unmatched,
-    };
-    *app.library_health.tags.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = proposals;
-    Json(report).into_response()
+    report(&app, &user, false).await
+}
+
+/// `POST /api/v1/library/tags/check`: check tags and covers again now.
+#[utoipa::path(
+    post,
+    operation_id = "library_tags_recheck",
+    path = "/api/v1/library/tags/check",
+    tag = "library",
+    responses(
+        (status = 200, description = "The last result, with a new check running", body = LibraryTags),
+        (status = 409, description = "No library folder", body = ApiError),
+        (status = 403, description = "Not allowed", body = ApiError),
+    ),
+)]
+pub async fn recheck(State(app): State<AppState>, user: CurrentUser) -> Response {
+    report(&app, &user, true).await
 }
 
 /// The cover at `src` (a Deezer image), when it really is a bigger image.
@@ -193,14 +233,8 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let proposal = app
-        .library_health
-        .tags
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .iter()
-        .find(|p| p.finding.id == request.id)
-        .cloned();
+    let proposal =
+        pick(&app).snapshot().value.and_then(|check| check.proposals.into_iter().find(|p| p.finding.id == request.id));
     let Some(proposal) = proposal else {
         return error(StatusCode::CONFLICT, "changed", "That's not in the latest check. Check again first.");
     };
@@ -241,11 +275,7 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
         }
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
     };
-    app.library_health
-        .tags
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .retain(|p| p.finding.id != request.id);
+    pick(&app).update(|check| check.proposals.retain(|p| p.finding.id != request.id));
     tracing::info!(by = %user.username, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
     after_change(&app);
     Json(TagFixed { retagged: count(applied.retagged), cover: applied.cover, batch }).into_response()

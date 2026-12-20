@@ -378,12 +378,10 @@ pub fn apply(
     let year = changes.iter().find_map(|c| if let Change::Year(y) = c { Some(y.as_str()) } else { None });
     let artist = changes.iter().find_map(|c| if let Change::AlbumArtist(a) = c { Some(a.as_str()) } else { None });
     let mut touched = std::collections::BTreeSet::new();
+    let mut retagged = 0;
     if year.is_some() || artist.is_some() {
-        for track in &album.tracks {
-            if crate::tidy::set_album_fields(root, &track.file, year, artist, batch)? {
-                touched.insert(track.file.clone());
-            }
-        }
+        let files: Vec<String> = album.tracks.iter().map(|t| t.file.clone()).collect();
+        retagged = crate::tidy::set_album_fields(root, &files, year, artist, batch)?;
     }
     for change in changes {
         if let Change::Title(file, title) = change {
@@ -393,7 +391,7 @@ pub fn apply(
             }
         }
     }
-    applied.retagged = touched.len();
+    applied.retagged = retagged.max(touched.len());
     if let Some((bytes, ext)) = cover {
         if let Some(old) = &album.cover_file {
             trash::put(root, old, batch)?;

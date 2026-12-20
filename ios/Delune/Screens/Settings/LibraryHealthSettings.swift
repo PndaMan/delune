@@ -11,6 +11,7 @@ struct LibraryHubSettings: View {
     @Environment(AppModel.self) private var app
     @State private var health: LibraryHealthReport?
     @State private var storage: LibraryStorage?
+    private var splits: SplitAlbumsModel { .shared }
 
     var body: some View {
         SettingsPage("Library") {
@@ -20,6 +21,7 @@ struct LibraryHubSettings: View {
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: health.map { "\($0.duplicates.count)" })
                 link(.tags, "Tags and covers", "tag", value: nil)
+                link(.splitAlbums, "Split albums", "square.split.2x1", value: splits.report.map { "\($0.findings.count)" })
                 link(.libraryCheck, "Library check", "checkmark.seal", value: nil)
             }
             if app.canPeople || app.canSettings {
@@ -32,7 +34,13 @@ struct LibraryHubSettings: View {
             }
             if app.canDelete {
                 health = try? await app.api { try await $0.libraryHealth() }
+                await splits.load(app)
             }
+        }
+        .onTopic(["library"]) {
+            guard app.canDelete else { return }
+            health = try? await app.api { try await $0.libraryHealth() }
+            await splits.load(app)
         }
     }
 
@@ -86,8 +94,9 @@ struct DuplicatesSettings: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .refreshable { await load(again: true) }
         .task { await load() }
+        .onTopic(["library"]) { await load() }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible, presenting: confirm) { choice in
             Button("Move to trash", role: .destructive) {
@@ -167,9 +176,11 @@ struct DuplicatesSettings: View {
         }
     }
 
-    private func load() async {
+    private func load(again: Bool = false) async {
         do {
-            report = try await app.api { try await $0.libraryHealth() }
+            let fresh = try await app.api { try await $0.libraryHealth(again: again) }
+            // A first check still running shows as loading; `library` arrives when it's done.
+            report = fresh.firstCheckRunning ? nil : fresh
             error = nil
         } catch {
             self.error = APIError.message(error)
@@ -235,8 +246,9 @@ struct TagsSettings: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .refreshable { await load(again: true) }
         .task { await load() }
+        .onTopic(["library"]) { await load() }
         .confirmationDialog("Fix \(Format.plural(tags?.findings.count ?? 0, "album"))?", isPresented: $confirmingAll,
                             titleVisibility: .visible) {
             Button("Fix all") { Task { await fix(tags?.findings ?? []) } }
@@ -306,9 +318,10 @@ struct TagsSettings: View {
         .font(.plex(.footnote))
     }
 
-    private func load() async {
+    private func load(again: Bool = false) async {
         do {
-            tags = try await app.api { try await $0.libraryTags() }
+            let fresh = try await app.api { try await $0.libraryTags(again: again) }
+            tags = fresh.firstCheckRunning ? nil : fresh
             error = nil
         } catch {
             self.error = APIError.message(error)

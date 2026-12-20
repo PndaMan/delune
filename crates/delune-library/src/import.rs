@@ -398,6 +398,9 @@ fn pick_cover(images: &[PathBuf]) -> Option<PathBuf> {
 pub enum ImportError {
     #[error("{} file(s) already exist in the library, e.g. {}", .0.len(), .0.first().map(|p| p.display().to_string()).unwrap_or_default())]
     Conflicts(Vec<PathBuf>),
+    /// The album wouldn't be one album in Navidrome, or isn't the album it was meant to join.
+    #[error("{0}")]
+    Album(String),
     #[error("refusing an unsafe destination: {0}")]
     UnsafeDestination(String),
     #[error("couldn't move {path}: {source}")]
@@ -437,15 +440,80 @@ pub fn conflicts(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> 
     Ok(existing)
 }
 
-/// What the album tags of a track added to an existing album should say.
-fn album_tags(fields: &TrackFields) -> crate::extras::AlbumTags {
+/// A track's own numbers: its place, its disc, and how many tracks that disc has.
+fn track_numbers(plan: &Plan, fields: &TrackFields) -> crate::extras::AlbumTags {
+    let on_disc = plan.tracks.iter().filter(|t| t.fields.disc == fields.disc).count();
     crate::extras::AlbumTags {
-        album: Some(fields.album.clone()),
-        album_artist: Some(fields.album_artist.clone()),
-        year: fields.year,
         track: Some(fields.track),
         disc: Some(fields.disc),
+        // A track joining an album keeps the album's own count.
+        track_total: (!plan.retag).then(|| u32::try_from(on_disc).unwrap_or(u32::MAX)),
     }
+}
+
+/// Give every track of the album the import touched one complete set of album tags,
+/// then check the folder makes exactly one Navidrome album. Tracks joining an album take
+/// the album's own tags; a new album takes them whole from one of its tracks, with the
+/// album and album artist it was filed under. On failure nothing is left half tagged.
+fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), String> {
+    use crate::album_tags::{self, Field};
+    let folders: std::collections::BTreeSet<PathBuf> =
+        imported.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    let readable = |p: &PathBuf| match album_tags::read(p) {
+        Ok(read) => Some((p.clone(), read)),
+        Err(error) => {
+            tracing::warn!(%error, path = %p.display(), "can't read this track's tags; it keeps them");
+            None
+        }
+    };
+    let all: Vec<(PathBuf, album_tags::Read)> =
+        folders.iter().flat_map(|dir| album_tags::audio_in(dir)).filter_map(|p| readable(&p)).collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    let (new, old): (Vec<_>, Vec<_>) = all.iter().partition(|(p, _)| imported.contains(p));
+    let new_reads: Vec<album_tags::Read> = new.iter().map(|(_, r)| r.clone()).collect();
+    let old_reads: Vec<album_tags::Read> = old.iter().map(|(_, r)| r.clone()).collect();
+    let fields = plan.tracks.iter().find(|t| !t.skip).map(|t| &t.fields);
+    let folder_name = folders.iter().next().map(|d| d.strip_prefix(root).unwrap_or(d).display().to_string());
+    let folder_name = folder_name.unwrap_or_default();
+    let mut target = if plan.retag && !old_reads.is_empty() {
+        let album = album_tags::reference(&old_reads);
+        let arriving = album_tags::reference(&new_reads);
+        if let (Some(a), Some(b)) = (album.get(&Field::ReleaseId), arriving.get(&Field::ReleaseId))
+            && !a.iter().zip(b).all(|(a, b)| a.eq_ignore_ascii_case(b))
+        {
+            return Err(format!("These tracks are another edition of the album in {folder_name}"));
+        }
+        album
+    } else {
+        if !old_reads.is_empty() {
+            return Err(format!("{folder_name} already holds another album"));
+        }
+        let mut album = album_tags::reference(&new_reads);
+        if let Some(fields) = fields {
+            album.insert(Field::Album, vec![fields.album.clone()]);
+            album.insert(Field::AlbumArtist, vec![fields.album_artist.clone()]);
+            album.insert(Field::DiscTotal, vec![fields.disc_count.max(1).to_string()]);
+        }
+        album
+    };
+    if let Some(fields) = fields {
+        target.entry(Field::Album).or_insert_with(|| vec![fields.album.clone()]);
+        target.entry(Field::AlbumArtist).or_insert_with(|| vec![fields.album_artist.clone()]);
+    }
+    let files: Vec<PathBuf> = all.iter().map(|(p, _)| p.clone()).collect();
+    let batch = crate::trash::batch_name();
+    let album = fields.map_or_else(|| folder_name.clone(), |f| f.album.clone());
+    crate::trash::describe(root, &batch, &format!("Album tags for {album} on import"));
+    album_tags::harmonise(root, &files, &target, &batch).map_err(|e| e.to_string())?;
+    for dir in &folders {
+        if let Err(reason) = album_tags::check_one_album(root, dir) {
+            album_tags::undo(root, &batch);
+            return Err(reason);
+        }
+    }
+    Ok(())
 }
 
 /// Move every planned file into `root`, renumbering existing tracks first when the
@@ -541,10 +609,8 @@ pub fn execute(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> {
         });
         match moved {
             Ok(destination) => {
-                if plan.retag
-                    && let Err(error) = crate::extras::write_album_tags(&destination, &album_tags(&track.fields))
-                {
-                    tracing::warn!(%error, path = %destination.display(), "couldn't tag an added track");
+                if let Err(error) = crate::extras::write_album_tags(&destination, &track_numbers(plan, &track.fields)) {
+                    tracing::warn!(%error, path = %destination.display(), "couldn't number an added track");
                 }
                 imported.push(destination.clone());
                 arrived.push((track, destination));
@@ -562,6 +628,17 @@ pub fn execute(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> {
                 return Err(error);
             }
         }
+    }
+    // One album, one set of album tags: or nothing stays.
+    if let Err(reason) = settle_album(plan, root, &imported) {
+        for (track, destination) in &arrived {
+            if let Err(undo) = move_file(destination, &track.source) {
+                tracing::warn!(%undo, path = %destination.display(), "couldn't undo part of an import");
+            }
+        }
+        undo_trash(trashed);
+        undo_renames(&[], &renamed);
+        return Err(ImportError::Album(reason));
     }
     if let Some((image, relative)) = &plan.cover {
         let destination = resolve(root, relative)?;
@@ -716,6 +793,7 @@ mod tests {
             &NamingOptions::default(),
             "Fred again..",
             "USB",
+            None,
             None,
         )
         .unwrap();
@@ -929,6 +1007,120 @@ mod tests {
         assert!(matches!(execute(&absolute, library.path()), Err(ImportError::UnsafeDestination(_))));
     }
 
+    /// A real (silent) FLAC in staging, tagged as given, ready to plan.
+    fn staged_flac(dir: &Path, name: &str, comments: &[(&str, &str)]) -> StagedTrack {
+        let path = dir.join(name);
+        crate::album_tags::tests::flac(&path, comments);
+        StagedTrack { path: path.clone(), info: crate::inspect::inspect(&path).unwrap() }
+    }
+
+    /// One downloaded copy whose tracks disagree on year, date, MusicBrainz id and album
+    /// artist goes in as one album with one set of album tags.
+    #[test]
+    fn a_disagreeing_download_goes_in_as_one_album() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let album = ("ALBUM", "Wish You Were Here 50 [Explicit]");
+        let tracks = [
+            staged_flac(
+                staging.path(),
+                "01.flac",
+                &[
+                    album,
+                    ("TITLE", "Shine On"),
+                    ("TRACKNUMBER", "1"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2025"),
+                    ("YEAR", "2025"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "02.flac",
+                &[
+                    album,
+                    ("TITLE", "Welcome to the Machine"),
+                    ("TRACKNUMBER", "2"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2025"),
+                    ("YEAR", "2025"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "03.flac",
+                &[
+                    album,
+                    ("TITLE", "Have a Cigar"),
+                    ("TRACKNUMBER", "3"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2011"),
+                    ("YEAR", "2011"),
+                    ("MUSICBRAINZ_ALBUMID", "x"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "04.flac",
+                &[
+                    album,
+                    ("TITLE", "Wish You Were Here"),
+                    ("TRACKNUMBER", "4"),
+                    ("ALBUMARTIST", "Pink Floyd; Roger Waters"),
+                    ("DATE", "2025"),
+                ],
+            ),
+        ];
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
+        let imported = execute(&plan, root.path()).unwrap();
+        assert_eq!(imported.len(), 4);
+        let dir = imported[0].parent().unwrap();
+        assert_eq!(crate::album_tags::albums_in(dir).len(), 1, "one album in Navidrome");
+        let read = crate::album_tags::read(&imported[2]).unwrap();
+        assert_eq!(read.values[&crate::album_tags::Field::Year], ["2025"]);
+        assert!(!read.values.contains_key(&crate::album_tags::Field::ReleaseId));
+        assert_eq!(read.values[&crate::album_tags::Field::DiscTotal], ["1"]);
+    }
+
+    /// Tracks meant for a new album never land in a folder that holds another one.
+    #[test]
+    fn an_import_into_another_albums_folder_is_refused_and_undone() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let there = root.path().join("Pink Floyd/Wish You Were Here");
+        crate::album_tags::tests::flac(
+            &there.join("01 - Shine On.flac"),
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("DATE", "2011"),
+                ("MUSICBRAINZ_ALBUMID", "a2011"),
+            ],
+        );
+        let tracks = [staged_flac(
+            staging.path(),
+            "02.flac",
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("TITLE", "Welcome to the Machine"),
+                ("TRACKNUMBER", "2"),
+                ("DATE", "2025"),
+                ("MUSICBRAINZ_ALBUMID", "b2025"),
+            ],
+        )];
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
+        let error = execute(&plan, root.path()).unwrap_err();
+        assert!(
+            matches!(&error, ImportError::Album(reason) if reason.contains("already holds another album")),
+            "{error}"
+        );
+        assert!(staging.path().join("02.flac").exists(), "the track went back to staging");
+        assert_eq!(crate::album_tags::audio_in(&there).len(), 1);
+    }
+
     #[test]
     fn better_copies_replace_old_ones_and_others_stay_out() {
         let root = tempfile::tempdir().unwrap();
@@ -940,7 +1132,7 @@ mod tests {
         fs::write(album_dir.join("02 - Jungle.flac"), "good jungle").unwrap();
         let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
         let mut existing =
-            merge::find_existing(root.path(), &template, &NamingOptions::default(), "Fred again..", "USB", None)
+            merge::find_existing(root.path(), &template, &NamingOptions::default(), "Fred again..", "USB", None, None)
                 .unwrap();
         // inspect() can't read these stand-in files; give them their qualities.
         for t in &mut existing.tracks {

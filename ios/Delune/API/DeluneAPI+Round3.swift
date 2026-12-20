@@ -5,13 +5,15 @@ import Foundation
 
 // MARK: - Library check
 
-struct LibraryCheckReport: Codable, Sendable, Equatable {
+struct LibraryCheckReport: Codable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
     var tracks: Int
     var findings: [CheckFinding]
     var trash: [TrashBatch]
     var trashDays: Int
     var ignored: Int
+    var checking: Bool?
+    var checkedAt: Int64?
 }
 
 struct CheckFinding: Codable, Sendable, Equatable, Identifiable {
@@ -186,8 +188,9 @@ enum BandcampFormat: String, CaseIterable, Identifiable, Sendable {
 
 extension DeluneAPI {
     // Library check: reads every folder, so it gets the slow allowance.
-    func libraryCheckReport() async throws -> LibraryCheckReport {
-        let (_, data) = try await exchange("GET", "/library/health", query: [], body: nil, slow: true)
+    func libraryCheckReport(again: Bool = false) async throws -> LibraryCheckReport {
+        let path = again ? "/library/health/check" : "/library/health"
+        let (_, data) = try await exchange(again ? "POST" : "GET", path, query: [], body: nil, slow: true)
         do { return try APIClient.decoder.decode(LibraryCheckReport.self, from: data) } catch { throw APIError.from(error) }
     }
 

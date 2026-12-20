@@ -96,7 +96,13 @@ describe("events to queries", () => {
   })
 
   test("a topic this page doesn't know yet refreshes its namesake", () => {
-    expect(staleAfter("library", [["library", "stats"], ["downloads"]])).toEqual(["library/stats"])
+    expect(staleAfter("radio", [["radio", "now"], ["downloads"]])).toEqual(["radio/now"])
+  })
+
+  test("a finished library check refreshes the checks, not the rest of the library", () => {
+    expect(
+      staleAfter("library", [["library", "health"], ["library", "tags"], ["library", "splits"], ["library", "stats"]]),
+    ).toEqual(["library/health", "library/tags", "library/splits"])
   })
 })
 

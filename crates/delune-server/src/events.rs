@@ -54,6 +54,8 @@ pub enum Topic {
     Diary,
     /// Someone's saved playlists, or which of their songs the library has.
     Playlists,
+    /// A library check (Library check, Tags and covers, Split albums) finished.
+    Library,
 }
 
 impl Topic {
@@ -82,6 +84,7 @@ impl Topic {
             Self::Settings => "settings",
             Self::Diary => "diary",
             Self::Playlists => "playlists",
+            Self::Library => "library",
         }
     }
 }

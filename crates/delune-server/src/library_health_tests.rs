@@ -199,3 +199,95 @@ async fn listenbrainz_links_are_each_persons_own_and_keep_no_token() {
     world.call("DELETE", "/api/v1/session/listenbrainz", &world.member, None).await;
     assert_eq!(account(world.member.clone()).await, None);
 }
+
+/// Wish You Were Here 50 as Navidrome showed it: one track from the 2011 remaster and
+/// one with a stray MusicBrainz id, in the 2025 release's folder.
+fn split_album(root: &std::path::Path) -> std::path::PathBuf {
+    let dir = root.join("Pink Floyd/Wish You Were Here 50 [Explicit]");
+    for (n, date, id) in
+        [("1", "2025-12-12", ""), ("2", "2025-12-12", ""), ("3", "2011-09-26", ""), ("4", "2025-12-12", "x")]
+    {
+        let mut tags = vec![
+            ("ALBUM", "Wish You Were Here 50 [Explicit]"),
+            ("ALBUMARTIST", "Pink Floyd"),
+            ("TRACKNUMBER", n),
+            ("TITLE", n),
+            ("DATE", date),
+            ("YEAR", &date[..4]),
+        ];
+        if !id.is_empty() {
+            tags.push(("MUSICBRAINZ_ALBUMID", id));
+        }
+        delune_library::testing::flac(&dir.join(format!("0{n}.flac")), &tags);
+    }
+    dir
+}
+
+fn bytes_of(dir: &std::path::Path) -> Vec<Vec<u8>> {
+    delune_library::album_tags::audio_in(dir).iter().map(|f| std::fs::read(f).unwrap()).collect()
+}
+
+#[tokio::test]
+async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
+    let world = world(None);
+    let dir = split_album(&world.library);
+    let before = bytes_of(&dir);
+
+    let (status, refused, _) = world.call("GET", "/api/v1/library/splits", &world.member, None).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("not-allowed")));
+
+    let (status, splits, _) = world.call("GET", "/api/v1/library/splits", &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{splits}");
+    assert_eq!(splits["checking"], false);
+    assert!(splits["checked_at"].is_u64());
+    let findings = splits["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{splits}");
+    let found = &findings[0];
+    assert_eq!(found["album"], "Wish You Were Here 50 [Explicit]");
+    assert_eq!(found["pieces"], 3);
+    assert_eq!(found["differs"], json!(["date", "year", "release-id"]));
+    assert_eq!(found["changes"].as_array().unwrap().len(), 2, "the dry run lists only the tracks that change");
+    assert_eq!(bytes_of(&dir), before, "checking writes nothing");
+    let id = found["id"].as_str().unwrap().to_owned();
+
+    // Nobody but an admin can rewrite the library's tags: not a member, and not a
+    // manager who may tidy the library and sees the dry run.
+    let manager = delune_core::api::Role::Manager.permissions().unwrap();
+    assert!(manager.delete);
+    world.app.accounts.set_person_permissions("kim", manager);
+    let (status, _, _) = world.call("GET", "/api/v1/library/splits", &world.other, None).await;
+    assert_eq!(status, StatusCode::OK);
+    for who in [&world.member, &world.other] {
+        let (status, refused, _) =
+            world.call("POST", "/api/v1/library/splits/fix", who, Some(json!({ "id": id, "confirm": true }))).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("not-allowed")));
+    }
+    // An admin has to confirm.
+    for body in [json!({ "id": id }), json!({ "id": id, "confirm": false })] {
+        let (status, refused, _) = world.call("POST", "/api/v1/library/splits/fix", &world.admin, Some(body)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("confirm")));
+    }
+    assert_eq!(bytes_of(&dir), before, "a refused fix writes nothing");
+
+    let (status, fixed, _) = world
+        .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{fixed}");
+    assert_eq!(fixed["retagged"], 2);
+    assert!(world.library.join(fixed["backup"].as_str().unwrap()).is_file(), "the old tags were saved first");
+    assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 1);
+    assert_eq!(delune_library::album_tags::audio_in(&dir).len(), 4, "nothing moved or went");
+
+    // The same fix again is refused: it was for the files as they were.
+    let (status, _, _) = world
+        .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Recent changes puts the old tags back.
+    let batch = fixed["batch"].as_str().unwrap();
+    let (status, _, _) =
+        world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 3);
+}
