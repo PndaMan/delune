@@ -25,11 +25,11 @@ struct PairingView: View {
                     HStack(spacing: Spacing.s) {
                         MoonView.tonight(size: 36, glow: true, minimum: 0.3)
                         Text("Connect to delune")
-                            .font(.plex(.title))
+                            .plexStyle(.title)
                             .foregroundStyle(.ink)
                     }
                     .padding(.top, Spacing.m)
-                    Text("Scan the code in Settings on the web")
+                    Text("Scan the code from Pair a phone on the web")
                         .font(.plex(.body))
                         .foregroundStyle(.inkSecondary)
                         .multilineTextAlignment(.center)

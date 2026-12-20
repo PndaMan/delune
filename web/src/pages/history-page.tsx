@@ -195,24 +195,17 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
             alt=""
             className="size-14 rounded-xl"
           />
-          {/* The album over its artist, as on Downloads and the wishlist. */}
+          {/* The album, then its artist and what happened, in the outcome's colour: two lines, as on the wishlist. */}
           <div className="min-w-0 flex-1">
-            <p className="truncate type-row-title font-semibold">{artwork.data?.album ?? entry.title}</p>
+            <p className="truncate type-row-title font-medium">{artwork.data?.album ?? entry.title}</p>
             <p className="truncate type-detail text-muted-foreground">
-              {artwork.data?.artist ?? entry.artist ?? "Unknown artist"}
-            </p>
-            <p
-              className={cn(
-                "truncate type-detail",
-                entry.tone === "good"
-                  ? "text-q-lossless"
-                  : entry.tone === "bad"
-                    ? "text-destructive"
-                    : "text-muted-foreground",
-              )}
-            >
-              {entry.what}
-              {showWho && entry.who && <span className="text-muted-foreground">, for {personName(entry.who)}</span>}
+              {artwork.data?.artist ?? entry.artist ?? "Unknown artist"},{" "}
+              <span
+                className={cn(entry.tone === "good" ? "text-q-lossless" : entry.tone === "bad" && "text-destructive")}
+              >
+                {entry.what.charAt(0).toLowerCase() + entry.what.slice(1)}
+              </span>
+              {showWho && entry.who && `, for ${personName(entry.who)}`}
             </p>
           </div>
         </button>

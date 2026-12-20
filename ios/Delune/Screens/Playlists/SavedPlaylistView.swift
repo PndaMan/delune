@@ -95,8 +95,7 @@ struct SavedPlaylistView: View {
                 PlaylistMosaic(covers: playlist.covers, size: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.title)
-                        .font(.plex(.section, weight: .bold))
-                        .tracking(-0.5)
+                        .plexStyle(.section)
                         .foregroundStyle(.ink)
                         .lineLimit(2)
                     Text(playlist.facts)
@@ -120,8 +119,9 @@ struct SavedPlaylistView: View {
                     .foregroundStyle(.ink)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
+                // The facts line takes the songs' size in the secondary colour (as on Release).
                 Text(playlist.facts)
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                 if playlist.missing > 0 {
@@ -220,8 +220,9 @@ struct SavedSongRow: View {
             }
             .opacity(state == nil ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 2) {
+                // 15 like every other tracklist, the web's too.
                 Text(song.title)
-                    .font(.plex(.rowTitle))
+                    .font(.plex(.bodyMedium))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let artist = song.artist ?? album?.artist {

@@ -146,7 +146,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-3xl border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl outline-none sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[560px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-6">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="type-section">Add music</Dialog.Title>
+              <Dialog.Title className="type-title">Add music</Dialog.Title>
             </div>
             <Dialog.Close
               disabled={busy}
@@ -208,7 +208,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
             <div className="mt-4 space-y-4">
               <div className="flex items-center gap-3 rounded-xl bg-accent/40 px-4 py-3">
                 <FolderUp className="size-5 shrink-0 text-primary" />
-                <p className="min-w-0 flex-1 type-detail">
+                <p className="min-w-0 flex-1 type-row-title tabular-nums">
                   {[
                     tracks && plural(tracks, "track"),
                     zips && plural(zips, "zip"),
@@ -224,26 +224,26 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="type-footnote text-muted-foreground">Album</span>
+                  <span className="type-detail text-muted-foreground">Album</span>
                   <input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="From the files' tags"
-                    className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-detail outline-none focus-visible:border-ring"
+                    className="mt-1.5 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
                   />
                 </label>
                 <label className="block">
-                  <span className="type-footnote text-muted-foreground">Artist</span>
+                  <span className="type-detail text-muted-foreground">Artist</span>
                   <input
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                     placeholder="From the files' tags"
-                    className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-detail outline-none focus-visible:border-ring"
+                    className="mt-1.5 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
                   />
                 </label>
               </div>
               <label className="flex items-center justify-between gap-3">
-                <span className="type-detail">Keep this album complete</span>
+                <span className="type-row-title">Keep this album complete</span>
                 <Switch checked={follow} onCheckedChange={setFollow} disabled={busy} />
               </label>
             </div>
@@ -265,7 +265,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   <div className="h-full bg-primary transition-[width]" style={{ width: `${progress * 100}%` }} />
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3">
-                  <p className="type-footnote text-muted-foreground">Keep this open</p>
+                  <p className="type-detail text-muted-foreground">Keep this open</p>
                   {progress < 1 && (
                     <Button variant="ghost" size="sm" onClick={stop}>
                       Stop

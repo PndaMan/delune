@@ -23,8 +23,7 @@ struct SignInView: View {
                         .padding(.top, Spacing.xl)
                         .padding(.bottom, Spacing.l)
                     Text("delune")
-                        .font(.plex(.display))
-                        .tracking(-0.6)
+                        .plexStyle(.display)
                         .foregroundStyle(.ink)
                     Text(server.host() ?? server.absoluteString)
                         .font(.plex(.footnote))
@@ -51,7 +50,7 @@ struct SignInView: View {
                             .deluneField(focused: field == .password)
 
                         Toggle(isOn: $remember) {
-                            Text("Stay signed in").font(.plex(.body)).foregroundStyle(.ink)
+                            Text("Stay signed in").font(.plex(.rowTitle, weight: .regular)).foregroundStyle(.ink)
                         }
                         .tint(.brand)
                         .padding(.vertical, Spacing.xs)
@@ -67,7 +66,8 @@ struct SignInView: View {
                             Group {
                                 if working { ProgressView().tint(.onBrand) } else { Text("Sign in") }
                             }
-                            .font(.plex(.headline))
+                            // As on the web: the button's words at body size, semibold.
+                            .font(.plex(.body, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                         }

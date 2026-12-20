@@ -102,15 +102,12 @@ struct MissingAlbumRow: View {
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(album.artist)
+                // The artist, then where the album has got to in its colour: two lines, as on the web.
+                detailLine
                     .font(.plex(.detail))
+                    .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                if let status {
-                    StatusLine(text: status.text, systemImage: status.symbol, color: status.color,
-                               spinning: state == .looking, lineLimit: 1)
-                        .padding(.top, 1)
-                }
             }
             Spacer(minLength: Spacing.xs)
             if chevron {
@@ -125,12 +122,18 @@ struct MissingAlbumRow: View {
         .contentShape(Rectangle())
     }
 
+    private var detailLine: Text {
+        guard let status else { return Text(album.artist) }
+        let mark = status.symbol.map { Text("\(Image(systemName: $0)) ") } ?? Text("")
+        return Text("\(album.artist), \(Text("\(mark)\(status.text)").foregroundStyle(status.color))")
+    }
+
     private var status: (text: String, symbol: String?, color: Color)? {
         switch state {
         case .notStarted, .unknown: return nil
         case .freeFlac: return ("Free FLAC", "building.columns", Color.statusGood)
         case .bandcamp: return ("Free on Bandcamp", nil, Color.statusGood)
-        case .looking: return ("Looking for FLAC", nil, Color.inkSecondary)
+        case .looking: return ("Looking for FLAC", "magnifyingglass", Color.inkSecondary)
         case .downloading: return ("\(album.progress ?? 0)%", nil, Color.inkSecondary)
         case .review: return ("In Review", "tray", Color.statusGood)
         case .noFlac: return ("No FLAC", nil, Color.statusWait)
@@ -177,7 +180,7 @@ struct MissingSongRow: View {
     let song: SavedSong
 
     var body: some View {
-        FlatRow(song.title, detail: song.artist, note: "Not found", noteStyle: .inkTertiary) {
+        FlatRow(song.title, detail: song.artist.map { "\($0), not found" } ?? "Not found") {
             CoverArt(nil, size: CoverSize.row)
         }
     }

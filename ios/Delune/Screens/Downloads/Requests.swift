@@ -104,24 +104,14 @@ struct RequestRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
+                // Where it's got to, in its colour, with their note or the reason on the same line.
                 // The Approve button already says it's waiting.
-                if !canDecide {
-                    Text(status)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(statusColor)
-                        .lineLimit(1)
-                }
-                if let note = request.note, !note.isEmpty {
-                    Text("\u{201C}\(note)\u{201D}")
-                        .font(.plex(.footnote))
+                if let line = stateLine {
+                    line
+                        .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
-                        .lineLimit(1)
-                }
-                if let reason = request.reason, request.status == .declined {
-                    Text(reason)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
+                        // A decline's reason is for the requester to read whole.
+                        .lineLimit(request.status == .declined ? 2 : 1)
                 }
             }
             Spacer(minLength: Spacing.xs)
@@ -147,6 +137,15 @@ struct RequestRow: View {
         .buttonStyle(.glass)
         .tint(.brand)
         .disabled(model.deciding.contains(request.id))
+    }
+
+    /// "Declined by Sam: already in the library", "Pending, “for the road trip”".
+    private var stateLine: Text? {
+        let note = request.note.flatMap { $0.isEmpty ? nil : "\u{201C}\($0)\u{201D}" }
+        let reason = request.status == .declined ? request.reason.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let extra = reason.map { ": \($0)" } ?? note.map { ", \($0)" } ?? ""
+        if canDecide { return note.map { Text($0) } }
+        return Text("\(Text(status).foregroundStyle(statusColor))\(extra)")
     }
 
     private var detail: String {
