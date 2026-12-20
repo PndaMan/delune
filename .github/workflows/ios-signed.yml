@@ -30,6 +30,10 @@ on:
         default: ad-hoc
         type: choice
         options: [ad-hoc, development, testflight]
+      app_group:
+        description: "Sign with the widgets' App Group (register it in the portal first)"
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -42,6 +46,10 @@ concurrency:
 env:
   XCODEGEN_VERSION: "2.46.0"
   METHOD: ${{ inputs.method || (github.event.label.name == 'testflight' && 'testflight') || 'ad-hoc' }}
+  # The App Group that feeds the widgets is off until it exists in the developer portal: automatic
+  # signing with an API key can't register one. Turn it on per run (app_group input) or for good with
+  # the repository variable DELUNE_APP_GROUP=YES. Without it the widgets say "Open delune".
+  DELUNE_APP_GROUP: ${{ (inputs.app_group || vars.DELUNE_APP_GROUP == 'YES') && 'YES' || 'NO' }}
 
 jobs:
   signed:
@@ -138,7 +146,7 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${EXTRA[@]}"
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" DELUNE_APP_GROUP="$DELUNE_APP_GROUP" "${EXTRA[@]}"
       - name: Export
         working-directory: ios
         env:

@@ -14,6 +14,13 @@ settings:
     # Override per build: xcodebuild ... DELUNE_BUNDLE_ID=com.example.delune
     DELUNE_BUNDLE_ID: com.pndaman.delune
     DEVELOPMENT_TEAM: ""
+    # The shared App Group (group.<bundle id>) that feeds the widgets: YES or NO. Signed CI builds
+    # default to NO until the group is registered in the developer portal (see ios-signed.yml);
+    # without it the widgets say "Open delune" and everything else works.
+    DELUNE_APP_GROUP: "YES"
+    DELUNE_APP_GROUP_ID_YES: group.$(DELUNE_BUNDLE_ID)
+    DELUNE_APP_GROUP_ID_NO: ""
+    DELUNE_APP_GROUP_ID: $(DELUNE_APP_GROUP_ID_$(DELUNE_APP_GROUP))
     ENABLE_USER_SCRIPT_SANDBOXING: YES
   configs:
     Debug:
@@ -40,7 +47,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID)
         INFOPLIST_FILE: Support/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Support/Delune.entitlements
+        DELUNE_ENTITLEMENTS_YES: Support/Delune.entitlements
+        DELUNE_ENTITLEMENTS_NO: Support/Delune-NoGroup.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(DELUNE_ENTITLEMENTS_$(DELUNE_APP_GROUP))
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -70,7 +79,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID).widgets
         INFOPLIST_FILE: Support/Widgets-Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Support/DeluneWidgets.entitlements
+        DELUNE_ENTITLEMENTS_YES: Support/DeluneWidgets.entitlements
+        DELUNE_ENTITLEMENTS_NO: Support/DeluneWidgets-NoGroup.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(DELUNE_ENTITLEMENTS_$(DELUNE_APP_GROUP))
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES

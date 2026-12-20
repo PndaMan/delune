@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WidgetKit
 
 @testable import Delune
 
@@ -82,6 +83,15 @@ import Testing
 }
 
 // MARK: - Links into the app
+
+@Suite struct WidgetFallbackTests {
+    @Test func entriesAreLinkedUnlessTheBuildHasNoGroup() {
+        #expect(SnapshotEntry.preview.linked)
+        let entry = SnapshotEntry(date: Date(), snapshot: .signedOut, linked: false)
+        #expect(!entry.linked)
+        #expect(WidgetMessage.openApp(.systemSmall).text == "Open delune")
+    }
+}
 
 @Suite struct WidgetLinkTests {
     @Test func identifyOpensListening() {

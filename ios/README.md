@@ -81,9 +81,14 @@ demo too.
   The key is on the runner only while signing and is deleted afterwards. The throwaway development
   certificates automatic signing creates are revoked after each run.
 
-Identify uses ShazamKit. Automatic signing creates the App Group (`group.<bundle id>`) and the widget's App ID,
-but ShazamKit has to be switched on by hand once: Certificates, Identifiers & Profiles > Identifiers > the app's
-ID > App Services > ShazamKit. Until then Identify says Shazam isn't switched on.
+Identify uses ShazamKit. ShazamKit has to be switched on by hand once: Certificates, Identifiers & Profiles >
+Identifiers > the app's ID > App Services > ShazamKit. Until then Identify says Shazam isn't switched on.
+
+The widgets read what the app shares through the App Group `group.<bundle id>`. Signing with an API key can't
+register a group, so signed CI builds leave it out (`DELUNE_APP_GROUP=NO`) and the widgets say "Open delune".
+To turn it on: Identifiers > + > App Groups > `group.com.pndaman.delune`; then on both App IDs
+(`com.pndaman.delune` and `com.pndaman.delune.widgets`) tick App Groups, Configure, tick the group, Save. Then set
+the repository variable `DELUNE_APP_GROUP` to `YES` (or run iOS signed with `app_group` ticked).
 
 Push needs the server's APNs key for the same bundle id. Debug and `development` builds register for the
 sandbox APNs environment, everything else for production.
