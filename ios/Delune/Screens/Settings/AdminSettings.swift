@@ -111,45 +111,106 @@ struct HealthSettings: View {
 
 // MARK: - Downloads (transfer limits) and Sharing
 
-/// Loads `GET /sharing` and saves edits as a whole, like the web's draft-and-save panels.
+/// Loads `GET /sharing` and saves each change as it's made: the server applies it straight away,
+/// so there's no save button and no restart. A refused change rolls back with the server's reason.
 @MainActor
 @Observable
 final class SharingDraft {
     var document: SharingDocument?
-    var draft: [String: JSONValue] = [:]
+    /// What the screen shows: the saved settings with any change not yet saved.
+    var draft: [String: JSONValue] = [:] {
+        didSet { if draft != oldValue { scheduleSave() } }
+    }
     var error: String?
     var saving = false
+    /// The port being typed, saved after a pause.
+    var port: Int? {
+        didSet { if port != oldValue { schedulePort() } }
+    }
 
-    var dirty: Bool { document.map { $0.settings != draft } ?? false }
+    @ObservationIgnored private weak var app: AppModel?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var pendingPort: Task<Void, Never>?
+
+    /// Typing pauses this long before a change is sent; switches feel instant at this length too.
+    private static let settle: Duration = .milliseconds(450)
 
     func load(_ app: AppModel) async {
+        self.app = app
         do {
             let loaded = try await app.api { try await $0.sharing() }
-            document = loaded
-            draft = loaded.settings
+            adopt(loaded)
             error = nil
         } catch {
             self.error = APIError.message(error)
         }
     }
 
-    func save(_ app: AppModel) async {
+    /// Show what the server has, without sending it back.
+    private func adopt(_ loaded: SharingDocument) {
+        document = loaded
+        pending?.cancel()
+        pendingPort?.cancel()
+        withoutSaving { draft = loaded.settings; port = loaded.listenPort }
+    }
+
+    @ObservationIgnored private var quiet = false
+    private func withoutSaving(_ change: () -> Void) {
+        quiet = true
+        change()
+        quiet = false
+    }
+
+    private func scheduleSave() {
+        guard !quiet, document != nil else { return }
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: Self.settle)
+            guard !Task.isCancelled else { return }
+            await self?.save()
+        }
+    }
+
+    private func save() async {
+        guard let app, let document, draft != document.settings else { return }
         saving = true
         defer { saving = false }
         let settings = draft
         do {
             let saved = try await app.api { try await $0.saveSharing(settings) }
-            document = saved
-            draft = saved.settings
+            self.document = saved
+            // Keep anything changed while this was on its way; it's saved next.
+            if draft == settings { withoutSaving { draft = saved.settings } }
             error = nil
-            Haptics.success()
         } catch {
             Haptics.error()
             self.error = APIError.message(error)
+            withoutSaving { draft = document.settings }
         }
     }
 
-    func discard() { draft = document?.settings ?? [:] }
+    private func schedulePort() {
+        guard !quiet, let port, port != document?.listenPort else { return }
+        pendingPort?.cancel()
+        pendingPort = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            await self?.savePort(port)
+        }
+    }
+
+    private func savePort(_ port: Int) async {
+        guard let app else { return }
+        do {
+            let saved = try await app.api { try await $0.setSharingPort(port) }
+            document = saved
+            error = nil
+        } catch {
+            Haptics.error()
+            self.error = APIError.message(error)
+            withoutSaving { self.port = document?.listenPort }
+        }
+    }
 
     func number(_ key: String) -> Binding<Int?> {
         Binding(get: { self.draft[key]?.int }, set: { self.draft[key] = $0.map { .int(Int64($0)) } ?? .null })
@@ -158,31 +219,10 @@ final class SharingDraft {
     func flag(_ key: String) -> Binding<Bool> {
         Binding(get: { self.draft[key]?.bool ?? false }, set: { self.draft[key] = .bool($0) })
     }
-}
 
-/// Save and discard in the nav bar while there are changes.
-private struct DraftToolbar: ViewModifier {
-    var model: SharingDraft
-    var app: AppModel
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if model.dirty {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Discard") { withAnimation { model.discard() } }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await model.save(app) }
-                    } label: {
-                        if model.saving { ProgressView() } else { Text("Save").fontWeight(.semibold) }
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                }
-            }
-        }
-        .navigationBarBackButtonHidden(model.dirty)
+    /// A switch that's on unless turned off (auto-reconnect).
+    func flag(_ key: String, default value: Bool) -> Binding<Bool> {
+        Binding(get: { self.draft[key]?.bool ?? value }, set: { self.draft[key] = .bool($0) })
     }
 }
 
@@ -202,7 +242,6 @@ struct TransferSettings: View {
                 }
             }
         }
-        .modifier(DraftToolbar(model: model, app: app))
         .task { await model.load(app) }
     }
 }
@@ -253,9 +292,26 @@ struct SharingSettings: View {
                     SettingsNumberField(title: "Files per person", value: model.number("queue_per_user"), placeholder: "200")
                         .flatListRow()
                     SettingsToggle(title: "Only share with people who share", isOn: model.flag("refuse_leechers")).flatListRow()
-                    SettingsToggle(title: "Forward the port automatically", isOn: model.flag("upnp")).flatListRow()
                 } header: {
                     SettingsHeader("Uploads")
+                }
+                Section {
+                    SettingsToggle(title: "Away", isOn: model.flag("away")).flatListRow()
+                    SettingsToggle(title: "Reconnect automatically", isOn: model.flag("auto_reconnect", default: true))
+                        .flatListRow()
+                    if document.portLocked {
+                        SettingsValue(title: "Port", value: document.listenPort.map(String.init) ?? "Not listening")
+                            .flatListRow()
+                    } else {
+                        SettingsNumberField(
+                            title: "Port", value: Binding(get: { model.port }, set: { model.port = $0 }),
+                            placeholder: "2234", grouping: false
+                        )
+                        .flatListRow()
+                    }
+                    SettingsToggle(title: "Forward the port automatically", isOn: model.flag("upnp")).flatListRow()
+                } header: {
+                    SettingsHeader("Connection")
                 }
                 SharingProfileSection(model: model)
                 if let error = model.error {
@@ -263,7 +319,6 @@ struct SharingSettings: View {
                 }
             }
         }
-        .modifier(DraftToolbar(model: model, app: app))
         .task { await model.load(app) }
     }
 }
@@ -342,7 +397,7 @@ struct LibrarySettings: View {
     @State private var error: String?
 
     var body: some View {
-        SettingsPage("Library and imports") {
+        SettingsPage("Imports") {
             SettingsLoad(value: options, error: error, retry: { Task { await load() } }) { options in
                 Picker(selection: Binding(get: { self.options?.lyrics ?? options.lyrics }, set: { lyrics in
                     var next = self.options ?? options

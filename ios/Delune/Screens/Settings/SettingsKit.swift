@@ -92,12 +92,14 @@ struct SettingsNumberField: View {
     var title: String
     @Binding var value: Int?
     var placeholder = "No limit"
+    /// Off for numbers that aren't amounts, like a port.
+    var grouping = true
 
     var body: some View {
         HStack {
             Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
             Spacer(minLength: Spacing.m)
-            TextField(placeholder, value: $value, format: .number)
+            TextField(placeholder, value: $value, format: .number.grouping(grouping ? .automatic : .never))
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
                 .font(.plex(.body))

@@ -12,8 +12,9 @@ final class SettingsNavigation {
     var pairing = false
 }
 
-/// The Profile tab: who you are, the albums Explore listens to, your own settings as flat rows,
-/// then the server for people allowed to run it, then this iPhone. No cards and no blurbs.
+/// Profile: who you are, the albums Explore listens to and what you keep, then Settings in the
+/// order people reach for them: yours, then Soulseek, the library and the server for people
+/// allowed to run them, then About. Server settings apply as they change. No cards, no blurbs.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = SettingsNavigation.shared
@@ -30,7 +31,6 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
-    private var runsServer: Bool { app.canPeople || app.canSettings || app.canDelete || app.canApprove }
     private var diary: DiaryModel { DiaryModel.shared }
 
     var body: some View {
@@ -62,19 +62,25 @@ struct SettingsView: View {
                     SeedShelf().titleRow()
                 }
 
+                // Yours: what you made and follow.
                 Section {
                     link(.playlists, "Playlists", "music.note.list",
                          value: app.playlists.loaded && !app.playlists.summaries.isEmpty ? "\(app.playlists.summaries.count)" : nil)
                     if !diary.unavailable {
                         link(.diary, "Diary", "star", value: diary.loaded ? String(diary.entries.count) : nil)
                     }
-                    link(.notifications, "Notifications", "bell")
-                    if app.me?.mode == .navidrome { link(.devices, "Devices", "iphone") }
-                    link(.appearance, "Appearance", "paintpalette")
                     if concerts?.available == true {
                         link(.concerts, "Concerts", "ticket", value: concerts?.city ?? "Off")
                     }
                     if app.me?.permissions.search ?? false { link(.follows, "Artists you follow", "person.wave.2") }
+                }
+
+                // Settings for you, on every device you use.
+                Section {
+                    link(.account, "Account", "person.crop.circle")
+                    link(.notifications, "Notifications", "bell")
+                    link(.appearance, "Appearance", "paintpalette")
+                    if app.me?.mode == .navidrome { link(.devices, "Devices", "iphone") }
                     link(.bandcamp, "Bandcamp", "bag")
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
@@ -96,25 +102,40 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .flatListRow()
-                    link(.server, "Server", "server.rack", value: serverHost)
+                } header: {
+                    SettingsHeader("Settings")
                 }
 
-                if runsServer {
+                // The server, for people allowed to run it. Every change here applies at once.
+                // Soulseek itself has its own tab; these are its server settings.
+                if app.canSettings {
                     Section {
-                        if app.canDelete || app.canPeople || app.canSettings || app.canApprove {
-                            link(.libraryHub, "Library", "books.vertical.fill")
-                        }
-                        if app.canPeople { link(.people, "People", "person.2") }
+                        link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
+                        link(.transfers, "Downloads", "arrow.down.to.line")
+                    } header: {
+                        SettingsHeader("Soulseek")
+                    }
+                }
+
+                if app.canDelete || app.canPeople || app.canSettings || app.canApprove {
+                    Section {
+                        link(.libraryHub, "Library", "books.vertical.fill")
                         if app.canSettings {
-                            link(.health, "Health", "heart.text.square")
-                            link(.transfers, "Downloads", "arrow.down.to.line")
-                            link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
+                            link(.library, "Imports", "square.and.arrow.down")
                             link(.automation, "Automation", "gearshape.2")
-                            link(.library, "Library and imports", "books.vertical")
                         }
+                    } header: {
+                        SettingsHeader("Library")
+                    }
+                }
+
+                if app.canPeople || app.canSettings {
+                    Section {
+                        if app.canPeople { link(.people, "People", "person.2") }
                         if app.canSettings {
                             link(.connections, "Connections", "powerplug")
                             link(.sources, "Other sources", "globe")
+                            link(.health, "Health", "heart.text.square")
                         }
                     } header: {
                         SettingsHeader("Server")
@@ -122,6 +143,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    link(.server, "Server", "server.rack", value: serverHost)
                     SettingsValue(title: "Version", value: version).flatListRow()
                     if app.me?.admin == true, let explore = ExploreModel.shared.explore,
                        let reason = explore.reasonDetail ?? explore.reason {
@@ -132,7 +154,7 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    SettingsHeader("This iPhone")
+                    SettingsHeader("About")
                 }
 
                 // Leaving: once, as buttons, at the very end.

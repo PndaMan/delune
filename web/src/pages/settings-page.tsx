@@ -110,6 +110,7 @@ const BackContext = createContext<(back: Back) => void>(() => {})
 const GROUPS = [
   {
     id: "account",
+    section: "you",
     title: "Your account",
     icon: UserRound,
     needs: anyone,
@@ -125,20 +126,15 @@ const GROUPS = [
   },
   {
     id: "notifications",
+    section: "you",
     title: "Notifications",
     icon: Bell,
     needs: anyone,
     panel: () => <AlertsPanel />,
   },
   {
-    id: "health",
-    title: "Health",
-    icon: HeartPulse,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <DiagnosticsPanel />,
-  },
-  {
     id: "appearance",
+    section: "you",
     title: "Appearance",
     icon: Palette,
     needs: anyone,
@@ -146,13 +142,31 @@ const GROUPS = [
   },
   {
     id: "bandcamp",
+    section: "you",
     title: "Bandcamp",
     icon: BandcampGlyph,
     needs: anyone,
     panel: () => <BandcampGroup />,
   },
   {
+    id: "sharing",
+    section: "soulseek",
+    title: "Sharing",
+    icon: Share2,
+    needs: (p: Permissions) => p.settings,
+    panel: () => <SharingSettingsPanel />,
+  },
+  {
+    id: "transfers",
+    section: "soulseek",
+    title: "Downloads",
+    icon: ArrowDownToLine,
+    needs: (p: Permissions) => p.settings,
+    panel: () => <TransfersPanel />,
+  },
+  {
     id: "library",
+    section: "library",
     title: "Library and imports",
     icon: Library,
     // Naming and import options are server settings; the library check is for people who may delete,
@@ -161,14 +175,8 @@ const GROUPS = [
     panel: () => <LibraryGroup />,
   },
   {
-    id: "transfers",
-    title: "Downloads",
-    icon: ArrowDownToLine,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <TransfersPanel />,
-  },
-  {
     id: "automation",
+    section: "library",
     title: "Automation",
     icon: Sparkles,
     needs: (p: Permissions) => p.settings,
@@ -176,6 +184,7 @@ const GROUPS = [
   },
   {
     id: "people",
+    section: "server",
     title: "People",
     icon: Users,
     needs: (p: Permissions) => p.people,
@@ -183,6 +192,7 @@ const GROUPS = [
   },
   {
     id: "server",
+    section: "server",
     title: "Server",
     icon: Server,
     // People managers see the addresses they hand out; changing them is a server setting.
@@ -190,14 +200,8 @@ const GROUPS = [
     panel: () => <ServerSettingsPanel />,
   },
   {
-    id: "sharing",
-    title: "Sharing",
-    icon: Share2,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <SharingSettingsPanel />,
-  },
-  {
     id: "connections",
+    section: "server",
     title: "Connections",
     icon: Plug,
     needs: (p: Permissions) => p.settings,
@@ -205,12 +209,38 @@ const GROUPS = [
   },
   {
     id: "sources",
+    section: "server",
     title: "Other sources",
     icon: Globe,
     needs: (p: Permissions) => p.settings,
     panel: () => <OtherSourcesGroup />,
   },
+  {
+    id: "health",
+    section: "server",
+    title: "Health",
+    icon: HeartPulse,
+    needs: (p: Permissions) => p.settings,
+    panel: () => <DiagnosticsPanel />,
+  },
 ] as const
+
+/** Settings sections: yours first, then what runs the server, for people allowed to change it. */
+const SECTIONS = [
+  { id: "you", title: "You" },
+  { id: "soulseek", title: "Soulseek" },
+  { id: "library", title: "Library" },
+  { id: "server", title: "Server" },
+] as const
+
+type Group = (typeof GROUPS)[number]
+
+/** Visible groups under their section's title, empty sections left out. */
+function bySection(groups: readonly Group[]) {
+  return SECTIONS.map((section) => ({ ...section, groups: groups.filter((g) => g.section === section.id) })).filter(
+    (section) => section.groups.length > 0,
+  )
+}
 
 function visibleGroups(permissions: Permissions) {
   return GROUPS.filter((group) => group.needs(permissions))
@@ -239,23 +269,28 @@ export function SettingsPage({ section }: { section?: string }) {
     return (
       <PageFrame title="Settings" wide>
         <div className="mt-2 pb-12 md:hidden">
-          <ul>
-            {groups.map((group) => (
-              <li key={group.id} className="group">
-                <Link
-                  to="/settings/$section"
-                  params={{ section: group.id }}
-                  className="flex items-center gap-4 rounded-xl outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
-                >
-                  <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-                  <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
-                    <span className="flex-1 text-[16px]">{group.title}</span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {bySection(groups).map((part) => (
+            <section key={part.id} className="mb-6">
+              <h2 className="mb-1 text-[14px] font-semibold text-muted-foreground">{part.title}</h2>
+              <ul>
+                {part.groups.map((group) => (
+                  <li key={group.id} className="group">
+                    <Link
+                      to="/settings/$section"
+                      params={{ section: group.id }}
+                      className="flex items-center gap-4 rounded-xl outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
+                    >
+                      <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+                      <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
+                        <span className="flex-1 text-[16px]">{group.title}</span>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
         <div className="hidden md:block">
           <SettingsPane groups={groups} active={groups[0]} heading />
@@ -291,32 +326,39 @@ function SettingsPane({
   active,
   heading,
 }: {
-  groups: readonly (typeof GROUPS)[number][]
-  active: (typeof GROUPS)[number]
+  groups: readonly Group[]
+  active: Group
   /** The page title already names the group when one is open. */
   heading?: boolean
 }) {
   return (
     <div className="mt-6 grid gap-10 pb-24 lg:grid-cols-[220px_minmax(0,1fr)]">
       <nav aria-label="Settings" className="lg:sticky lg:top-6 lg:self-start">
-        <ul className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:block lg:space-y-0.5 lg:overflow-visible">
-          {groups.map((group) => (
-            <li key={group.id}>
-              <Link
-                to="/settings/$section"
-                params={{ section: group.id }}
-                aria-current={group.id === active.id ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-[14.5px] whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                  group.id === active.id && "bg-accent text-foreground",
-                )}
-              >
-                <group.icon className="size-[18px] shrink-0" strokeWidth={1.8} />
-                {group.title}
-              </Link>
-            </li>
+        <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:block lg:space-y-4 lg:overflow-visible">
+          {bySection(groups).map((part) => (
+            <div key={part.id} className="contents lg:block">
+              <h2 className="hidden px-3 pb-1 text-[13px] font-semibold text-muted-foreground lg:block">{part.title}</h2>
+              <ul className="contents lg:block lg:space-y-0.5">
+                {part.groups.map((group) => (
+                  <li key={group.id}>
+                    <Link
+                      to="/settings/$section"
+                      params={{ section: group.id }}
+                      aria-current={group.id === active.id ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl px-3 py-2 text-[14.5px] whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                        group.id === active.id && "bg-accent text-foreground",
+                      )}
+                    >
+                      <group.icon className="size-[18px] shrink-0" strokeWidth={1.8} />
+                      {group.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       </nav>
       <div className="min-w-0">
         {heading && <h2 className="type-title mb-6 text-[21px]">{active.title}</h2>}

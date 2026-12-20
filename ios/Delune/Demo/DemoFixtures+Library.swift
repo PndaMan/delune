@@ -113,6 +113,7 @@ extension DemoFixtures {
             libraryRoute("GET", "/import-options") { _ in .ok(ImportOptions(lyrics: .sidecar, embedCover: true)) },
             libraryRoute("GET", "/sharing") { _ in .json(sharingJSON) },
             libraryRoute("PUT", "/sharing") { _ in .json(sharingJSON) },
+            libraryRoute("PUT", "/sharing/port") { _ in .json(sharingJSON) },
             libraryRoute("GET", "/sources") { _ in
                 .json(#"""
                 [{"provider":"soulseek","name":"Soulseek","role":"peer-to-peer","enabled":true,"order":1},
@@ -253,8 +254,8 @@ extension DemoFixtures {
     static let sharingJSON = #"""
     {"settings":{"enabled":true,"share_name":"moonlit","slots":4,"queue_per_user":200,"speed_limit_kib":1024,
       "download_limit_kib":null,"refuse_leechers":false,"downloads_at_once":3,"upnp":true,"distributed_children":2,
-      "banned":[],"schedule":null,"description":"Sharing with delune"},
-     "scheduled":false,"library_dir":"/srv/music","scanning":false,"files":15902,"folders":1284,
+      "banned":[],"schedule":null,"description":"Sharing with delune","away":false,"auto_reconnect":true},
+     "scheduled":false,"listen_port":2234,"port_locked":false,"library_dir":"/srv/music","scanning":false,"files":15902,"folders":1284,
      "last_scan":\#(now - 60 * 60 * 5),"error":null}
     """#
 }

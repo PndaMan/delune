@@ -351,6 +351,10 @@ struct SharingDocument: Sendable, Equatable {
     var folders: Int
     var lastScan: Int64?
     var error: String?
+    /// The port other Soulseek users reach this server on now.
+    var listenPort: Int?
+    /// Set where delune is started, so it can't change here.
+    var portLocked = false
 
     fileprivate struct Status: Decodable, Sendable {
         var settings: [String: JSONValue]
@@ -360,11 +364,15 @@ struct SharingDocument: Sendable, Equatable {
         var folders: Int?
         var lastScan: Int64?
         var error: String?
+        var listenPort: Int?
+        var portLocked: Bool?
 
         enum CodingKeys: String, CodingKey {
             case settings, scanning, files, folders, error
             case libraryDir = "library_dir"
             case lastScan = "last_scan"
+            case listenPort = "listen_port"
+            case portLocked = "port_locked"
         }
     }
 
@@ -378,6 +386,8 @@ struct SharingDocument: Sendable, Equatable {
         folders = status.folders ?? 0
         lastScan = status.lastScan
         error = status.error
+        listenPort = status.listenPort
+        portLocked = status.portLocked ?? false
     }
 
     init(settings: [String: JSONValue], libraryDir: String?, scanning: Bool, files: Int, folders: Int, lastScan: Int64?, error: String?) {
@@ -517,4 +527,11 @@ extension DeluneAPI {
     }
 
     func rescanShares() async throws { try await call("POST", "/sharing/rescan") }
+
+    /// Listen for other Soulseek users on another port, now.
+    func setSharingPort(_ port: Int) async throws -> SharingDocument {
+        let body = try JSONEncoder().encode(["port": port])
+        let (_, data) = try await exchange("PUT", "/sharing/port", query: [], body: body, slow: false)
+        return try SharingDocument(data)
+    }
 }

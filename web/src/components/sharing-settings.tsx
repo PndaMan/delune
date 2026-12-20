@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { LoaderCircle, RefreshCw } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -15,63 +15,67 @@ import {
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
 
-type Draft = {
+type Live = {
   status: SharingStatus
   settings: SharingSettings
-  edit: (patch: Partial<SharingSettings>) => void
-  dirty: boolean
-  save: () => void
-  discard: () => void
-  saving: boolean
+  /** Save this change now; the screen shows it at once and rolls back if the server says no. */
+  set: (patch: Partial<SharingSettings>) => void
+  setPort: (port: number) => void
   error: string | null
 }
 
 /**
- * One draft of the sharing settings, shared by the panels that show parts of them.
- * Everything saves together, so a half-edited page can be discarded in one go.
+ * The sharing settings, saved as they change. Everything here applies on the server straight
+ * away, so there's nothing to save or restart.
  */
-function useSharingDraft(): Draft | null {
+function useSharingLive(): Live | null {
   const client = useQueryClient()
   const status = useSharingStatus()
-  const [draft, setDraft] = useState<SharingSettings | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const save = useMutation({
     meta: { quiet: true },
     mutationFn: sharingApi.update,
-    onSuccess: (next) => {
-      client.setQueryData(["sharing"], next)
-      setDraft(null)
+    onMutate: async (next: SharingSettings) => {
+      await client.cancelQueries({ queryKey: ["sharing"] })
+      const before = client.getQueryData<SharingStatus>(["sharing"])
+      if (before) client.setQueryData<SharingStatus>(["sharing"], { ...before, settings: next })
+      setError(null)
+      return { before }
     },
+    onError: (e, _next, context) => {
+      if (context?.before) client.setQueryData(["sharing"], context.before)
+      setError(errorText(e))
+    },
+    onSuccess: (next) => client.setQueryData(["sharing"], next),
   })
-  useEffect(() => {
-    if (save.isSuccess) save.reset()
-  }, [status.data, save])
+  const port = useMutation({
+    meta: { quiet: true },
+    mutationFn: sharingApi.setPort,
+    onMutate: () => setError(null),
+    onError: (e) => {
+      setError(errorText(e))
+      void client.invalidateQueries({ queryKey: ["sharing"] })
+    },
+    onSuccess: (next) => client.setQueryData(["sharing"], next),
+  })
 
   if (!status.data) return null
-  const settings = draft ?? status.data.settings
+  const settings = status.data.settings
   return {
     status: status.data,
     settings,
-    edit: (patch) => setDraft({ ...settings, ...patch }),
-    dirty: draft !== null,
-    save: () => draft && save.mutate(draft),
-    discard: () => setDraft(null),
-    saving: save.isPending,
-    error: save.isError ? errorText(save.error) : null,
+    set: (patch) => save.mutate({ ...settings, ...patch }),
+    setPort: (value) => port.mutate(value),
+    error,
   }
 }
 
-function SaveBar({ draft }: { draft: Draft }) {
-  if (!draft.dirty && !draft.error) return null
+function ErrorLine({ error }: { error: string | null }) {
+  if (!error) return null
   return (
-    <div className="sticky bottom-[calc(var(--chrome-bottom)+1rem)] z-10 flex flex-wrap items-center gap-3 rounded-2xl border bg-card/95 px-5 py-3 shadow-lg backdrop-blur">
-      <p className="min-w-0 flex-1 text-sm text-destructive">{draft.error}</p>
-      <Button variant="ghost" onClick={draft.discard} disabled={draft.saving}>
-        Discard
-      </Button>
-      <Button onClick={draft.save} disabled={draft.saving}>
-        {draft.saving && <LoaderCircle className="animate-spin" />} Save
-      </Button>
-    </div>
+    <p role="alert" className="text-sm text-destructive">
+      {error}
+    </p>
   )
 }
 
@@ -79,214 +83,300 @@ function loading() {
   return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
 }
 
+/**
+ * A field that saves when you leave it or press Enter, not on every key. It follows the saved
+ * value, so a refused change snaps back.
+ */
+function CommitInput({
+  value,
+  onCommit,
+  multiline,
+  ...props
+}: {
+  value: string
+  onCommit: (value: string) => void
+  multiline?: boolean
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  const [text, setText] = useState(value)
+  // Follow the saved value when it changes underneath, such as a refused change rolling back.
+  const [saved, setSaved] = useState(value)
+  if (saved !== value) {
+    setSaved(value)
+    setText(value)
+  }
+  const commit = () => {
+    if (text !== value) onCommit(text)
+  }
+  if (multiline) {
+    return (
+      <textarea
+        rows={3}
+        value={text}
+        placeholder={props.placeholder}
+        maxLength={props.maxLength}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        className={cn(input, "h-auto py-2")}
+      />
+    )
+  }
+  return (
+    <input
+      {...props}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur()
+        if (e.key === "Escape") setText(value)
+      }}
+      className={cn(input, props.className)}
+    />
+  )
+}
+
+/** A number that may be empty for "no limit". */
+function NumberInput({
+  value,
+  onCommit,
+  min,
+  max,
+  placeholder,
+}: {
+  value: number | null
+  onCommit: (value: number | null) => void
+  min?: number
+  max?: number
+  placeholder?: string
+}) {
+  return (
+    <CommitInput
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      placeholder={placeholder}
+      value={value === null ? "" : String(value)}
+      onCommit={(text) => onCommit(text.trim() === "" ? null : Number(text))}
+    />
+  )
+}
+
+/** A label and a short number box on one flat row, saved when you leave it. */
+function NumberRow({
+  label,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string
+  value: number | null
+  min: number
+  max: number
+  onCommit: (value: number) => void
+}) {
+  return (
+    <label className="flex items-center justify-between gap-4 border-b py-2.5">
+      <span className="text-[14.5px]">{label}</span>
+      <span className="w-24">
+        <CommitInput
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={value === null ? "" : String(value)}
+          onCommit={(text) => text.trim() !== "" && onCommit(Number(text))}
+          className="text-right tabular-nums"
+        />
+      </span>
+    </label>
+  )
+}
+
+/** A flat row: a label and its switch. */
+function SwitchRow({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <label className={cn("flex items-center justify-between gap-4 border-b py-3", !disabled && "cursor-pointer")}>
+      <span className="text-[15px]">{label}</span>
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
+    </label>
+  )
+}
+
 /** Speed limits and how many albums come down at once. */
 export function TransfersPanel() {
-  const draft = useSharingDraft()
-  if (!draft) return loading()
-  const { settings, edit } = draft
+  const live = useSharingLive()
+  if (!live) return loading()
+  const { settings, set } = live
 
   return (
     <div className="space-y-4">
+      <ErrorLine error={live.error} />
       <div className="grid gap-x-6 gap-y-5 pt-2 sm:grid-cols-2">
         <Field label="Albums downloading at once">
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={100}
-            value={settings.downloads_at_once ?? ""}
+            value={settings.downloads_at_once}
             placeholder="No limit"
-            onChange={(e) => edit({ downloads_at_once: e.target.value ? Number(e.target.value) : null })}
-            className={input}
+            onCommit={(downloads_at_once) => set({ downloads_at_once })}
           />
         </Field>
         <Field label="Download speed limit (KiB/s)">
-          <input
-            type="number"
+          <NumberInput
             min={0}
-            value={settings.download_limit_kib ?? ""}
+            value={settings.download_limit_kib}
             placeholder="No limit"
-            onChange={(e) => edit({ download_limit_kib: e.target.value ? Number(e.target.value) : null })}
-            className={input}
+            onCommit={(download_limit_kib) => set({ download_limit_kib })}
           />
         </Field>
         <Field label="Upload speed limit (KiB/s)">
-          <input
-            type="number"
+          <NumberInput
             min={0}
-            value={settings.speed_limit_kib ?? ""}
+            value={settings.speed_limit_kib}
             placeholder="No limit"
-            onChange={(e) => edit({ speed_limit_kib: e.target.value ? Number(e.target.value) : null })}
-            className={input}
+            onCommit={(speed_limit_kib) => set({ speed_limit_kib })}
           />
         </Field>
         <ScheduleFields
           schedule={settings.schedule ?? null}
-          active={draft.status.scheduled && !draft.dirty}
-          onChange={(schedule) => edit({ schedule })}
+          active={live.status.scheduled}
+          onChange={(schedule) => set({ schedule })}
         />
       </div>
-      <SaveBar draft={draft} />
     </div>
   )
 }
 
-/** Turn sharing on, choose how generous to be, and see what's shared. */
+/** Turn sharing on, choose how generous to be, and see what's shared. Every change applies now. */
 export function SharingSettingsPanel() {
   const client = useQueryClient()
-  const draft = useSharingDraft()
+  const live = useSharingLive()
   const rescan = useMutation({
     mutationFn: sharingApi.rescan,
     onSuccess: () => void client.invalidateQueries({ queryKey: ["sharing"] }),
   })
-  if (!draft) return loading()
-  const { status: s, settings, edit } = draft
+  if (!live) return loading()
+  const { status: s, settings, set } = live
 
   return (
-    <div className="space-y-4">
-      <label
-        className={cn(
-          "flex items-start gap-4 border-b pb-4",
-          s.library_dir && "cursor-pointer",
-        )}
-      >
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px]">Share my library on Soulseek</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {s.library_dir
-              ? `Shown as “${settings.share_name}”, never the real path.`
-              : "Set a library folder under Connections first."}
-          </p>
-        </div>
-        <Switch
+    <div className="max-w-2xl space-y-4">
+      <ErrorLine error={live.error} />
+      <div>
+        <SwitchRow
+          label="Share my library"
           checked={settings.enabled}
-          disabled={!s.library_dir || draft.saving}
-          onCheckedChange={(enabled) => edit({ enabled })}
-          className="mt-1"
+          disabled={!s.library_dir}
+          onChange={(enabled) => set({ enabled })}
         />
-      </label>
-
-      {s.settings.enabled && (
-        <div className="flex flex-wrap items-center gap-3 border-b pb-4 text-[14.5px]">
-          {s.scanning ? (
-            <span className="flex items-center gap-2 text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" /> Indexing your library
-            </span>
-          ) : s.error ? (
-            <span className="text-destructive">{s.error}</span>
-          ) : (
-            <span
-              className="tabular-nums"
-              title={s.last_scan ? `Indexed ${new Date(s.last_scan * 1000).toLocaleString()}` : undefined}
+        {settings.enabled && (
+          <div className="flex items-center gap-3 border-b py-3 text-[14.5px]">
+            {s.scanning ? (
+              <span className="flex items-center gap-2 text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" /> Indexing
+              </span>
+            ) : s.error ? (
+              <span className="text-destructive">{s.error}</span>
+            ) : (
+              <span
+                className="tabular-nums text-muted-foreground"
+                title={s.last_scan ? `Indexed ${new Date(s.last_scan * 1000).toLocaleString()}` : undefined}
+              >
+                {plural(s.files, "file")} in {plural(s.folders, "folder")}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto"
+              aria-label="Rescan"
+              title="Rescan"
+              disabled={s.scanning || rescan.isPending}
+              onClick={() => rescan.mutate()}
             >
-              {plural(s.files, "file")} in {plural(s.folders, "folder")}
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto"
-            aria-label="Rescan"
-            title="Rescan"
-            disabled={s.scanning || rescan.isPending}
-            onClick={() => rescan.mutate()}
-          >
-            <RefreshCw className={cn(rescan.isPending && "animate-spin")} />
-          </Button>
-        </div>
-      )}
+              <RefreshCw className={cn(rescan.isPending && "animate-spin")} />
+            </Button>
+          </div>
+        )}
+        <SwitchRow
+          label="Only share with people who share"
+          checked={settings.refuse_leechers}
+          onChange={(refuse_leechers) => set({ refuse_leechers })}
+        />
+        <SwitchRow label="Away" checked={settings.away} onChange={(away) => set({ away })} />
+        <SwitchRow
+          label="Reconnect automatically"
+          checked={settings.auto_reconnect}
+          onChange={(auto_reconnect) => set({ auto_reconnect })}
+        />
+        <SwitchRow label="Forward the port (UPnP)" checked={settings.upnp} onChange={(upnp) => set({ upnp })} />
+      </div>
 
       <div className="grid gap-x-6 gap-y-5 pt-2 sm:grid-cols-2">
-        <Field label="Shared folder name">
-          <input value={settings.share_name} onChange={(e) => edit({ share_name: e.target.value })} className={input} />
-        </Field>
         <div className="sm:col-span-2">
-          <NumberRow label="Upload slots" min={1} max={20} value={settings.slots} onChange={(slots) => edit({ slots })} />
+          <NumberRow label="Upload slots" min={1} max={20} value={settings.slots} onCommit={(slots) => set({ slots })} />
           <NumberRow
             label="Files per person"
             min={1}
             max={10000}
             value={settings.queue_per_user}
-            onChange={(queue_per_user) => edit({ queue_per_user })}
+            onCommit={(queue_per_user) => set({ queue_per_user })}
           />
           <NumberRow
             label="Pass searches on to others"
             min={0}
             max={50}
             value={settings.distributed_children}
-            onChange={(distributed_children) => edit({ distributed_children: Math.max(0, distributed_children || 0) })}
+            onCommit={(distributed_children) => set({ distributed_children })}
           />
+          {s.port_locked ? (
+            <div className="flex items-center justify-between gap-4 border-b py-2.5">
+              <span className="text-[14.5px]">Port</span>
+              <span className="text-[15px] tabular-nums text-muted-foreground">{s.listen_port ?? "Not listening"}</span>
+            </div>
+          ) : (
+            <NumberRow
+              label="Port"
+              min={1024}
+              max={65535}
+              value={s.listen_port}
+              onCommit={(port) => live.setPort(port)}
+            />
+          )}
         </div>
-        <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
-          <Switch
-            checked={settings.refuse_leechers}
-            onCheckedChange={(refuse_leechers) => edit({ refuse_leechers })}
-            className="mt-0.5"
-          />
-          <span className="text-[14px]">Only share with people who share</span>
-        </label>
-        <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
-          <Switch checked={settings.upnp} onCheckedChange={(upnp) => edit({ upnp })} className="mt-0.5" />
-          <span>
-            <span className="block text-[14px]">Forward the Soulseek port automatically</span>
-            <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-              Changes your router's settings (UPnP).
-            </span>
-          </span>
-        </label>
-        <Field
-          label="Profile"
-          wide
-        >
-          <textarea
-            rows={3}
+        <Field label="Shared folder name">
+          <CommitInput value={settings.share_name} onCommit={(share_name) => set({ share_name })} />
+        </Field>
+        <Field label="Profile" wide>
+          <CommitInput
+            multiline
             maxLength={1000}
             placeholder="Sharing with delune"
             value={settings.description ?? ""}
-            onChange={(e) => edit({ description: e.target.value || null })}
-            className={cn(input, "h-auto py-2")}
+            onCommit={(text) => set({ description: text || null })}
           />
         </Field>
         <Field label="Blocked people" wide>
-          <textarea
-            rows={3}
+          <CommitInput
+            multiline
             placeholder="One username per line"
             value={settings.banned.join("\n")}
-            onChange={(e) => edit({ banned: e.target.value.split("\n") })}
-            className={cn(input, "h-auto py-2")}
+            onCommit={(text) => set({ banned: text.split("\n") })}
           />
         </Field>
       </div>
-      <SaveBar draft={draft} />
     </div>
-  )
-}
-
-/** A label and a short number box on one flat row. */
-function NumberRow({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  onChange: (value: number) => void
-}) {
-  return (
-    <label className="flex items-center justify-between gap-4 border-b py-2.5">
-      <span className="text-[14.5px]">{label}</span>
-      <input
-        type="number"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className={cn(input, "w-24 text-right tabular-nums")}
-      />
-    </label>
   )
 }
 
@@ -329,16 +419,7 @@ function fromClock(value: string) {
 }
 
 function limitInput(value: number | null, onChange: (next: number | null) => void) {
-  return (
-    <input
-      type="number"
-      min={0}
-      value={value ?? ""}
-      placeholder="No limit"
-      onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-      className={input}
-    />
-  )
+  return <NumberInput min={0} value={value} placeholder="No limit" onCommit={onChange} />
 }
 
 /** Slower (or faster) transfers for part of each day. */
@@ -375,19 +456,17 @@ function ScheduleFields({
       {schedule && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="From">
-            <input
+            <CommitInput
               type="time"
               value={toClock(schedule.start_minute)}
-              onChange={(e) => set({ start_minute: fromClock(e.target.value) })}
-              className={input}
+              onCommit={(text) => set({ start_minute: fromClock(text) })}
             />
           </Field>
           <Field label="Until">
-            <input
+            <CommitInput
               type="time"
               value={toClock(schedule.end_minute)}
-              onChange={(e) => set({ end_minute: fromClock(e.target.value) })}
-              className={input}
+              onCommit={(text) => set({ end_minute: fromClock(text) })}
             />
           </Field>
           <Field label="Upload limit then (KiB/s)">
