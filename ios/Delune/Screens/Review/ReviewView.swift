@@ -97,8 +97,8 @@ enum ReviewNavigation {
 }
 
 extension ReviewCheck {
-    /// The one-line verdict: a blocker, tracks to look at, or a clean bill.
-    func verdict(username: String) -> (text: String, icon: String, color: Color) {
+    /// The verdict when something stands in the way: a blocker or tracks to look at. Nil when clean.
+    var trouble: (text: String, icon: String, color: Color)? {
         if let blocked = report.blockedReason {
             return (blocked, "exclamationmark.circle", .danger)
         }
@@ -106,7 +106,66 @@ extension ReviewCheck {
         if problems > 0 {
             return ("\(Format.plural(problems, "track")) to look at", "exclamationmark.triangle", .qualityHiRes)
         }
-        return ("\(Format.plural(report.tracks.count, "track")) from \(username) play cleanly", "checkmark", .statusGood)
+        return nil
+    }
+}
+
+extension ReviewReport {
+    /// The quality most tracks share (skipped ones aside), for one line per release.
+    var mainQuality: (label: String, tier: QualityTier)? {
+        let rated = tracks.filter { !$0.skipped }.compactMap { track in
+            track.qualityLabel.map { (label: $0, tier: QualityTier(track.quality)) }
+        }
+        let groups = Dictionary(grouping: rated, by: \.label)
+        guard let top = groups.max(by: { a, b in
+            a.value.count == b.value.count ? a.key > b.key : a.value.count < b.value.count
+        }) else { return nil }
+        return (top.key, top.value[0].tier)
+    }
+
+    var runtime: Double { tracks.compactMap(\.durationSecs).reduce(0, +) }
+}
+
+/// The release in a line: a tick when it plays cleanly, its quality, the track count and length;
+/// then what stands in the way, if anything. In a list row (`details: false`) just one of the two.
+struct ReleaseQualityLine: View {
+    let check: ReviewCheck
+    var details = true
+
+    var body: some View {
+        let trouble = check.trouble
+        if let trouble, !details {
+            StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color)
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if trouble == nil {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.statusGood)
+                            .accessibilityLabel("Plays cleanly")
+                    }
+                    if let quality = check.report.mainQuality {
+                        Text(quality.label).foregroundStyle(quality.tier.color)
+                    }
+                    if details {
+                        Text(summary).foregroundStyle(.inkSecondary)
+                    }
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                if let trouble {
+                    StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color, lineLimit: 3)
+                }
+            }
+            .font(.plex(.footnote))
+        }
+    }
+
+    private var summary: String {
+        let runtime = check.report.runtime
+        let count = Format.plural(check.report.tracks.count, "track")
+        return runtime > 0 ? "\(count), \(Format.runtime(runtime))" : count
     }
 }
 
@@ -305,19 +364,13 @@ private struct ReviewRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                if let by = job.requestedBy, by != app.me?.username {
-                    Text("For \(by.firstName)")
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkSecondary)
-                }
                 Group {
                     if importing {
                         StatusLine(text: "Importing", color: .inkSecondary, spinning: true)
                     } else if let check {
-                        let verdict = check.verdict(username: job.username)
-                        StatusLine(text: verdict.text, systemImage: verdict.icon, color: verdict.color)
+                        ReleaseQualityLine(check: check, details: false)
                     } else {
-                        StatusLine(text: "Checking every file", systemImage: "waveform", color: .inkSecondary)
+                        StatusLine(text: "Checking", systemImage: "waveform", color: .inkSecondary)
                             .symbolEffect(.pulse)
                     }
                 }
@@ -332,8 +385,10 @@ private struct ReviewRow: View {
         JobArtwork(job: job, report: check?.report, size: 92, cornerRadius: Radius.xl)
     }
 
+    /// "Mitski, 2018", or "Mitski, for Maya" when it's someone else's.
     private var artistLine: String {
         let artist = check?.report.albumArtist ?? job.parent ?? "Unknown artist"
+        if let by = job.requestedBy, by != app.me?.username { return "\(artist), for \(by.firstName)" }
         return [artist, check?.report.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -408,6 +463,7 @@ private struct ReviewDetail: View {
     let job: DownloadJob
 
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var problem: String?
@@ -418,6 +474,7 @@ private struct ReviewDetail: View {
     private var check: ReviewCheck? { reports.check(for: job) }
     private var allowed: Bool { canImport(job, app: app) }
     private var own: Bool { job.requestedBy == nil || job.requestedBy == app.me?.username }
+    private var album: String { check?.report.album ?? Format.albumName(job.title) }
 
     var body: some View {
         List {
@@ -431,38 +488,31 @@ private struct ReviewDetail: View {
             }
 
             if let check {
-                issues(check).titleRow()
-                Section {
-                    let multiDisc = Set(check.report.tracks.map(\.disc)).count > 1
-                    ForEach(check.report.tracks, id: \.file) { track in
-                        ReviewTrackRow(jobID: job.id, track: track, multiDisc: multiDisc).flatListRow()
-                    }
-                } header: {
-                    SectionHeader(Format.plural(check.report.tracks.count, "track"))
+                if hasIssues(check) { issues(check).titleRow() }
+                let multiDisc = Set(check.report.tracks.map(\.disc)).count > 1
+                let main = check.report.mainQuality?.label
+                ForEach(check.report.tracks, id: \.file) { track in
+                    ReviewTrackRow(jobID: job.id, track: track, multiDisc: multiDisc, mainQuality: main)
+                        .flatListRow()
                 }
             } else if let error = reports.errors[job.id] {
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    Text("Couldn't load the check: \(error)").font(.plex(.detail)).foregroundStyle(.danger)
-                    Button("Try again") { Task { await reports.load(job, force: true) } }
-                        .buttonStyle(.glass)
-                }
-                .titleRow()
+                ErrorState(error) { Task { await reports.load(job, force: true) } }
+                    .titleRow()
             } else {
-                HStack(spacing: Spacing.s) {
-                    Image(systemName: "waveform").symbolEffect(.variableColor.iterative)
-                    Text("Playing every file through")
-                }
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
-                .padding(.vertical, Spacing.m)
-                .titleRow()
+                StatusLine(text: "Checking every file", systemImage: "waveform", color: .inkSecondary)
+                    .symbolEffect(.variableColor.iterative)
+                    .padding(.vertical, Spacing.m)
+                    .titleRow()
             }
             Color.clear.frame(height: 96).titleRow()
         }
         .listStyle(.plain)
         .listSectionSeparator(.hidden)
         .nightSky()
-        .detailPage(check?.report.album ?? Format.albumName(job.title))
+        .detailPage(album)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: job.review) { await reports.load(job, force: check == nil) }
         .confirmDeleteDownload($confirmingDiscard) { job in
@@ -477,32 +527,38 @@ private struct ReviewDetail: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             JobArtwork(job: job, report: check?.report, cornerRadius: Radius.xxl)
-                .frame(maxWidth: 260)
+                .frame(maxWidth: 240)
                 .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
                 .frame(maxWidth: .infinity)
-                .padding(.top, Spacing.m)
+                .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.l)
 
-            Text(check?.report.album ?? Format.albumName(job.title))
+            Text(album)
                 .plexStyle(.title)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
-            Text([check?.report.albumArtist ?? job.parent ?? "Unknown artist", check?.report.year.map(String.init)]
-                .compactMap { $0 }.joined(separator: ", "))
+            Text(artistLine)
                 .font(.plex(size: 17, weight: .regular, relativeTo: .title3))
                 .foregroundStyle(.inkSecondary)
-            if let requester = job.requestedBy, !own {
-                Text("Requested by \(requester.firstName)")
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-            }
+                .lineLimit(2)
             if let check {
-                let verdict = check.verdict(username: job.username)
-                StatusLine(text: verdict.text, systemImage: verdict.icon, color: verdict.color, lineLimit: 3)
-                    .font(.plex(.detail))
+                ReleaseQualityLine(check: check)
                     .padding(.top, Spacing.xxs)
             }
         }
+        .padding(.bottom, Spacing.s)
+    }
+
+    /// "Phoebe Bridgers, 2020", and who asked for it when it isn't yours.
+    private var artistLine: String {
+        var parts = [check?.report.albumArtist ?? job.parent ?? "Unknown artist"]
+        if let year = check?.report.year { parts.append(String(year)) }
+        if let requester = job.requestedBy, !own { parts.append("for \(requester.firstName)") }
+        return parts.joined(separator: ", ")
+    }
+
+    private func hasIssues(_ check: ReviewCheck) -> Bool {
+        !check.faults.isEmpty || !check.report.warnings.isEmpty || !check.report.conflicts.isEmpty
     }
 
     private func issues(_ check: ReviewCheck) -> some View {
@@ -517,7 +573,7 @@ private struct ReviewDetail: View {
                 issue("Already in your library: \(conflict)", icon: "exclamationmark.circle", color: .danger, text: .danger)
             }
         }
-        .padding(.top, Spacing.s)
+        .padding(.bottom, Spacing.s)
     }
 
     private func issue(_ message: String, icon: String, color: Color, text: Color) -> some View {
@@ -527,11 +583,25 @@ private struct ReviewDetail: View {
         }
     }
 
+    private var moreMenu: some View {
+        Menu {
+            Button { router.search("\(check?.report.albumArtist ?? job.parent ?? "") \(album)") } label: {
+                Label("Find another copy", systemImage: "magnifyingglass")
+            }
+            Button(role: .destructive) { confirmingDiscard = job } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(importing)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
+    }
+
     private var importTitle: String {
-        if !allowed { return "Waiting for an admin" }
+        if !allowed { return "Waiting for approval" }
         if check?.faulty == true { return "Import anyway" }
-        if !own { return "Approve and import" }
-        return "Import into library"
+        return own ? "Import" : "Approve"
     }
 
     private var importEnabled: Bool {
@@ -540,38 +610,23 @@ private struct ReviewDetail: View {
     }
 
     private var actionBar: some View {
-        GlassEffectContainer(spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                Button { confirmingDiscard = job } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 30, height: 30)
+        Button(action: importRelease) {
+            HStack(spacing: Spacing.xs) {
+                if importing {
+                    ProgressView().tint(.onBrand)
+                } else if allowed {
+                    Image(systemName: own ? "tray.and.arrow.down" : "checkmark")
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .disabled(importing)
-                .accessibilityLabel("Delete")
-
-                Button(action: importRelease) {
-                    HStack(spacing: Spacing.xs) {
-                        if importing {
-                            ProgressView().tint(.onBrand)
-                        } else {
-                            Image(systemName: "tray.and.arrow.down")
-                        }
-                        Text(importTitle)
-                    }
-                    .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(check?.faulty == true ? Color.qualityHiRes : .brand)
-                .controlSize(.large)
-                .disabled(!importEnabled)
+                Text(importTitle)
             }
+            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
         }
+        .buttonStyle(.glassProminent)
+        .tint(check?.faulty == true ? Color.qualityHiRes : .brand)
+        .controlSize(.large)
+        .disabled(!importEnabled)
         .padding(.horizontal, Spacing.page)
         .padding(.bottom, Spacing.xs)
     }
@@ -594,82 +649,97 @@ private struct ReviewDetail: View {
     }
 }
 
+/// One track: tap to play. Its quality shows only when it differs from the release's, the cutoff
+/// only when it gives a lossy source away; the spectrogram is a swipe or a long press away.
 private struct ReviewTrackRow: View {
     let jobID: String
     let track: ReviewTrack
     let multiDisc: Bool
+    let mainQuality: String?
+    @State private var player = ReviewPlayer.shared
+
+    private var mine: Bool { player.isCurrent(jobID, track.file) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Spacing.s) {
-            if !track.skipped {
-                ReviewPlayButton(jobID: jobID, track: track)
-            }
-            Text(multiDisc ? "\(track.disc)-\(track.track)" : "\(track.track)")
-                .font(.plex(.footnote))
-                .monospacedDigit()
-                .foregroundStyle(.inkTertiary)
-                .frame(minWidth: 24, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .font(.plex(size: 15, weight: .regular, relativeTo: .body))
-                    .foregroundStyle(.ink)
-                    .lineLimit(2)
-                Text((track.destination as NSString).lastPathComponent)
-                    .font(.plex(.caption))
-                    .foregroundStyle(.inkTertiary)
-                    .lineLimit(1)
-                if track.skipped {
-                    Text("Already in library")
-                        .font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-                } else if let replaces = track.replaces {
-                    Text("Replaces your \(replaces) copy")
-                        .font(.plex(.footnote)).foregroundStyle(.statusGood)
-                } else if let problem = track.problem {
-                    Label(problem, systemImage: track.suspectTranscode ? "waveform.badge.exclamationmark" : "exclamationmark.triangle")
-                        .font(.plex(.footnote))
-                        .foregroundStyle(track.suspectTranscode ? Color.qualityHiRes : .danger)
+        Button(action: play) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                leading
+                    .frame(width: 26, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                        .foregroundStyle(mine ? Color.brand : .ink)
+                        .lineLimit(2)
+                    if let note {
+                        Label(note.text, systemImage: note.icon)
+                            .labelStyle(.titleAndIcon)
+                            .font(.plex(.footnote))
+                            .foregroundStyle(note.color)
+                    }
                 }
-            }
-            Spacer(minLength: Spacing.xs)
-            Button(action: showSpectrogram) {
+                Spacer(minLength: Spacing.xs)
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let label = track.qualityLabel {
+                    Text(Format.trackTime(track.durationSecs))
+                        .font(.plex(.footnote))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkTertiary)
+                    if let label = track.qualityLabel, label != mainQuality {
                         QualityMark(label: label, tier: QualityTier(track.quality))
                     }
-                    HStack(spacing: 4) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(timing)
-                    }
-                    .font(.plex(.caption))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkTertiary)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Spectrogram of \(track.title)")
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 8)
+        .buttonStyle(.plain)
+        .disabled(track.skipped)
         .opacity(track.skipped ? 0.55 : 1)
+        .accessibilityLabel(mine && player.playing ? "Pause \(track.title)" : "Play \(track.title)")
+        .swipeActions(edge: .trailing) {
+            Button(action: showSpectrogram) { Label("Spectrogram", systemImage: "waveform") }
+                .tint(.brand)
+        }
         .contextMenu {
-            Button { ReviewPlayer.shared.toggle(jobID: jobID, file: track.file) } label: {
-                Label("Play", systemImage: "play")
+            if !track.skipped {
+                Button(action: play) { Label(mine && player.playing ? "Pause" : "Play", systemImage: mine && player.playing ? "pause" : "play") }
             }
             Button(action: showSpectrogram) { Label("Spectrogram", systemImage: "waveform") }
         }
     }
 
-    private func showSpectrogram() {
-        ReviewPlayer.shared.spectrogram = SpectrogramTarget(jobID: jobID, file: track.file, title: track.title, cutoffHz: track.cutoffHz)
+    /// The track number, or what's playing.
+    @ViewBuilder private var leading: some View {
+        if mine && player.loading {
+            ProgressView().controlSize(.mini).tint(.brand)
+        } else if mine {
+            Image(systemName: player.playing ? "waveform" : "pause.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.brand)
+                .symbolEffect(.variableColor.iterative, isActive: player.playing)
+        } else {
+            Text(multiDisc ? "\(track.disc)-\(track.track)" : "\(track.track)")
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(.inkTertiary)
+        }
     }
 
-    /// "up to 16 kHz, 4:21": where the sound stops (a tell for lossy sources), and the length.
-    private var timing: String {
-        let time = Format.trackTime(track.durationSecs)
-        guard let cutoff = track.cutoffHz else { return time }
-        let khz = "up to \(Int((Double(cutoff) / 1000).rounded())) kHz"
-        return time.isEmpty ? khz : "\(khz), \(time)"
+    /// What to know about this track, if anything.
+    private var note: (text: String, icon: String, color: Color)? {
+        if track.skipped { return ("Already in library", "checkmark", .inkSecondary) }
+        if let replaces = track.replaces { return ("Replaces your \(replaces)", "arrow.up.circle", .statusGood) }
+        guard let problem = track.problem else { return nil }
+        if track.suspectTranscode {
+            let cutoff = track.cutoffHz.map { ", stops at \(Int((Double($0) / 1000).rounded())) kHz" } ?? ""
+            return (problem + cutoff, "waveform.badge.exclamationmark", .qualityHiRes)
+        }
+        return (problem, "exclamationmark.triangle", .danger)
+    }
+
+    private func play() { player.toggle(jobID: jobID, file: track.file) }
+
+    private func showSpectrogram() {
+        player.spectrogram = SpectrogramTarget(jobID: jobID, file: track.file, title: track.title, cutoffHz: track.cutoffHz)
     }
 }
 

@@ -121,42 +121,6 @@ struct SpectrogramTarget: Identifiable, Equatable, Sendable {
     var id: String { "\(jobID)/\(file)" }
 }
 
-/// Play or pause one downloaded track, with how far it's got as a ring.
-struct ReviewPlayButton: View {
-    let jobID: String
-    let track: ReviewTrack
-    @State private var player = ReviewPlayer.shared
-
-    private var mine: Bool { player.isCurrent(jobID, track.file) }
-
-    var body: some View {
-        Button { player.toggle(jobID: jobID, file: track.file) } label: {
-            ZStack {
-                Circle().fill(mine ? Color.brand : Color.wash)
-                if mine {
-                    Circle()
-                        .trim(from: 0, to: player.progress)
-                        .stroke(Color.onBrand.opacity(0.55), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(2)
-                }
-                if mine && player.loading {
-                    ProgressView().controlSize(.mini).tint(.onBrand)
-                } else {
-                    Image(systemName: mine && player.playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(mine ? Color.onBrand : .ink)
-                        .offset(x: mine && player.playing ? 0 : 1)
-                }
-            }
-            .frame(width: 32, height: 32)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mine && player.playing ? "Pause \(track.title)" : "Play \(track.title)")
-    }
-}
-
 /// A track's spectrogram: where the sound stops shows a lossy source.
 struct SpectrogramSheet: View {
     let target: SpectrogramTarget
