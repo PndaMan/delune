@@ -23,6 +23,7 @@ pub mod rating;
 pub mod spectrogram;
 pub mod splits;
 pub mod tagcheck;
+pub mod testing;
 pub mod tidy;
 pub mod trash;
 pub mod verify;

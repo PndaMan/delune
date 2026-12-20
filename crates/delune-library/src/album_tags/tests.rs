@@ -4,24 +4,7 @@ use lofty::flac::FlacFile;
 use lofty::mpeg::MpegFile;
 use lofty::ogg::tag::VorbisComments;
 
-/// A FLAC file with no audio, holding exactly these comments.
-pub(crate) fn flac(path: &Path, comments: &[(&str, &str)]) {
-    let mut bytes = b"fLaC".to_vec();
-    bytes.extend_from_slice(&[0x80, 0, 0, 34]);
-    bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0]);
-    let packed: u64 = (44_100u64 << 44) | (1 << 41) | (15 << 36);
-    bytes.extend_from_slice(&packed.to_be_bytes());
-    bytes.extend_from_slice(&[0; 16]);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, bytes).unwrap();
-    let mut file = FlacFile::read_from(&mut fs::File::open(path).unwrap(), ParseOptions::new()).unwrap();
-    let mut tag = VorbisComments::default();
-    for (k, v) in comments {
-        tag.push((*k).to_owned(), (*v).to_owned());
-    }
-    file.set_vorbis_comments(tag);
-    file.save_to_path(path, WriteOptions::default()).unwrap();
-}
+pub(crate) use crate::testing::flac;
 
 /// An MP3 of three silent frames with an ID3v2.3 tag naming the track.
 fn mp3(path: &Path, title: &str) {
