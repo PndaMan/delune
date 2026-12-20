@@ -57,7 +57,7 @@ struct ServicesSettings: View {
         let line = service.line(tested: result)
         return HStack(spacing: Spacing.s) {
             Image(systemName: icon)
-                .font(.system(size: 17))
+                .font(.glyph(.headline))
                 .foregroundStyle(color)
                 .frame(width: 26)
                 .accessibilityLabel(label)

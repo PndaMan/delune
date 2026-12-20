@@ -76,11 +76,11 @@ export function ServicesPanel() {
           <li key={service.id} className="flex items-center gap-3 px-5 py-3">
             <Icon className={cn("size-[18px] shrink-0", tone)} aria-label={label} />
             <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-medium">{service.name}</p>
+              <p className="type-body font-medium">{service.name}</p>
               {line && (
                 <p
                   className={cn(
-                    "truncate text-[14px]",
+                    "truncate type-detail",
                     state === "failing" ? "text-destructive" : "text-muted-foreground",
                   )}
                 >
