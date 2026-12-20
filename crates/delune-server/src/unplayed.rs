@@ -11,6 +11,7 @@
 //! request brought the album in, may remove it or put it back.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::path::Path;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -93,7 +94,11 @@ fn folder_key(folder: &str) -> Option<String> {
 /// `played`, biggest first. A folder counts only when exactly one listed album fits it
 /// and no other folder fits that album.
 #[must_use]
-pub fn never_played(folders: &[Folder], albums: &[Listed], played: &HashSet<String>) -> Vec<UnplayedAlbum> {
+pub fn never_played<S: BuildHasher>(
+    folders: &[Folder],
+    albums: &[Listed],
+    played: &HashSet<String, S>,
+) -> Vec<UnplayedAlbum> {
     let mut by_key: HashMap<String, Vec<&Listed>> = HashMap::new();
     for album in albums {
         if let Some(k) = key(&album.artist, &album.album) {
@@ -213,7 +218,7 @@ async fn read_navidrome(app: &AppState) -> Result<(Vec<Listed>, HashSet<String>)
 }
 
 /// Look again, once however many ask at the same time.
-async fn look_again(app: &AppState) -> Result<Found, Response> {
+async fn look_again(app: &AppState) -> Result<Found, Box<Response>> {
     let _one_at_a_time = app.library_health.finding.lock().await;
     if let Some(found) = kept(app).filter(Found::fresh) {
         return Ok(found);
@@ -222,7 +227,7 @@ async fn look_again(app: &AppState) -> Result<Found, Response> {
     let measured = crate::storage::fresh(app).await?;
     let (albums, played) = read_navidrome(app).await.map_err(|e| {
         tracing::warn!(error = %e, "couldn't read albums and plays from Navidrome");
-        error(StatusCode::BAD_GATEWAY, "navidrome", "Couldn't read plays from Navidrome.")
+        Box::new(error(StatusCode::BAD_GATEWAY, "navidrome", "Couldn't read plays from Navidrome."))
     })?;
     let found = tokio::task::spawn_blocking(move || {
         let root = measured.root();
@@ -239,7 +244,7 @@ async fn look_again(app: &AppState) -> Result<Found, Response> {
         never_played(&folders, &albums, &played)
     })
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "look-failed", "Looking stopped unexpectedly."))?;
+    .map_err(|_| Box::new(error(StatusCode::INTERNAL_SERVER_ERROR, "look-failed", "Looking stopped unexpectedly.")))?;
     let found = Found {
         at: Instant::now(),
         unix_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
@@ -259,7 +264,7 @@ fn kept(app: &AppState) -> Option<Found> {
 
 /// The last look at once when there is one (looked at again in the background when
 /// it's old), else a new one.
-async fn current(app: &AppState) -> Result<Found, Response> {
+async fn current(app: &AppState) -> Result<Found, Box<Response>> {
     match kept(app) {
         Some(found) if found.fresh() => Ok(found),
         Some(found) => {
@@ -295,7 +300,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Response {
             measured_at: found.unix_at,
         })
         .into_response(),
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 

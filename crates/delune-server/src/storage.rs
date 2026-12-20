@@ -215,7 +215,7 @@ fn view(measured: &Measured, user: &CurrentUser) -> LibraryStorage {
 pub async fn storage(State(app): State<AppState>, user: CurrentUser) -> Response {
     match current(&app).await {
         Ok(measured) => Json(view(&measured, &user)).into_response(),
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -225,9 +225,9 @@ fn kept(app: &AppState, root: &Path) -> Option<Measured> {
 
 /// The last measure: at once when there is one (measured again in the background when
 /// it's old), else a new one.
-pub(crate) async fn current(app: &AppState) -> Result<Measured, Response> {
+pub(crate) async fn current(app: &AppState) -> Result<Measured, Box<Response>> {
     let Some(root) = app.library.library_dir.clone() else {
-        return Err(error(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
+        return Err(Box::new(error(StatusCode::CONFLICT, "no-library", "No library folder is configured.")));
     };
     match kept(app, &root) {
         Some(measured) if measured.fresh() => Ok(measured),
@@ -243,7 +243,7 @@ pub(crate) async fn current(app: &AppState) -> Result<Measured, Response> {
 }
 
 /// Measure, once however many ask at the same time.
-async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Response> {
+async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Box<Response>> {
     let _one_at_a_time = app.library_health.measuring.lock().await;
     if let Some(measured) = kept(app, &root).filter(Measured::fresh) {
         return Ok(measured);
@@ -251,7 +251,11 @@ async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Respon
     let jobs = app.downloads.list();
     let changes = app.library_health.changes();
     let Ok(measured) = tokio::task::spawn_blocking(move || measure(&root, &jobs)).await else {
-        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "measure-failed", "Measuring stopped unexpectedly."));
+        return Err(Box::new(error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "measure-failed",
+            "Measuring stopped unexpectedly.",
+        )));
     };
     // Kept only if nothing changed while it ran.
     if app.library_health.changes() == changes {
@@ -261,9 +265,9 @@ async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Respon
 }
 
 /// A measure that's up to date, measured now when the last one isn't.
-pub(crate) async fn fresh(app: &AppState) -> Result<Measured, Response> {
+pub(crate) async fn fresh(app: &AppState) -> Result<Measured, Box<Response>> {
     let Some(root) = app.library.library_dir.clone() else {
-        return Err(error(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
+        return Err(Box::new(error(StatusCode::CONFLICT, "no-library", "No library folder is configured.")));
     };
     measure_again(app, root).await
 }
