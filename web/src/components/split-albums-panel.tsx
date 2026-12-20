@@ -119,7 +119,7 @@ export function SplitAlbumsPanel() {
   return (
     <div className="border-t">
       <div className="flex items-center gap-3 border-b px-1 py-3">
-        <p className="min-w-0 flex-1 text-[15px]">
+        <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
         <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => void recheck()} disabled={busy}>
@@ -167,11 +167,11 @@ function SplitRow({
       <div className="flex items-center gap-3">
         <Cover src={art.data?.thumb ?? null} alt="" className="size-12 shrink-0 rounded-lg" />
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <p className="truncate text-[15px] font-medium">{finding.album}</p>
-          <p className="truncate text-[13px] text-muted-foreground">
+          <p className="truncate type-body font-medium">{finding.album}</p>
+          <p className="truncate type-footnote text-muted-foreground">
             {finding.artist}, shows as {finding.pieces}
           </p>
-          <p className="truncate text-[13px]">{listTags(finding.differs)}</p>
+          <p className="truncate type-footnote">{listTags(finding.differs)}</p>
         </button>
         <ChevronDown
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
@@ -184,10 +184,10 @@ function SplitRow({
           </Button>
         )}
       </div>
-      {failed && <p className="mt-2 text-[13px] text-destructive">{failed}</p>}
-      {finding.blocked && <p className="mt-2 text-[13px] text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
+      {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
+      {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
       {open && (
-        <ul className="mt-3 space-y-3 text-[13px]">
+        <ul className="mt-3 space-y-3 type-footnote">
           {finding.changes.map((file) => (
             <li key={file.file} className="min-w-0">
               <p className="truncate font-medium" title={file.file}>
