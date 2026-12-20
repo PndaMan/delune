@@ -20,6 +20,9 @@ desktop 1440, mocked API, 150 ms per request.
 - [Area A](round-5/area-a.md): Search, Release, Album, Artist, Review and Inbox on web and iOS.
   Mean 7.33 → 7.5 over 12 screens; one filled action per screen, Apple Music's order on release
   and album screens.
+- [Area B](round-5/area-b.md): Downloads, Requests, Wishlist, History, Playlists, Playlist import,
+  Add music, Sign in and Pairing on web and iOS. Ready to check leads Downloads; one filled action
+  per screen; wishlist rows show the album over its artist.
 
 ## Round 4 (2026-12-20)
 

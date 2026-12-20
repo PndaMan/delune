@@ -56,7 +56,6 @@ showed the whole string as the title. Wishlist items now keep `artist` and `albu
 - History drops the year for dates in this year, as the iPhone does.
 - Old wishlist rows are fixed by naming them on read and with a one-time Deezer pass, not a
   stored migration of the query: the query stays what Soulseek is searched with.
-- README index for round 5 is left to the round's last PR, to avoid three PRs editing one table.
 
 ## Screenshots
 
