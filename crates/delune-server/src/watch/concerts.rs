@@ -97,6 +97,29 @@ impl Ticketmaster {
         Some(Self::new(TICKETMASTER, key))
     }
 
+    /// Whether Ticketmaster takes the key, for the services page. Counts against the
+    /// day's allowance like any lookup.
+    pub(crate) async fn check(&self) -> Result<(), String> {
+        if !self.take() {
+            return Err("Today's Ticketmaster lookups are used up".into());
+        }
+        let response = self
+            .http
+            .get(format!("{}/discovery/v2/classifications.json", self.base))
+            .query(&[("apikey", self.key.as_str()), ("size", "1")])
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            // The error would repeat the address, key and all.
+            .map_err(|e| crate::services::http_reason(&e.without_url()))?;
+        match response.status().as_u16() {
+            200..=299 => Ok(()),
+            401 | 403 => Err("Ticketmaster refused the key".into()),
+            429 => Err("Ticketmaster says too many lookups".into()),
+            code => Err(format!("Ticketmaster answered {code}")),
+        }
+    }
+
     /// Count a lookup against today's allowance; false once it's spent.
     fn take(&self) -> bool {
         let today = now() / 86_400;

@@ -199,6 +199,20 @@ impl RelayClient {
         *self.credentials.lock().unwrap_or_else(PoisonError::into_inner) = credentials;
     }
 
+    /// Whether the relay answers, for the services page.
+    pub(crate) async fn reachable(&self, http: &reqwest::Client) -> Result<(), String> {
+        let response = http
+            .get(format!("{}/relay/v1", self.url))
+            .send()
+            .await
+            .map_err(|e| crate::services::http_reason(&e.without_url()))?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("The push relay answered {}", response.status().as_u16()))
+        }
+    }
+
     /// The bundle ID the relay pushes for, once registered.
     #[must_use]
     pub fn topic(&self) -> Option<String> {

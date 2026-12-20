@@ -1927,6 +1927,26 @@ export type ServerSettingsUpdate = {
   trash_days: number | null
 }
 
+export type ServiceState = "connected" | "not-set-up" | "failing"
+
+export type ServiceStatus = {
+  /**
+   * `navidrome`, `soulseek`, `musicbrainz`, `deezer`, `lastfm`, `listenbrainz`,
+   * `bandcamp`, `soundcloud`, `ntfy`, `discord`, `apns`, `ticketmaster` or `external`.
+   */
+  id: string
+  name: string
+  state: ServiceState
+  /**
+   * One short line: why it's failing, or what a test found. Never an address or a key.
+   */
+  reason: string | null
+  /**
+   * Unix seconds; `None` until it's been checked.
+   */
+  checked_at: number | null
+}
+
 export type SessionInfo = {
   /**
    * Opaque; not the token.

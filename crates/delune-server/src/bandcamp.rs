@@ -127,6 +127,20 @@ impl Bandcamp {
         Self { store, client, linked: Mutex::new(linked), offers: Mutex::default(), syncing: Mutex::default() }
     }
 
+    /// Whether anyone has linked a Bandcamp account.
+    pub(crate) fn anyone_linked(&self) -> bool {
+        !self.lock().is_empty()
+    }
+
+    /// Whether Bandcamp answers a search, for the services page.
+    pub(crate) async fn reachable(&self) -> Result<(), String> {
+        match self.client.search("radiohead").await {
+            Ok(_) | Err(BandcampError::NotFound) => Ok(()),
+            Err(BandcampError::Http(e)) => Err(crate::services::http_reason(&e)),
+            Err(_) => Err("Bandcamp's answer wasn't what delune expected".into()),
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Linked>> {
         self.linked.lock().unwrap_or_else(PoisonError::into_inner)
     }

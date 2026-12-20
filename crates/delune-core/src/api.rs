@@ -1990,6 +1990,32 @@ pub enum CheckState {
     Info,
 }
 
+/// `GET /api/v1/services`: one outside service delune uses, and how it's doing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ServiceStatus {
+    /// `navidrome`, `soulseek`, `musicbrainz`, `deezer`, `lastfm`, `listenbrainz`,
+    /// `bandcamp`, `soundcloud`, `ntfy`, `discord`, `apns`, `ticketmaster` or `external`.
+    pub id: String,
+    pub name: String,
+    pub state: ServiceState,
+    /// One short line: why it's failing, or what a test found. Never an address or a key.
+    pub reason: Option<String>,
+    /// Unix seconds; `None` until it's been checked.
+    pub checked_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ServiceState {
+    Connected,
+    NotSetUp,
+    Failing,
+}
+
 /// The least a wishlist match must be.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

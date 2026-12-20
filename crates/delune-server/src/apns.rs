@@ -207,6 +207,29 @@ impl Apns {
         Self { store: Some(db.clone()), key, relay, devices: Mutex::new(devices) }
     }
 
+    /// Whether iPhone push is set up: a key of its own, or a relay.
+    pub(crate) fn configured(&self) -> bool {
+        self.available()
+    }
+
+    /// Whether pushes could go out now, for the services page: the key signs, and Apple
+    /// (or the relay) answers. Nothing is sent to anyone.
+    pub(crate) async fn check(&self, http: &reqwest::Client) -> Result<(), String> {
+        if let Some(key) = &self.key {
+            key.bearer(now()).map_err(|_| "The APNs key couldn't sign a token".to_owned())?;
+            // Any answer means Apple is reachable; without a device it can only say no.
+            http.get(Environment::Production.host())
+                .send()
+                .await
+                .map(|_| ())
+                .map_err(|e| crate::services::http_reason(&e.without_url()))
+        } else if let Some(relay) = &self.relay {
+            relay.reachable(http).await
+        } else {
+            Err("Not set up".into())
+        }
+    }
+
     /// Whether pushes can go anywhere: a key of its own, or a relay.
     fn available(&self) -> bool {
         self.key.is_some() || self.relay.is_some()

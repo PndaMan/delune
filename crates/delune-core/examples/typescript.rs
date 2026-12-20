@@ -144,6 +144,8 @@ fn main() {
         RecentAlbum,
         DiagnosticCheck,
         CheckState,
+        ServiceStatus,
+        ServiceState,
         TransferHour,
         UploadPerson,
         UploadAlbum,
