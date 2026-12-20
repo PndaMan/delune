@@ -30,4 +30,3 @@ pub fn flac(path: &Path, comments: &[(&str, &str)]) {
     file.set_vorbis_comments(tag);
     file.save_to_path(path, WriteOptions::default()).unwrap();
 }
-

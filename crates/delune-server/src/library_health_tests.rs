@@ -204,7 +204,8 @@ async fn listenbrainz_links_are_each_persons_own_and_keep_no_token() {
 /// one with a stray MusicBrainz id, in the 2025 release's folder.
 fn split_album(root: &std::path::Path) -> std::path::PathBuf {
     let dir = root.join("Pink Floyd/Wish You Were Here 50 [Explicit]");
-    for (n, date, id) in [("1", "2025-12-12", ""), ("2", "2025-12-12", ""), ("3", "2011-09-26", ""), ("4", "2025-12-12", "x")]
+    for (n, date, id) in
+        [("1", "2025-12-12", ""), ("2", "2025-12-12", ""), ("3", "2011-09-26", ""), ("4", "2025-12-12", "x")]
     {
         let mut tags = vec![
             ("ALBUM", "Wish You Were Here 50 [Explicit]"),
@@ -257,9 +258,8 @@ async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
     let (status, _, _) = world.call("GET", "/api/v1/library/splits", &world.other, None).await;
     assert_eq!(status, StatusCode::OK);
     for who in [&world.member, &world.other] {
-        let (status, refused, _) = world
-            .call("POST", "/api/v1/library/splits/fix", who, Some(json!({ "id": id, "confirm": true })))
-            .await;
+        let (status, refused, _) =
+            world.call("POST", "/api/v1/library/splits/fix", who, Some(json!({ "id": id, "confirm": true }))).await;
         assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("not-allowed")));
     }
     // An admin has to confirm.
@@ -286,7 +286,8 @@ async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
 
     // Recent changes puts the old tags back.
     let batch = fixed["batch"].as_str().unwrap();
-    let (status, _, _) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+    let (status, _, _) =
+        world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 3);
 }
