@@ -690,6 +690,48 @@ mod tests {
         assert_eq!(identity(&path).unwrap().year.as_deref(), Some("2025"));
     }
 
+    /// Two editions of one album (the 2011 remaster and the 2025 50th anniversary set)
+    /// stay two albums, each one album in itself, and strays never cross between them.
+    #[test]
+    fn two_editions_stay_apart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let pf = ["Pink Floyd"];
+        let remaster = root.join("Pink Floyd/Wish You Were Here (2011)");
+        let fifty = root.join("Pink Floyd/Wish You Were Here (2025)");
+        let name = "Wish You Were Here";
+        flac(&remaster.join("01 - Shine On.flac"), name, &pf, "2011-09-26", Some("r2011"));
+        flac(&remaster.join("02 - Welcome to the Machine.flac"), name, &pf, "2011-09-26", Some("r2011"));
+        flac(&fifty.join("01 - Shine On.flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
+        flac(&fifty.join("02 - Welcome to the Machine.flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
+        flac(&fifty.join("05 - Shine On (Live at Wembley).flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
+        // A 2011 track that ended up in the 50th anniversary folder.
+        flac(&fifty.join("03 - Have a Cigar.flac"), name, &pf, "2011-09-26", Some("r2011"));
+        // And one of a third edition nobody has.
+        flac(&fifty.join("04 - Wish You Were Here.flac"), name, &pf, "1975-09-12", Some("r1975"));
+
+        let scan = crate::health::scan(root);
+        assert!(
+            scan.findings.iter().all(|f| f.kind != crate::health::Kind::SplitAlbum && f.kind != crate::health::Kind::DuplicateAlbum),
+            "different editions aren't one album held twice: {:?}",
+            scan.findings
+        );
+
+        let batch = trash::batch_name();
+        let done = tidy(root, &fifty, &batch).unwrap();
+        assert!(remaster.join("03 - Have a Cigar.flac").exists(), "the 2011 track went home");
+        assert!(!remaster.join("04 - Wish You Were Here.flac").exists(), "the 1975 one didn't cross over");
+        assert_eq!(done.moved_out + done.left.len(), 2);
+        for dir in [&remaster, &fifty] {
+            crate::album_tags::check_one_album(root, dir).unwrap();
+        }
+        let years: Vec<_> = [&remaster, &fifty]
+            .iter()
+            .map(|d| identity(&d.join("01 - Shine On.flac")).unwrap().release_id)
+            .collect();
+        assert_eq!(years, [Some("r2011".to_owned()), Some("r2025".to_owned())], "each keeps its own edition");
+    }
+
     fn look_of(root: &Path, dir: &Path) -> Look {
         look(root, dir).unwrap()
     }

@@ -1007,6 +1007,61 @@ mod tests {
         assert!(matches!(execute(&absolute, library.path()), Err(ImportError::UnsafeDestination(_))));
     }
 
+    /// A real (silent) FLAC in staging, tagged as given, ready to plan.
+    fn staged_flac(dir: &Path, name: &str, comments: &[(&str, &str)]) -> StagedTrack {
+        let path = dir.join(name);
+        crate::album_tags::tests::flac(&path, comments);
+        StagedTrack { path: path.clone(), info: crate::inspect::inspect(&path).unwrap() }
+    }
+
+    /// One downloaded copy whose tracks disagree on year, date, MusicBrainz id and album
+    /// artist goes in as one album with one set of album tags.
+    #[test]
+    fn a_disagreeing_download_goes_in_as_one_album() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let album = ("ALBUM", "Wish You Were Here 50 [Explicit]");
+        let tracks = [
+            staged_flac(staging.path(), "01.flac", &[album, ("TITLE", "Shine On"), ("TRACKNUMBER", "1"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2025"), ("YEAR", "2025")]),
+            staged_flac(staging.path(), "02.flac", &[album, ("TITLE", "Welcome to the Machine"), ("TRACKNUMBER", "2"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2025"), ("YEAR", "2025")]),
+            staged_flac(staging.path(), "03.flac", &[album, ("TITLE", "Have a Cigar"), ("TRACKNUMBER", "3"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2011"), ("YEAR", "2011"), ("MUSICBRAINZ_ALBUMID", "x")]),
+            staged_flac(staging.path(), "04.flac", &[album, ("TITLE", "Wish You Were Here"), ("TRACKNUMBER", "4"), ("ALBUMARTIST", "Pink Floyd; Roger Waters"), ("DATE", "2025")]),
+        ];
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
+        let imported = execute(&plan, root.path()).unwrap();
+        assert_eq!(imported.len(), 4);
+        let dir = imported[0].parent().unwrap();
+        assert_eq!(crate::album_tags::albums_in(dir).len(), 1, "one album in Navidrome");
+        let read = crate::album_tags::read(&imported[2]).unwrap();
+        assert_eq!(read.values[&crate::album_tags::Field::Year], ["2025"]);
+        assert!(!read.values.contains_key(&crate::album_tags::Field::ReleaseId));
+        assert_eq!(read.values[&crate::album_tags::Field::DiscTotal], ["1"]);
+    }
+
+    /// Tracks meant for a new album never land in a folder that holds another one.
+    #[test]
+    fn an_import_into_another_albums_folder_is_refused_and_undone() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let there = root.path().join("Pink Floyd/Wish You Were Here");
+        crate::album_tags::tests::flac(
+            &there.join("01 - Shine On.flac"),
+            &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2011"), ("MUSICBRAINZ_ALBUMID", "a2011")],
+        );
+        let tracks = [staged_flac(
+            staging.path(),
+            "02.flac",
+            &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("TITLE", "Welcome to the Machine"), ("TRACKNUMBER", "2"), ("DATE", "2025"), ("MUSICBRAINZ_ALBUMID", "b2025")],
+        )];
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
+        let error = execute(&plan, root.path()).unwrap_err();
+        assert!(matches!(&error, ImportError::Album(reason) if reason.contains("already holds another album")), "{error}");
+        assert!(staging.path().join("02.flac").exists(), "the track went back to staging");
+        assert_eq!(crate::album_tags::audio_in(&there).len(), 1);
+    }
+
     #[test]
     fn better_copies_replace_old_ones_and_others_stay_out() {
         let root = tempfile::tempdir().unwrap();

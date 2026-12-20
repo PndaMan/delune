@@ -592,4 +592,4 @@ pub fn check_one_album(root: &Path, dir: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
