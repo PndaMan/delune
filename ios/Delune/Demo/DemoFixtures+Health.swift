@@ -19,6 +19,11 @@ extension DemoFixtures {
             },
             healthRoute("GET", "/library/tags") { _ in .json(libraryTagsJSON) },
             healthRoute("POST", "/library/tags/fix") { _ in .json(#"{"retagged":11,"cover":true,"batch":"1765900000-1"}"#) },
+            healthRoute("GET", "/library/splits") { _ in .json(splitsJSON) },
+            healthRoute("POST", "/library/splits/check") { _ in .json(splitsJSON) },
+            healthRoute("POST", "/library/splits/fix") { _ in
+                .json(#"{"retagged":2,"batch":"1765900000-2","backup":".delune-trash/1765900000-2/.delune-album-tags"}"#)
+            },
             healthRoute("GET", "/library/storage") { _ in .json(storageJSON) },
             healthRoute("GET", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
             healthRoute("PUT", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
@@ -52,6 +57,20 @@ extension DemoFixtures {
             ]),
         ]
         return #"{"albums":864,"tracks":10241,"findings":[\#(findings.joined(separator: ","))],"trash":[],"trash_days":30,"ignored":0}"#
+    }
+
+    /// Wish You Were Here 50 as Navidrome showed it, and an album with another's tracks in it.
+    static var splitsJSON: String {
+        let wywh = "Pink Floyd/Wish You Were Here 50 [Explicit]"
+        let dates = #"{"tag":"date","from":["2011-09-26"],"to":["2025-12-12"]},{"tag":"year","from":["2011"],"to":["2025"]}"#
+        let stray = #"{"tag":"release-id","from":["b1a2c3"],"to":[]}"#
+        let changes = [
+            #"{"file":"\#(wywh)/04 - Wish You Were Here.flac","changes":[\#(dates)]}"#,
+            #"{"file":"\#(wywh)/05 - Shine On You Crazy Diamond (Parts VI-IX).flac","changes":[\#(stray)]}"#,
+        ].joined(separator: ",")
+        let first = #"{"id":"wywh","artist":"Pink Floyd","album":"Wish You Were Here 50 [Explicit]","folders":["\#(wywh)"],"tracks":9,"pieces":3,"differs":["date","year","release-id"],"blocked":null,"changes":[\#(changes)]}"#
+        let second = #"{"id":"kid-a","artist":"Radiohead","album":"Kid A Mnesia","folders":["Radiohead/Kid A Mnesia"],"tracks":34,"pieces":2,"differs":["album","date"],"blocked":"other-album","changes":[]}"#
+        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(second)],"checking":false,"checked_at":1765900000}"#
     }
 
     static var libraryTagsJSON: String {

@@ -233,6 +233,8 @@ struct SettingsView: View {
         case .libraryHub: LibraryHubSettings()
         case .duplicates: DuplicatesSettings()
         case .tags: TagsSettings()
+        case .splitAlbums: SplitAlbumsView()
+        case .splitAlbum(let id): SplitAlbumView(id: id)
         case .storage: StorageSettings()
         case .concerts: ConcertSettings()
         case .upgrades: UpgradesView()

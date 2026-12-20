@@ -48,8 +48,9 @@ struct LibraryCheckSettings: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .refreshable { await load(again: true) }
         .task { await load() }
+        .onTopic(["library"]) { await load() }
         .confirmationDialog(
             "Change \(confirming.map { Format.plural($0.files, "file") } ?? "")?",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
@@ -59,14 +60,16 @@ struct LibraryCheckSettings: View {
         }
     }
 
-    private func load() async {
+    private func load(again: Bool = false) async {
         checking = true
-        defer { checking = false }
         do {
-            let fresh = try await app.api { try await $0.libraryCheckReport() }
-            withAnimation(.smooth) { health = fresh }
+            let fresh = try await app.api { try await $0.libraryCheckReport(again: again) }
+            // The server checks in the background: the arrow keeps turning until `library` arrives.
+            checking = fresh.checking == true
+            withAnimation(.smooth) { health = fresh.firstCheckRunning ? nil : fresh }
             error = nil
         } catch {
+            checking = false
             self.error = APIError.message(error)
         }
     }
@@ -81,7 +84,7 @@ struct LibraryCheckSettings: View {
                 .plexStyle(.headline)
                 .foregroundStyle(.ink)
             Spacer()
-            Button { Task { await load() } } label: {
+            Button { Task { await load(again: true) } } label: {
                 Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: checking)
             }
             .buttonStyle(.glass)

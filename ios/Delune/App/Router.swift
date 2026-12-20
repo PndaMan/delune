@@ -354,12 +354,14 @@ final class Router {
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources, .devices:
             openPeopleDemoScreen(screen)
-        case .libraryHub, .libraryDuplicates, .libraryTags, .libraryStorage:
+        case .libraryHub, .libraryDuplicates, .libraryTags, .libraryStorage, .librarySplits, .librarySplit:
             go(.settings)
             let route: [SettingsRoute] = switch screen {
             case .libraryDuplicates: [.libraryHub, .duplicates]
             case .libraryTags: [.libraryHub, .tags]
             case .libraryStorage: [.libraryHub, .storage]
+            case .librarySplits: [.libraryHub, .splitAlbums]
+            case .librarySplit: [.libraryHub, .splitAlbums, .splitAlbum("wywh")]
             default: [.libraryHub]
             }
             SettingsNavigation.shared.path = NavigationPath(route)

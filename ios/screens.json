@@ -29,6 +29,8 @@
     "library-duplicates": ["@settings-all"],
     "library-tags": ["@settings-all"],
     "library-storage": ["@settings-all"],
+    "library-splits": ["@settings-all", "ios/Delune/Screens/Library/"],
+    "library-split": ["@settings-all", "ios/Delune/Screens/Library/"],
     "library-check": ["@settings-all"],
     "file-naming": ["@settings-all"],
     "transfer-settings": ["@settings-all"],
