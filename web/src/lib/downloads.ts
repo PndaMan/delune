@@ -191,7 +191,7 @@ export function jobForAlbum(jobs: DownloadJob[], candidate: Candidate): Download
   return jobs.find((job) => job.status !== "cancelled" && normalise(job.title).includes(title))
 }
 
-/** One sentence describing where a job is, from the reader's point of view. */
+/** Where a job is, in a few words: the same words as on iPhone. */
 const AUDIO_FILE = /\.(flac|alac|wav|aiff?|mp3|m4a|aac|opus|ogg|oga|wv|ape|dsf)$/i
 
 export function describeJob(job: DownloadJob): string {
@@ -202,24 +202,22 @@ export function describeJob(job: DownloadJob): string {
   switch (job.status) {
     case "ready":
       return job.review === "checking" || job.review === "waiting"
-        ? "All files arrived. Checking them now"
-        : `All ${plural(job.files.length, "file")} arrived. Ready for review`
+        ? "Checking the files"
+        : "Ready for review"
     case "cancelled":
-      return "Stopped. Resume to carry on where it left off"
+      return "Stopped"
     case "imported":
-      return "Imported into your library"
+      return "In your library"
     case "failed": {
       if (job.error) return job.error
       const failed = job.files.filter((f) => f.status === "failed")
-      return `${plural(failed.length, "file")} couldn't be downloaded${failed[0]?.error ? `: ${failed[0].error}` : ""}`
+      return failed[0]?.error ?? `${plural(failed.length, "file")} failed`
     }
     case "downloading":
-      return `Downloading track ${Math.min(done + 1, tracks.length)} of ${tracks.length} from ${job.username}`
+      return `Track ${Math.min(done + 1, Math.max(tracks.length, 1))} of ${Math.max(tracks.length, 1)} from ${job.username}`
     case "queued":
       if (job.waiting_for_slot) {
-        return job.waiting_for_slot === 1
-          ? "Next to start when another download finishes"
-          : `Waiting for other downloads to finish, number ${job.waiting_for_slot} in line`
+        return job.waiting_for_slot === 1 ? "Next up" : `Number ${job.waiting_for_slot} in line`
       }
       return describeWaiting(job.username, active)
   }
@@ -228,11 +226,9 @@ export function describeJob(job: DownloadJob): string {
 function describeWaiting(username: string, file: JobFile | undefined): string {
   if (!file || file.status === "connecting" || file.status === "waiting") return `Connecting to ${username}`
   if (file.status === "queued") {
-    return file.place_in_queue
-      ? `Waiting in ${username}'s queue, number ${file.place_in_queue}`
-      : `Waiting in ${username}'s queue`
+    return file.place_in_queue ? `Number ${file.place_in_queue} in ${username}'s queue` : `In ${username}'s queue`
   }
-  return `${username} is about to start sending`
+  return `${username} is about to start`
 }
 
 type BulkAction = "clear-finished" | "clear-failed" | "pause-all"

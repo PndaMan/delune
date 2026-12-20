@@ -2,7 +2,8 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-/// First launch: scan the server's QR code, or type its address.
+/// First launch: scan the server's QR code, or type its address. The scanner is the screen;
+/// the address field is the fallback, with one button that's Paste until there's something to connect to.
 struct PairingView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -21,19 +22,19 @@ struct PairingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    MoonView.tonight(size: 72, glow: true, minimum: 0.3)
-                        .padding(.top, Spacing.m)
-                    Text("Connect to delune")
-                        .font(.plex(.title))
-                        .foregroundStyle(.ink)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, Spacing.m)
+                    HStack(spacing: Spacing.s) {
+                        MoonView.tonight(size: 36, glow: true, minimum: 0.3)
+                        Text("Connect to delune")
+                            .font(.plex(.title))
+                            .foregroundStyle(.ink)
+                    }
+                    .padding(.top, Spacing.m)
                     Text("Scan the code in Settings on the web")
                         .font(.plex(.body))
                         .foregroundStyle(.inkSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.top, Spacing.xs)
-                        .padding(.bottom, Spacing.l)
+                        .padding(.bottom, Spacing.m)
 
                     scanner
                         .frame(maxWidth: .infinity)
@@ -63,33 +64,37 @@ struct PairingView: View {
                             .focused($typing)
                             .onSubmit { connect(address) }
                             .deluneField(focused: typing)
-                        PasteButton(payloadType: String.self) { strings in
-                            if let first = strings.first {
-                                address = first
-                                connect(first)
+                        if working || !address.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Button {
+                                connect(address)
+                            } label: {
+                                Group {
+                                    if working { ProgressView().tint(.onBrand) } else { Image(systemName: "arrow.right") }
+                                }
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(width: 24, height: 24)
                             }
+                            .buttonStyle(.glassProminent)
+                            .buttonBorderShape(.circle)
+                            .tint(.brand)
+                            .controlSize(.large)
+                            .disabled(working)
+                            .accessibilityLabel("Connect")
+                            .transition(.scale.combined(with: .opacity))
+                        } else {
+                            PasteButton(payloadType: String.self) { strings in
+                                if let first = strings.first {
+                                    address = first
+                                    connect(first)
+                                }
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonBorderShape(.circle)
+                            .tint(.surface)
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonBorderShape(.circle)
-                        .tint(.surface)
                     }
-                    .padding(.top, Spacing.l)
-
-                    Button {
-                        connect(address)
-                    } label: {
-                        Group {
-                            if working { ProgressView().tint(.onBrand) } else { Text("Connect") }
-                        }
-                        .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                    .foregroundStyle(.onBrand)
-                    .disabled(working || address.trimmingCharacters(in: .whitespaces).isEmpty)
                     .padding(.top, Spacing.m)
+                    .animation(.smooth(duration: 0.2), value: address.isEmpty)
                 }
                 .padding(.horizontal, Spacing.page)
                 .padding(.bottom, Spacing.xxl)

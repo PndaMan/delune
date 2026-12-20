@@ -14,7 +14,10 @@ struct WishlistView: View {
         NavigationStack {
             List {
                 PageTitle("Wishlist").titleRow()
-                addField.titleRow().padding(.bottom, Spacing.xs)
+                // A list that didn't load can't take more: the error stands alone.
+                if model.error == nil || !model.items.isEmpty {
+                    addField.titleRow().padding(.bottom, Spacing.xs)
+                }
                 if let problem {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
@@ -30,8 +33,8 @@ struct WishlistView: View {
                     }
                     .titleRow()
                 } else {
-                    ForEach(model.items) { item in
-                        WishlistRow(item: item)
+                    ForEach(ordered) { item in
+                        WishlistRow(item: item, adding: model.isAdding(item), reason: model.reason(for: item))
                             .flatListRow()
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
@@ -74,6 +77,14 @@ struct WishlistView: View {
         .task { await model.refresh() }
         // A sheet: the tabs' alert can't show over it.
         .removalFailureAlert()
+    }
+
+    /// Downloading first, then still looking, then paused; the server's order within each.
+    private var ordered: [WishlistItem] {
+        func rank(_ item: WishlistItem) -> Int { item.downloadId != nil ? 0 : item.paused ? 2 : 1 }
+        return model.items.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
     }
 
     private var addField: some View {
@@ -121,11 +132,14 @@ struct WishlistView: View {
 
 private struct WishlistRow: View {
     let item: WishlistItem
+    var adding = false
+    /// Why it didn't get added, for one that didn't.
+    var reason: String?
 
     var body: some View {
         HStack(spacing: 14) {
             let shown = item.display
-            CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.small)
+            CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.row)
                 .saturation(item.paused ? 0 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.track ?? shown.title)
@@ -138,9 +152,19 @@ private struct WishlistRow: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
-                Text(status)
+                if adding {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Adding")
+                    }
                     .font(.plex(.footnote))
-                    .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
+                    .foregroundStyle(.inkSecondary)
+                } else {
+                    Text(reason ?? status)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(reason != nil ? Color.danger : item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: Spacing.xs)
             // Lossless is the floor anyway; only a higher bar is worth a mark.
