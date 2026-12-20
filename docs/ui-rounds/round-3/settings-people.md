@@ -48,3 +48,23 @@ Speed (web, phone, 150 ms per request): unchanged, settings pages show content a
 Web Library and imports (the naming editor's syntax line and template cards; the library check's
 trash paragraph and "1,284 albums · 15,902 tracks"), web Account sources (arrow buttons per row),
 iOS Library hub (blocked by #74).
+
+## Round 3b: layout (2026-12-20)
+
+Layout changes, not just wording. Web mean **6.9 → 7.4**; iOS Duplicates **6 → 7**.
+
+| Screen | Verb. | Hier. | Polish | Controls | States | Consist. | Speed | Overall | What changed |
+|---|---|---|---|---|---|---|---|---|---|
+| Web People | 7→8 | 8 | 6→7 | 7→8 | 7 | 8 | 7 | 7→8 | Invite is the first row of the list; bigger photos |
+| Web Person | 7→8 | 7→8 | 7→8 | 7→8 | 7 | 8 | 7 | 7→8 | photo-first centred header; one back link on phones instead of two |
+| Web Library and imports | 6→7 | 6→8 | 6→7 | 7 | 7 | 7→8 | 6 | 6→7 | what's in the library first (storage, check, tags), settings after; library check flat, "Tidy" with a glyph, no "1,284 albums · 15,902 tracks", one line about the trash; Ignore is an icon; naming presets as flat rows, no boxed banner |
+| iOS Duplicates | 5→7 | 6→7 | 6→7 | 6→8 | 7 | 6→7 | 7 | 6→7 | "Keep best" in the toolbar, no "3 found, 865 MB"; ⋯ per album instead of "Remove 1"; no folder path on each copy (long-press copies it); bigger covers; copies that go are dimmed |
+| iOS People | 7 | 7→8 | 7 | 7 | 7 | 7→8 | 7 | 7 | people first, then New members and approval under "Everyone" |
+| iOS Person | 7 | 7→8 | 7→8 | 7 | 7 | 8 | 7 | 7→8 | photo-first centred header, as on the web |
+
+Read `settings-page.tsx` (SettingsPage, PeopleSettings, PersonDetail, LibraryGroup), `library-health-panel.tsx`,
+`naming-editor.tsx`, `LibraryHealthSettings.swift` (DuplicatesSettings), `PeopleSettings.swift`.
+Left alone: PreferencesRows (open PR #91), SettingsView/SettingsKit (open PRs #91, #93).
+
+Worst left: web Library and imports (the naming editor's template block is still long), web Account
+sources (arrow buttons on every row), iOS Tags and covers.

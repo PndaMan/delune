@@ -70,19 +70,19 @@ struct DuplicatesSettings: View {
                 if found.isEmpty {
                     EmptyState("No duplicates", illumination: 0.1).titleRow()
                 } else {
-                    HStack {
-                        Text("\(found.count) found, \(Format.bytes(found.reduce(0) { $0 + $1.freed }))")
-                            .font(.plex(.detail))
-                            .foregroundStyle(.inkSecondary)
-                        Spacer()
-                        Button("Keep best for all") { confirm = .all(found) }
-                            .font(.plex(.bodyMedium))
-                            .buttonStyle(.glassProminent)
-                            .disabled(!busy.isEmpty)
-                    }
-                    .padding(.vertical, Spacing.xs)
-                    .titleRow()
                     ForEach(found) { finding in group(finding) }
+                }
+            }
+        }
+        .toolbar {
+            // One action for the screen: keep the best copy of everything.
+            if let found = report?.duplicates, found.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Keep best") { confirm = .all(found) }
+                        .font(.plex(.bodyMedium))
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
+                        .disabled(!busy.isEmpty)
                 }
             }
         }
@@ -115,19 +115,28 @@ struct DuplicatesSettings: View {
             }
         } header: {
             HStack(spacing: Spacing.s) {
-                CoverArt.folder(artist: finding.artist, album: finding.title, size: 44)
+                CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                     Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                 }
                 Spacer(minLength: Spacing.xs)
-                Button(busy.contains(finding.id) ? "Removing" : "Remove \(finding.copies.count - 1)") {
-                    confirm = .one(finding)
+                if busy.contains(finding.id) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Menu {
+                        Button("Keep the best", systemImage: "checkmark.circle", role: .destructive) {
+                            confirm = .one(finding)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.ink)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More for \(finding.title)")
                 }
-                .font(.plex(.bodyMedium))
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(busy.contains(finding.id))
             }
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xs)
@@ -142,18 +151,20 @@ struct DuplicatesSettings: View {
                 .foregroundStyle(kept ? Color.brand : .inkSecondary.opacity(0.5))
                 .frame(width: 26)
                 .accessibilityLabel(kept ? "Kept" : "Removed")
-            VStack(alignment: .leading, spacing: 2) {
-                QualityMark(label: copy.qualityLabel ?? "Unknown", tier: copy.tier)
-                Text("\(Format.plural(copy.tracks, "track")), \(copy.folder)")
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            QualityMark(label: copy.qualityLabel ?? "Unknown", tier: copy.tier)
+            Text(Format.plural(copy.tracks, "track"))
+                .font(.plex(.detail))
+                .foregroundStyle(.inkSecondary)
+                .lineLimit(1)
             Spacer(minLength: Spacing.xs)
             Text(Format.bytes(copy.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
         }
+        .opacity(kept ? 1 : 0.6)
         .padding(.vertical, 8)
+        // The folder is there for anyone who needs it, not on every row.
+        .contextMenu {
+            Button("Copy folder", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.folder }
+        }
     }
 
     private func load() async {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronRight, FileAudio, Folder, FolderOpen, LoaderCircle, ScanSearch } from "lucide-react"
+import { Check, ChevronRight, FileAudio, Folder, FolderOpen, LoaderCircle, ScanSearch } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -88,11 +88,9 @@ export function NamingEditor({ editable }: { editable: boolean }) {
     <div className="space-y-7">
       <div className="min-w-0 space-y-7">
         {editable && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-primary/8 px-4 py-3 ring-1 ring-primary/20">
-            <ScanSearch className="size-5 shrink-0 text-primary" />
-            <p className="min-w-0 flex-1 text-[14px]">Name new albums the way your library already is.</p>
-            <Button variant="outline" size="sm" disabled={detect.isPending} onClick={() => detect.mutate()}>
-              {detect.isPending && <LoaderCircle className="animate-spin" />} Match my library
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" disabled={detect.isPending} onClick={() => detect.mutate()}>
+              {detect.isPending ? <LoaderCircle className="animate-spin" /> : <ScanSearch />} Match my library
             </Button>
             {detect.isError && <p className="w-full text-sm text-destructive">{errorText(detect.error)}</p>}
             {detected && (
@@ -106,7 +104,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
           </div>
         )}
 
-        <div role="radiogroup" aria-label="Start from" className="grid gap-2 sm:grid-cols-3">
+        <div role="radiogroup" aria-label="Start from" className="divide-y border-y">
           {PRESETS.map((preset) => {
             const chosen = template === preset.template
             return (
@@ -116,13 +114,10 @@ export function NamingEditor({ editable }: { editable: boolean }) {
                 role="radio"
                 aria-checked={chosen}
                 onClick={() => setTemplate(preset.template)}
-                className={cn(
-                  "rounded-2xl border px-3.5 py-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                  chosen ? "border-primary bg-primary/10" : "bg-card/40 hover:border-foreground/25",
-                )}
+                className="flex w-full items-center gap-3 px-1 py-3 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
               >
-                <span className="block text-[14px] font-medium">{preset.label}</span>
-                <Shape template={preset.template} />
+                <span className="min-w-0 flex-1 text-[15px]">{preset.label}</span>
+                {chosen && <Check className="size-4 shrink-0 text-primary" strokeWidth={2.5} />}
               </button>
             )
           })}
@@ -156,8 +151,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             <Levels template={template} />
           )}
           <p className="mt-3 text-[13px] text-muted-foreground">
-            Tap a field to add it where the cursor is. Text in [square brackets] is left out when a field inside is
-            empty.
+            Text in [brackets] is left out when empty.
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {tokens.data?.map((t) => (
@@ -303,25 +297,6 @@ function Tokens({ text }: { text: string }) {
           <span key={i}>{piece}</span>
         ),
       )}
-    </span>
-  )
-}
-
-/** A preset's folder shape, small: how many levels, and what the file is called. */
-function Shape({ template }: { template: string }) {
-  const parts = template.split("/")
-  return (
-    <span className="mt-2 block space-y-0.5 text-[12px] text-muted-foreground">
-      {parts.map((part, i) => (
-        <span key={`${i}-${part}`} className="flex items-center gap-1.5" style={{ paddingLeft: `${i * 10}px` }}>
-          {i === parts.length - 1 ? (
-            <FileAudio className="size-3 shrink-0" />
-          ) : (
-            <Folder className="size-3 shrink-0" />
-          )}
-          <span className="truncate">{part.replace(/[{}[\]]/g, "").replace(/_/g, " ")}</span>
-        </span>
-      ))}
     </span>
   )
 }

@@ -29,7 +29,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 
 import { AlertsPanel } from "@/components/alerts-panel"
 import { Choice } from "@/components/choice"
@@ -101,6 +101,10 @@ const PREFERRED_OPTIONS: { value: AutomationSettings["preferred_quality"]; label
 ]
 
 const anyone = () => true
+
+/** Lets a group swap the phone back link for its own, like People going back from a person. */
+type Back = { label: string; go: () => void } | null
+const BackContext = createContext<(back: Back) => void>(() => {})
 
 const GROUPS = [
   {
@@ -227,6 +231,7 @@ export function SettingsPage({ section }: { section?: string }) {
     if (legacy) void navigate({ to: "/settings/$section", params: { section: legacy.id }, hash: "", replace: true })
   }, [legacy, navigate])
 
+  const [back, setBack] = useState<Back>(null)
   // Phones: the list is its own screen, so a group can be opened and closed.
   if (!active) {
     return (
@@ -261,17 +266,19 @@ export function SettingsPage({ section }: { section?: string }) {
     <PageFrame title={active.title} wide>
       <button
         type="button"
-        onClick={() => void navigate({ to: "/settings" })}
+        onClick={() => (back ? back.go() : void navigate({ to: "/settings" }))}
         className="-mt-1 mb-2 flex items-center gap-1 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden"
       >
-        <ChevronLeft className="size-4" /> All settings
+        <ChevronLeft className="size-4" /> {back?.label ?? "All settings"}
       </button>
-      <div className="mt-4 pb-12 md:hidden">
-        <active.panel />
-      </div>
-      <div className="hidden md:block">
-        <SettingsPane groups={groups} active={active} />
-      </div>
+      <BackContext.Provider value={setBack}>
+        <div className="mt-4 pb-12 md:hidden">
+          <active.panel />
+        </div>
+        <div className="hidden md:block">
+          <SettingsPane groups={groups} active={active} />
+        </div>
+      </BackContext.Provider>
     </PageFrame>
   )
 }
@@ -322,27 +329,15 @@ function LibraryGroup() {
   const me = useMe()
   return (
     <div className="space-y-12">
-      {me.permissions.settings && (
-        <Part title="File naming">
-          <NamingEditor editable />
-        </Part>
-      )}
-      {me.permissions.settings && (
-        <Part title="Lyrics and artwork">
-          <ImportOptionsPanel editable />
-        </Part>
-      )}
-      {me.permissions.approve && (
-        <Part title="Upgrades">
-          <UpgradesPanel />
+      {/* What's in the library first, then how imports are made. */}
+      {(me.permissions.people || me.permissions.settings) && (
+        <Part title="Storage">
+          <StoragePanel />
         </Part>
       )}
       {me.permissions.delete && (
         <Part title="Library check">
-          {/* The library check's rows are padded for a card. */}
-          <div className="overflow-hidden rounded-2xl border bg-card/40">
-            <LibraryHealthPanel />
-          </div>
+          <LibraryHealthPanel />
         </Part>
       )}
       {me.permissions.delete && (
@@ -350,9 +345,19 @@ function LibraryGroup() {
           <LibraryTagsPanel />
         </Part>
       )}
-      {(me.permissions.people || me.permissions.settings) && (
-        <Part title="Storage">
-          <StoragePanel />
+      {me.permissions.approve && (
+        <Part title="Upgrades">
+          <UpgradesPanel />
+        </Part>
+      )}
+      {me.permissions.settings && (
+        <Part title="Lyrics and artwork">
+          <ImportOptionsPanel editable />
+        </Part>
+      )}
+      {me.permissions.settings && (
+        <Part title="File naming">
+          <NamingEditor editable />
         </Part>
       )}
     </div>
@@ -1025,6 +1030,11 @@ function PeopleSettings() {
   })
   const [open, setOpen] = useState<string | null>(null)
   const [inviting, setInviting] = useState(false)
+  const setBack = useContext(BackContext)
+  useEffect(() => {
+    setBack(open ? { label: "People", go: () => setOpen(null) } : null)
+    return () => setBack(null)
+  }, [open, setBack])
 
   if (me.mode === "open") {
     return <p className="text-[15px] text-muted-foreground">Connect Navidrome to add people.</p>
@@ -1056,15 +1066,22 @@ function PeopleSettings() {
 
   return (
     <div>
-      {mayInvite(me) && (
-        <>
-          <Button variant="outline" className="mb-3" onClick={() => setInviting(true)}>
-            <UserPlus /> Invite
-          </Button>
-          <InviteDialog open={inviting} onClose={() => setInviting(false)} />
-        </>
-      )}
+      {mayInvite(me) && <InviteDialog open={inviting} onClose={() => setInviting(false)} />}
       <ul className="divide-y">
+        {mayInvite(me) && (
+          <li>
+            <button
+              type="button"
+              onClick={() => setInviting(true)}
+              className="flex w-full items-center gap-3 px-1 py-3 text-left text-[15px] font-medium text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
+                <UserPlus className="size-5" />
+              </span>
+              Invite
+            </button>
+          </li>
+        )}
         {people.data.people.map((p) => (
           <li key={p.username}>
             <button
@@ -1072,7 +1089,7 @@ function PeopleSettings() {
               onClick={() => setOpen(p.username)}
               className="flex w-full items-center gap-3 px-1 py-3 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
             >
-              <Avatar name={firstName(p)} src={avatarUrl(p.username, p.avatar)} />
+              <Avatar name={firstName(p)} src={avatarUrl(p.username, p.avatar)} className="size-10" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-medium">{firstName(p)}</span>
                 <span className="block truncate text-[13px] text-muted-foreground">{personLine(p)}</span>
@@ -1179,17 +1196,16 @@ function PersonDetail({
 
   return (
     <div>
-      <Button variant="ghost" size="sm" onClick={onBack} className="-mt-1 mb-4 -ml-2 text-muted-foreground">
+      {/* Phones go back through the page's own link. */}
+      <Button variant="ghost" size="sm" onClick={onBack} className="-mt-1 mb-2 -ml-2 hidden text-muted-foreground md:inline-flex">
         <ChevronLeft /> People
       </Button>
-      <div className="flex items-center gap-4">
-        <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-14 text-xl" />
-        <div className="min-w-0">
-          <h3 className="truncate text-[19px] font-semibold">{person.name?.trim() || person.username}</h3>
-          <p className="truncate text-[13.5px] text-muted-foreground">
-            {person.last_login ? person.username : "Not signed in yet"}
-          </p>
-        </div>
+      <div className="flex flex-col items-center text-center">
+        <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-24 text-[34px]" />
+        <h3 className="type-title mt-3 max-w-full truncate text-[26px]">{person.name?.trim() || person.username}</h3>
+        <p className="max-w-full truncate text-[14px] text-muted-foreground">
+          {person.last_login ? person.username : "Not signed in yet"}
+        </p>
       </div>
 
       <div className="mt-6 divide-y border-y">

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, CircleCheck, Copy, Disc3, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -61,14 +61,14 @@ export function LibraryHealthPanel() {
 
   if (health.isPending) {
     return (
-      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
+      <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" /> Looking through your library
       </p>
     )
   }
   if (health.isError) {
     return (
-      <div className="flex items-center gap-3 px-5 py-6">
+      <div className="flex items-center gap-3 px-1 py-6">
         <p className="min-w-0 flex-1 text-destructive">{errorText(health.error)}</p>
         <Button variant="outline" onClick={() => void health.refetch()}>
           Try again
@@ -81,36 +81,21 @@ export function LibraryHealthPanel() {
   const tidy = data.findings.length === 0
   return (
     <div>
-      <div className="flex items-center gap-4 border-b px-5 py-5">
-        <span
-          className={cn(
-            "flex size-12 shrink-0 items-center justify-center rounded-full",
-            tidy ? "bg-q-lossless/15" : "bg-q-hires/15",
-          )}
-        >
-          {tidy ? (
-            <CircleCheck className="size-6 text-q-lossless" />
-          ) : (
-            <TriangleAlert className="size-6 text-q-hires" />
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[18px] font-semibold">
-            {tidy ? "Your library looks tidy" : `${plural(data.findings.length, "thing")} to tidy`}
-          </p>
-          <p className="text-[13px] text-muted-foreground">
-            {plural(data.albums, "album")} · {plural(data.tracks, "track")} checked
-          </p>
-        </div>
+      <div className="flex items-center gap-3 border-y px-1 py-3" title={`${plural(data.albums, "album")}, ${plural(data.tracks, "track")}`}>
+        {tidy ? (
+          <CircleCheck className="size-5 shrink-0 text-q-lossless" />
+        ) : (
+          <TriangleAlert className="size-5 shrink-0 text-q-hires" />
+        )}
+        <p className="min-w-0 flex-1 text-[15px]">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
         <Button
-          variant="outline"
+          variant="ghost"
+          size="icon"
           onClick={() => void health.refetch()}
           disabled={health.isFetching}
           aria-label="Check again"
-          className="max-sm:size-10 max-sm:px-0"
         >
           <RefreshCw className={cn(health.isFetching && "animate-spin")} />
-          <span className="max-sm:hidden">Check again</span>
         </Button>
       </div>
 
@@ -122,10 +107,11 @@ export function LibraryHealthPanel() {
         </ul>
       )}
 
-      <p className="border-b px-5 py-3 text-[13px] text-pretty text-muted-foreground">
-        Nothing is deleted. Tidying and upgrades move what they take out to{" "}
-        <span className="text-foreground">.delune-trash</span> in your music folder, which Navidrome doesn't show, and
-        it's emptied after {data.trash_days} days. Before a fix, delune checks the files are still as they were.
+      <p
+        className="border-b px-1 py-3 text-[13px] text-muted-foreground"
+        title="In .delune-trash in your music folder, which Navidrome doesn't show"
+      >
+        Fixes go to the trash for {plural(data.trash_days, "day")}.
       </p>
 
       {data.ignored > 0 && <IgnoredNote count={data.ignored} onDone={refresh} />}
@@ -148,7 +134,7 @@ function wording(finding: HealthFinding) {
         icon: FolderInput,
         title: `${finding.album ?? album} by ${finding.album_artist ?? artist} is in ${finding.folders.length} folders`,
         action: "Merge",
-        effect: `Moves ${plural(finding.files, "track")} into the first folder, keeps the better copy where both have a track, then makes every track say the same album so players show it once.`,
+        effect: `Moves ${plural(finding.files, "track")} into the first folder.`,
       }
     case "duplicate-album":
       return {
@@ -163,10 +149,8 @@ function wording(finding: HealthFinding) {
         title: `${finding.album ?? album} shows up as more than one album`,
         action: "Make it one album",
         effect: [
-          finding.retag &&
-            `Sets ${plural(finding.retag, "track")} to ${finding.album ?? album}${finding.album_artist ? ` by ${finding.album_artist}` : ""}, with one date and no clashing release ids.`,
-          finding.strays.length &&
-            `Moves ${plural(finding.strays.length, "track")} from other albums to their own album's folder.`,
+          finding.retag && `Retags ${plural(finding.retag, "track")}.`,
+          finding.strays.length && `Moves ${plural(finding.strays.length, "track")} to their own albums.`,
         ]
           .filter(Boolean)
           .join(" "),
@@ -176,7 +160,7 @@ function wording(finding: HealthFinding) {
         icon: Copy,
         title: `${plural(finding.duplicates.length, "track")} twice in ${album || artist}`,
         action: "Keep the best",
-        effect: "Keeps the best copy of each.",
+        effect: "",
       }
   }
 }
@@ -223,10 +207,8 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
   }
 
   return (
-    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent max-sm:hidden">
-        <Icon className="size-[18px]" />
-      </span>
+    <li className="flex items-start gap-3 px-1 py-4">
+      <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium text-pretty">{words.title}</p>
         {finding.kind === "split-album" && (
@@ -283,28 +265,25 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           <ul className="mt-1.5 space-y-0.5 text-[13px] text-muted-foreground">
             {finding.duplicates.map((copies) => (
               <li key={copies[0]} className="truncate" title={copies.join("\n")}>
-                {copies.map(file).join(" · ")}
+                {copies.map(file).join(", ")}
               </li>
             ))}
           </ul>
         )}
         {words.effect && <p className="mt-1.5 text-[13px] text-pretty text-muted-foreground">{words.effect}</p>}
       </div>
-      <div className="flex shrink-0 gap-2 max-sm:w-full">
+      <div className="flex shrink-0 items-center gap-1">
         <Button
           variant="ghost"
+          size="icon"
+          aria-label="Ignore"
+          title="Ignore"
           onClick={() => ignore.mutate()}
           disabled={ignore.isPending || fix.isPending}
-          className="max-sm:flex-1"
         >
-          Ignore
+          <EyeOff />
         </Button>
-        <Button
-          variant={confirming ? "default" : "outline"}
-          onClick={act}
-          disabled={fix.isPending}
-          className="max-sm:flex-1"
-        >
+        <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending}>
           {fix.isPending && <LoaderCircle className="animate-spin" />}
           {confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
         </Button>
@@ -320,7 +299,7 @@ function IgnoredNote({ count, onDone }: { count: number; onDone: () => void }) {
     onError: (e) => toast(errorText(e), "error"),
   })
   return (
-    <p className="flex items-center gap-3 border-b px-5 py-3 text-[13px] text-muted-foreground">
+    <p className="flex items-center gap-3 border-b px-1 py-3 text-[13px] text-muted-foreground">
       <span className="min-w-0 flex-1">{plural(count, "ignored finding")} not shown</span>
       <Button variant="ghost" size="sm" onClick={() => unignore.mutate()} disabled={unignore.isPending}>
         Show again
@@ -346,11 +325,8 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
   })
   if (!batches.length) return null
   return (
-    <section className="px-5 py-5">
+    <section className="px-1 py-5">
       <h3 className="text-[15px] font-semibold">Recent changes</h3>
-      <p className="mt-0.5 text-[13px] text-muted-foreground">
-        Fixes and upgrades, newest first. Undo puts back everything one of them did.
-      </p>
       <ol className="mt-4 border-l border-border/80 pl-5">
         {batches.map((batch) => (
           <TrashRow
@@ -370,15 +346,15 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
     batch.changes.reduce<Record<string, number>>((n, c) => ({ ...n, [c.kind]: (n[c.kind] ?? 0) + 1 }), {}),
   )
     .map(([kind, n]) => `${n} ${(CHANGE_WORDS[kind] ?? kind).toLowerCase()}`)
-    .join(" · ")
+    .join(", ")
   return (
     <li className="relative pb-5 last:pb-0">
-      <span className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-primary ring-4 ring-card" aria-hidden />
+      <span className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-primary ring-4 ring-background" aria-hidden />
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[14.5px] text-pretty">{batch.label ?? "Changes to your library"}</p>
           <p className="text-[13px] text-muted-foreground">
-            {formatAgo(batch.created_at)} · {counts}
+            {formatAgo(batch.created_at)}, {counts}
           </p>
         </div>
         <Button variant="ghost" size="sm" onClick={onUndo} disabled={busy} className="shrink-0">
