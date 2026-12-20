@@ -25,6 +25,8 @@ enum Destination: Equatable, Sendable {
     case review
     /// Profile (the avatar sheet), at its top.
     case settings
+    /// Upgrades, in Profile's Library (a better-copy alert's Get).
+    case upgrades
     case wishlist
     case inbox
     case history
@@ -45,7 +47,8 @@ enum Destination: Equatable, Sendable {
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
-    /// Explore, `soulseek` → the Soulseek tab, `settings` and `profile` → Profile, `wishlist` → the
+    /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, other `settings` and
+    /// `profile` → Profile, `wishlist` → the
     /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox,
     /// `diary` → the Diary and `diary/<album id>` that album, anything else → Search.
     static func from(link: String?) -> Destination {
@@ -71,6 +74,7 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
         if matches(path, "/explore") { return .tab(.explore) }
         if matches(path, "/soulseek") { return .soulseek(SoulseekLink.from(path: original) ?? .home) }
+        if matches(path, "/settings/library") { return .upgrades }
         if matches(path, "/settings") || matches(path, "/profile") { return .settings }
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
@@ -228,6 +232,9 @@ final class Router {
         case .settings:
             SettingsNavigation.shared.path = NavigationPath()
             sheet = .profile
+        case .upgrades:
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
+            sheet = .profile
         case .wishlist:
             // The web opens it over Search.
             tab = .search
@@ -319,9 +326,7 @@ final class Router {
         case .appearance:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.appearance])
-        case .upgrades:
-            go(.settings)
-            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
+        case .upgrades: go(.upgrades)
         case .concertCity:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.concerts])

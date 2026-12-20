@@ -67,9 +67,34 @@ struct UpgradeAlbum: Codable, Sendable, Equatable, Hashable, Identifiable {
     var quality: String
     var lossy: Bool
     var target: MinQuality
+    /// A better copy found on Soulseek ahead of time, like `FLAC 24/96`. Upgrade then gets it.
+    var better: String? = nil
 
     /// "FLAC" or "Hi-res FLAC".
     var targetLabel: String { target == .hiRes ? "Hi-res FLAC" : "FLAC" }
+
+    /// The copy found ahead, when there is one: the row points at it and its button is Get.
+    var found: String? {
+        guard let better = better?.trimmingCharacters(in: .whitespaces), !better.isEmpty else { return nil }
+        return better
+    }
+
+    /// Where the row's arrow points: the copy found ahead, or what Upgrade hunts for.
+    var toLabel: String { found ?? targetLabel }
+
+    /// Whether that is hi-res: `FLAC 24/96` is (deeper than 16 bits or faster than 48 kHz),
+    /// `FLAC 16/44.1` isn't. With nothing found, the target says.
+    var toIsHiRes: Bool {
+        guard let found else { return target == .hiRes }
+        return Self.isHiRes(found)
+    }
+
+    static func isHiRes(_ label: String) -> Bool {
+        guard let token = label.split(separator: " ").first(where: { $0.contains("/") }) else { return false }
+        let parts = token.split(separator: "/")
+        guard parts.count == 2, let bits = Int(parts[0]), let rate = Double(parts[1]) else { return false }
+        return bits > 16 || rate > 48
+    }
 }
 
 /// `GET /api/v1/library/upgrades`

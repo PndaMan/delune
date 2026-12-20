@@ -1,5 +1,8 @@
-import { getRouteApi } from "@tanstack/react-router"
+import { getRouteApi, useNavigate } from "@tanstack/react-router"
+import { useEffect } from "react"
 
+import { findPick } from "@/lib/explore-links"
+import { useExplore } from "@/lib/watch"
 import { ArtistPage } from "@/pages/artist-page"
 import { AlbumPage, SongPage } from "@/pages/music-pages"
 import { SettingsPage } from "@/pages/settings-page"
@@ -16,6 +19,29 @@ const albumRoute = getRouteApi("/album/$artist/$title")
 export function Album() {
   const { artist, title } = albumRoute.useParams()
   return <AlbumPage artist={artist === "-" ? null : artist} title={title} />
+}
+
+const exploreRoute = getRouteApi("/explore")
+/** `/explore?pick=<id>`: the pick's album page, where Get is; home when it's no longer in your Explore. */
+export function ExplorePick() {
+  const { pick } = exploreRoute.useSearch()
+  const explore = useExplore()
+  const navigate = useNavigate()
+  const settled = explore.isError || explore.data !== undefined
+  useEffect(() => {
+    if (!settled) return
+    const found = pick && explore.data ? findPick(explore.data, pick) : null
+    if (found) {
+      void navigate({
+        to: "/album/$artist/$title",
+        params: { artist: found.artist.trim() || "-", title: found.album },
+        replace: true,
+      })
+    } else {
+      void navigate({ to: "/", replace: true })
+    }
+  }, [settled, pick, explore.data, navigate])
+  return <div className="mx-auto mt-10 h-24 w-full max-w-[760px] animate-pulse rounded-xl bg-muted/50" />
 }
 
 const songRoute = getRouteApi("/song/$artist/$title")
