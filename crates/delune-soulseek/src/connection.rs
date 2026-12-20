@@ -134,6 +134,21 @@ pub(crate) struct Shared {
     branch: Mutex<crate::distributed::Branch>,
     /// Distributed children we'll take; 0 means we don't relay.
     pub max_children: AtomicUsize,
+    /// The port peers reach us on now, and the task accepting on it.
+    pub(crate) listening: Mutex<Listening>,
+    /// Shown to others as away instead of online.
+    pub away: AtomicBool,
+    /// Sign back in on our own after the connection drops.
+    pub auto_reconnect: AtomicBool,
+    /// Nudged when `auto_reconnect` changes, so a waiting supervisor looks again.
+    pub auto_reconnect_changed: tokio::sync::Notify,
+}
+
+/// Where we listen for peers.
+#[derive(Debug, Default)]
+pub(crate) struct Listening {
+    pub port: Option<u16>,
+    pub task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Shared {
@@ -185,6 +200,10 @@ impl Shared {
             incoming_from_internet: AtomicU64::new(0),
             branch: Mutex::default(),
             max_children: AtomicUsize::new(0),
+            listening: Mutex::default(),
+            away: AtomicBool::new(false),
+            auto_reconnect: AtomicBool::new(true),
+            auto_reconnect_changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -214,6 +233,29 @@ impl Shared {
 
     pub fn server(&self) -> Option<mpsc::Sender<ServerRequest>> {
         lock(&self.server).clone()
+    }
+
+    /// The port peers reach us on now, if we listen.
+    pub fn listen_port(&self) -> Option<u16> {
+        lock(&self.listening).port
+    }
+
+    /// Accept peers on `listener` from now on, closing whatever listened before.
+    pub(crate) fn listen_on(self: &Arc<Self>, listener: Option<TcpListener>) -> Option<u16> {
+        let port = listener.as_ref().and_then(|l| l.local_addr().ok()).map(|a| a.port());
+        let task = listener.map(|listener| tokio::spawn(accept_loop(listener, self.clone())));
+        let old = std::mem::replace(&mut *lock(&self.listening), Listening { port, task });
+        if let Some(task) = old.task {
+            task.abort();
+        }
+        port
+    }
+
+    /// Stop listening for peers, as the client shuts down.
+    pub(crate) fn stop_listening(&self) {
+        if let Some(task) = std::mem::take(&mut *lock(&self.listening)).task {
+            task.abort();
+        }
     }
 
     fn peer(&self, username: &str) -> Option<PeerSender> {

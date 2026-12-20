@@ -184,7 +184,7 @@ pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response 
         needed: app.soulseek.is_none() && navidrome.is_none() && app.library.library_dir.is_none(),
         library_dir: app.library.library_dir.as_ref().map(|p| p.display().to_string()),
         soulseek_username: app.soulseek_username.clone(),
-        soulseek_port: app.soulseek_port,
+        soulseek_port: app.soulseek.as_ref().and_then(delune_soulseek::Client::listen_port).or(app.soulseek_port),
         navidrome_url: navidrome.map(|(url, _)| url.clone()),
         navidrome_username: navidrome.map(|(_, username)| username.clone()),
         locked: app.locked,
@@ -244,6 +244,14 @@ pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(request
         Err(message) => return error(StatusCode::INTERNAL_SERVER_ERROR, "config-unreadable", &message),
     };
     let request = with_saved_passwords(request, &saved);
+    // Only the Soulseek port changing is applied live, without checks or a restart.
+    if let Some(port) = port_only_change(&saved, &request) {
+        if let Err(response) = change_port(&app, port).await {
+            return response;
+        }
+        tracing::info!(by = %user.username, port, "Soulseek port changed live");
+        return Json(SetupCheck::default()).into_response();
+    }
     let locked = |part: bool, given: bool| part && given;
     if locked(app.locked.library, request.library_dir.is_some())
         || locked(app.locked.soulseek, request.soulseek.is_some())
@@ -276,6 +284,59 @@ pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(request
     tracing::info!(by = %user.username, path = %path.display(), "connections changed; restarting");
     restart_soon(&app);
     Json(checks).into_response()
+}
+
+/// The new port, when a request changes nothing but the Soulseek port.
+fn port_only_change(saved: &FileConfig, request: &SetupRequest) -> Option<u16> {
+    let (Some(old), Some(new)) = (saved.soulseek.as_ref(), request.soulseek.as_ref()) else { return None };
+    let unchanged = |given: Option<&String>, current: Option<String>| {
+        given.is_none_or(|g| current.as_deref().unwrap_or_default() == g.trim())
+    };
+    let navidrome_same = request.navidrome.as_ref().is_none_or(|n| saved.navidrome.as_ref() == Some(n));
+    let library_same =
+        unchanged(request.library_dir.as_ref(), saved.library_dir.as_ref().map(|d| d.display().to_string()));
+    (new.username == old.username && new.password == old.password && navidrome_same && library_same)
+        .then_some(new.port?)
+        .filter(|&port| Some(port) != old.port)
+}
+
+/// Lowest port people may pick; below this needs root.
+pub const MIN_PORT: u16 = 1024;
+
+/// Listen on `port` now and save it as the Soulseek port, or the response saying why not.
+/// The new port is opened before the old one closes, so a refusal changes nothing.
+#[allow(clippy::result_large_err, reason = "the refusal is the response, made once")]
+pub(crate) async fn change_port(app: &AppState, port: u16) -> Result<(), Response> {
+    if app.locked.soulseek {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "set-elsewhere",
+            "The Soulseek port is set by a command-line flag or environment variable; change it there.",
+        ));
+    }
+    if port < MIN_PORT {
+        return Err(error(StatusCode::BAD_REQUEST, "bad-port", "Pick a port from 1024 to 65535."));
+    }
+    let Some(client) = &app.soulseek else {
+        return Err(error(StatusCode::CONFLICT, "no-soulseek", "Sign in to Soulseek first."));
+    };
+    let path = FileConfig::path(&app.data_dir);
+    let mut saved = FileConfig::load(&path)
+        .map_err(|message| error(StatusCode::INTERNAL_SERVER_ERROR, "config-unreadable", &message))?;
+    let Some(soulseek) = saved.soulseek.as_mut() else {
+        return Err(error(StatusCode::CONFLICT, "no-soulseek", "Sign in to Soulseek first."));
+    };
+    if let Err(e) = client.set_listen_port(Some(port)).await {
+        tracing::warn!(port, %e, "couldn't listen on the new Soulseek port");
+        return Err(error(StatusCode::CONFLICT, "port-in-use", &format!("Port {port} is in use.")));
+    }
+    soulseek.port = Some(port);
+    if let Err(e) = saved.save(&path) {
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "config-unwritable", &format!("Couldn't save: {e}.")));
+    }
+    app.nat_wake.send_modify(|n| *n += 1);
+    crate::events::changed(app, crate::events::Topic::Sharing);
+    Ok(())
 }
 
 /// Keep passwords that were left blank.

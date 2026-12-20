@@ -142,6 +142,12 @@ impl Downloads {
         self.status_changes.subscribe()
     }
 
+    /// How many jobs may download at once; `None` means no limit.
+    #[cfg(test)]
+    pub(crate) fn slots(&self) -> Option<u32> {
+        Some(self.slots.load(Ordering::Relaxed)).filter(|&s| s > 0).map(|s| u32::try_from(s).unwrap_or(u32::MAX))
+    }
+
     /// Change how many jobs may download at once; `None` or 0 means no limit.
     pub fn set_slots(&self, slots: Option<u32>) {
         let slots = slots.map_or(0, |s| usize::try_from(s).unwrap_or(usize::MAX));

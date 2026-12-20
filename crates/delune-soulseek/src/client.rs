@@ -144,6 +144,19 @@ pub enum ChatEvent {
     UserStatus { username: String, status: Status },
 }
 
+/// The settings a running client has now, from [`Client::applied`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub upload_limits: UploadLimits,
+    /// Bytes per second.
+    pub download_limit: Option<u64>,
+    pub away: bool,
+    pub auto_reconnect: bool,
+    pub description: String,
+    /// Distributed children we take at most.
+    pub max_children: usize,
+}
+
 /// Handle to a running client. Cloning is cheap; the client stops when the last
 /// handle is dropped.
 #[derive(Debug, Clone)]
@@ -155,6 +168,7 @@ pub struct Client {
 struct Inner {
     commands: mpsc::Sender<Command>,
     state: watch::Receiver<SessionState>,
+    state_tx: Arc<watch::Sender<SessionState>>,
     limiter: tokio::sync::Mutex<SearchLimiter>,
     shared: Arc<Shared>,
     search_timeout: Duration,
@@ -176,10 +190,12 @@ impl Client {
     pub fn start(config: Config) -> Self {
         let (commands, command_rx) = mpsc::channel(64);
         let (state_tx, state) = watch::channel(SessionState::Connecting { attempt: 1 });
+        let state_tx = Arc::new(state_tx);
         let shared = Arc::new(Shared::new(config.username.clone(), config.max_peer_connections, initial_token()));
         let inner = Arc::new(Inner {
             commands,
             state,
+            state_tx: state_tx.clone(),
             limiter: tokio::sync::Mutex::new(SearchLimiter::new(config.max_searches, config.search_window)),
             shared: shared.clone(),
             search_timeout: config.search_timeout,
@@ -540,6 +556,77 @@ impl Client {
         let _ = self.inner.commands.try_send(Command::Reconnect);
     }
 
+    /// Listen for peers on `port` from now on, without signing out. The new port is
+    /// bound before the old one closes, so a port that's taken leaves things as they
+    /// were. `Some(0)` picks a free port; `None` stops listening.
+    ///
+    /// # Errors
+    ///
+    /// When `port` can't be listened on.
+    pub async fn set_listen_port(&self, port: Option<u16>) -> std::io::Result<Option<u16>> {
+        let shared = &self.inner.shared;
+        if port.is_some_and(|p| p != 0) && port == shared.listen_port() {
+            return Ok(port);
+        }
+        let listener = match port {
+            Some(port) => Some(TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?),
+            None => None,
+        };
+        let bound = shared.listen_on(listener);
+        tracing::info!(port = ?bound, "listening for peers on a new port");
+        if let Some(port) = bound
+            && let Some(server) = shared.server()
+        {
+            let _ = server.try_send(ServerRequest::SetWaitPort { port: u32::from(port) });
+        }
+        self.inner.state_tx.send_modify(|state| {
+            if let SessionState::Online { listen_port, .. } = state {
+                *listen_port = bound;
+            }
+        });
+        Ok(bound)
+    }
+
+    /// The settings in force right now, as last set.
+    #[must_use]
+    pub fn applied(&self) -> Applied {
+        let shared = &self.inner.shared;
+        Applied {
+            upload_limits: shared.uploads.limits(),
+            download_limit: shared.download_cap.limit(),
+            away: shared.away.load(std::sync::atomic::Ordering::Relaxed),
+            auto_reconnect: shared.auto_reconnect.load(std::sync::atomic::Ordering::Relaxed),
+            description: shared.description.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            max_children: shared.max_children.load(std::sync::atomic::Ordering::Relaxed),
+        }
+    }
+
+    /// The port peers reach us on now, if we listen.
+    #[must_use]
+    pub fn listen_port(&self) -> Option<u16> {
+        self.inner.shared.listen_port()
+    }
+
+    /// Show as away (or online) to other people, now and after every reconnect.
+    pub fn set_away(&self, away: bool) {
+        let shared = &self.inner.shared;
+        if shared.away.swap(away, std::sync::atomic::Ordering::Relaxed) == away {
+            return;
+        }
+        if let Some(server) = shared.server() {
+            let _ = server.try_send(ServerRequest::SetStatus(status(away)));
+        }
+    }
+
+    /// Whether to sign back in on our own when the connection drops. Turning it back
+    /// on while waiting signs in straight away.
+    pub fn set_auto_reconnect(&self, on: bool) {
+        let shared = &self.inner.shared;
+        if shared.auto_reconnect.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+            shared.auto_reconnect_changed.notify_waiters();
+        }
+    }
+
     fn ensure_online(&self) -> Result<(), Error> {
         match &*self.inner.state.borrow() {
             SessionState::Online { .. } => Ok(()),
@@ -621,30 +708,30 @@ enum SessionEnd {
     Lost { reason: String, was_online: bool },
 }
 
+/// How we show to others.
+const fn status(away: bool) -> Status {
+    if away { Status::Away } else { Status::Online }
+}
+
 async fn supervise(
     config: Config,
     mut commands: mpsc::Receiver<Command>,
-    state: watch::Sender<SessionState>,
+    state: Arc<watch::Sender<SessionState>>,
     shared: Arc<Shared>,
 ) {
-    let (listen_port, listener_task) = match config.listen_port {
-        Some(port) => match TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await {
+    if let Some(port) = config.listen_port {
+        match TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await {
             Ok(listener) => {
-                let port = listener.local_addr().ok().map(|a| a.port());
-                (port, Some(tokio::spawn(connection::accept_loop(listener, shared.clone()))))
+                shared.listen_on(Some(listener));
             }
-            Err(error) => {
-                tracing::warn!(port, %error, "can't listen for peers; results will be slower and fewer");
-                (None, None)
-            }
-        },
-        None => (None, None),
-    };
+            Err(error) => tracing::warn!(port, %error, "can't listen for peers; results will be slower and fewer"),
+        }
+    }
 
     let mut attempt = 1;
     loop {
         state.send_replace(SessionState::Connecting { attempt });
-        let end = run_session(&config, listen_port, &mut commands, &state, &shared).await;
+        let end = run_session(&config, &mut commands, &state, &shared).await;
         shared.set_server(None);
         match end {
             SessionEnd::Shutdown => {
@@ -686,12 +773,16 @@ async fn supervise(
                 let wake = sleep(retry_in);
                 tokio::pin!(wake);
                 loop {
+                    let auto = shared.auto_reconnect.load(std::sync::atomic::Ordering::Relaxed);
+                    let toggled = shared.auto_reconnect_changed.notified();
                     tokio::select! {
-                        () = &mut wake => break,
+                        () = &mut wake, if auto => break,
+                        // Turned back on while waiting: sign in now.
+                        () = toggled => if shared.auto_reconnect.load(std::sync::atomic::Ordering::Relaxed) { break },
                         cmd = commands.recv() => match cmd {
                             None => {
                                 state.send_replace(SessionState::Stopped(StopReason::Shutdown));
-                                if let Some(task) = listener_task { task.abort(); }
+                                shared.stop_listening();
                                 return;
                             }
                             // Searches are refused while offline, so this can only be a
@@ -704,9 +795,7 @@ async fn supervise(
             }
         }
     }
-    if let Some(task) = listener_task {
-        task.abort();
-    }
+    shared.stop_listening();
 }
 
 /// Whether a stopped session is worth trying again: not when the credentials are wrong.
@@ -721,7 +810,6 @@ fn backoff(base: Duration, attempt: u32) -> Duration {
 
 async fn run_session(
     config: &Config,
-    listen_port: Option<u16>,
     commands: &mut mpsc::Receiver<Command>,
     state: &watch::Sender<SessionState>,
     shared: &Arc<Shared>,
@@ -766,7 +854,7 @@ async fn run_session(
             folders: u32::try_from(sharing.folder_count()).unwrap_or(u32::MAX),
             files: u32::try_from(sharing.file_count()).unwrap_or(u32::MAX),
         },
-        ServerRequest::SetStatus(Status::Online),
+        ServerRequest::SetStatus(status(shared.away.load(std::sync::atomic::Ordering::Relaxed))),
         ServerRequest::RoomList,
     ];
     // A new session starts the distributed network afresh.
@@ -774,6 +862,7 @@ async fn run_session(
     greeting.extend(crate::distributed::greeting(shared));
     let rooms: Vec<String> = shared.rooms.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect();
     greeting.extend(rooms.into_iter().map(|room| ServerRequest::JoinRoom { room }));
+    let listen_port = shared.listen_port();
     if let Some(port) = listen_port {
         greeting.insert(0, ServerRequest::SetWaitPort { port: u32::from(port) });
     }

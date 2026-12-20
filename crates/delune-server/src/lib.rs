@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod alerts;
 pub mod apns;
 pub mod artwork;
+mod audit;
 pub mod automation;
 pub mod bandcamp;
 pub mod chat;
@@ -481,6 +482,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/follows/{id}", delete(automation::unfollow))
         .route("/api/v1/wishlist/{id}", patch(wishlist::update).delete(wishlist::remove))
         .route("/api/v1/sharing/rescan", post(sharing::rescan))
+        .route("/api/v1/sharing/port", put(sharing::set_port))
         .route("/api/v1/soulseek/chat", get(chat::overview))
         .route("/api/v1/soulseek/chat/events", get(chat::events))
         .route("/api/v1/soulseek/chat/users/{username}", get(chat::conversation).post(chat::send).delete(chat::forget))
@@ -747,7 +749,11 @@ fn purge_trash(state: &AppState) {
                 delune_library::trash::purge(&root, age);
             })
             .await;
-            tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+            // A new keep time takes effect now rather than at the next pass.
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(6 * 60 * 60)) => {}
+                () = settings.trash_changed.notified() => {}
+            }
         }
     });
 }

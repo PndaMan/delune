@@ -439,6 +439,7 @@ pub async fn update(
         return denied;
     }
     let mut state = app.automation.lock();
+    crate::audit::settings_changed(&user.username, "automation", &state.settings, &settings);
     state.settings = settings.clone();
     app.automation.save(&state);
     drop(state);

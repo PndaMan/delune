@@ -129,6 +129,7 @@ fn main() {
         SpeedSchedule,
         SoulseekStats,
         SharingStatus,
+        ListenPort,
         UploadStatus,
         Upload,
         TransferHistory,

@@ -51,7 +51,7 @@ pub mod transfer;
 pub mod upload;
 pub mod wire;
 
-pub use client::{ChatEvent, Client, Config, Search, SessionState, StopReason};
+pub use client::{Applied, ChatEvent, Client, Config, Search, SessionState, StopReason};
 pub use connection::PeerError;
 pub use server::{RoomMember, RoomSummary, Status as UserStatus, UserPresence};
 pub use shares::{FolderContents, SharedDirectory, SharedFileList, UserInfo};

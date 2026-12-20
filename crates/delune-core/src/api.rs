@@ -1546,6 +1546,7 @@ pub enum ChatUpdate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[allow(clippy::struct_excessive_bools, reason = "each is its own switch in settings")]
 pub struct SharingSettings {
     pub enabled: bool,
     /// The top folder other people see, instead of where the library really is.
@@ -1580,6 +1581,12 @@ pub struct SharingSettings {
     /// What other Soulseek users read on our profile.
     #[serde(default)]
     pub description: Option<String>,
+    /// Show as away to other people instead of online.
+    #[serde(default)]
+    pub away: bool,
+    /// Sign back in on our own when the connection drops.
+    #[serde(default = "yes")]
+    pub auto_reconnect: bool,
 }
 
 /// Speed limits that replace the usual ones between two times of day, for
@@ -1628,6 +1635,8 @@ impl Default for SharingSettings {
             banned: Vec::new(),
             schedule: None,
             description: None,
+            away: false,
+            auto_reconnect: true,
         }
     }
 }
@@ -1668,6 +1677,20 @@ pub struct SharingStatus {
     /// Whether the speed schedule's limits are in force right now.
     #[serde(default)]
     pub scheduled: bool,
+    /// The port other people reach us on now; none when not listening.
+    #[serde(default)]
+    pub listen_port: Option<u16>,
+    /// Set by a flag or environment variable, so it can't be changed here.
+    #[serde(default)]
+    pub port_locked: bool,
+}
+
+/// `PUT /api/v1/sharing/port`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ListenPort {
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -38,41 +38,51 @@ impl Nat {
     }
 }
 
-/// Keep the port mapped while sharing settings ask for it. Call once at startup.
+/// Keep the port mapped while sharing settings ask for it, following the port when
+/// it changes. Call once at startup.
 pub fn start(app: &AppState) {
-    let Some(port) = app.soulseek_port else { return };
+    let Some(client) = app.soulseek.clone() else { return };
     let app = app.clone();
     tokio::spawn(async move {
-        let mut mapped = false;
+        // Subscribed before the first pass, so a change made while mapping isn't missed.
+        let mut changes = app.nat_wake.subscribe();
+        let mut mapped: Option<u16> = None;
         loop {
+            changes.mark_unchanged();
             let wanted = app.sharing.settings().upnp;
-            let wait = if wanted {
-                match map(port).await {
+            let port = client.listen_port().or(app.soulseek_port);
+            if let Some(old) = mapped
+                && (!wanted || port != Some(old))
+            {
+                unmap(old).await;
+                mapped = None;
+            }
+            let wait = match (wanted, port) {
+                (true, Some(port)) => match map(port).await {
                     Ok(external_ip) => {
-                        if !mapped {
+                        if mapped != Some(port) {
                             tracing::info!(port, %external_ip, "Soulseek port opened on the router");
                         }
-                        mapped = true;
+                        mapped = Some(port);
                         app.nat.set(PortMappingState::Mapped, Some(external_ip), None);
                         RENEW_EVERY
                     }
                     Err(message) => {
                         tracing::warn!(port, %message, "couldn't open the Soulseek port on the router");
-                        mapped = false;
                         app.nat.set(PortMappingState::Failed, None, Some(message));
                         RETRY_AFTER_FAILURE
                     }
+                },
+                (true, None) => {
+                    app.nat.set(PortMappingState::Failed, None, Some("delune isn't listening on a port.".into()));
+                    RENEW_EVERY
                 }
-            } else {
-                if mapped {
-                    unmap(port).await;
-                    mapped = false;
+                (false, _) => {
+                    app.nat.set(PortMappingState::Off, None, None);
+                    RENEW_EVERY
                 }
-                app.nat.set(PortMappingState::Off, None, None);
-                RENEW_EVERY
             };
-            // Wake early when the setting changes.
-            let mut changes = app.nat_wake.subscribe();
+            // Wake early when the setting or the port changes.
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 _ = changes.changed() => {}

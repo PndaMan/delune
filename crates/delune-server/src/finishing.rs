@@ -368,7 +368,8 @@ pub async fn set_options(
     if let Some(denied) = user.refuse_unless(|p| p.settings, "change import settings") {
         return denied;
     }
-    *app.finishing.options.lock().unwrap_or_else(PoisonError::into_inner) = options;
+    let before = std::mem::replace(&mut *app.finishing.options.lock().unwrap_or_else(PoisonError::into_inner), options);
+    crate::audit::settings_changed(&user.username, "imports", &before, &options);
     if let Some(db) = &app.finishing.store {
         db.save("import-options", &options);
     }

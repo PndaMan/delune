@@ -2056,6 +2056,7 @@ pub async fn set_approval(
     }
     let accounts = &app.accounts;
     let mut state = accounts.lock();
+    tracing::info!(by = %user.username, area = "people", changed = %format!("require_approval: {} -> {}", state.require_approval, update.require_approval), "settings changed");
     state.require_approval = update.require_approval;
     accounts.save(&mut state);
     drop(state);
