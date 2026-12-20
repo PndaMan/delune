@@ -120,23 +120,24 @@ sock.on("data", (d) => {
 });
 sock.on("error", (e) => { console.log(`::error::SMTP connection failed: ${e.code ?? e.message}`); process.exit(1); });
 const next = () => new Promise((r) => (replies.length ? r(replies.shift()) : waiters.push(r)));
-async function cmd(line, ok) {
+// `step` names the command in errors, so nothing derived from the sent line (which carries the password) is logged.
+async function cmd(step, line, ok) {
   const p = next();
   if (line !== null) sock.write(line + "\r\n");
   const reply = await p;
   if (!reply.startsWith(ok)) {
     const code = reply.slice(0, 3);
-    console.log(`::error::SMTP ${line === null ? "greeting" : line.split(" ")[0]} failed with ${code}${code === "535" ? " (check the app password)" : ""}`);
+    console.log(`::error::SMTP ${step} failed with ${code}${code === "535" ? " (check the app password)" : ""}`);
     process.exit(1);
   }
 }
-await cmd(null, "220");
-await cmd("EHLO tf-feedback", "250");
-await cmd(`AUTH PLAIN ${Buffer.from(`\0${SMTP_USER}\0${SMTP_PASSWORD}`).toString("base64")}`, "235");
-await cmd(`MAIL FROM:<${SMTP_USER}>`, "250");
-await cmd(`RCPT TO:<${SMTP_USER}>`, "250");
-await cmd("DATA", "354");
-await cmd(mime + "\r\n.", "250");
+await cmd("greeting", null, "220");
+await cmd("EHLO", "EHLO tf-feedback", "250");
+await cmd("AUTH", `AUTH PLAIN ${Buffer.from(`\0${SMTP_USER}\0${SMTP_PASSWORD}`).toString("base64")}`, "235");
+await cmd("MAIL FROM", `MAIL FROM:<${SMTP_USER}>`, "250");
+await cmd("RCPT TO", `RCPT TO:<${SMTP_USER}>`, "250");
+await cmd("DATA", "DATA", "354");
+await cmd("message", mime + "\r\n.", "250");
 sock.write("QUIT\r\n");
 sock.end();
 console.log(`digest sent: ${newCount} new, ${attachments.length} screenshot(s) attached`);
