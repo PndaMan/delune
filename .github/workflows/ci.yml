@@ -59,6 +59,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Fit orca's memory cap
+        # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
+        # the whole runner is killed. Fewer jobs and no full debug info keep it well under.
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked
@@ -84,6 +91,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.90"
+      - name: Fit orca's memory cap
+        # orca caps the runner at 6G; eight parallel rustc jobs linking delune-server's tests go past it and
+        # the whole runner is killed. Fewer jobs and no full debug info keep it well under.
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --locked
 
