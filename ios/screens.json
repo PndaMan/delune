@@ -115,7 +115,6 @@
     "playlist-missing": ["@playlists"],
     "diary": ["@diary"],
     "diary-album": ["@diary"],
-    "diary-conflicts": ["@diary"],
     "identify": ["@identify"],
     "identify-match": ["@identify"],
     "identify-owned": ["@identify"],

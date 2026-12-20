@@ -342,8 +342,6 @@ export type Concerts = {
   concerts: Array<Concert>
 }
 
-export type ConflictChoice = { keep: RatingSide }
-
 export type ConversationSummary = { username: string; last: ChatMessage | null; unread: number }
 
 export type CoverProblem = "missing" | "small"
@@ -388,10 +386,6 @@ export type Diary = {
    * owner's) Navidrome ratings.
    */
   file_sync: boolean
-  /**
-   * Songs whose file rating and Navidrome rating disagree, waiting for a choice.
-   */
-  conflicts: number
 }
 
 export type DiaryAdd = {
@@ -1617,22 +1611,6 @@ export type RadarRelease = {
    */
   downloading: boolean
 }
-
-export type RatingConflict = {
-  id: string
-  /**
-   * Navidrome's song id.
-   */
-  song_id: string
-  title: string
-  artist: string | null
-  album: string | null
-  cover: string | null
-  navidrome: number
-  file: number
-}
-
-export type RatingSide = "navidrome" | "file"
 
 export type RatingUpdate = { rating: number }
 

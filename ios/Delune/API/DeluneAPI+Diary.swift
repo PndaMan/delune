@@ -45,8 +45,6 @@ struct Diary: Codable, Sendable, Equatable {
     var canRate: Bool
     /// Ratings in the library's files follow yours (the library owner's).
     var fileSync: Bool
-    /// Songs whose file rating and Navidrome rating disagree.
-    var conflicts: Int
 }
 
 /// A song on a diary album, with your own rating.
@@ -76,25 +74,6 @@ struct DiaryAlbum: Codable, Sendable, Equatable {
     var entry: DiaryEntry?
 }
 
-/// Which rating to keep when a file and Navidrome disagree.
-enum RatingSide: String, Codable, Sendable {
-    case navidrome
-    case file
-}
-
-/// A song whose file rating and Navidrome rating disagree. Nothing changes until someone picks.
-struct RatingConflict: Codable, Sendable, Equatable, Hashable, Identifiable {
-    var id: String
-    /// Navidrome's song id.
-    var songId: String
-    var title: String
-    var artist: String?
-    var album: String?
-    var cover: String?
-    var navidrome: Int
-    var file: Int
-}
-
 struct DiaryAdd: Encodable, Sendable {
     var albumId: String
     var note: String?
@@ -113,10 +92,6 @@ struct DiaryNote: Encodable, Sendable {
 
 struct RatingUpdate: Encodable, Sendable {
     var rating: Int
-}
-
-struct ConflictChoice: Encodable, Sendable {
-    var keep: RatingSide
 }
 
 extension DeluneAPI {
@@ -152,13 +127,5 @@ extension DeluneAPI {
 
     func rateSong(_ songID: String, rating: Int) async throws {
         try await call("PUT", "/diary/songs/\(songID.pathEscaped)/rating", body: RatingUpdate(rating: rating))
-    }
-
-    /// 403 unless the library's files follow your ratings.
-    func ratingConflicts() async throws -> [RatingConflict] { try await get("/diary/conflicts") }
-
-    /// 409 when either side changed meanwhile.
-    func resolveConflict(_ id: String, keep: RatingSide) async throws {
-        try await call("POST", "/diary/conflicts/\(id.pathEscaped)/resolve", body: ConflictChoice(keep: keep))
     }
 }

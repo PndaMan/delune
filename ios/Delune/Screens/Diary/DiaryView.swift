@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Diary, from Profile: every album you've played through, been given or logged, newest first
 /// and by month. Each row is the day, the cover, the album and your stars (faded when they're only
-/// a suggestion from your song ratings). Conflicts sits at the bottom when there are any.
+/// a suggestion from your song ratings).
 struct DiaryView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = SettingsNavigation.shared
@@ -18,14 +18,6 @@ struct DiaryView: View {
                     .titleRow()
             }
             content
-            if model.showsConflicts, let count = model.diary?.conflicts {
-                Button { navigation.path.append(SettingsRoute.diaryConflicts) } label: {
-                    SettingsLabel(title: "Conflicts", systemImage: "arrow.left.arrow.right", value: String(count))
-                }
-                .buttonStyle(.plain)
-                .flatListRow()
-                .padding(.top, Spacing.l)
-            }
             Color.clear.frame(height: Spacing.xxl).titleRow()
         }
         .listStyle(.plain)

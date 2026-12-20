@@ -3760,8 +3760,6 @@ pub struct Diary {
     /// Whether ratings in the library's files follow this person's (the library
     /// owner's) Navidrome ratings.
     pub file_sync: bool,
-    /// Songs whose file rating and Navidrome rating disagree, waiting for a choice.
-    pub conflicts: u32,
 }
 
 /// `POST /api/v1/diary`: log an album by hand.
@@ -3822,41 +3820,6 @@ pub struct DiaryAlbum {
     pub songs: Vec<DiarySong>,
     /// The newest diary entry for it, if it's logged.
     pub entry: Option<DiaryEntry>,
-}
-
-/// Which rating to keep when a file and Navidrome disagree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "kebab-case")]
-pub enum RatingSide {
-    Navidrome,
-    File,
-}
-
-/// A song whose file rating and Navidrome rating disagree. Nothing changes until the
-/// person picks one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct RatingConflict {
-    pub id: String,
-    /// Navidrome's song id.
-    pub song_id: String,
-    pub title: String,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub cover: Option<String>,
-    pub navidrome: u8,
-    pub file: u8,
-}
-
-/// `POST /api/v1/diary/conflicts/{id}/resolve`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-pub struct ConflictChoice {
-    pub keep: RatingSide,
 }
 
 #[cfg(test)]
