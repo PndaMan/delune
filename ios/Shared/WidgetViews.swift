@@ -11,6 +11,8 @@ struct SnapshotEntry: TimelineEntry {
     var snapshot: WidgetSnapshot
     /// Cover JPEGs by image key.
     var images: [String: Data] = [:]
+    /// False when this build has no App Group, so the app can't hand the widget anything.
+    var linked = true
 
     func image(_ key: String?) -> Data? { key.flatMap { images[$0] } }
 
@@ -29,7 +31,9 @@ struct DownloadsWidgetView: View {
 
     var body: some View {
         Group {
-            if !snapshot.signedIn {
+            if !entry.linked {
+                WidgetMessage.openApp(family)
+            } else if !snapshot.signedIn {
                 WidgetMessage(text: "Not signed in", symbol: "moon", family: family)
             } else if let job = snapshot.leadDownload {
                 switch family {
@@ -213,8 +217,14 @@ struct PickWidgetView: View {
             }
             .widgetURL(pick.link ?? DeluneLink.explore)
         } else {
-            WidgetMessage(text: entry.snapshot.signedIn ? "No pick yet" : "Not signed in", symbol: "safari", family: .systemSmall)
-                .widgetURL(DeluneLink.explore)
+            Group {
+                if entry.linked {
+                    WidgetMessage(text: entry.snapshot.signedIn ? "No pick yet" : "Not signed in", symbol: "safari", family: .systemSmall)
+                } else {
+                    WidgetMessage.openApp(.systemSmall)
+                }
+            }
+            .widgetURL(DeluneLink.explore)
         }
     }
 
@@ -242,7 +252,10 @@ struct RecentWidgetView: View {
 
     var body: some View {
         let albums = Array(entry.snapshot.recent.prefix(4))
-        if !entry.snapshot.signedIn || albums.isEmpty {
+        if !entry.linked {
+            WidgetMessage.openApp(family)
+                .widgetURL(DeluneLink.explore)
+        } else if !entry.snapshot.signedIn || albums.isEmpty {
             WidgetMessage(text: entry.snapshot.signedIn ? "Nothing added yet" : "Not signed in",
                           symbol: "square.stack", family: family)
                 .widgetURL(DeluneLink.explore)
@@ -316,6 +329,11 @@ struct WidgetMessage: View {
     var text: String
     var symbol: String
     var family: WidgetFamily
+
+    /// The build has no App Group: tapping opens the app, which is all the widget can do.
+    static func openApp(_ family: WidgetFamily) -> WidgetMessage {
+        WidgetMessage(text: "Open delune", symbol: "moon", family: family)
+    }
 
     var body: some View {
         if family == .accessoryCircular {

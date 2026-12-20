@@ -26,5 +26,8 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     /// Nothing written yet: the app hasn't run since installing, or it signed out.
-    static var empty: SnapshotEntry { SnapshotEntry(date: Date(), snapshot: .signedOut) }
+    /// Without an App Group (see `DELUNE_APP_GROUP` in project.yml) it can only offer to open the app.
+    static var empty: SnapshotEntry {
+        SnapshotEntry(date: Date(), snapshot: .signedOut, linked: SnapshotStore.shared != nil)
+    }
 }

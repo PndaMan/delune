@@ -75,7 +75,7 @@
 		</dict>
 	</array>
 	<key>DeluneAppGroup</key>
-	<string>group.$(DELUNE_BUNDLE_ID)</string>
+	<string>$(DELUNE_APP_GROUP_ID)</string>
 	<key>DeluneAPNsEnvironment</key>
 	<string>$(DELUNE_APNS_SERVER_ENV)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
