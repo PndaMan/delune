@@ -596,6 +596,56 @@ export type ExploreRowKind = "because" | "more-from"
 
 export type ExploreStatus = "ready" | "building" | "needs-plays" | "needs-sign-in" | "not-enough"
 
+export type ExternalMode = "command" | "webhook"
+
+export type ExternalSource = {
+  enabled: boolean
+  mode: ExternalMode
+  /**
+   * The program to run, such as `yt-dlp`.
+   */
+  program: string
+  /**
+   * Its arguments. `{url}` and `{output}` are replaced; nothing else is.
+   */
+  arguments: Array<string>
+  /**
+   * Arguments for the Test button's dry run, such as `--version`. Empty: Test only
+   * looks for the program.
+   */
+  check_arguments: Array<string>
+  /**
+   * Where webhook mode POSTs: https, or http to this machine or the local network.
+   */
+  webhook_url: string
+  /**
+   * Whether a webhook secret is saved.
+   */
+  secret_set: boolean
+  /**
+   * What to call it in the apps: the program's name, or the webhook's host.
+   */
+  name: string
+}
+
+export type ExternalSourceUpdate = {
+  enabled: boolean
+  mode: ExternalMode
+  program: string
+  arguments: Array<string>
+  check_arguments: Array<string>
+  webhook_url: string
+  secret: string | null
+}
+
+export type ExternalTest = {
+  ok: boolean
+  /**
+   * Such as `200 in 84 ms`, or `yt-dlp 2026.11.02`.
+   */
+  line: string
+}
+
 export type FavouriteUser = {
   username: string
   /**

@@ -926,3 +926,172 @@ async fn services_are_for_people_who_run_delune_and_never_show_a_secret() {
         assert!(!text.contains("http"), "carries an address: {text}");
     }
 }
+// ---- The outside downloader ----------------------------------------------------------
+
+/// What a webhook was sent: the bearer, and the body.
+type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+
+/// A webhook downloader: answers 202 and keeps what it was sent, with its bearer.
+async fn fake_webhook() -> (String, Seen) {
+    let seen: Seen = Arc::default();
+    let router = axum::Router::new()
+        .route(
+            "/hook",
+            post(|State(seen): State<Seen>, headers: HeaderMap, body: String| async move {
+                let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+                seen.lock().unwrap().push((bearer, serde_json::from_str(&body).unwrap_or_default()));
+                StatusCode::ACCEPTED
+            }),
+        )
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn the_outside_downloader_is_for_people_who_manage_settings() {
+    let w = world().await;
+    let hook =
+        json!({ "enabled": true, "mode": "webhook", "webhook_url": "https://hooks.example.com/x", "secret": "s" });
+    let fetch = json!({ "url": "https://example.com/a", "title": "A" });
+    for (method, uri, body) in [
+        ("GET", "/api/v1/external", None),
+        ("PUT", "/api/v1/external", Some(hook.clone())),
+        ("POST", "/api/v1/external/test", None),
+        ("POST", "/api/v1/external/fetch", Some(fetch)),
+    ] {
+        assert_eq!(w.call(method, uri, Some(&w.sam), body.clone()).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(w.call(method, uri, Some(&w.max), body).await.0, StatusCode::FORBIDDEN, "people managers too");
+    }
+    assert_eq!(w.call("PUT", "/api/v1/external", None, Some(hook.clone())).await.0, StatusCode::UNAUTHORIZED);
+    assert!(!w.app.external.settings().enabled, "nothing was saved");
+    w.app.accounts.set_person_permissions("ann", Permissions { settings: true, ..Permissions::MEMBER });
+    assert_eq!(w.status("PUT", "/api/v1/external", &w.ann, hook).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn webhooks_to_metadata_and_link_local_addresses_are_refused() {
+    let w = world().await;
+    for url in [
+        "http://169.254.169.254/latest/meta-data/",
+        "https://169.254.169.254/",
+        "https://[fd00:ec2::254]/",
+        "https://[fe80::1]/",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://8.8.8.8/hook",
+        "ftp://example.com/",
+    ] {
+        let body = json!({ "enabled": true, "mode": "webhook", "webhook_url": url });
+        let (status, answer) = w.json("PUT", "/api/v1/external", &w.ada, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {answer}");
+    }
+    assert!(w.app.external.settings().webhook_url.is_empty());
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one webhook fetch, from settings to callback")]
+async fn the_webhook_secret_stays_out_of_responses_and_logs_and_signs_callbacks() {
+    const SECRET: &str = "sw0rdf1sh-never-shown";
+    let dir = temp_dir("webhook");
+    let w = world().await;
+    let app = AppState { data_dir: dir.clone(), ..w.app.clone() };
+    let router = crate::router(app.clone());
+    let (hook_url, seen) = fake_webhook().await;
+    let (logs, _guard) = Logs::capture();
+
+    let settings = json!({ "enabled": true, "mode": "webhook", "webhook_url": hook_url, "secret": SECRET });
+    let (status, saved) = w.call("PUT", "/api/v1/external", Some(&w.ada), Some(settings)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(!saved.contains(SECRET) && saved.contains(r#""secret_set":true"#), "{saved}");
+    let (_, shown) = w.call("GET", "/api/v1/external", Some(&w.ada), None).await;
+    assert!(!shown.contains(SECRET) && shown.contains(r#""secret_set":true"#), "{shown}");
+    // Leaving the secret out keeps it.
+    let again = json!({ "enabled": true, "mode": "webhook", "webhook_url": hook_url });
+    let (_, kept) = w.call("PUT", "/api/v1/external", Some(&w.ada), Some(again)).await;
+    assert!(kept.contains(r#""secret_set":true"#), "{kept}");
+
+    // Test pings with {"test": true}, and says how it went on one line.
+    let (status, tested) = w.call("POST", "/api/v1/external/test", Some(&w.ada), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let tested: Value = serde_json::from_str(&tested).unwrap();
+    assert_eq!(tested["ok"], true, "{tested}");
+    assert!(tested["line"].as_str().unwrap().starts_with("202 in "), "{tested}");
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0], (format!("Bearer {SECRET}"), json!({ "test": true })));
+    }
+
+    // A fetch hands the link over with a single-use callback address.
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/external/fetch")
+        .header("content-type", "application/json")
+        .header("host", "delune.lan:8080")
+        .header("authorization", format!("Bearer {}", w.ada))
+        .body(Body::from(json!({ "url": "https://example.com/a", "title": "A" }).to_string()))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let mut payload = Value::Null;
+    for _ in 0..500 {
+        if let Some((_, p)) = seen.lock().unwrap().get(1) {
+            payload = p.clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let callback = payload["callback"].as_str().expect("the webhook was called").to_owned();
+    let path = callback.strip_prefix("http://delune.lan:8080").expect("calls back where delune was reached");
+    let id = payload["job_id"].as_str().unwrap().to_owned();
+    assert!(path.starts_with(&format!("/api/v1/external/callback/{id}/")));
+    assert_eq!(payload["url"], "https://example.com/a");
+    assert!(std::path::Path::new(payload["output"].as_str().unwrap()).starts_with(&dir));
+
+    let callback_with = |path: &str, signature: Option<String>, body: Vec<u8>| {
+        let mut request = Request::builder().method("POST").uri(path);
+        if let Some(signature) = signature {
+            request = request.header(crate::external::SIGNATURE_HEADER, signature);
+        }
+        router.clone().oneshot(request.body(Body::from(body)).unwrap())
+    };
+    let sign = |key: &[u8], body: &[u8]| {
+        let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key);
+        format!("sha256={}", hex::encode(aws_lc_rs::hmac::sign(&key, body).as_ref()))
+    };
+    let done = br#"{"ok": false, "error": "nothing there"}"#.to_vec();
+    // A bad signature, or none, is refused, and the job keeps waiting.
+    for signature in [None, Some(sign(b"guess", &done)), Some("sha256=00".to_owned())] {
+        let response = callback_with(path, signature, done.clone()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    // A wrong token is refused however it's signed.
+    let wrong = format!("/api/v1/external/callback/{id}/{}", "0".repeat(64));
+    let response = callback_with(&wrong, Some(sign(SECRET.as_bytes(), &done)), done.clone()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // Too big to read.
+    let huge = vec![b' '; crate::external::CALLBACK_LIMIT + 1];
+    let response = callback_with(path, Some(sign(SECRET.as_bytes(), &huge)), huge).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(app.downloads.list().iter().find(|j| j.id == id).unwrap().status, JobStatus::Downloading);
+
+    let response = callback_with(path, Some(sign(SECRET.as_bytes(), &done)), done.clone()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    // Used once, it's stale.
+    let response = callback_with(path, Some(sign(SECRET.as_bytes(), &done)), done.clone()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    for _ in 0..500 {
+        if app.downloads.list().iter().any(|j| j.id == id && j.status == JobStatus::Failed) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let job = app.downloads.list().into_iter().find(|j| j.id == id).unwrap();
+    assert_eq!(job.status, JobStatus::Failed);
+
+    let text = logs.text();
+    assert!(text.contains("outside downloader changed"), "{text}");
+    assert!(!text.contains(SECRET), "the secret was logged: {text}");
+    let _ = std::fs::remove_dir_all(dir);
+}

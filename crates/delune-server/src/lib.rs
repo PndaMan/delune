@@ -290,7 +290,7 @@ impl AppState {
         let alerts = Arc::new(alerts::Alerts::open(&db));
         let digests = Arc::new(digest::Digests::open(&db));
         let requests = Arc::new(requests::Requests::open(&db));
-        let external = Arc::new(external::External::open(&db));
+        let external = Arc::new(external::External::open(&db, &config.data_dir));
         let favourites = Arc::new(favourites::Favourites::open(&db));
         let bandcamp = Arc::new(bandcamp::Bandcamp::open(&db));
         let soundcloud = Arc::new(soundcloud::SoundCloud::open(&db));
@@ -579,6 +579,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/downloads/speeds", get(speed::speeds))
         .route("/api/v1/external", get(external::settings).put(external::update))
         .route("/api/v1/external/fetch", post(external::fetch))
+        .route("/api/v1/external/test", post(external::test))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))
         .route("/api/v1/services", get(services::services))
         .route("/api/v1/services/{id}/test", post(services::test))
@@ -595,6 +596,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/openapi.json", get(openapi::document))
         .route("/api/v1/session", get(accounts::session).post(accounts::sign_in).delete(accounts::sign_out))
         .route("/api/v1/session/pair", post(accounts::pair))
+        // The downloader isn't signed in: its token and signature are checked instead.
+        .route(
+            "/api/v1/external/callback/{id}/{token}",
+            post(external::callback).layer(axum::extract::DefaultBodyLimit::max(external::CALLBACK_LIMIT)),
+        )
         .merge(signed_in)
         .fallback(web::serve_asset)
         .with_state(state)

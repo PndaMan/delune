@@ -35,7 +35,7 @@
 - [Soulseek: people, favourites, chat, sharing](use/soulseek.md)
 - [Bandcamp](use/bandcamp.md)
 - [SoundCloud](use/soundcloud.md)
-- [Other sources (fetch command)](use/fetch-command.md)
+- [Other sources (outside downloader)](use/fetch-command.md)
 - [On your phone](use/phone.md)
 - [The iPhone app](use/iphone-app.md)
 - [Terminal client](use/terminal.md)

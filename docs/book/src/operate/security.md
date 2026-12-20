@@ -14,6 +14,12 @@
   outside their staging folder.
 - **The fetch command** runs a program directly, without a shell, substituting only the
   link and the folder, and is disabled without sign-in.
+- **The webhook downloader** never sends to link-local or cloud-metadata addresses
+  (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and the like), checked after DNS
+  and with redirects off; plain http only goes to this machine or the local network.
+  Its secret is sealed in the database, never sent back to the apps, and never
+  logged. Callbacks are capped at 16 KiB, need a single-use token that lapses with
+  the job, and an HMAC signature checked in constant time.
 
 ## What you should do
 

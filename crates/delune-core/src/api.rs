@@ -2117,17 +2117,90 @@ const fn yes() -> bool {
     true
 }
 
-/// `GET/PUT /api/v1/external`: a program delune may run to fetch a link, for
-/// sources it has no lawful downloader of its own for.
+/// How delune hands a link to an outside downloader.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ExternalMode {
+    /// Run a program on the server, with no shell.
+    #[default]
+    Command,
+    /// POST the link to a web address and wait for its signed callback.
+    Webhook,
+}
+
+/// `GET /api/v1/external`: an outside downloader delune may hand a link to, for
+/// sources it has no lawful downloader of its own for. The webhook secret is never
+/// sent back; `secret_set` says whether there is one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ExternalSource {
     pub enabled: bool,
+    #[serde(default)]
+    pub mode: ExternalMode,
     /// The program to run, such as `yt-dlp`.
     pub program: String,
     /// Its arguments. `{url}` and `{output}` are replaced; nothing else is.
     pub arguments: Vec<String>,
+    /// Arguments for the Test button's dry run, such as `--version`. Empty: Test only
+    /// looks for the program.
+    #[serde(default)]
+    pub check_arguments: Vec<String>,
+    /// Where webhook mode POSTs: https, or http to this machine or the local network.
+    #[serde(default)]
+    pub webhook_url: String,
+    /// Whether a webhook secret is saved.
+    #[serde(default)]
+    pub secret_set: bool,
+    /// What to call it in the apps: the program's name, or the webhook's host.
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `PUT /api/v1/external`: the settings to save. `secret` is write-only: leave it out
+/// to keep the saved one, send `""` to remove it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExternalSourceUpdate {
+    pub enabled: bool,
+    #[serde(default)]
+    pub mode: ExternalMode,
+    #[serde(default)]
+    pub program: String,
+    #[serde(default)]
+    pub arguments: Vec<String>,
+    #[serde(default)]
+    pub check_arguments: Vec<String>,
+    #[serde(default)]
+    pub webhook_url: String,
+    #[serde(default)]
+    pub secret: Option<String>,
+}
+
+/// Leaves the secret out, so it can't end up in a log.
+impl std::fmt::Debug for ExternalSourceUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExternalSourceUpdate")
+            .field("enabled", &self.enabled)
+            .field("mode", &self.mode)
+            .field("program", &self.program)
+            .field("webhook_url", &self.webhook_url)
+            .field("secret", &self.secret.as_ref().map(|_| "<hidden>"))
+            .finish_non_exhaustive()
+    }
+}
+
+/// `POST /api/v1/external/test`: how the saved downloader answered, in one line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExternalTest {
+    pub ok: bool,
+    /// Such as `200 in 84 ms`, or `yt-dlp 2026.11.02`.
+    pub line: String,
 }
 
 /// `GET /api/v1/automation`: what delune does on its own.
