@@ -13,7 +13,7 @@ struct DiaryView: View {
         List {
             PageTitle("Diary").titleRow()
             if model.loaded, !model.canRate {
-                SignInAgainLine(text: "delune can't reach your ratings")
+                SignInAgainLine(text: "Can't reach your ratings")
                     .padding(.bottom, Spacing.xs)
                     .titleRow()
             }

@@ -163,18 +163,20 @@ struct ConcertSettings: View {
             SettingsLoad(value: concerts, error: error, retry: { Task { await load() } }) { concerts in
                 if let city = concerts.city {
                     SettingsValue(title: "City", value: city).flatListRow()
+                    // A flat red row, as in Settings: turning off isn't the page's main action.
                     Button(role: .destructive) {
                         Task { await save(nil) }
                     } label: {
                         Text("Turn off")
-                            .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
-                            .frame(maxWidth: .infinity)
+                            .font(.plex(.rowTitle))
+                            .foregroundStyle(.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
+                    .buttonStyle(.plain)
                     .disabled(saving)
-                    .padding(.top, Spacing.m)
-                    .titleRow()
+                    .flatListRow()
                 } else {
                     TextField("Your city", text: $typed)
                         .font(.plex(.rowTitle))
@@ -367,14 +369,14 @@ struct UpgradesView: View {
             } label: {
                 Group {
                     if starting.contains(album.id) {
-                        ProgressView().controlSize(.small).tint(.onBrand)
+                        ProgressView().controlSize(.small)
                     } else {
                         Text("Upgrade")
                     }
                 }
                 .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.glass)
             .disabled(starting.contains(album.id))
             .fixedSize()
         }

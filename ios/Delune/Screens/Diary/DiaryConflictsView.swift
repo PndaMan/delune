@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Songs whose rating in the file and in Navidrome disagree. Each row has both, as buttons: the
-/// one tapped wins everywhere and the row goes.
+/// Songs whose rating in the file and in Navidrome disagree. Each row has both, as buttons named
+/// by where the rating lives: the one tapped wins everywhere and the row goes.
 struct DiaryConflictsView: View {
     @Environment(AppModel.self) private var app
     @State private var conflicts: [RatingConflict]?
@@ -97,14 +97,14 @@ private struct ConflictRow: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: Spacing.xs) {
-                choice("Keep Navidrome's", stars: conflict.navidrome) { keep(.navidrome) }
-                choice("Keep the file's", stars: conflict.file) { keep(.file) }
+                choice("Navidrome", spoken: "Keep Navidrome's", stars: conflict.navidrome) { keep(.navidrome) }
+                choice("File", spoken: "Keep the file's", stars: conflict.file) { keep(.file) }
             }
         }
         .padding(.vertical, Spacing.s)
     }
 
-    private func choice(_ title: String, stars: Int, action: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, spoken: String, stars: Int, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Text(title)
@@ -118,6 +118,6 @@ private struct ConflictRow: View {
             .padding(.vertical, 4)
         }
         .buttonStyle(.glass)
-        .accessibilityLabel("\(title), \(stars == 1 ? "1 star" : "\(stars) stars")")
+        .accessibilityLabel("\(spoken), \(stars == 1 ? "1 star" : "\(stars) stars")")
     }
 }
