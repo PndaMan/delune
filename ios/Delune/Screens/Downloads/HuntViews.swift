@@ -334,8 +334,10 @@ struct HuntDetailView: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
-                if let reason = hunt.reason {
-                    ReasonLine(reason: reason, retry: hunt.canRetry ? retry : nil)
+                if let reason = hunt.reason, hunt.canRetry {
+                    ReasonLine(reason: reason) { retry() }
+                } else if let reason = hunt.reason {
+                    ReasonLine(reason: reason)
                 } else if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
