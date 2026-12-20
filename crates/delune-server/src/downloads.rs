@@ -894,7 +894,7 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
 
 /// `POST /api/v1/downloads/{id}/another-source`: search for the same release again and
 /// start it from the next best person, skipping everyone it has already failed with.
-/// Answers straight away; the search runs in the background (see [`find_another`]).
+/// Answers straight away; the search runs in the background (see `find_another`).
 #[utoipa::path(
     post,
     operation_id = "downloads_another_source",
@@ -1601,7 +1601,10 @@ mod tests {
         let (sams, _) = accounts.signed_in("sam", false);
         let (anns, _) = accounts.signed_in("ann", false);
         // A Soulseek that's never online: its searches fail.
-        let mut config = delune_soulseek::Config::new("nobody", crate::store::new_id("never-sent"));
+        // Never sent anywhere; random so no fixed secret sits in the code.
+        let mut secret = [0u8; 16];
+        getrandom::fill(&mut secret).unwrap();
+        let mut config = delune_soulseek::Config::new("nobody", hex::encode(secret));
         config.server = "127.0.0.1:9".into();
         let app = AppState { accounts, soulseek: Some(delune_soulseek::Client::start(config)), ..AppState::default() };
         let mut failed = waiting_job("job1", 1);
