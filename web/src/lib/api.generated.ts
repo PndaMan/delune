@@ -1240,6 +1240,7 @@ export type NotificationKind =
   | "free-flac"
   | "concert"
   | "diary-added"
+  | "upgrade-found"
 
 export type Notifications = { unread: number; items: Array<Notification> }
 
@@ -2394,6 +2395,11 @@ export type UpgradeAlbum = {
    * What an upgrade hunts for.
    */
   target: MinQuality
+  /**
+   * A better copy found on Soulseek ahead of time, like `FLAC 24/96`; none until one
+   * turns up. Upgrade then gets it.
+   */
+  better: string | null
 }
 
 export type Upgrades = {

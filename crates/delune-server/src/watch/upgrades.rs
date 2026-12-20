@@ -3,7 +3,9 @@
 //! server wants hi-res, CD-quality ones) for admins. Upgrade starts the usual FLAC-only
 //! album hunt for a better copy, even though the library has the album. Nothing is
 //! replaced until someone imports the new copy from review ("Ready to check"); the import
-//! then moves the old tracks to the library's trash.
+//! then moves the old tracks to the library's trash. [`super::ahead`] searches for better
+//! copies in the background and marks the ones it found, so Upgrade knows before it's
+//! tapped.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -29,12 +31,14 @@ const BATCH: u32 = 100;
 const PASS_EVERY: u64 = 24 * 60 * 60;
 /// Upgrades one Upgrade all starts, so one tap can't flood Soulseek.
 const BULK: usize = 20;
+/// Where upgrades are listed, for notifications: the web UI's Library settings.
+pub(crate) const LINK: &str = "/settings/library";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Stored {
     /// What a better copy could replace, by Navidrome album id.
     #[serde(default)]
-    albums: BTreeMap<String, UpgradeAlbum>,
+    pub(super) albums: BTreeMap<String, UpgradeAlbum>,
     /// Where the walk continues.
     #[serde(default)]
     offset: u32,
@@ -47,6 +51,9 @@ pub(crate) struct Stored {
     /// When the last whole pass finished.
     #[serde(default)]
     checked_at: Option<u64>,
+    /// Better copies looked for ahead.
+    #[serde(default)]
+    pub(super) ahead: super::ahead::Ahead,
 }
 
 /// One track's quality, from what Navidrome says about its file.
@@ -121,6 +128,8 @@ pub(crate) async fn walk(app: &AppState) -> Vec<UpgradeAlbum> {
             stored.pass_seen.insert(album.id.clone());
             match verdict {
                 Some((quality, lossy, target)) => {
+                    // What was found ahead stays until it's looked for again.
+                    let better = stored.albums.get(&album.id).and_then(|a| a.better.clone());
                     let entry = UpgradeAlbum {
                         id: album.id.clone(),
                         artist: full.artist.clone().unwrap_or_default(),
@@ -130,6 +139,7 @@ pub(crate) async fn walk(app: &AppState) -> Vec<UpgradeAlbum> {
                         quality,
                         lossy,
                         target,
+                        better,
                     };
                     if !stored.albums.contains_key(&album.id) {
                         found.push(entry.clone());
@@ -176,7 +186,7 @@ fn may_see(p: &Permissions) -> bool {
 }
 
 /// Starting one needs that, and hunting.
-fn may_upgrade(p: &Permissions) -> bool {
+pub(super) fn may_upgrade(p: &Permissions) -> bool {
     p.approve && p.search && p.download
 }
 
@@ -220,10 +230,12 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Response {
     }
     let stored = lock(&app.watch.upgrades);
     let mut albums: Vec<UpgradeAlbum> = stored.albums.values().cloned().collect();
-    // Lossy first, then by artist and title.
+    // Ones with a better copy found first, then lossy ones, then by artist and title.
     albums.sort_by(|a, b| {
-        b.lossy
-            .cmp(&a.lossy)
+        b.better
+            .is_some()
+            .cmp(&a.better.is_some())
+            .then_with(|| b.lossy.cmp(&a.lossy))
             .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });

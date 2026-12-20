@@ -967,6 +967,8 @@ pub enum NotificationKind {
     Concert,
     /// An album was logged in someone's diary for them, to rate.
     DiaryAdded,
+    /// A better copy of a library album turned up on Soulseek, ready to upgrade to.
+    UpgradeFound,
 }
 
 /// Something that happened that someone should know about.
@@ -3503,6 +3505,10 @@ pub struct UpgradeAlbum {
     pub lossy: bool,
     /// What an upgrade hunts for.
     pub target: MinQuality,
+    /// A better copy found on Soulseek ahead of time, like `FLAC 24/96`; none until one
+    /// turns up. Upgrade then gets it.
+    #[serde(default)]
+    pub better: Option<String>,
 }
 
 /// `GET /api/v1/library/upgrades`: library albums a better copy could replace. Found by a

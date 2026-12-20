@@ -385,7 +385,7 @@ impl Services {
             .collect())
     }
 
-    async fn musicbrainz_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Unreachable> {
+    pub(crate) async fn musicbrainz_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Unreachable> {
         self.musicbrainz_pace.turn().await;
         let url = format!("{}{path}", self.endpoints.musicbrainz);
         let response = self.musicbrainz.get(url).query(query).send().await.map_err(|_| Unreachable)?;

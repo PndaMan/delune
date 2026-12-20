@@ -303,6 +303,7 @@ enum InboxText {
         case "playlist-done": "music.note.list"
         case "server-problem": "exclamationmark.icloud"
         case "free-flac": "arrow.down.circle"
+        case "upgrade-found": "arrow.up.circle"
         case "diary-added": "star"
         default: "bell"
         }

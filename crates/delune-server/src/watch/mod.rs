@@ -4,15 +4,19 @@
 //!   Get best copy in a push and at the top of Explore.
 //! - [`upgrades`]: library albums a better copy could replace, for admins to upgrade one
 //!   at a time or all at once. Nothing is replaced until someone imports the new copy.
+//!   [`ahead`] looks for those better copies in the background, a few a day.
 //! - [`concerts`]: upcoming concerts by artists each person plays, near the city they set.
 //!   Off unless the server has a Ticketmaster key and the person sets a city.
 //!
 //! Each person only ever sees their own releases and concerts; upgrades are the
 //! library's, shown to people who may approve. Outside services are asked through their
-//! shared paces (Deezer's `deezer_turn`, Ticketmaster's own), at most
+//! shared paces (Deezer's `deezer_turn`, MusicBrainz's, Ticketmaster's own), at most
 //! once a day per person.
 
+pub mod ahead;
 pub mod concerts;
+mod merge;
+mod musicbrainz;
 pub mod releases;
 #[cfg(test)]
 mod tests;
@@ -32,6 +36,8 @@ use crate::store::Database;
 const RELEASE_PUSHES_A_DAY: u32 = 3;
 /// Concert pushes one person gets a day.
 const CONCERT_PUSHES_A_DAY: u32 = 2;
+/// Better-copy pushes one person gets a day.
+const UPGRADE_PUSHES_A_DAY: u32 = 3;
 
 pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -102,6 +108,7 @@ impl Watch {
         let cap = match kind {
             NotificationKind::NewRelease => RELEASE_PUSHES_A_DAY,
             NotificationKind::Concert => CONCERT_PUSHES_A_DAY,
+            NotificationKind::UpgradeFound => UPGRADE_PUSHES_A_DAY,
             _ => return true,
         };
         let today = now() / 86_400;
@@ -147,9 +154,10 @@ fn still_here(app: &AppState, username: &str) -> bool {
 }
 
 /// Check releases and concerts for everyone due, every hour, for as long as the server
-/// runs. Upgrades walk the library from [`crate::automation`]'s hourly loop. Call once at
-/// startup.
+/// runs, and look ahead for upgrades. Upgrades walk the library from
+/// [`crate::automation`]'s hourly loop. Call once at startup.
 pub fn start(app: &AppState) {
+    ahead::start(app);
     let app = app.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(150)).await;

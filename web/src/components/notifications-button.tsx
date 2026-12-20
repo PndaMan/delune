@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCheck,
   CircleAlert,
+  CircleArrowUp,
   CircleCheck,
   Disc3,
   Inbox,
@@ -38,6 +39,7 @@ const ICONS: Record<NotificationKind, typeof Bell> = {
   "free-flac": Disc3,
   concert: Ticket,
   "diary-added": BookOpen,
+  "upgrade-found": CircleArrowUp,
 }
 
 function ago(at: number) {
