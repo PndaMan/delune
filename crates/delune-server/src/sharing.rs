@@ -103,6 +103,8 @@ impl Sharing {
             last_scan: inner.last_scan,
             error: inner.error.clone(),
             scheduled: inner.scheduled,
+            listen_port: None,
+            port_locked: false,
         }
     }
 
@@ -221,6 +223,8 @@ pub fn refresh(app: &AppState) {
     let settings = app.sharing.settings();
     apply_speeds(app, &settings);
     let Some(client) = app.soulseek.clone() else { return };
+    client.set_away(settings.away);
+    client.set_auto_reconnect(settings.auto_reconnect);
     client.set_banned(settings.banned.iter().cloned().collect::<HashSet<_>>());
     // Relaying only makes sense while sharing: without shares delune doesn't join the tree.
     let children = if settings.enabled { settings.distributed_children.min(50) } else { 0 };
@@ -408,6 +412,77 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
+/// What the Soulseek settings screens show: the settings and what's in effect now.
+fn view(app: &AppState) -> SharingStatus {
+    let mut status = app.sharing.status(app.library.library_dir.as_deref());
+    status.listen_port = app.soulseek.as_ref().and_then(delune_soulseek::Client::listen_port);
+    status.port_locked = app.locked.soulseek;
+    status
+}
+
+/// Uploads at once people may choose.
+const SLOTS: std::ops::RangeInclusive<u32> = 1..=20;
+const QUEUE_PER_USER: std::ops::RangeInclusive<u32> = 1..=10_000;
+const DOWNLOADS_AT_ONCE: std::ops::RangeInclusive<u32> = 1..=100;
+const MAX_CHILDREN: u32 = 50;
+/// 10 GiB/s: anything above is a typo, not a limit.
+const MAX_SPEED_KIB: u32 = 10 * 1024 * 1024;
+const MAX_DESCRIPTION: usize = 1000;
+const MAX_BANNED: usize = 1000;
+
+/// Check settings someone wants to save and tidy them, or say what's wrong.
+fn validate(mut settings: SharingSettings) -> Result<SharingSettings, (&'static str, String)> {
+    settings.share_name = match clean_segment(&settings.share_name) {
+        Some(name) if name.chars().count() <= 40 => name,
+        _ => return Err(("bad-share-name", "Give the shared folder a short name.".into())),
+    };
+    let range = |what: &str, value: u32, range: std::ops::RangeInclusive<u32>| {
+        if range.contains(&value) {
+            Ok(())
+        } else {
+            Err(("out-of-range", format!("{what} must be {} to {}.", range.start(), range.end())))
+        }
+    };
+    range("Upload slots", settings.slots, SLOTS)?;
+    range("Files per person", settings.queue_per_user, QUEUE_PER_USER)?;
+    if let Some(n) = settings.downloads_at_once {
+        range("Albums at once", n, DOWNLOADS_AT_ONCE)?;
+    }
+    range("Searches passed on", settings.distributed_children, 0..=MAX_CHILDREN)?;
+    let speeds = [settings.speed_limit_kib, settings.download_limit_kib]
+        .into_iter()
+        .chain(settings.schedule.iter().flat_map(|s| [s.upload_limit_kib, s.download_limit_kib]));
+    for speed in speeds.flatten() {
+        range("Speed limits", speed, 0..=MAX_SPEED_KIB)?;
+    }
+    // 0 means no limit, the same as leaving it empty.
+    let none_if_zero = |kib: Option<u32>| kib.filter(|&k| k > 0);
+    settings.speed_limit_kib = none_if_zero(settings.speed_limit_kib);
+    settings.download_limit_kib = none_if_zero(settings.download_limit_kib);
+    if settings.description.as_deref().is_some_and(|d| d.chars().count() > MAX_DESCRIPTION) {
+        return Err(("too-long", format!("Keep the profile under {MAX_DESCRIPTION} characters.")));
+    }
+    settings.description = settings.description.map(|d| d.trim().to_owned()).filter(|d| !d.is_empty());
+    settings.banned = settings.banned.into_iter().map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()).collect();
+    settings.banned.sort();
+    settings.banned.dedup();
+    if settings.banned.len() > MAX_BANNED {
+        return Err(("too-many", format!("Block at most {MAX_BANNED} people.")));
+    }
+    if let Some(schedule) = &settings.schedule {
+        if schedule.start_minute >= 24 * 60
+            || schedule.end_minute >= 24 * 60
+            || schedule.start_minute == schedule.end_minute
+        {
+            return Err(("bad-schedule", "Choose two different times of day for the schedule.".into()));
+        }
+        if jiff::tz::TimeZone::get(&schedule.time_zone).is_err() {
+            return Err(("bad-time-zone", "The schedule's time zone isn't one delune knows.".into()));
+        }
+    }
+    Ok(settings)
+}
+
 /// `GET /api/v1/sharing`
 #[utoipa::path(
     get,
@@ -424,7 +499,7 @@ pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response 
     if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
         return denied;
     }
-    Json(app.sharing.status(app.library.library_dir.as_deref())).into_response()
+    Json(view(&app)).into_response()
 }
 
 /// `PUT /api/v1/sharing`
@@ -442,51 +517,62 @@ pub async fn status(State(app): State<AppState>, user: CurrentUser) -> Response 
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn update(
-    State(app): State<AppState>,
-    user: CurrentUser,
-    Json(mut settings): Json<SharingSettings>,
-) -> Response {
+pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(settings): Json<SharingSettings>) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
         return denied;
     }
-    settings.share_name = match clean_segment(&settings.share_name) {
-        Some(name) if name.chars().count() <= 40 => name,
-        _ => return error(StatusCode::BAD_REQUEST, "bad-share-name", "Give the shared folder a short name."),
+    let settings = match validate(settings) {
+        Ok(settings) => settings,
+        Err((code, message)) => return error(StatusCode::BAD_REQUEST, code, &message),
     };
     if settings.enabled && app.library.library_dir.is_none() {
         return error(StatusCode::CONFLICT, "no-library", "Set a library folder before sharing it.");
     }
-    settings.slots = settings.slots.clamp(1, 20);
-    settings.queue_per_user = settings.queue_per_user.clamp(1, 10_000);
-    settings.downloads_at_once = settings.downloads_at_once.filter(|&n| n > 0).map(|n| n.min(100));
-    settings.distributed_children = settings.distributed_children.min(50);
-    settings.banned = settings.banned.into_iter().map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()).collect();
-    if let Some(schedule) = &settings.schedule {
-        if schedule.start_minute >= 24 * 60
-            || schedule.end_minute >= 24 * 60
-            || schedule.start_minute == schedule.end_minute
-        {
-            return error(
-                StatusCode::BAD_REQUEST,
-                "bad-schedule",
-                "Choose two different times of day for the schedule.",
-            );
-        }
-        if jiff::tz::TimeZone::get(&schedule.time_zone).is_err() {
-            return error(StatusCode::BAD_REQUEST, "bad-time-zone", "The schedule's time zone isn't one delune knows.");
-        }
-    }
-    settings.banned.sort();
-    settings.banned.dedup();
 
-    tracing::info!(by = %user.username, enabled = settings.enabled, "sharing settings changed");
+    let before = app.sharing.settings();
+    crate::audit::settings_changed(&user.username, "soulseek", &before, &settings);
     app.sharing.save_settings(&settings);
     app.sharing.lock().settings = settings;
     app.nat_wake.send_modify(|n| *n += 1);
     crate::events::changed(&app, crate::events::Topic::Sharing);
     refresh(&app);
-    Json(app.sharing.status(app.library.library_dir.as_deref())).into_response()
+    Json(view(&app)).into_response()
+}
+
+/// `PUT /api/v1/sharing/port`: listen for other Soulseek users on another port, now.
+#[utoipa::path(
+    put,
+    operation_id = "sharing_port",
+    path = "/api/v1/sharing/port",
+    tag = "sharing",
+    request_body = delune_core::api::ListenPort,
+    responses(
+        (status = 200, description = "Listening on the new port", body = delune_core::api::SharingStatus),
+        (status = 400, description = "Not a port people may pick", body = delune_core::api::ApiError),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 409, description = "In use, set elsewhere, or not signed in", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_port(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(request): Json<delune_core::api::ListenPort>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "manage sharing") {
+        return denied;
+    }
+    let before = app.soulseek.as_ref().and_then(delune_soulseek::Client::listen_port);
+    if let Err(response) = crate::setup::change_port(&app, request.port).await {
+        return response;
+    }
+    crate::audit::settings_changed(
+        &user.username,
+        "soulseek",
+        &serde_json::json!({ "port": before }),
+        &serde_json::json!({ "port": request.port }),
+    );
+    Json(view(&app)).into_response()
 }
 
 /// `POST /api/v1/sharing/rescan`

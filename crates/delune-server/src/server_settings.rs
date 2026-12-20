@@ -56,12 +56,18 @@ impl Default for Saved {
 pub struct Settings {
     store: Option<Arc<Database>>,
     saved: Mutex<Saved>,
+    /// Woken when the trash's keep time changes, so the purge runs with it now.
+    pub(crate) trash_changed: tokio::sync::Notify,
 }
 
 impl Settings {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
-        Self { store: Some(db.clone()), saved: Mutex::new(db.load(KEY).unwrap_or_default()) }
+        Self {
+            store: Some(db.clone()),
+            saved: Mutex::new(db.load(KEY).unwrap_or_default()),
+            trash_changed: tokio::sync::Notify::new(),
+        }
     }
 
     fn get(&self) -> Saved {
@@ -77,7 +83,11 @@ impl Settings {
         if let Some(db) = &self.store {
             db.save(KEY, &saved);
         }
-        *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = saved;
+        let trash_days = saved.trash_days;
+        let old = std::mem::replace(&mut *self.saved.lock().unwrap_or_else(PoisonError::into_inner), saved);
+        if old.trash_days != trash_days {
+            self.trash_changed.notify_one();
+        }
     }
 }
 
@@ -173,7 +183,8 @@ pub async fn update(
     if let Some(denied) = user.refuse_unless(|p| p.settings, "change settings") {
         return denied;
     }
-    let mut saved = app.server_settings.get();
+    let before = app.server_settings.get();
+    let mut saved = before.clone();
     if let Some(url) = &update.public_url {
         if app.public_url.is_some() {
             return error(StatusCode::CONFLICT, "locked", "DELUNE_PUBLIC_URL sets this address.");
@@ -201,8 +212,8 @@ pub async fn update(
         }
         saved.trash_days = days;
     }
+    crate::audit::settings_changed(&user.username, "server", &before, &saved);
     app.server_settings.set(saved);
-    tracing::info!(by = %user.username, "server settings changed");
     crate::events::changed(&app, crate::events::Topic::Settings);
     Json(view(&app)).into_response()
 }

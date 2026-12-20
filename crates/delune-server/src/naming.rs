@@ -126,12 +126,13 @@ pub async fn update(State(app): State<AppState>, user: CurrentUser, Json(setting
             "The replacement can't itself be a character that isn't allowed.",
         );
     }
+    let before = app.naming.settings();
     *app.naming.current.lock().unwrap_or_else(PoisonError::into_inner) = (template, options);
     let saved = app.naming.settings();
+    crate::audit::settings_changed(&user.username, "naming", &before, &saved);
     if let Some(db) = &app.naming.store {
         db.save("naming", &saved);
     }
-    tracing::info!(by = %user.username, template = %saved.template, "naming settings changed");
     crate::events::changed(&app, crate::events::Topic::Naming);
     crate::downloads::recheck_reviews(&app);
     Json(saved).into_response()

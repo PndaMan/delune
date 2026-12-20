@@ -24,6 +24,11 @@ impl SpeedCap {
         self.limit.store(bytes_per_second.unwrap_or(0), Ordering::Relaxed);
     }
 
+    /// The cap in bytes per second, if there is one.
+    pub fn limit(&self) -> Option<u64> {
+        Some(self.limit.load(Ordering::Relaxed)).filter(|&l| l > 0)
+    }
+
     /// Everything transferred through this cap since the client started.
     pub fn total(&self) -> u64 {
         self.total.load(Ordering::Relaxed)

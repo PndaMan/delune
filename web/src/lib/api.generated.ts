@@ -1005,6 +1005,8 @@ export type LinkListenBrainz = { token: string }
 
 export type ListenBrainzAccount = { username: string | null }
 
+export type ListenPort = { port: number }
+
 export type LoginRequest = {
   username: string
   password: string
@@ -1972,6 +1974,14 @@ export type SharingSettings = {
    * What other Soulseek users read on our profile.
    */
   description: string | null
+  /**
+   * Show as away to other people instead of online.
+   */
+  away: boolean
+  /**
+   * Sign back in on our own when the connection drops.
+   */
+  auto_reconnect: boolean
 }
 
 export type SharingStatus = {
@@ -1992,6 +2002,14 @@ export type SharingStatus = {
    * Whether the speed schedule's limits are in force right now.
    */
   scheduled: boolean
+  /**
+   * The port other people reach us on now; none when not listening.
+   */
+  listen_port: number | null
+  /**
+   * Set by a flag or environment variable, so it can't be changed here.
+   */
+  port_locked: boolean
 }
 
 export type SoulseekProfile = {

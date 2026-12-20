@@ -304,3 +304,75 @@ async fn empty_queries_are_rejected_locally() {
     let client = Client::start(config(&server));
     assert_eq!(client.search("   ").await.unwrap_err(), Error::EmptyQuery);
 }
+
+/// Sign in against `server` and return the live connection.
+async fn sign_in(server: &TcpListener, client: &Client) -> Conn {
+    let (socket, _) = timeout(WAIT, server.accept()).await.expect("client should sign in").unwrap();
+    let mut conn = framed(socket);
+    expect_code(&mut conn, code::LOGIN).await;
+    conn.send(login_ok()).await.unwrap();
+    wait_for(client, |s| matches!(s, SessionState::Online { .. })).await;
+    conn
+}
+
+#[tokio::test]
+async fn the_listening_port_changes_without_signing_out() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::start(config(&server));
+    let mut conn = sign_in(&server, &client).await;
+    let old = client.listen_port().expect("listening");
+    let greeted = Reader::new(&expect_code(&mut conn, code::SET_WAIT_PORT).await).u32().unwrap();
+    assert_eq!(greeted, u32::from(old));
+
+    // A port that's taken is refused and leaves the old one listening.
+    let taken = TcpListener::bind("0.0.0.0:0").await.unwrap();
+    assert!(client.set_listen_port(Some(taken.local_addr().unwrap().port())).await.is_err());
+    assert_eq!(client.listen_port(), Some(old));
+    TcpStream::connect(("127.0.0.1", old)).await.expect("old port still open");
+
+    let new = client.set_listen_port(Some(0)).await.unwrap().expect("listening");
+    assert_ne!(new, old);
+    let told = Reader::new(&expect_code(&mut conn, code::SET_WAIT_PORT).await).u32().unwrap();
+    assert_eq!(told, u32::from(new), "the server hears the new port");
+    assert!(matches!(client.state().borrow().clone(), SessionState::Online { listen_port: Some(p), .. } if p == new));
+    TcpStream::connect(("127.0.0.1", new)).await.expect("new port open");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(TcpStream::connect(("127.0.0.1", old)).await.is_err(), "old port closed");
+    // Still the same session.
+    client.search("still online").await.unwrap();
+    expect_code(&mut conn, code::FILE_SEARCH).await;
+}
+
+#[tokio::test]
+async fn away_is_sent_now_and_after_reconnecting() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::start(config(&server));
+    let mut conn = sign_in(&server, &client).await;
+    assert_eq!(Reader::new(&expect_code(&mut conn, code::SET_STATUS).await).u32().unwrap(), 2, "online");
+
+    client.set_away(true);
+    assert_eq!(Reader::new(&expect_code(&mut conn, code::SET_STATUS).await).u32().unwrap(), 1, "away now");
+
+    drop(conn);
+    let (socket, _) = timeout(WAIT, server.accept()).await.unwrap().unwrap();
+    let mut conn = framed(socket);
+    expect_code(&mut conn, code::LOGIN).await;
+    conn.send(login_ok()).await.unwrap();
+    assert_eq!(Reader::new(&expect_code(&mut conn, code::SET_STATUS).await).u32().unwrap(), 1, "still away");
+}
+
+#[tokio::test]
+async fn auto_reconnect_off_waits_until_turned_back_on() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::start(config(&server));
+    let conn = sign_in(&server, &client).await;
+
+    client.set_auto_reconnect(false);
+    drop(conn);
+    wait_for(&client, |s| matches!(s, SessionState::Reconnecting { .. })).await;
+    // The retry wait is 50 ms; nothing comes while it's off.
+    assert!(timeout(Duration::from_millis(400), server.accept()).await.is_err());
+
+    client.set_auto_reconnect(true);
+    sign_in(&server, &client).await;
+}

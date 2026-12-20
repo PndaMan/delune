@@ -21,6 +21,8 @@ export type SharingSettings = {
   banned: string[]
   schedule: SpeedSchedule | null
   description: string | null
+  away: boolean
+  auto_reconnect: boolean
 }
 
 /** Speed limits that replace the usual ones between two times of day. */
@@ -61,6 +63,8 @@ export type SharingStatus = {
   folders: number
   last_scan: number | null
   error: string | null
+  listen_port: number | null
+  port_locked: boolean
 }
 
 export type Upload = {
@@ -89,6 +93,7 @@ export const sharingApi = {
   status: () => call<SharingStatus>("GET", "/sharing"),
   update: (settings: SharingSettings) => call<SharingStatus>("PUT", "/sharing", settings),
   rescan: () => call<void>("POST", "/sharing/rescan"),
+  setPort: (port: number) => call<SharingStatus>("PUT", "/sharing/port", { port }),
   uploads: () => call<Upload[]>("GET", "/soulseek/uploads"),
   cancel: (id: number) => call<void>("DELETE", `/soulseek/uploads/${id}`),
   clear: () => call<void>("POST", "/soulseek/uploads/clear"),

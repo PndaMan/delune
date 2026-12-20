@@ -158,8 +158,25 @@ impl Uploads {
         self.lock().index.clone()
     }
 
+    /// Share `index` from now on. Queued uploads of files it no longer has are
+    /// cancelled (turning sharing off empties it); running ones finish.
     pub fn set_index(&self, index: Arc<ShareIndex>) {
-        self.lock().index = index;
+        let dropped = {
+            let mut inner = self.lock();
+            let mut dropped = 0usize;
+            for entry in &mut inner.entries {
+                if entry.info.state == UploadState::Queued && index.lookup(&entry.info.filename).is_none() {
+                    entry.info.state = UploadState::Cancelled;
+                    dropped += 1;
+                }
+            }
+            inner.index = index;
+            dropped
+        };
+        if dropped > 0 {
+            tracing::info!(dropped, "cancelled queued uploads of files no longer shared");
+            self.touch();
+        }
         self.apply_restore();
     }
 
@@ -205,6 +222,10 @@ impl Uploads {
             }
         }
         tracing::info!(queued, saved = saved.len(), "restored the upload queue");
+    }
+
+    pub fn limits(&self) -> UploadLimits {
+        self.lock().limits
     }
 
     pub fn set_limits(&self, limits: UploadLimits) {

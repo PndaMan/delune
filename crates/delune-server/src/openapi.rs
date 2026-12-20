@@ -107,6 +107,7 @@ use utoipa::OpenApi;
         crate::sharing::status,
         crate::sharing::update,
         crate::sharing::rescan,
+        crate::sharing::set_port,
         crate::wishlist::list,
         crate::wishlist::add,
         crate::wishlist::add_many,

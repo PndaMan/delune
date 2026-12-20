@@ -677,3 +677,181 @@ async fn startup_forgets_an_old_no_when_navidrome_is_new_enough() {
     let (_, explore) = w.json("GET", "/api/v1/explore", &w.sam, None).await;
     assert_eq!(explore["status"], "needs-sign-in", "Sign in again shows again");
 }
+
+// ---- Live Soulseek settings ---------------------------------------------------------
+
+/// The world with a Soulseek client pointed at a server that never answers, so its
+/// settings can be read back without the network.
+async fn world_with_soulseek(data_dir: &std::path::Path) -> (World, tokio::net::TcpListener) {
+    let slsk = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = delune_soulseek::Config::new("delune", test_password());
+    config.server = slsk.local_addr().unwrap().to_string();
+    config.listen_port = Some(0);
+    let mut w = world().await;
+    w.app = AppState {
+        soulseek: Some(delune_soulseek::Client::start(config)),
+        data_dir: data_dir.to_path_buf(),
+        ..w.app.clone()
+    };
+    w.router = crate::router(w.app.clone());
+    // Wait for the listener, bound as the client starts.
+    w.until(|w| w.app.soulseek.as_ref().unwrap().listen_port().is_some()).await;
+    (w, slsk)
+}
+
+/// A throwaway Soulseek password, made per run so no real-looking secret sits in the source.
+fn test_password() -> String {
+    format!("test-{}", std::process::id())
+}
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("delune-live-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn soulseek_settings_apply_without_a_restart() {
+    let dir = temp_dir("apply");
+    let (w, _slsk) = world_with_soulseek(&dir).await;
+    let client = w.app.soulseek.clone().unwrap();
+    let (_, status) = w.json("GET", "/api/v1/sharing", &w.ada, None).await;
+    let mut settings = status["settings"].clone();
+    assert_eq!(settings["auto_reconnect"], true, "on unless turned off");
+
+    settings["slots"] = json!(7);
+    settings["queue_per_user"] = json!(40);
+    settings["speed_limit_kib"] = json!(100);
+    settings["download_limit_kib"] = json!(2000);
+    settings["downloads_at_once"] = json!(2);
+    settings["refuse_leechers"] = json!(true);
+    settings["distributed_children"] = json!(5);
+    settings["away"] = json!(true);
+    settings["auto_reconnect"] = json!(false);
+    settings["description"] = json!("  hello  ");
+    let (status, saved) = w.json("PUT", "/api/v1/sharing", &w.ada, Some(settings.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["settings"]["description"], "hello");
+
+    let applied = client.applied();
+    assert_eq!(
+        (applied.upload_limits.slots, applied.upload_limits.queue_per_user, applied.upload_limits.bytes_per_second),
+        (7, 40, Some(100 * 1024))
+    );
+    assert!(applied.upload_limits.refuse_leechers);
+    assert_eq!(applied.download_limit, Some(2000 * 1024));
+    assert_eq!((applied.away, applied.auto_reconnect), (true, false));
+    assert_eq!(applied.description, "hello");
+    assert_eq!(w.app.downloads.slots(), Some(2));
+
+    // Clearing limits lifts them, also at once.
+    settings["speed_limit_kib"] = Value::Null;
+    settings["download_limit_kib"] = json!(0);
+    settings["downloads_at_once"] = Value::Null;
+    settings["away"] = json!(false);
+    assert_eq!(w.status("PUT", "/api/v1/sharing", &w.ada, settings).await, StatusCode::OK);
+    let applied = client.applied();
+    assert_eq!((applied.upload_limits.bytes_per_second, applied.download_limit), (None, None));
+    assert!(!applied.away);
+    assert_eq!(w.app.downloads.slots(), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn soulseek_settings_are_for_people_who_manage_settings() {
+    let dir = temp_dir("rules");
+    let (w, _slsk) = world_with_soulseek(&dir).await;
+    let (_, status) = w.json("GET", "/api/v1/sharing", &w.ada, None).await;
+    let mut settings = status["settings"].clone();
+    settings["slots"] = json!(9);
+    for who in [&w.sam, &w.max] {
+        assert_eq!(w.call("GET", "/api/v1/sharing", Some(who), None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(w.status("PUT", "/api/v1/sharing", who, settings.clone()).await, StatusCode::FORBIDDEN);
+        assert_eq!(w.status("PUT", "/api/v1/sharing/port", who, json!({ "port": 40000 })).await, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(w.call("PUT", "/api/v1/sharing", None, Some(settings)).await.0, StatusCode::UNAUTHORIZED);
+    assert_ne!(w.app.soulseek.as_ref().unwrap().applied().upload_limits.slots, 9, "nothing applied");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn soulseek_settings_say_what_is_wrong() {
+    let dir = temp_dir("bad");
+    let (w, _slsk) = world_with_soulseek(&dir).await;
+    let (_, status) = w.json("GET", "/api/v1/sharing", &w.ada, None).await;
+    let good = status["settings"].clone();
+    let bad = |key: &str, value: Value| {
+        let mut s = good.clone();
+        s[key] = value;
+        s
+    };
+    for (settings, code) in [
+        (bad("slots", json!(0)), "out-of-range"),
+        (bad("slots", json!(21)), "out-of-range"),
+        (bad("queue_per_user", json!(0)), "out-of-range"),
+        (bad("downloads_at_once", json!(0)), "out-of-range"),
+        (bad("distributed_children", json!(51)), "out-of-range"),
+        (bad("speed_limit_kib", json!(u32::MAX)), "out-of-range"),
+        (bad("share_name", json!("  ")), "bad-share-name"),
+        (bad("description", json!("x".repeat(1001))), "too-long"),
+    ] {
+        let (status, body) = w.json("PUT", "/api/v1/sharing", &w.ada, Some(settings)).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some(code)), "{body}");
+        assert!(!body["message"].as_str().unwrap_or_default().is_empty());
+    }
+    assert_eq!(w.app.sharing.settings(), serde_json::from_value(good).unwrap(), "a refusal changes nothing");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_soulseek_port_changes_live_and_is_saved() {
+    let dir = temp_dir("port");
+    let file = crate::setup::FileConfig {
+        soulseek: Some(crate::setup::SoulseekFile { username: "delune".into(), password: test_password(), port: None }),
+        ..crate::setup::FileConfig::default()
+    };
+    file.save(&crate::setup::FileConfig::path(&dir)).unwrap();
+    let (w, _slsk) = world_with_soulseek(&dir).await;
+    let client = w.app.soulseek.clone().unwrap();
+    let old = client.listen_port().unwrap();
+    let (logs, _guard) = Logs::capture();
+
+    // Pick a free port by binding and releasing it.
+    let free = std::net::TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+    let (status, body) = w.json("PUT", "/api/v1/sharing/port", &w.ada, Some(json!({ "port": free }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["listen_port"], free);
+    assert_eq!(client.listen_port(), Some(free));
+    let saved = crate::setup::FileConfig::load(&crate::setup::FileConfig::path(&dir)).unwrap();
+    assert_eq!(saved.soulseek.unwrap().port, Some(free), "kept for the next start");
+    assert!(logs.text().contains("port: "), "{}", logs.text());
+    assert!(!logs.text().contains(&test_password()), "no password in logs");
+
+    // A port that's taken, or out of range, is refused and changes nothing.
+    let taken = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let busy = taken.local_addr().unwrap().port();
+    let (status, body) = w.json("PUT", "/api/v1/sharing/port", &w.ada, Some(json!({ "port": busy }))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("port-in-use")));
+    let (status, body) = w.json("PUT", "/api/v1/sharing/port", &w.ada, Some(json!({ "port": 80 }))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad-port")));
+    assert_eq!(client.listen_port(), Some(free));
+    assert_ne!(old, free);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn settings_changes_are_logged_with_who_but_not_secrets() {
+    let dir = temp_dir("audit");
+    let (w, _slsk) = world_with_soulseek(&dir).await;
+    let (logs, _guard) = Logs::capture();
+    let (_, status) = w.json("GET", "/api/v1/sharing", &w.ada, None).await;
+    let mut settings = status["settings"].clone();
+    settings["slots"] = json!(6);
+    settings["description"] = json!("my secret profile");
+    assert_eq!(w.status("PUT", "/api/v1/sharing", &w.ada, settings).await, StatusCode::OK);
+    let text = logs.text();
+    assert!(text.contains("by=ada") && text.contains("slots: 3 -> 6"), "{text}");
+    assert!(text.contains("description") && !text.contains("my secret profile"), "{text}");
+    let _ = std::fs::remove_dir_all(dir);
+}
