@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The library at a glance, in type rather than tiles: one big number, flat totals, then ranked
-/// lists and two small column charts (spec C6).
+/// The library at a glance, in type rather than tiles: one big number with a line of facts under
+/// it, then ranked lists and two small column charts (spec C6).
 struct StatsView: View {
     @Environment(AppModel.self) private var app
     @State private var stats: LibraryStats?
@@ -63,14 +63,22 @@ struct StatsView: View {
         }
     }
 
+    /// The other totals as one line of facts under the number, as Apple Music does under an album
+    /// title, so the number stays the one thing that leads.
     private func totals(_ stats: LibraryStats) -> some View {
-        VStack(spacing: 0) {
-            StatLine(label: "Artists", value: SearchFormat.count(stats.artists))
-            StatLine(label: "Songs", value: SearchFormat.count(stats.songs))
-            StatLine(label: "Listening", value: SearchFormat.listening(stats.seconds))
-            StatLine(label: "Size", value: Format.bytes(stats.bytes))
-        }
-        .padding(.top, Spacing.m)
+        Text(StatsView.facts(stats))
+            .font(.plex(.detail))
+            .monospacedDigit()
+            .foregroundStyle(.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Spacing.s)
+    }
+
+    /// "611 artists, 15,902 songs, 51 days of music, 712 GB".
+    nonisolated static func facts(_ stats: LibraryStats) -> String {
+        let n = { (count: Int, one: String) in "\(SearchFormat.count(count)) \(count == 1 ? one : one + "s")" }
+        return [n(stats.artists, "artist"), n(stats.songs, "song"), "\(SearchFormat.listening(stats.seconds)) of music",
+                Format.bytes(stats.bytes)].joined(separator: ", ")
     }
 
     // MARK: Sections

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// New and upcoming releases from the artists you follow (spec C5).
+/// New and upcoming releases from the artists you follow (spec C5): out now as a grid, coming soon
+/// as a shelf under the newest group.
 struct RadarView: View {
     @Environment(AppModel.self) private var app
     @State private var releases: [RadarRelease]?
@@ -22,21 +23,22 @@ struct RadarView: View {
                             Router.shared.go(.wishlist)
                         }
                     } else {
-                        ForEach(groups(releases), id: \.title) { group in
-                            Text(group.title)
-                                .plexStyle(.section)
-                                .foregroundStyle(.ink)
-                                .accessibilityAddTraits(.isHeader)
-                                .padding(.horizontal, Spacing.page)
-                                .padding(.top, Spacing.xl)
-                                .padding(.bottom, Spacing.m)
+                        // What's out leads as the grid; what's coming is a smaller shelf after the
+                        // newest group, so the first thing on the page is music you can get now.
+                        let all = groups(releases)
+                        let soon = all.first { $0.title == Self.soonTitle }
+                        let out = all.filter { $0.title != Self.soonTitle }
+                        ForEach(Array(out.enumerated()), id: \.element.title) { index, group in
+                            header(group.title)
                             LazyVGrid(columns: columns, spacing: Spacing.xl) {
                                 ForEach(group.releases) { release in
                                     RadarCard(release: release)
                                 }
                             }
                             .padding(.horizontal, Spacing.page)
+                            if index == 0, let soon { upcoming(soon) }
                         }
+                        if out.isEmpty, let soon { upcoming(soon) }
                     }
                 } else {
                     LoadingState()
@@ -49,6 +51,29 @@ struct RadarView: View {
         .refreshable { await load() }
         .task { await load() }
         .onTopic(["follows"]) { await load() }
+    }
+
+    nonisolated private static let soonTitle = "Coming soon"
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .plexStyle(.section)
+            .foregroundStyle(.ink)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.xl)
+            .padding(.bottom, Spacing.m)
+    }
+
+    private func upcoming(_ group: ReleaseGroup) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header(group.title)
+            Shelf {
+                ForEach(group.releases) { release in
+                    RadarCard(release: release, width: 150)
+                }
+            }
+        }
     }
 
     private func load() async {
@@ -87,7 +112,7 @@ struct RadarView: View {
         }
         soon.sort { $0.releaseDate < $1.releaseDate }
         let newest: (RadarRelease, RadarRelease) -> Bool = { $0.releaseDate > $1.releaseDate }
-        return [ReleaseGroup(title: "Coming soon", releases: soon), ReleaseGroup(title: "This week", releases: week.sorted(by: newest)),
+        return [ReleaseGroup(title: soonTitle, releases: soon), ReleaseGroup(title: "This week", releases: week.sorted(by: newest)),
                 ReleaseGroup(title: "This month", releases: month.sorted(by: newest)),
                 ReleaseGroup(title: "Earlier", releases: earlier.sorted(by: newest))]
             .filter { !$0.releases.isEmpty }

@@ -198,17 +198,20 @@ struct PersonSettings: View {
         let editable = PeopleRules.mayEdit(me, person)
         let adminControl = PeopleRules.mayChangeAdmin(me, person)
 
-        // Their photo first, as in Contacts.
-        VStack(spacing: 4) {
-            AvatarView(username: person.username, version: person.avatar, size: 104)
-                .padding(.bottom, Spacing.xs)
-            Text(person.username).plexStyle(.title).foregroundStyle(.ink).lineLimit(1)
-            Text(person.lastLogin == 0 ? "Not signed in yet" : "Signed in \(When.short(person.lastLogin))")
-                .font(.plex(.footnote))
-                .foregroundStyle(.inkSecondary)
+        // Their photo on the leading edge with who they are beside it, like the top of an Apple
+        // Account page: the page title already says their name, so nothing is centred twice.
+        HStack(spacing: Spacing.m) {
+            AvatarView(username: person.username, version: person.avatar, size: 72)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.username).plexStyle(.headline).foregroundStyle(.ink).lineLimit(1)
+                Text(person.lastLogin == 0 ? "Not signed in yet" : "Signed in \(When.short(person.lastLogin))")
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+            }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
+        .accessibilityElement(children: .combine)
         .titleRow()
 
         RolePicker(
