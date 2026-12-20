@@ -42,7 +42,9 @@ struct HuntRow: View {
                     systemImage: hunt.status == .needsPick && hunt.freeOffer == nil ? "hand.point.up.left" : nil,
                     color: hunt.tone, spinning: hunt.isBusy)
                     .padding(.top, 2)
-                if let message = hunt.message, hunt.freeOffer == nil {
+                if let reason = hunt.reason {
+                    ReasonLine(reason: reason)
+                } else if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
@@ -77,26 +79,23 @@ struct FreeGetButton: View {
     let offer: FreeOffer
     var onGot: () -> Void = {}
     @Environment(AppModel.self) private var app
-    @State private var getting = false
 
     var body: some View {
         Group {
-            if offer.fetchable {
+            if Starts.shared.isStarting(hunt.id) {
+                StartingMark()
+            } else if offer.fetchable {
+                // Starts at once: the hunt shows as downloading, or comes back with why not.
                 Button {
-                    getting = true
-                    Task {
-                        defer { getting = false }
-                        if (try? await app.hunts.getFree(hunt)) != nil { onGot() }
-                    }
+                    let hunt = hunt
+                    Task { try? await app.hunts.getFree(hunt) }
+                    onGot()
                 } label: {
-                    Group {
-                        if getting { ProgressView() } else { Text("Get") }
-                    }
-                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                    Text("Get")
+                        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
                 }
                 .buttonStyle(.glass)
                 .tint(.brand)
-                .disabled(getting)
             } else if let url = URL(string: offer.url) {
                 Link("Open", destination: url)
                     .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
@@ -149,9 +148,6 @@ struct HuntDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var picking: String?
-    @State private var working = false
-    @State private var problem: String?
     @State private var confirmingStop = false
     @State private var showingTried: Bool?
     @State private var gettingAnyway = false
@@ -163,10 +159,6 @@ struct HuntDetailView: View {
         NavigationStack {
             List {
                 header.titleRow()
-
-                if let problem {
-                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
-                }
 
                 if let offer = hunt.freeOffer, hunt.mayGetFree(app.me) {
                     freeActions(offer).titleRow()
@@ -299,18 +291,14 @@ struct HuntDetailView: View {
                         }
                         .buttonStyle(.glass)
                         .controlSize(.large)
-                        .disabled(working)
                     }
                     if hunt.canRetry {
                         let retryButton = Button(action: retry) {
-                            Group {
-                                if working { ProgressView() } else { Label("Search again", systemImage: "arrow.clockwise") }
-                            }
-                            .font(.plex(.bodyMedium))
-                            .frame(maxWidth: .infinity)
+                            Label("Search again", systemImage: "arrow.clockwise")
+                                .font(.plex(.bodyMedium))
+                                .frame(maxWidth: .infinity)
                         }
                         .controlSize(.large)
-                        .disabled(working)
                         // One primary per sheet: Get or Review wins when it's there.
                         if hasPrimary {
                             retryButton.buttonStyle(.glass)
@@ -346,7 +334,11 @@ struct HuntDetailView: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
-                if let message = hunt.message, hunt.freeOffer == nil {
+                if let reason = hunt.reason, hunt.canRetry {
+                    ReasonLine(reason: reason) { retry() }
+                } else if let reason = hunt.reason {
+                    ReasonLine(reason: reason)
+                } else if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
@@ -363,7 +355,7 @@ struct HuntDetailView: View {
             HStack(spacing: Spacing.s) {
                 if offer.fetchable {
                     Button {
-                        act { try await app.hunts.getFree(hunt) }
+                        act { try await app.hunts.getFree($0) }
                     } label: {
                         Label("Get", systemImage: "arrow.down")
                             .font(.plex(.bodyMedium))
@@ -381,7 +373,7 @@ struct HuntDetailView: View {
                     .tint(.brand)
                 }
                 Button {
-                    act { try await app.hunts.declineFree(hunt) }
+                    act { try await app.hunts.declineFree($0) }
                 } label: {
                     Text("Not now")
                         .font(.plex(.bodyMedium))
@@ -390,17 +382,13 @@ struct HuntDetailView: View {
                 .buttonStyle(.glass)
             }
             .controlSize(.large)
-            .disabled(working)
         }
     }
 
-    private func act(_ work: @escaping () async throws -> Void) {
-        working = true
-        problem = nil
-        Task {
-            defer { working = false }
-            do { try await work() } catch { problem = APIError.from(error).localizedDescription }
-        }
+    /// Starts at once: the hunt shows the change, or comes back with the reason on it.
+    private func act(_ work: @escaping @MainActor (Hunt) async throws -> Void) {
+        let hunt = hunt
+        Task { try? await work(hunt) }
     }
 
     private func optionRow(_ option: HuntOption) -> some View {
@@ -424,46 +412,25 @@ struct HuntDetailView: View {
             Button {
                 pick(option)
             } label: {
-                Group {
-                    if picking == option.id { ProgressView() } else { Text("Get this one") }
-                }
-                .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                Text("Get this one")
+                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
             }
             .buttonStyle(.glass)
             .tint(.brand)
             .controlSize(.small)
-            .disabled(picking != nil || working)
+            .disabled(Starts.shared.isStarting(hunt.id))
         }
         .padding(.vertical, 10)
     }
 
+    /// The hunt shows as downloading at once; a refusal puts it back with the reason.
     private func pick(_ option: HuntOption) {
-        picking = option.id
-        problem = nil
-        let hunt = hunt
-        Task {
-            defer { picking = nil }
-            do {
-                try await app.hunts.pick(option, for: hunt)
-            } catch {
-                problem = APIError.message(error)
-            }
-        }
+        act { try await app.hunts.pick(option, for: $0) }
     }
 
+    /// Looking again at once; a refusal puts it back with the reason.
     private func retry() {
-        working = true
-        problem = nil
-        let hunt = hunt
-        Task {
-            defer { working = false }
-            do {
-                try await app.hunts.retry(hunt)
-                Haptics.success()
-            } catch {
-                problem = APIError.message(error)
-            }
-        }
+        act { try await app.hunts.retry($0) }
     }
 
     /// Close first, then the row leaves the list behind.

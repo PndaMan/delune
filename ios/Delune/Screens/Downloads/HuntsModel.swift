@@ -19,6 +19,8 @@ final class HuntsModel {
     @ObservationIgnored private var failedAt: [String: HuntStatus] = [:]
     /// Placeholders stopped before the server answered.
     @ObservationIgnored private var stopped: Set<String> = []
+    /// Placeholders from Upgrade, so Retry upgrades again rather than starting a plain hunt.
+    @ObservationIgnored private var upgrading: [String: UpgradeAlbum] = [:]
 
     /// The server takes this many albums per batch.
     static let batchSize = 200
@@ -41,6 +43,7 @@ final class HuntsModel {
         asked = [:]
         failedAt = [:]
         stopped = []
+        upgrading = [:]
         sending = nil
     }
 
@@ -224,21 +227,84 @@ final class HuntsModel {
         }
     }
 
-    /// Not now: that source isn't offered again; the hunt keeps watching Soulseek.
+    /// Not now: that source isn't offered again; the hunt keeps watching Soulseek. The offer goes
+    /// at once; if the server says no it comes back with the reason.
     func declineFree(_ hunt: Hunt) async throws {
         let id = hunt.id
-        do {
-            let updated = try await server.api { try await $0.declineFree(id) }
-            upsert(updated)
-        } catch {
-            Haptics.error()
-            await refresh()
-            throw error
+        let server = server
+        change(hunt, to: { $0.freeOffer = nil }) {
+            try await server.api { try await $0.declineFree(id) }
         }
+    }
+
+    /// Upgrade a library album: it shows at once as a hunt looking for a better copy (web: watch.ts
+    /// useUpgrade). A refusal stays on the placeholder with the reason; Retry upgrades again.
+    @discardableResult
+    func upgrade(_ album: UpgradeAlbum) -> Hunt {
+        let placeholder = Hunt.placeholder(for: Self.upgradeRequest(album), by: app.me?.username ?? "")
+        let id = placeholder.id
+        let albumID = album.id
+        upgrading[id] = album
+        let server = server
+        Starts.shared.run(id, show: { self.place(placeholder) }) {
+            try await server.api { try await $0.upgrade(albumID) }
+        } done: { hunt in
+            self.upgrading[id] = nil
+            if self.stopped.remove(id) != nil {
+                Task { try? await server.api { try await $0.stopHunt(hunt.id) } }
+                return
+            }
+            self.hunts.removeAll { $0.id == id }
+            self.upsert(hunt)
+        } failed: { error in
+            if self.stopped.remove(id) != nil { return }
+            self.markDidntStart(id, Starts.reason(error))
+        }
+        return placeholder
+    }
+
+    /// Where Upgrade all's own start is kept, for its button.
+    static let upgradeAllID = StartKey.id("upgrade-all")
+
+    /// The next twenty upgrades: each of `albums` shows as looking at once (web: useUpgradeAll).
+    /// If the server says no they all show the reason; otherwise the server's hunts take over.
+    func upgradeAll(_ albums: [UpgradeAlbum]) {
+        let me = app.me?.username ?? ""
+        var placeholders: [Hunt] = []
+        for album in albums where hunt(artist: album.artist, album: album.title).map(\.didntStart) ?? true {
+            let placeholder = Hunt.placeholder(for: Self.upgradeRequest(album), by: me)
+            guard !placeholders.contains(where: { $0.id == placeholder.id }) else { continue }
+            placeholders.append(placeholder)
+            upgrading[placeholder.id] = album
+        }
+        let ids = placeholders.map(\.id)
+        Starts.shared.begin(ids)
+        let server = server
+        Starts.shared.run(Self.upgradeAllID, show: {
+            for placeholder in placeholders.reversed() { self.place(placeholder) }
+        }) {
+            try await server.api { try await $0.upgradeAll() }
+        } done: { _ in
+            Starts.shared.finish(ids)
+            for id in ids { self.upgrading[id] = nil }
+            Task { await self.refresh() }
+        } failed: { error in
+            Starts.shared.finish(ids, error)
+            for id in ids { self.markDidntStart(id, Starts.reason(error)) }
+        }
+    }
+
+    nonisolated static func upgradeRequest(_ album: UpgradeAlbum) -> HuntRequest {
+        HuntRequest(artist: album.artist, album: album.title, year: album.year, cover: album.cover,
+                    minQuality: album.target, again: true)
     }
 
     /// Look again. A placeholder that didn't start is started again.
     func retry(_ hunt: Hunt) async throws {
+        if let album = upgrading[hunt.id], hunt.isPlaceholder {
+            upgrade(album)
+            return
+        }
         if hunt.isPlaceholder {
             begin(asked[hunt.id] ?? HuntRequest(artist: hunt.artist, album: hunt.album, year: hunt.year,
                                                 cover: hunt.cover, minQuality: hunt.minQuality,
@@ -286,7 +352,7 @@ final class HuntsModel {
         if hunt.isPlaceholder {
             withAnimation(.smooth) { hunts.removeAll { $0.id == id } }
             Starts.shared.clear(id)
-            if Starts.shared.isStarting(id) { stopped.insert(id) } else { asked[id] = nil }
+            if Starts.shared.isStarting(id) { stopped.insert(id) } else { asked[id] = nil; upgrading[id] = nil }
             return
         }
         let before = hunts

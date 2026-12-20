@@ -12,7 +12,6 @@ struct PlaylistImportView: View {
     @State private var phase: Phase = .loading
     @State private var skipped: Set<String> = []
     @State private var quality: MinQuality = .lossless
-    @State private var working = false
     @State private var started: HuntBatch?
     @State private var problem: String?
     @State private var showUnmatched = false
@@ -182,7 +181,14 @@ struct PlaylistImportView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.xs)
-                if selectable || (started != nil && on) {
+                let huntID = StartKey.id(album.artist, album.album)
+                if started != nil, on, Starts.shared.isStarting(huntID) {
+                    StartingMark(size: 20)
+                } else if started != nil, on, Starts.shared.reason(huntID) != nil {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.danger)
+                } else if selectable || (started != nil && on) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 24))
                         .foregroundStyle(on ? Color.brand : Color.inkTertiary)
@@ -246,6 +252,8 @@ struct PlaylistImportView: View {
             if let made {
                 Text(made.summary).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
             }
+            // Saving the playlist: the moon while it goes, why not if it didn't.
+            StartStatus(id: saveID, retry: getAll)
             GlassEffectContainer(spacing: Spacing.xs) {
                 if let started {
                     HStack(spacing: Spacing.s) {
@@ -269,7 +277,8 @@ struct PlaylistImportView: View {
                         // Nothing to get still saves the playlist.
                         StickyActionButton(
                             title: wanted.isEmpty ? "Save playlist" : "Get \(Format.plural(wanted.count, "album"))",
-                            systemImage: wanted.isEmpty ? "music.note.list" : "arrow.down.to.line", isWorking: working, action: getAll)
+                            systemImage: wanted.isEmpty ? "music.note.list" : "arrow.down.to.line",
+                            isEnabled: !saving, action: getAll)
                         Menu {
                             Picker("Lowest quality", selection: $quality) {
                                 ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
@@ -286,7 +295,7 @@ struct PlaylistImportView: View {
                         .buttonStyle(.glass)
                         .controlSize(.large)
                         .fixedSize()
-                        .disabled(working)
+                        .disabled(saving)
                         .accessibilityLabel("Lowest quality")
                         .accessibilityValue(quality.label)
                     }
@@ -331,40 +340,34 @@ struct PlaylistImportView: View {
         }
     }
 
+    /// The id the save runs under in `Starts` (PlaylistsModel.save).
+    private var saveID: String { StartKey.id(url) }
+    private var saving: Bool { Starts.shared.isStarting(saveID) }
+
     /// Gets the ticked albums, then saves the playlist with every album (ticked or not, so its
-    /// missing list is whole) and turns into it.
+    /// missing list is whole) and turns into it. The albums show as looking at once; nothing waits
+    /// on the button.
     private func getAll() {
-        guard let playlist else { return }
-        working = true
+        guard let playlist, !saving else { return }
         problem = nil
         let requests = wanted.map { $0.huntRequest(playlist: playlist.title, quality: quality) }
         let owned = playlist.albums.filter(\.inLibrary).count
         let url = url
         Task {
-            defer { working = false }
-            if !requests.isEmpty {
-                do {
-                    var batch = try await app.hunts.startMany(requests)
+            if !requests.isEmpty, started == nil {
+                // Returns before the first batch is sent; one that doesn't go keeps its reason.
+                if var batch = try? await app.hunts.startMany(requests) {
                     batch.inLibrary = (batch.inLibrary ?? 0) + owned
                     withAnimation(.smooth) { started = batch }
-                } catch {
-                    problem = APIError.message(error)
-                    Haptics.error()
-                    return
                 }
             }
-            do {
-                let kept = try await app.playlists.save(url: url, albums: playlist.albums)
-                withAnimation(.smooth) {
-                    saved = kept
-                    showingSavedToast = true
-                }
-                Haptics.success()
-            } catch {
-                // The albums are on their way all the same; only keeping the playlist failed.
-                problem = APIError.message(error)
-                Haptics.error()
+            // A refusal shows under the bar (`StartStatus`), with Try again.
+            guard let kept = try? await app.playlists.save(url: url, albums: playlist.albums) else { return }
+            withAnimation(.smooth) {
+                saved = kept
+                showingSavedToast = true
             }
+            Haptics.success()
             if app.autoPlaylists { makePlaylist() } else { askingPlaylist = true }
         }
     }

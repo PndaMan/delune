@@ -255,7 +255,8 @@ final class AppModel {
         phase = .pairing
     }
 
-    private func resetData() {
+    /// Everything this account had on the phone goes. Internal for tests.
+    func resetData() {
         connection.stop()
         pollTask?.cancel()
         resumable = false
@@ -268,6 +269,8 @@ final class AppModel {
         playlists.reset()
         ExploreModel.shared.reset()
         DiaryModel.shared.reset()
+        // What was on its way, or didn't go, was this account's.
+        Starts.shared.reset()
         WidgetPublisher.shared.clear()
     }
 

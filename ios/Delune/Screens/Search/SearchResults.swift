@@ -539,30 +539,27 @@ struct KeepLookingButton: View {
     /// The screen's one primary action; otherwise plain glass under something that is.
     var prominent = true
     @Environment(AppModel.self) private var app
-    @State private var state: Phase = .idle
+    @State private var added = false
 
-    enum Phase { case idle, working, added, failed(String) }
+    /// The wishlist placeholder's id (WishlistModel.placeholder), where its start is kept.
+    private var id: String { StartKey.id(query, "") }
 
     var body: some View {
         if app.canHunt, !query.isEmpty {
-            switch state {
-            case .added:
+            if let reason = Starts.shared.reason(id) {
+                ReasonLine(reason: reason, retry: add)
+            } else if added {
                 VStack(spacing: Spacing.s) {
-                    Label("On your wishlist", systemImage: "bookmark.fill")
-                        .foregroundStyle(.qualityLossless)
+                    HStack(spacing: 6) {
+                        if Starts.shared.isStarting(id) { StartingMark() } else { Image(systemName: "bookmark.fill") }
+                        Text("On your wishlist")
+                    }
+                    .foregroundStyle(.qualityLossless)
                     Button("See the wishlist") { Router.shared.go(.wishlist) }
                         .buttonStyle(.glass)
                 }
-            case .failed(let message):
-                VStack(spacing: Spacing.s) {
-                    Text(message).foregroundStyle(.danger)
-                    Button("Try again", action: add).buttonStyle(.glass)
-                }
-            default:
-                let label = HStack(spacing: 6) {
-                    if case .working = state { ProgressView().tint(prominent ? .onBrand : .ink) } else { Image(systemName: "bookmark") }
-                    Text("Keep looking for it")
-                }
+            } else {
+                let label = Label("Keep looking for it", systemImage: "bookmark")
                 if prominent {
                     Button(action: add) { label }
                         .buttonStyle(.glassProminent)
@@ -575,18 +572,10 @@ struct KeepLookingButton: View {
         }
     }
 
+    /// On the wishlist at once; a refusal shows its reason here, with Try again.
     private func add() {
-        state = .working
-        Task {
-            do {
-                try await app.wishlist.add(query: query)
-                withAnimation(.smooth) { state = .added }
-                Haptics.success()
-            } catch {
-                state = .failed(APIError.message(error))
-                Haptics.error()
-            }
-        }
+        app.wishlist.begin(query: query)
+        withAnimation(.smooth) { added = true }
     }
 }
 
@@ -651,7 +640,9 @@ struct CandidateRow: View {
 
     @ViewBuilder
     private var status: some View {
-        if let job = app.downloads.job(for: candidate) {
+        if let job = app.downloads.job(for: candidate), job.isPlaceholder {
+            StartingMark()
+        } else if let job = app.downloads.job(for: candidate) {
             switch job.status {
             case .imported: Text("Imported").foregroundStyle(.qualityLossless)
             case .ready: Text("In review").foregroundStyle(.qualityLossless)
@@ -659,6 +650,8 @@ struct CandidateRow: View {
             case .cancelled: Text("Stopped").foregroundStyle(.inkSecondary)
             default: Text("\(Int((job.progress * 100).rounded()))%").monospacedDigit().foregroundStyle(.brand)
             }
+        } else if let reason = app.downloads.reason(for: candidate) {
+            ReasonLine(reason: reason)
         } else if candidate.freeSlot {
             Text("Ready").foregroundStyle(.qualityLossless)
         } else {
@@ -736,21 +729,13 @@ struct CandidateMenu: View {
             Button {
                 Task {
                     let (app, candidate) = (app, candidate)
-                    let start = {
-                        Task {
-                            do {
-                                _ = try await app.downloads.start(candidate)
-                                Haptics.success()
-                            } catch {
-                                Haptics.error()
-                            }
-                        }
-                    }
+                    // Shows in Downloads at once; a refusal stays on the row with its reason.
+                    let start = { _ = app.downloads.begin(candidate) }
                     let holding = await app.holding(artist: candidate.parent, album: candidate.title, context: model.searchedFor ?? model.query)
                     if LibraryCopy.needsConfirm(holding, candidate: candidate, files: candidate.audio) {
-                        model.repeatDownload = RepeatDownload(album: Format.albumName(candidate.title), fact: LibraryCopy.fact(holding)) { _ = start() }
+                        model.repeatDownload = RepeatDownload(album: Format.albumName(candidate.title), fact: LibraryCopy.fact(holding)) { start() }
                     } else {
-                        _ = start()
+                        start()
                     }
                 }
             } label: {

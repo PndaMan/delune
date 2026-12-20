@@ -211,7 +211,6 @@ struct RadarCard: View {
 
     @Environment(AppModel.self) private var app
     @State private var wished = false
-    @State private var working = false
 
     private var hit: AlbumHit {
         AlbumHit(title: release.title, artist: release.artist, cover: release.cover)
@@ -255,38 +254,37 @@ struct RadarCard: View {
                 .foregroundStyle(.qualityLossless)
         } else if release.downloading {
             Text("Downloading").foregroundStyle(.brand)
+        } else if let reason = Starts.shared.reason(wishID) {
+            ReasonLine(reason: reason, retry: wish)
         } else if release.wished || wished {
-            Label("On your wishlist", systemImage: "bookmark.fill")
-                .foregroundStyle(.inkSecondary)
+            HStack(spacing: 5) {
+                if Starts.shared.isStarting(wishID) {
+                    StartingMark(size: 13)
+                } else {
+                    Image(systemName: "bookmark.fill")
+                }
+                Text("On your wishlist")
+            }
+            .foregroundStyle(.inkSecondary)
         } else if app.canHunt {
             Button(action: wish) {
-                HStack(spacing: 5) {
-                    if working { ProgressView().controlSize(.mini) } else { Image(systemName: "bookmark") }
-                    Text(release.upcoming ? "Get it when it's out" : "Wish for it")
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.ink)
+                Label(release.upcoming ? "Get it when it's out" : "Wish for it", systemImage: "bookmark")
+                    .lineLimit(1)
+                    .foregroundStyle(.ink)
             }
             .buttonStyle(.glass)
             .controlSize(.small)
-            .disabled(working)
         }
     }
 
+    private var query: String { "\(release.artist) \(release.title)" }
+    /// The wishlist placeholder's id (WishlistModel.placeholder), where its start is kept.
+    private var wishID: String { StartKey.id(query, "") }
+
+    /// On the wishlist at once; a refusal shows its reason here, with Try again.
     private func wish() {
-        working = true
-        let query = "\(release.artist) \(release.title)"
-        let cover = release.cover
-        Task {
-            defer { working = false }
-            do {
-                try await app.wishlist.add(query: query, cover: cover)
-                withAnimation(.smooth) { wished = true }
-                Haptics.success()
-            } catch {
-                Haptics.error()
-            }
-        }
+        app.wishlist.begin(query: query, cover: release.cover)
+        withAnimation(.smooth) { wished = true }
     }
 }
 

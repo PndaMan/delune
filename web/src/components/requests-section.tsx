@@ -1,10 +1,12 @@
-import { Check, LoaderCircle, Trash2, X } from "lucide-react"
+import { Check, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
+import { FailedLine, StartingRow } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
+import { isStarting, useStartOf } from "@/lib/optimistic"
 import { type MusicRequest, REQUEST_STATUS, useDecideRequest, useRemoveRequest, useRequests } from "@/lib/requests"
 import { personName, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -36,11 +38,15 @@ function RequestRow({ request }: { request: MusicRequest }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState("")
   const mine = request.requested_by === me.username
-  const canDecide = me.permissions.approve && request.status === "pending"
+  // A request just sent isn't on the server yet: nothing to decide or remove.
+  const placeholder = request.id.startsWith("starting:")
+  const canDecide = !placeholder && me.permissions.approve && request.status === "pending"
+  // Approve and Decline show at once; if the server says no, the row goes back with why.
+  const failure = useStartOf(["requests"], request.id)
 
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-4 py-3">
+      <StartingRow starting={isStarting(request)} className="flex items-center gap-4 py-3">
         <Cover
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
@@ -79,22 +85,16 @@ function RequestRow({ request }: { request: MusicRequest }) {
                 size="icon"
                 aria-label="Decline"
                 title="Decline"
-                disabled={decide.isPending}
                 onClick={() => setDeclining(true)}
               >
                 <X />
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={decide.isPending}
-                onClick={() => decide.mutate({ id: request.id, approve: true })}
-              >
-                {decide.isPending ? <LoaderCircle className="animate-spin" /> : <Check />} Approve
+              <Button variant="outline" size="sm" onClick={() => decide.mutate({ id: request.id, approve: true })}>
+                <Check /> Approve
               </Button>
             </>
           )}
-          {!canDecide && (mine || me.permissions.approve) && (
+          {!canDecide && !placeholder && (mine || me.permissions.approve) && (
             <Button
               variant="ghost"
               size="icon"
@@ -107,13 +107,14 @@ function RequestRow({ request }: { request: MusicRequest }) {
             </Button>
           )}
         </div>
-      </div>
+      </StartingRow>
       {declining && (
         <form
           className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-destructive/8 px-3 py-2"
           onSubmit={(e) => {
             e.preventDefault()
-            decide.mutate({ id: request.id, approve: false, reason }, { onSuccess: () => setDeclining(false) })
+            setDeclining(false)
+            decide.mutate({ id: request.id, approve: false, reason })
           }}
         >
           <input
@@ -126,14 +127,12 @@ function RequestRow({ request }: { request: MusicRequest }) {
           <Button type="button" variant="ghost" size="sm" onClick={() => setDeclining(false)}>
             Keep it
           </Button>
-          <Button type="submit" variant="destructive" size="sm" disabled={decide.isPending}>
+          <Button type="submit" variant="destructive" size="sm">
             Decline
           </Button>
         </form>
       )}
-      {decide.isError && (
-        <p className="pb-3 text-sm text-destructive">{decide.error.message}</p>
-      )}
+      {failure.reason && <FailedLine className="pb-3" reason={failure.reason} onDismiss={failure.dismiss} />}
     </li>
   )
 }

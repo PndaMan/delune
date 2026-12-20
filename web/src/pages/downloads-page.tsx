@@ -7,7 +7,6 @@ import {
   CircleCheck,
   History,
   ListMusic,
-  LoaderCircle,
   Pause,
   Play,
   Search,
@@ -32,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SectionHeader } from "@/components/section-header"
+import { FailedLine, StartingRow } from "@/components/starting"
 import { type DownloadJob, errorText, type JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import {
@@ -43,6 +43,7 @@ import {
   useToggleDownload,
 } from "@/lib/downloads"
 import { toast } from "@/lib/toast"
+import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
 import { isActive, useHunts } from "@/lib/hunts"
 import { useRequests } from "@/lib/requests"
 import { canRemove } from "@/lib/roles"
@@ -152,9 +153,9 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="More"
-        render={<Button variant="ghost" size="icon" disabled={bulk.isPending} />}
+        render={<Button variant="ghost" size="icon" />}
       >
-        {bulk.isPending ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
+        <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {me.permissions.search && me.permissions.download && (
@@ -199,12 +200,16 @@ export function JobCard({ job }: { job: DownloadJob }) {
   const fetched = job.folder === ""
   const me = useMe()
   const requester = requesterLabel(me, job.requested_by)
-  const removable = canRemove(me, job.requested_by)
+  // Just asked for, or another source on its way: the server has nothing to act on yet.
+  const starting = isStarting(job)
+  const removable = !starting && canRemove(me, job.requested_by)
+  // Try someone else shows a starting row at once; if nobody else has it, this row says so.
+  const failure = useStartOf(["downloads"], startKey(job.id))
   const navigate = useNavigate()
 
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-4 py-3">
+      <StartingRow starting={starting} className="flex items-center gap-4 py-3">
         <button
           type="button"
           onClick={() =>
@@ -278,10 +283,10 @@ export function JobCard({ job }: { job: DownloadJob }) {
               aria-label={`More for ${artwork.data?.album ?? job.title}`}
               render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}
             >
-              {elsewhere.isPending ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
+              <Ellipsis />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
-              {job.waiting_for_slot !== null && job.waiting_for_slot > 1 && (
+              {!starting && job.waiting_for_slot !== null && job.waiting_for_slot > 1 && (
                 <DropdownMenuItem onClick={() => toggle.mutate({ id: job.id, action: "prioritise" })}>
                   <ArrowUpToLine /> Start next
                 </DropdownMenuItem>
@@ -314,7 +319,9 @@ export function JobCard({ job }: { job: DownloadJob }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
+      </StartingRow>
+
+      {failure.reason && <FailedLine className="pb-3" reason={failure.reason} onDismiss={failure.dismiss} />}
 
       {confirming && (
         <ConfirmStrip

@@ -4,8 +4,6 @@ import SwiftUI
 struct WishlistView: View {
     @Environment(AppModel.self) private var app
     @State private var adding = ""
-    @State private var working = false
-    @State private var problem: String?
     @FocusState private var typing: Bool
 
     private var model: WishlistModel { app.wishlist }
@@ -17,9 +15,6 @@ struct WishlistView: View {
                 // A list that didn't load can't take more: the error stands alone.
                 if model.error == nil || !model.items.isEmpty {
                     addField.titleRow().padding(.bottom, Spacing.xs)
-                }
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
                 if model.items.isEmpty {
                     Group {
@@ -34,7 +29,7 @@ struct WishlistView: View {
                     .titleRow()
                 } else {
                     ForEach(ordered) { item in
-                        WishlistRow(item: item, adding: model.isAdding(item), reason: model.reason(for: item))
+                        WishlistRow(item: item)
                             .flatListRow()
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
@@ -97,44 +92,32 @@ struct WishlistView: View {
                 .onSubmit(add)
                 .deluneField(focused: typing, height: 46)
             Button(action: add) {
-                Group {
-                    if working { ProgressView().tint(.onBrand) } else { Image(systemName: "plus") }
-                }
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 24, height: 24)
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.circle)
             .tint(.brand)
             .controlSize(.large)
-            .disabled(working || adding.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityLabel("Add to the wishlist")
         }
     }
 
     private func add() {
         let query = adding.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty, !working else { return }
-        working = true
-        problem = nil
-        Task {
-            defer { working = false }
-            do {
-                try await model.add(query: query)
-                adding = ""
-                typing = false
-            } catch {
-                problem = APIError.message(error)
-            }
-        }
+        guard !query.isEmpty else { return }
+        // The row shows at once; a refusal stays on it with the reason.
+        model.begin(query: query)
+        adding = ""
+        typing = false
     }
 }
 
 private struct WishlistRow: View {
     let item: WishlistItem
-    var adding = false
-    /// Why it didn't get added, for one that didn't.
-    var reason: String?
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         HStack(spacing: 14) {
@@ -152,17 +135,13 @@ private struct WishlistRow: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
-                if adding {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text("Adding")
-                    }
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
+                // Just added: the moon while it goes, why not (with Try again) if it didn't.
+                if StartKey.isPlaceholder(item.id) {
+                    StartStatus(id: item.id) { _ = app.wishlist.begin(query: item.query, cover: item.cover) }
                 } else {
-                    Text(reason ?? status)
+                    Text(status)
                         .font(.plex(.footnote))
-                        .foregroundStyle(reason != nil ? Color.danger : item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
+                        .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
                         .lineLimit(1)
                 }
             }

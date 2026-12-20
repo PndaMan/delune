@@ -7,17 +7,15 @@ import { Cover } from "@/components/cover"
 import { CatalogueMark } from "@/components/source-marks"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { SavedPlaylistBody } from "@/components/saved-playlist"
+import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { errorText, type ResolvedLink } from "@/lib/api"
+import type { Hunt } from "@/lib/api.generated"
 import { plural } from "@/lib/format"
-import {
-  type HuntBatch,
-  type PlaylistAlbum,
-  huntRequest,
-  useNavidromePlaylist,
-  usePlaylistAlbums,
-  useStartHunts,
-} from "@/lib/hunts"
+import { type HuntBatch, type PlaylistAlbum, huntLabel, huntRequest, useNavidromePlaylist, usePlaylistAlbums } from "@/lib/hunts"
+import { useStartHunts } from "@/lib/hunt-starts"
+import { huntFor, useShownHunts } from "@/lib/hunt-view"
+import { isStarting, reasonOf } from "@/lib/optimistic"
 import { useSavePlaylist, useSavedPlaylist } from "@/lib/playlists"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
@@ -36,7 +34,9 @@ const keyOf = (album: PlaylistAlbum) => album.deezer_id?.toString() ?? `${album.
 export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string }) {
   const me = useMe()
   const albums = usePlaylistAlbums(url)
+  // Every album shows as looking the moment Get is tapped; the batches go in the background.
   const start = useStartHunts()
+  const hunts = useShownHunts()
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
   const mirror = useNavidromePlaylist()
   const save = useSavePlaylist()
@@ -164,6 +164,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
               <AlbumRow
                 album={album}
                 on={on}
+                hunt={album.in_library ? undefined : huntFor(hunts, album.artist, album.album)}
                 onToggle={
                   album.in_library || !canGet
                     ? undefined
@@ -188,26 +189,45 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
           className={cn(
             "sticky bottom-[calc(var(--chrome-bottom,0px)+var(--player-height,0px)+1rem)] mt-6 flex flex-wrap items-center justify-end gap-3",
             // Only a bar once there's something to say; before that, just the button.
-            getAll.isError && "rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md",
+            (getAll.isError || getAll.isPending) && "rounded-2xl border bg-card/90 px-4 py-3 backdrop-blur-md",
           )}
         >
-          {getAll.isError && <p className="min-w-0 flex-1 text-[14px] text-destructive">{errorText(getAll.error)}</p>}
-          <Button
-            size="lg"
-            className="h-11 rounded-xl px-5 font-semibold shadow-lg"
-            disabled={getAll.isPending}
-            onClick={() => getAll.mutate()}
-          >
-            {getAll.isPending ? <LoaderCircle className="animate-spin" /> : <Gem />}
-            {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Save playlist"}
-          </Button>
+          {getAll.isPending ? (
+            <Starting>{wanted.length ? plural(wanted.length, "album") : null}</Starting>
+          ) : (
+            <>
+              {getAll.isError && (
+                <FailedLine className="flex-1" reason={reasonOf(getAll.error)}
+                  onRetry={() => getAll.mutate()}
+                  onDismiss={() => getAll.reset()}
+                />
+              )}
+              {!getAll.isError && (
+                <Button size="lg" className="h-11 rounded-xl px-5 font-semibold shadow-lg" onClick={() => getAll.mutate()}>
+                  <Gem />
+                  {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Save playlist"}
+                </Button>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
   )
 }
 
-function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; onToggle?: () => void }) {
+function AlbumRow({
+  album,
+  on,
+  hunt,
+  onToggle,
+}: {
+  album: PlaylistAlbum
+  on: boolean
+  /** The hunt getting it, once Get is tapped: shown in place of the tick. */
+  hunt?: Hunt
+  onToggle?: () => void
+}) {
   const body = (
     <>
       <span className="relative shrink-0">
@@ -229,7 +249,17 @@ function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; 
           {album.owned_tracks}/{album.track_count}
         </span>
       ) : null}
-      {!album.in_library && (
+      {hunt ? (
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground",
+            isStarting(hunt) && "animate-pulse motion-reduce:animate-none",
+          )}
+        >
+          <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+          {huntLabel(hunt)}
+        </span>
+      ) : !album.in_library && (
         onToggle && (
           <span
             aria-hidden
@@ -245,7 +275,7 @@ function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; 
     </>
   )
   const row = cn("-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-2xl px-2 py-2 text-left", album.in_library && "opacity-55")
-  if (!onToggle) return <div className={row}>{body}</div>
+  if (!onToggle || hunt) return <div className={row}>{body}</div>
   return (
     <button
       type="button"
