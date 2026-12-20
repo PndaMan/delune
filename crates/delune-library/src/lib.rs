@@ -21,6 +21,7 @@ pub mod merge;
 pub mod naming;
 pub mod rating;
 pub mod spectrogram;
+pub mod splits;
 pub mod tagcheck;
 pub mod tidy;
 pub mod trash;
