@@ -12,9 +12,9 @@ import {
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { FailedStarts } from "@/components/starting"
 import { OptionRow } from "@/components/hunts-section"
 import { Button } from "@/components/ui/button"
-import { errorText } from "@/lib/api"
 import { formatTrackTime } from "@/lib/format"
 import { useHunts } from "@/lib/hunts"
 import {
@@ -150,22 +150,18 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
             <div className="flex h-9 items-center justify-between gap-4 px-2">
               <h2 className="text-[17px] font-semibold">{group.title}</h2>
               {group.id === "available" && getAll && (
-                <Button size="sm" variant="ghost" className="text-primary" disabled={get.isPending} onClick={() => get.mutate([])}>
-                  {get.isPending && get.variables?.length === 0 && <LoaderCircle className="animate-spin" />}
+                <Button size="sm" variant="ghost" className="text-primary" onClick={() => get.mutate([])}>
                   Get all
                 </Button>
               )}
             </div>
-            {group.id === "available" && get.isError && (
-              <p className="px-2 text-[13.5px] text-destructive">{errorText(get.error)}</p>
-            )}
+            {group.id === "available" && <FailedStarts queryKey={["playlists", playlist.id]} className="px-2" />}
             <ul className="mt-1 space-y-0.5">
               {rows.map(({ album, index }) => (
                 <MissingAlbumRow
                   key={index}
                   album={album}
                   mayGet={mayGet}
-                  getting={get.isPending && !!get.variables?.includes(index)}
                   onGet={() => get.mutate([index])}
                 />
               ))}
@@ -192,12 +188,10 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
 function MissingAlbumRow({
   album,
   mayGet,
-  getting,
   onGet,
 }: {
   album: SavedAlbum
   mayGet: boolean
-  getting: boolean
   onGet: () => void
 }) {
   const hunts = useHunts()
@@ -217,8 +211,8 @@ function MissingAlbumRow({
           <StateLine album={album} />
         </span>
         {mayGet && getsAll(album) && (
-          <Button size="sm" className="rounded-full px-3.5" disabled={getting} onClick={onGet}>
-            {getting ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get
+          <Button size="sm" className="rounded-full px-3.5" onClick={onGet}>
+            <ArrowDownToLine /> Get
           </Button>
         )}
         {state === "bandcamp" && album.free_url && (

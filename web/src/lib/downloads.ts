@@ -1,17 +1,33 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { api, type Candidate, type CandidateFile, type DownloadJob, type JobFile, toApiError } from "@/lib/api"
+import {
+  api,
+  type Candidate,
+  type CandidateFile,
+  type DownloadJob,
+  type DownloadJobRequest,
+  type JobFile,
+  type Me,
+  toApiError,
+} from "@/lib/api"
 import { plural } from "@/lib/format"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type { BulkResult, ClearDownloads } from "@/lib/api.generated"
+import { isStarting, markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useRemoval, withoutId } from "@/lib/removal"
+import { useMe } from "@/lib/session"
+
+const DOWNLOADS = ["downloads"]
 
 /** All download jobs: refreshed by progress events, or polled while those are down. */
 export function useDownloads() {
   const live = useStreamLive()
+  // Downloads just asked for show at once, starting, until the server's own take over.
+  const select = useWithStarts<DownloadJob[]>(DOWNLOADS)
   return useQuery({
-    queryKey: ["downloads"],
+    queryKey: DOWNLOADS,
+    select,
     queryFn: ({ signal }) => api.downloads(signal),
     refetchInterval: (query) =>
       fallback(
@@ -32,22 +48,78 @@ export function putJob(client: QueryClient, job: DownloadJob) {
   void client.invalidateQueries({ queryKey: ["downloads"] })
 }
 
-export function useStartDownload() {
-  const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    /** `files` narrows the download, e.g. to one track; by default it's the whole folder. */
-    mutationFn: ({ candidate, files }: { candidate: Candidate; files?: CandidateFile[] }) =>
-      api.startDownload({
-        username: candidate.username,
-        folder: candidate.folder,
-        title: candidate.title,
-        parent: candidate.parent,
-        // Audio plus artwork, cue sheets and logs: everything a review might need.
-        files: (files ?? candidate.files).map((f) => ({ path: f.path, size: f.size })),
-      }),
-    onSuccess: (job) => putJob(client, job),
+/** A job as it looks the moment it's asked for, before the server has made it. */
+export function placeholderJob(
+  request: Pick<DownloadJobRequest, "username" | "folder" | "title" | "parent" | "files">,
+  requestedBy: string,
+  id = `starting:${request.username}\u0000${request.folder}`,
+): DownloadJob {
+  return markStarting({
+    id,
+    username: request.username,
+    folder: request.folder,
+    title: request.title,
+    parent: request.parent,
+    created_at: Math.floor(Date.now() / 1000),
+    status: "queued",
+    files: request.files.map((f) => ({
+      path: f.path,
+      name: f.path.split(/[\\/]/).pop() || f.path,
+      size: f.size,
+      status: "waiting",
+      bytes: 0,
+      place_in_queue: null,
+      error: null,
+    })),
+    bytes: 0,
+    total_bytes: request.files.reduce((sum, f) => sum + f.size, 0),
+    review: "waiting",
+    requested_by: requestedBy,
+    imported_to: null,
+    imported_at: null,
+    priority: 0,
+    error: null,
+    waiting_for_slot: null,
+    hunt_id: null,
+    faults_accepted: false,
   })
+}
+
+/** The jobs with this one added at the top, unless the same folder is already going. */
+export const withJob =
+  (job: DownloadJob) =>
+  (jobs: DownloadJob[] = []): DownloadJob[] =>
+    jobs.some((j) => j.id === job.id || (j.username === job.username && j.folder === job.folder && j.status !== "cancelled"))
+      ? jobs
+      : [job, ...jobs]
+
+/** What a download asks the server for. `files` narrows it, e.g. to one track. */
+export function downloadRequest(candidate: Candidate, files?: CandidateFile[]): DownloadJobRequest {
+  return {
+    username: candidate.username,
+    folder: candidate.folder,
+    title: candidate.title,
+    parent: candidate.parent,
+    // Audio plus artwork, cue sheets and logs: everything a review might need.
+    files: (files ?? candidate.files).map((f) => ({ path: f.path, size: f.size })),
+  }
+}
+
+/** Shows in Downloads the moment it's tapped; the screen says why if the server says no. */
+export const startDownloadOptions = (
+  me: Pick<Me, "username">,
+): OptimisticStart<{ candidate: Candidate; files?: CandidateFile[] }, DownloadJob, DownloadJob[]> => ({
+  queryKey: DOWNLOADS,
+  quiet: true,
+  start: ({ candidate, files }: { candidate: Candidate; files?: CandidateFile[] }) =>
+    api.startDownload(downloadRequest(candidate, files)),
+  show: ({ candidate, files }) => withJob(placeholderJob(downloadRequest(candidate, files), me.username)),
+  label: ({ candidate }) => candidate.title,
+  key: ({ candidate }) => `${candidate.username}\u0000${candidate.folder}`,
+})
+
+export function useStartDownload() {
+  return useOptimisticStart(startDownloadOptions(useMe()))
 }
 
 /** Stop a running download (keeping what arrived) or resume a stopped or failed one. */
@@ -55,6 +127,8 @@ export function useToggleDownload() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, action }: { id: string; action: "stop" | "resume" | "prioritise" }) => {
+      // A job still starting has nothing on the server to act on yet.
+      if (isPlaceholderId(id)) return
       const res = await fetch(`/api/v1/downloads/${encodeURIComponent(id)}/${action}`, { method: "POST" })
       if (!res.ok) throw await toApiError(res)
     },
@@ -65,21 +139,33 @@ export function useToggleDownload() {
 
 /**
  * Try the same album again from someone else. The search runs on the server, which picks
- * the best copy from anyone this album hasn't already failed with.
+ * the best copy from anyone this album hasn't already failed with. A starting row shows at
+ * once, in the stopped job's place, until the server's new job takes over.
  */
+export const anotherSourceOptions = (): OptimisticStart<string, DownloadJob, DownloadJob[]> => ({
+  queryKey: DOWNLOADS,
+  start: (id: string) => api.anotherSource(id),
+  show: (id) => (jobs: DownloadJob[] | undefined) => {
+    const from = jobs?.find((j) => j.id === id)
+    if (!from) return jobs
+    const next = placeholderJob({ ...from, username: "" }, from.requested_by ?? "", `starting:another:${id}`)
+    return jobs?.flatMap((j) => (j.id === id ? [next] : [j]))
+  },
+  alsoRefresh: [{ queryKey: ["hunts"] }],
+})
+
 export function useAnotherSource() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => api.anotherSource(id),
-    onSuccess: (job) => putJob(client, job),
-  })
+  return useOptimisticStart(anotherSourceOptions())
 }
+
+/** Whether a job id is a placeholder's, with nothing on the server yet. */
+export const isPlaceholderId = (id: string) => id.startsWith("starting:")
 
 /** Delete a download and its files: gone from the list at once, back with a toast if it fails. */
 export function useRemoveDownload() {
   return useRemoval({
-    queryKey: ["downloads"],
-    remove: (id: string) => api.removeDownload(id),
+    queryKey: DOWNLOADS,
+    remove: (id: string) => (isPlaceholderId(id) ? Promise.resolve() : api.removeDownload(id)),
     drop: withoutId<DownloadJob>(),
     alsoRefresh: [["hunts"], ["requests"]],
   })
@@ -109,6 +195,7 @@ export function jobForAlbum(jobs: DownloadJob[], candidate: Candidate): Download
 const AUDIO_FILE = /\.(flac|alac|wav|aiff?|mp3|m4a|aac|opus|ogg|oga|wv|ape|dsf)$/i
 
 export function describeJob(job: DownloadJob): string {
+  if (isStarting(job)) return "Starting"
   const tracks = job.files.filter((f) => AUDIO_FILE.test(f.name))
   const done = tracks.filter((f) => f.status === "done").length
   const active = job.files.find((f) => !["waiting", "done", "failed", "cancelled"].includes(f.status))
@@ -148,25 +235,55 @@ function describeWaiting(username: string, file: JobFile | undefined): string {
   return `${username} is about to start sending`
 }
 
+type BulkAction = "clear-finished" | "clear-failed" | "pause-all"
+
+/** The jobs as they'll be once a bulk action goes through: only those this person may touch change. */
+export const withBulk =
+  (action: BulkAction, me: Pick<Me, "username" | "permissions">) =>
+  (jobs: DownloadJob[] | undefined): DownloadJob[] | undefined => {
+    const mine = (job: DownloadJob) => me.permissions.delete || job.requested_by === me.username
+    if (action === "pause-all") {
+      return jobs?.map((j) =>
+        mine(j) && (j.status === "queued" || j.status === "downloading")
+          ? markStarting({ ...j, status: "cancelled" as const })
+          : j,
+      )
+    }
+    const gone = (job: DownloadJob) =>
+      action === "clear-finished" ? job.status === "imported" : job.status === "failed" || job.status === "cancelled"
+    return jobs?.filter((j) => !(mine(j) && gone(j)))
+  }
+
+const BULK_LABEL: Record<BulkAction, string> = {
+  "clear-finished": "Clear finished",
+  "clear-failed": "Clear failed",
+  "pause-all": "Pause all",
+}
+
 /** Clear every finished or every failed download, or pause everything running: all of yours, or anyone's if you may. */
+export const bulkDownloadsOptions = (
+  me: Pick<Me, "username" | "permissions">,
+): OptimisticStart<BulkAction, BulkResult, DownloadJob[]> => ({
+  queryKey: DOWNLOADS,
+  // The page says why itself.
+  quiet: true,
+  start: async (action: BulkAction): Promise<BulkResult> => {
+    const res =
+      action === "pause-all"
+        ? await fetch("/api/v1/downloads/pause-all", { method: "POST" })
+        : await fetch("/api/v1/downloads/clear", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ which: action === "clear-finished" ? "finished" : "failed" } satisfies ClearDownloads),
+          })
+    if (!res.ok) throw await toApiError(res)
+    return (await res.json()) as BulkResult
+  },
+  show: (action) => withBulk(action, me),
+  label: (action) => BULK_LABEL[action],
+  alsoRefresh: [{ queryKey: ["hunts"] }],
+})
+
 export function useBulkDownloads() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: async (action: "clear-finished" | "clear-failed" | "pause-all"): Promise<BulkResult> => {
-      const res =
-        action === "pause-all"
-          ? await fetch("/api/v1/downloads/pause-all", { method: "POST" })
-          : await fetch("/api/v1/downloads/clear", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ which: action === "clear-finished" ? "finished" : "failed" } satisfies ClearDownloads),
-            })
-      if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as BulkResult
-    },
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["downloads"] })
-      void client.invalidateQueries({ queryKey: ["hunts"] })
-    },
-  })
+  return useOptimisticStart(bulkDownloadsOptions(useMe()))
 }

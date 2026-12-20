@@ -14,6 +14,7 @@ import {
 import { useRef, useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import {
   type BandcampPurchase,
@@ -27,6 +28,7 @@ import {
   useUnlinkBandcamp,
 } from "@/lib/bandcamp"
 import { useDownloads } from "@/lib/downloads"
+import { isStarting, reasonOf, useStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
@@ -76,18 +78,18 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
           <BandcampGlyph className="text-[#1da0c3]" />
           <span className="truncate">Bought on Bandcamp</span>
         </p>
-        {download.isSuccess ? (
+        {download.isPending || download.isSuccess ? (
           <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/downloads" />}>
-            <CircleCheck /> Downloading
+            {download.isPending ? <Starting /> : <CircleCheck />} Downloading
           </Button>
         ) : (
           me.permissions.download && (
-            <Button variant="outline" size="sm" disabled={download.isPending} onClick={() => download.mutate({ id })}>
-              {download.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
-              Get the files
+            <Button variant="outline" size="sm" onClick={() => download.mutate({ id })}>
+              <ArrowDownToLine /> Get the files
             </Button>
           )
         )}
+        {download.isError && <FailedLine reason={reasonOf(download.error)} className="basis-full" />}
       </div>
     )
   }
@@ -389,7 +391,10 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
   const download = useDownloadPurchase()
   const downloads = useDownloads()
   const job = (downloads.data ?? []).find((j) => j.id === p.job)
-  const state = job
+  const failed = useStarts(["bandcamp", "purchases"]).failed.findLast((s) => s.key === p.id)
+  const state = isStarting(p)
+    ? "Downloading"
+    : job
     ? job.status === "downloading" || job.status === "queued"
       ? "Downloading"
       : job.status === "imported"
@@ -408,6 +413,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
           {p.artist}
           {p.purchased_at ? `, ${new Date(p.purchased_at * 1000).getFullYear()}` : ""}
         </p>
+        {failed && !state && <FailedLine reason={failed.reason ?? "Didn't start."} />}
       </div>
       {state ? (
         <Button
@@ -416,17 +422,23 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
           nativeButton={false}
           render={<Link to={state === "Downloading" ? "/downloads" : "/review"} />}
         >
-          {state === "Downloading" ? <LoaderCircle className="animate-spin" /> : <CircleCheck />} {state}
+          {state !== "Downloading" ? (
+            <CircleCheck />
+          ) : isStarting(p) ? (
+            <Starting />
+          ) : (
+            <LoaderCircle className="animate-spin" />
+          )}{" "}
+          {state}
         </Button>
       ) : p.downloadable && me.permissions.download ? (
         <Button
           variant="outline"
           size="sm"
-          disabled={download.isPending}
           onClick={() => download.mutate({ id: p.id, format })}
         >
-          {download.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
-          {job?.status === "failed" ? "Try again" : "Get"}
+          <ArrowDownToLine />
+          {job?.status === "failed" || failed ? "Try again" : "Get"}
         </Button>
       ) : p.url ? (
         <Button
