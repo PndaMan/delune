@@ -397,7 +397,7 @@ impl Lastfm {
 
     /// With this store, sealing secret and API (none: Last.fm is off).
     #[must_use]
-    pub fn with(store: Option<Arc<Database>>, secret: &[u8; 32], api: Option<Api>) -> Self {
+    pub(crate) fn with(store: Option<Arc<Database>>, secret: &[u8; 32], api: Option<Api>) -> Self {
         let links = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, secret).expect("32 bytes is an AES-256 key"));
         Self {

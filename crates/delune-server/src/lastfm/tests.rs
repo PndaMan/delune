@@ -27,32 +27,32 @@ fn scrobbles_follow_the_lastfm_rules() {
     assert!(!counts(None, 10_000), "not knowing the length, never");
 }
 
-fn heard(song: &str, started: u64) -> Option<Heard> {
+fn play(song: &str, started: u64) -> Heard {
     let track =
         Track { artist: "Burial".into(), title: song.into(), album: Some("Untrue".into()), duration: Some(240) };
-    Some(Heard { song: song.into(), track, started })
+    Heard { song: song.into(), track, started }
 }
 
 #[test]
 fn a_play_is_now_playing_then_scrobbled_once() {
     let mut playing = None;
-    let sends = step(&mut playing, heard("archangel", 1000), 1000);
+    let sends = step(&mut playing, Some(play("archangel", 1000)), 1000);
     assert!(matches!(sends.as_slice(), [Tell::NowPlaying(t)] if t.title == "archangel"));
-    assert!(step(&mut playing, heard("archangel", 1000), 1119).is_empty(), "not half yet");
+    assert!(step(&mut playing, Some(play("archangel", 1000)), 1119).is_empty(), "not half yet");
     // Navidrome rounds down to minutes: a later look that seems to start later is the same play.
-    let sends = step(&mut playing, heard("archangel", 1060), 1120);
+    let sends = step(&mut playing, Some(play("archangel", 1060)), 1120);
     assert!(matches!(sends.as_slice(), [Tell::Scrobble(t, 1000)] if t.title == "archangel"));
-    assert!(step(&mut playing, heard("archangel", 1060), 1200).is_empty(), "only once");
+    assert!(step(&mut playing, Some(play("archangel", 1060)), 1200).is_empty(), "only once");
 
     // Skipped before it counts: now playing, never scrobbled.
-    let sends = step(&mut playing, heard("near-dark", 1240), 1240);
+    let sends = step(&mut playing, Some(play("near-dark", 1240)), 1240);
     assert!(matches!(sends.as_slice(), [Tell::NowPlaying(_)]));
-    let sends = step(&mut playing, heard("ghost-hardware", 1300), 1300);
+    let sends = step(&mut playing, Some(play("ghost-hardware", 1300)), 1300);
     assert!(matches!(sends.as_slice(), [Tell::NowPlaying(t)] if t.title == "ghost-hardware"));
 
     // Played again later: a new play.
     step(&mut playing, None, 1500);
-    let sends = step(&mut playing, heard("ghost-hardware", 1600), 1600);
+    let sends = step(&mut playing, Some(play("ghost-hardware", 1600)), 1600);
     assert!(matches!(sends.as_slice(), [Tell::NowPlaying(_)]));
 }
 
@@ -93,7 +93,7 @@ struct Fake {
 
 /// A Last.fm stand-in that checks every signature.
 async fn lastfm(fake: Arc<Fake>) -> String {
-    async fn answer(fake: Arc<Fake>, raw: String) -> axum::Json<Value> {
+    fn answer(fake: &Fake, raw: &str) -> axum::Json<Value> {
         let params: Vec<(String, String)> = url::form_urlencoded::parse(raw.as_bytes()).into_owned().collect();
         let pairs: Vec<(&str, &str)> =
             params.iter().filter(|(k, _)| k != "api_sig").map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -121,9 +121,13 @@ async fn lastfm(fake: Arc<Fake>) -> String {
     let router = axum::Router::new().route(
         "/2.0/",
         axum::routing::get(move |axum::extract::RawQuery(q): axum::extract::RawQuery| {
-            answer(get_fake.clone(), q.unwrap_or_default())
+            let fake = get_fake.clone();
+            async move { answer(&fake, &q.unwrap_or_default()) }
         })
-        .post(move |body: String| answer(post_fake.clone(), body)),
+        .post(move |body: String| {
+            let fake = post_fake.clone();
+            async move { answer(&fake, &body) }
+        }),
     );
     serve(router).await
 }
