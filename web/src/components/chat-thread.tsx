@@ -59,7 +59,7 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
               return (
                 <li key={m.id} className={cn("flex flex-col", own ? "items-end" : "items-start", starts ? "pt-3" : "pt-0.5")}>
                   {timeAbove && (
-                    <time className="w-full pt-2 pb-2 text-center type-caption text-muted-foreground/80">{chatTime(m.at)}</time>
+                    <time className="w-full pt-2 pb-2 text-center type-footnote text-muted-foreground">{chatTime(m.at)}</time>
                   )}
                   {senders && !own && starts && (
                     <p className="px-3 pb-1 type-footnote font-medium text-muted-foreground">{m.from}</p>
@@ -116,7 +116,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
 
   return (
     <div className="border-t px-3 pt-3 pb-3 sm:px-5">
-      {error && <p className="mb-2 type-detail text-destructive">{error}</p>}
+      {error && <p className="mb-2 type-footnote text-destructive">{error}</p>}
       <div className="flex items-end gap-2 rounded-2xl border bg-card/70 p-1.5 pl-4 focus-within:border-primary/50">
         <textarea
           ref={box}

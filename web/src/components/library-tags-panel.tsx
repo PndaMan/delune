@@ -91,7 +91,7 @@ export function LibraryTagsPanel() {
   return (
     <div className="border-t">
       <div className="flex items-center gap-3 border-b px-1 py-3">
-        <p className="min-w-0 flex-1 text-[15px]">
+        <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "album") : "Nothing to fix"}
         </p>
         <Button
@@ -154,11 +154,11 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
         <Cover src={finding.cover} alt="" className="size-12 rounded-lg" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-medium">{finding.album}</p>
-        <p className="truncate text-[13px] text-muted-foreground">{finding.artist}</p>
-        {finding.cover_problem === "small" && <p className="mt-1 text-[13px]">Bigger cover</p>}
+        <p className="truncate type-body font-medium">{finding.album}</p>
+        <p className="truncate type-footnote text-muted-foreground">{finding.artist}</p>
+        {finding.cover_problem === "small" && <p className="mt-1 type-footnote">Bigger cover</p>}
         {finding.changes.length > 0 && (
-          <ul className="mt-1 space-y-0.5 text-[13px]">
+          <ul className="mt-1 space-y-0.5 type-footnote">
             {finding.changes.map((change) => (
               <li key={`${change.field}:${change.file ?? ""}`} className="flex min-w-0 flex-wrap gap-x-1.5">
                 {change.field !== "title" && <span className="text-muted-foreground">{FIELD[change.field]}</span>}

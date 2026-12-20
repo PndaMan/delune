@@ -67,7 +67,7 @@ struct StatsView: View {
     /// title, so the number stays the one thing that leads.
     private func totals(_ stats: LibraryStats) -> some View {
         Text(StatsView.facts(stats))
-            .font(.plex(.detail))
+            .font(.plex(.rowTitle, weight: .regular))
             .monospacedDigit()
             .foregroundStyle(.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +167,7 @@ private struct StatSection<Content: View>: View {
                 Spacer()
                 if let note {
                     Text(note)
-                        .font(.plex(.detail))
+                        .font(.plex(.footnote))
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                 }
@@ -187,13 +187,14 @@ private struct StatLine: View {
     var labelColor: Color = .ink
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        AdaptiveRow {
             Text(label)
-                .font(.plex(.headline, weight: .medium))
+                .font(.plex(.rowTitle))
                 .foregroundStyle(labelColor)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: Spacing.xs)
             Text([value, detail].compactMap { $0 }.joined(separator: ", "))
-                .font(.plex(.detail))
+                .font(.plex(.footnote))
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
         }
@@ -211,19 +212,21 @@ private struct RankedLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             Text("\(rank)")
-                .font(.plex(.section, weight: .bold))
+                .font(.plex(.rowTitle, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
-                .frame(width: 30, alignment: .leading)
-            Text(label)
-                .font(.plex(.headline, weight: .medium))
-                .foregroundStyle(.ink)
-                .lineLimit(1)
-            Spacer(minLength: Spacing.xs)
-            Text(value)
-                .font(.plex(.detail))
-                .monospacedDigit()
-                .foregroundStyle(.inkSecondary)
+                .frame(minWidth: 24, alignment: .leading)
+            AdaptiveRow {
+                Text(label)
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Spacer(minLength: Spacing.xs)
+                Text(value)
+                    .font(.plex(.footnote))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+            }
         }
         .padding(.vertical, 9)
         .overlay(alignment: .bottom) { Rectangle().fill(.hairline).frame(height: 1) }
@@ -242,7 +245,7 @@ private struct ColumnChart: View {
             ForEach(shares, id: \.label) { share in
                 VStack(spacing: 4) {
                     Text(SearchFormat.count(share.count))
-                        .font(.plex(.caption, weight: .regular))
+                        .font(.plex(.footnote))
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
@@ -252,7 +255,7 @@ private struct ColumnChart: View {
                         .frame(maxWidth: 40)
                         .frame(height: max(4, 140 * CGFloat(share.count) / CGFloat(top)))
                     Text(label(share.label))
-                        .font(.plex(.caption, weight: .regular))
+                        .font(.plex(.footnote))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

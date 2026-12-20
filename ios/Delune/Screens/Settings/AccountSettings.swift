@@ -456,7 +456,7 @@ struct AppearanceSettings: View {
                                             .padding(-5)
                                     )
                                 Text(accent.label)
-                                    .font(.plex(.caption))
+                                    .font(.plex(.footnote))
                                     .foregroundStyle(choice.accent == accent ? Color.ink : .inkSecondary)
                             }
                             .frame(maxWidth: .infinity)
@@ -594,7 +594,7 @@ struct PairPhoneSheet: View {
                         }
                     }
                     if let problem {
-                        Text(problem).font(.plex(.detail)).foregroundStyle(.danger).multilineTextAlignment(.center)
+                        Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).multilineTextAlignment(.center)
                     }
                     HStack(spacing: Spacing.xs) {
                         TextField("https://music.example.com", text: $address)

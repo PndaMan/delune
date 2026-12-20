@@ -123,8 +123,8 @@ function CheckRow({ check }: { check: DiagnosticCheck }) {
       <Icon className={cn("mt-0.5 size-[18px] shrink-0", tone)} />
       <div className="min-w-0 flex-1">
         <p className="type-body font-medium">{check.title}</p>
-        <p className="type-detail text-pretty text-muted-foreground">{check.summary}</p>
-        {check.fix && attention && <p className="mt-1 type-detail text-pretty">{check.fix}</p>}
+        <p className="type-footnote text-pretty text-muted-foreground">{check.summary}</p>
+        {check.fix && attention && <p className="mt-1 type-footnote text-pretty">{check.fix}</p>}
       </div>
       {check.link && attention && (
         <Button

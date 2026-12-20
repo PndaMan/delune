@@ -107,7 +107,7 @@ struct PickView: View {
             // One line of facts, as on an Apple Music album: year, songs, length.
             if let facts = facts(pick) {
                 Text(facts)
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -152,12 +152,12 @@ struct PickView: View {
                         .foregroundStyle(.inkTertiary)
                         .frame(width: 22, alignment: .leading)
                     Text(song.title)
-                        .font(.plex(.rowTitle))
+                        .font(.plex(.body))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                     Spacer(minLength: Spacing.xs)
                     Text(Format.trackTime(song.durationSecs.map { Double($0) }))
-                        .font(.plex(.detail))
+                        .font(.plex(.footnote))
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                 }
@@ -227,7 +227,7 @@ private struct SimilarTo: View {
                 }
             }
         }
-        .font(.plex(.detail))
+        .font(.plex(.footnote))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }

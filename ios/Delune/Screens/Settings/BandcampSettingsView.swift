@@ -86,7 +86,7 @@ struct BandcampSettingsView: View {
                         StatusLine(text: "Fetching purchases", color: .inkSecondary, spinning: true)
                     } else {
                         Text(Format.plural(account.purchases, "purchase"))
-                            .font(.plex(.detail))
+                            .font(.plex(.footnote))
                             .foregroundStyle(.inkSecondary)
                     }
                 }
