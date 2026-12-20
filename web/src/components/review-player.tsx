@@ -129,7 +129,7 @@ export function ReviewPlayerProvider({ children }: { children: React.ReactNode }
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
                 <p className="min-w-0 flex-1 truncate type-detail font-medium">{current.title}</p>
-                <span className="shrink-0 type-caption text-muted-foreground tabular-nums">
+                <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">
                   {formatTrackTime(Math.floor(time.at)) || "0:00"} / {formatTrackTime(Math.floor(time.duration)) || "–"}
                 </span>
               </div>
@@ -235,7 +235,7 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
             </Dialog.Close>
           </div>
           <div className="mt-4 flex gap-2">
-            <div className="flex flex-col justify-between py-0.5 text-right type-caption text-muted-foreground tabular-nums">
+            <div className="flex flex-col justify-between py-0.5 text-right type-footnote text-muted-foreground tabular-nums">
               <span>{khz(1)} kHz</span>
               <span>{khz(0.75)}</span>
               <span>{khz(0.5)}</span>

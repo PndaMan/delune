@@ -69,7 +69,7 @@ export function ReviewPage() {
 
       {imported.length > 0 && (
         <section className="mt-14 pb-24">
-          <h2 className="type-detail text-muted-foreground">Recently imported</h2>
+          <h2 className="type-section">Recently imported</h2>
           <ul className="mt-2 divide-y divide-border/60">
             {imported.map((job) => (
               <ImportedRow key={job.id} job={job} />

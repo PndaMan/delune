@@ -138,13 +138,13 @@ export function AlbumBody({
         />
         <div className="w-full min-w-0 flex-1 sm:pr-10">
           {/* A plain heading, so these bodies also work as pages outside a dialog. */}
-          <h2 className="type-section leading-tight text-balance sm:type-title">{title}</h2>
+          <h2 className="type-title leading-tight text-balance">{title}</h2>
           {artist && (
             <Link
               to="/artist/$name"
               params={{ name: artist }}
               onClick={onClose}
-              className="mt-1 block truncate type-headline font-medium text-primary underline-offset-4 hover:underline"
+              className="mt-1 block truncate type-headline font-normal text-primary underline-offset-4 hover:underline"
             >
               {artist}
             </Link>
@@ -209,7 +209,7 @@ export function AlbumBody({
                   <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground/70 tabular-nums">
                     {track.position}
                   </span>
-                  <span className="min-w-0 flex-1 truncate type-body">{track.title}</span>
+                  <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
                   <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">
                     {formatTrackTime(track.duration_secs)}
                   </span>
@@ -280,8 +280,8 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         <div className="relative flex gap-4 p-5 pr-14 sm:p-6 sm:pr-14">
           <Cover src={cover} pending={artwork.isPending} alt="" className="size-16 shrink-0 rounded-xl sm:size-20" />
           <div className="min-w-0 flex-1">
-            <h2 className="type-section leading-tight text-balance">{track.title}</h2>
-            <p className="mt-1 type-body text-muted-foreground">
+            <h2 className="type-title leading-tight text-balance">{track.title}</h2>
+            <p className="mt-1 type-headline font-normal text-muted-foreground">
               {track.artist && (
                 <Link
                   to="/artist/$name"
@@ -313,7 +313,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         ) : lines.length ? (
           <div className="mx-auto max-w-[42ch] space-y-6">
             {verses(lines).map((verse, index) => (
-              <p key={index} className="type-row-title leading-[1.7] text-foreground/90">
+              <p key={index} className="type-headline leading-[1.6] font-medium text-foreground/90">
                 {verse.map((line, i) => (
                   <span key={i} className="block [text-wrap:pretty]">
                     {line}

@@ -580,7 +580,7 @@ private struct ReviewDetail: View {
     private func issue(_ message: String, icon: String, color: Color, text: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Image(systemName: icon).font(.glyph(.footnote, weight: .semibold)).foregroundStyle(color)
-            Text(message).font(.plex(.detail)).foregroundStyle(text)
+            Text(message).font(.plex(.body)).foregroundStyle(text)
         }
     }
 
@@ -668,7 +668,7 @@ private struct ReviewTrackRow: View {
                     .frame(width: 26, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.plex(.rowTitle, weight: .regular))
+                        .font(.plex(.body))
                         .foregroundStyle(mine ? Color.brand : .ink)
                         .lineLimit(2)
                     if let note {

@@ -144,7 +144,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           alt={artwork.data ? `${artwork.data.album} cover` : ""}
           className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
         />
-        <Dialog.Title className="mt-6 line-clamp-2 w-full type-title text-balance break-words lg:type-display">
+        <Dialog.Title className="mt-6 line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
         </Dialog.Title>
         <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-primary" render={<div />}>
@@ -300,7 +300,7 @@ function Tracklist({
                 <span className="truncate">{title}</span>
                 {have && <CircleCheck className="size-3.5 shrink-0 text-q-lossless" aria-label="In your library" />}
                 {owned && !have && (
-                  <span className="shrink-0 type-caption font-medium text-q-hires">Missing</span>
+                  <span className="shrink-0 type-footnote font-medium text-q-hires">Missing</span>
                 )}
               </span>
               <span className="flex items-center gap-3 type-footnote text-muted-foreground">

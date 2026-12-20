@@ -93,7 +93,7 @@ struct SongView: View {
             }
             if let facts {
                 Text(facts)
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, Spacing.xs)

@@ -122,7 +122,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
   if (!albums.length) return null
   return (
     <section>
-      <h2 className="mb-3 type-headline font-semibold">{title}</h2>
+      <h2 className="mb-3 type-section">{title}</h2>
       <ul className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin] sm:-mx-8 sm:scroll-px-8 sm:px-8">
         {albums.map((album) => (
           <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
@@ -136,7 +136,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
                 <CatalogueMark />
               </span>
               <span className="mt-1.5 block truncate type-detail font-medium">{album.title}</span>
-              <span className="flex gap-1.5 type-caption text-muted-foreground">
+              <span className="flex gap-1.5 type-footnote text-muted-foreground">
                 <span className="truncate">{album.artist}</span>
                 {album.year && <span className="shrink-0 text-muted-foreground/60">{album.year}</span>}
               </span>
@@ -201,11 +201,8 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body font-medium">{hit.title}</span>
-          <span className="block truncate type-footnote text-muted-foreground">
+          <span className="block truncate type-footnote text-muted-foreground" title={`Shared by ${album.username}`}>
             {where.filter(Boolean).join(", ")}
-          </span>
-          <span className="block truncate type-caption text-muted-foreground/80">
-            {album.username}
             {album.free_slot ? ", ready now" : album.queue_length ? `, ${album.queue_length} waiting` : ""}
             {speed ? `, ${speed}` : ""}
           </span>

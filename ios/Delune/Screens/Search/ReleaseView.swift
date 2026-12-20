@@ -124,13 +124,13 @@ struct ReleaseView: View {
                 .accessibilityHint(SearchFormat.quality(candidate.quality))
             if fillsIn > 0 {
                 Text("+\(fillsIn)")
-                    .font(.plex(.detail, weight: .semibold))
+                    .font(.plex(.body, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.qualityHiRes)
                     .accessibilityLabel("Fills in \(Format.plural(fillsIn, "missing track"))")
             }
         }
-        .font(.plex(.detail))
+        .font(.plex(.body))
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.xs)
     }
@@ -173,7 +173,7 @@ struct ReleaseView: View {
                                     .foregroundStyle(.qualityLossless)
                             } else if owned {
                                 Text("Missing")
-                                    .font(.plex(.caption))
+                                    .font(.plex(.footnote, weight: .medium))
                                     .foregroundStyle(.qualityHiRes)
                             }
                         }

@@ -64,7 +64,7 @@ export function ArtistPage({ name }: { name: string }) {
           className="size-40 shrink-0 rounded-full shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] sm:size-52"
         />
         <div className="min-w-0 flex-1">
-          <h1 className="type-display leading-[1.05] text-balance break-words sm:type-hero">
+          <h1 className="type-display text-balance break-words">
             {info?.name ?? name}
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">

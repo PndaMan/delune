@@ -458,13 +458,13 @@ function Results({
             )}
             {plainSearch && kind === "all" && tracks.length > 0 && (
               <section className="mt-6">
-                <h2 className="mb-3 type-headline font-semibold">Songs</h2>
+                <h2 className="mb-3 type-section">Songs</h2>
                 <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
               </section>
             )}
             <div className="mt-6 pb-16">
               {plainSearch && kind === "all" && visible.length > 0 && (
-                <h2 className="mb-3 type-headline font-semibold">Copies on Soulseek</h2>
+                <h2 className="mb-3 type-section">Copies on Soulseek</h2>
               )}
               {search.candidates.length === 0 ? (
                 <Waiting />

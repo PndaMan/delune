@@ -148,7 +148,7 @@ struct InboxRow: View {
                 }
                 if let note = InboxText.note(item) {
                     Text(note)
-                        .font(.plex(.detail))
+                        .font(.plex(.footnote))
                         .foregroundStyle(InboxText.isProblem(item.kind) ? Color.danger : Color.inkSecondary)
                         .lineLimit(1)
                 }

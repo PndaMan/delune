@@ -97,7 +97,7 @@ struct AlbumView: View {
             }
             if facts != nil || owned {
                 factsLine
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, Spacing.xs)
@@ -195,7 +195,7 @@ struct AlbumView: View {
             } else if owned {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
-                        .font(.plex(.headline))
+                        .font(.plex(.bodyMedium))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)

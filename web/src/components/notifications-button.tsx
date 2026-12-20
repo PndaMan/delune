@@ -126,7 +126,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                       >
                         {n.title}
                       </span>
-                      <span className="shrink-0 type-caption text-muted-foreground tabular-nums">{ago(n.at)}</span>
+                      <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">{ago(n.at)}</span>
                     </span>
                     {n.detail && <span className="mt-0.5 block truncate type-footnote text-muted-foreground">{n.detail}</span>}
                   </span>

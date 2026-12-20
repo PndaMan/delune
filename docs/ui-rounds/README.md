@@ -15,6 +15,13 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 6, typography (2026-12-20)
+
+- [Type scale](round-6/type-scale.md): ten roles on web (`type-*`) and iOS (`TypeRole`), the whole app
+  swapped onto them, and a `bun test` check against raw sizes.
+- [Area A](round-6/area-a.md): Search, Release, Album, Artist, Review and Inbox. Mean 7.5 → 7.58 over
+  12 screens; title, then facts, then metadata, at most three sizes under the title on 8 of them.
+
 ## Round 5, hierarchy and layout (2026-12-20)
 
 - [Area A](round-5/area-a.md): Search, Release, Album, Artist, Review and Inbox on web and iOS.
