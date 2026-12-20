@@ -41,6 +41,9 @@ import { cn } from "@/lib/utils"
 
 const QUALITIES = Object.keys(MIN_QUALITY_LABELS) as MinQuality[]
 
+/** "Looking soon" after a comma reads "Burial, looking soon". */
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
 /**
  * Everything delune is watching for, in one place: search for an artist or album,
  * add it, and see how the hunt is going. Opened from the search bar.
@@ -66,7 +69,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-[min(88dvh,820px)] sm:w-[min(94vw,680px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
             <div className="flex items-center gap-3">
-              <Dialog.Title className="flex-1 type-section">Wishlist</Dialog.Title>
+              <Dialog.Title className="flex-1 type-title">Wishlist</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
                 className="flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -148,7 +151,7 @@ function Group({ title, count, children }: { title: string; count: number; child
   if (!count) return null
   return (
     <section className="pt-5">
-      <h3 className="px-3 pb-1 type-headline">{title}</h3>
+      <h3 className="px-3 pb-1 type-section">{title}</h3>
       <ul>{children}</ul>
     </section>
   )
@@ -196,7 +199,7 @@ function Results({
       )}
       {failed && !search && (
         <div className="px-4 py-8 text-center">
-          <p className="type-body text-muted-foreground">Search is down</p>
+          <p className="type-row-title text-muted-foreground">Search is down</p>
           <Button
             variant="outline"
             className="mt-3"
@@ -211,7 +214,7 @@ function Results({
       )}
       {nothing && !pending && (
         <div className="px-4 py-8 text-center">
-          <p className="type-body text-muted-foreground">Nothing for “{query.trim()}”</p>
+          <p className="type-row-title text-muted-foreground">Nothing for “{query.trim()}”</p>
           <Button
             variant="outline"
             className="mt-3"
@@ -233,8 +236,8 @@ function ArtistResult({ artist }: { artist: ArtistHit }) {
     <li className="flex items-center gap-3 rounded-xl px-3 py-2">
       <Cover src={artist.picture ?? undefined} alt="" className="size-11 rounded-full" />
       <div className="min-w-0 flex-1">
-        <p className="truncate type-body">{artist.name}</p>
-        <p className="type-footnote text-muted-foreground">
+        <p className="truncate type-row-title font-medium">{artist.name}</p>
+        <p className="truncate type-detail text-muted-foreground tabular-nums">
           {artist.listeners ? `${artist.listeners.toLocaleString()} followers` : "Artist"}
         </p>
       </div>
@@ -260,16 +263,16 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
         <Cover src={album.cover ?? undefined} alt="" className="size-11 rounded-lg" />
       </button>
       <div className="min-w-0 flex-1">
-        <p className="truncate type-body">{album.title}</p>
-        <p className="truncate type-footnote text-muted-foreground">
+        <p className="truncate type-row-title font-medium">{album.title}</p>
+        <p className="truncate type-detail text-muted-foreground">
           {album.artist}
           {album.track_count ? `, ${plural(album.track_count, "track")}` : ""}
         </p>
       </div>
       {already && isStarting(already) ? (
-        <Starting className="pr-2 type-footnote">On the list</Starting>
+        <Starting className="pr-2">On the list</Starting>
       ) : already ? (
-        <span className="flex items-center gap-1.5 pr-2 type-footnote text-q-lossless">
+        <span className="flex shrink-0 items-center gap-1.5 pr-2 type-detail text-q-lossless">
           <Check className="size-4" /> On the list
         </span>
       ) : (
@@ -315,12 +318,15 @@ function WishRow({ item }: { item: WishlistItem }) {
       </button>
       <div className={cn("min-w-0 flex-1", item.paused && "opacity-60")}>
         <p className="truncate type-row-title font-medium">{item.track ?? shown.title}</p>
-        {under && <p className="truncate type-detail text-muted-foreground">{under}</p>}
+        {/* Two lines, as on Apple Music: the artist, then where the hunt is, in its colour. */}
         {starting ? (
-          <Starting className="type-footnote">Adding</Starting>
+          <Starting className="max-w-full truncate">{under ? `${under}, adding` : "Adding"}</Starting>
         ) : (
-          <p className={cn("truncate type-footnote", item.download_id ? "text-q-lossless" : "text-muted-foreground")}>
-            {wishStatus(item)}
+          <p className="truncate type-detail text-muted-foreground">
+            {under && `${under}, `}
+            <span className={cn(item.download_id && "text-q-lossless")}>
+              {under ? lowerFirst(wishStatus(item)) : wishStatus(item)}
+            </span>
           </p>
         )}
       </div>
@@ -391,7 +397,7 @@ function FollowRow({
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <p className="truncate type-row-title font-medium underline-offset-4 hover:underline">{follow.artist}</p>
-        <p className="type-footnote text-muted-foreground">
+        <p className="type-detail text-muted-foreground tabular-nums">
           {follow.seen.length ? plural(follow.seen.length, "release") : "Watching"}
         </p>
       </Link>
@@ -419,7 +425,7 @@ function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
         className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <p className="truncate type-row-title font-medium">{follow.title}</p>
-        <p className="truncate type-footnote text-muted-foreground">
+        <p className="truncate type-detail text-muted-foreground">
           {follow.artist}, {status.toLowerCase()}
         </p>
       </button>

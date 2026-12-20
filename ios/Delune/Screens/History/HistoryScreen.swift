@@ -169,23 +169,19 @@ struct HistoryScreen: View {
                 CoverArt.album(entry.cover, artist: folder.artist, album: folder.album, size: CoverSize.row)
             }
             VStack(alignment: .leading, spacing: 3) {
-                // The album over its artist, as on every other list.
+                // The album, then its artist and what happened in the outcome's colour: two lines, as on the web.
                 Text(entry.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(entry.artist ?? "Unknown artist")
+                Text("\(entry.artist ?? "Unknown artist"), \(Text(whatLine(entry)).foregroundStyle(color(entry.tone)))")
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                Text(whatLine(entry))
-                    .font(.plex(.footnote))
-                    .foregroundStyle(color(entry.tone))
                     .lineLimit(1)
             }
             Spacer(minLength: Spacing.xs)
             Text(Date(timeIntervalSince1970: TimeInterval(entry.at)).formatted(.dateTime.day().month(.abbreviated)))
-                .font(.plex(.caption))
+                .font(.plex(.footnote))
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
         }
@@ -193,8 +189,10 @@ struct HistoryScreen: View {
     }
 
     private func whatLine(_ entry: Entry) -> String {
-        guard whose == nil, let who = entry.who, who != me else { return entry.what }
-        return "\(entry.what), for \(who.firstName)"
+        // Lower case after the artist's comma: "Burial, added".
+        let what = entry.what.prefix(1).lowercased() + entry.what.dropFirst()
+        guard whose == nil, let who = entry.who, who != me else { return what }
+        return "\(what), for \(who.firstName)"
     }
 
     private func color(_ tone: Tone) -> Color {

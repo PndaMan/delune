@@ -54,11 +54,11 @@ export function PlaylistsPage() {
               >
                 <Mosaic covers={p.covers} className="size-16" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate type-row-title font-semibold">{p.title}</span>
-                  <span className="block type-detail text-muted-foreground">{plural(p.songs, "song")}</span>
-                  {p.missing > 0 && (
-                    <span className="block type-detail font-medium text-primary">{p.missing} missing</span>
-                  )}
+                  <span className="block truncate type-row-title font-medium">{p.title}</span>
+                  <span className="block truncate type-detail text-muted-foreground">
+                    {plural(p.songs, "song")}
+                    {p.missing > 0 && <span className="text-primary">, {p.missing} missing</span>}
+                  </span>
                 </span>
               </Link>
             </li>

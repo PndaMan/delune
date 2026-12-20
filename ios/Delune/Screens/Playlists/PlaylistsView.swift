@@ -79,12 +79,30 @@ struct PlaylistRow: View {
     let playlist: SavedPlaylistSummary
 
     var body: some View {
-        FlatRow(
-            playlist.title, detail: Format.plural(playlist.songs, "song"),
-            note: playlist.missing > 0 ? "\(playlist.missing) missing" : nil, noteStyle: .brand
-        ) {
+        // Two lines: the name, then its songs and, in the brand colour, how many are missing.
+        HStack(spacing: 14) {
             PlaylistMosaic(covers: playlist.covers, size: CoverSize.row)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(playlist.title)
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                facts
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Spacing.xs)
         }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private var facts: Text {
+        let songs = Format.plural(playlist.songs, "song")
+        guard playlist.missing > 0 else { return Text(songs) }
+        return Text("\(songs), \(Text("\(playlist.missing) missing").foregroundStyle(Color.brand))")
     }
 }
 
