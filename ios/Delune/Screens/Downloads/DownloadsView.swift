@@ -380,7 +380,7 @@ struct JobActions: ViewModifier {
                     Button { Router.shared.openReview(job.id) } label: { Label("Review", systemImage: "tray") }
                         .tint(.brand)
                 } else if !fetched {
-                    Button { Task { await model.anotherSource(job) } } label: {
+                    Button { model.anotherSource(job) } label: {
                         Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                     }
                     .tint(.wash)
@@ -413,7 +413,7 @@ struct JobMenu: View {
             }
         } else if job.isStopped, !fetched {
             Button { Task { await model.resume(job) } } label: { Label("Resume", systemImage: "play.fill") }
-            Button { Task { await model.anotherSource(job) } } label: {
+            Button { model.anotherSource(job) } label: {
                 Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
             }
         }
@@ -450,6 +450,10 @@ struct DownloadRow: View {
                     .lineLimit(1)
                 StatusLine(text: JobDescription.describe(job), systemImage: tone.icon, color: tone.color)
                     .padding(.top, 2)
+                // Try someone else, on its way or turned down.
+                if !job.isPlaceholder {
+                    StartStatus(id: job.id) { app.downloads.anotherSource(job) }
+                }
             }
             Spacer(minLength: Spacing.xs)
             trailing
@@ -467,6 +471,8 @@ struct DownloadRow: View {
                 .buttonStyle(.glass)
                 .tint(.brand)
                 .controlSize(.small)
+        } else if job.isPlaceholder, job.status != .failed {
+            StartingMark()
         } else if job.isRunning {
             VStack(alignment: .trailing, spacing: 3) {
                 Text("\(Int((job.progress * 100).rounded()))%")
@@ -579,6 +585,9 @@ struct JobSheet: View {
                     .foregroundStyle(job.status == .failed ? Color.danger : job.status == .ready ? .statusGood : .inkSecondary)
                     .lineLimit(3)
                     .padding(.top, 2)
+                if !job.isPlaceholder {
+                    StartStatus(id: job.id) { model.anotherSource(job) }
+                }
                 if job.totalBytes > 0 {
                     Text("\(Format.bytes(job.bytes)) of \(Format.bytes(job.totalBytes))")
                         .font(.plex(.caption))
@@ -611,7 +620,7 @@ struct JobSheet: View {
                         }
                     }
                     if job.isStopped, !fetched {
-                        Button { Task { await model.anotherSource(job) } } label: {
+                        Button { model.anotherSource(job) } label: {
                             Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                         }
                     }

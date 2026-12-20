@@ -70,7 +70,7 @@ struct ShelfCard: View {
             }
             if !item.inLibrary, app.canHunt || app.canRequest {
                 Button {
-                    Task { await model.get(item.pick) }
+                    _ = model.begin(item.pick)
                 } label: {
                     Label(app.canHunt ? "Get best copy" : "Ask for it",
                           systemImage: app.canHunt ? "arrow.down.to.line" : "hand.raised")

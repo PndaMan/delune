@@ -364,10 +364,7 @@ struct PickButton: View {
             .repeatDownloadConfirm(Binding(get: { model.repeatDownload(for: pick) },
                                            set: { if $0 == nil { model.clearRepeat(for: pick) } }))
             if let problem = model.problem(for: pick) {
-                Text(problem)
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.danger)
-                    .lineLimit(compact ? 2 : 3)
+                ReasonLine(reason: problem) { _ = model.begin(pick) }
                     .frame(maxWidth: compact ? .infinity : 220, alignment: .leading)
             }
         }
@@ -381,11 +378,11 @@ struct PickButton: View {
     private func start(_ title: String, systemImage: String) -> some View {
         let starting = model.isStarting(pick)
         return Button {
-            Task { await model.get(pick) }
+            _ = model.begin(pick)
         } label: {
             HStack(spacing: 6) {
                 if starting {
-                    ProgressView().controlSize(.small).tint(.onBrand)
+                    StartingMark(size: compact ? 13 : 16)
                 } else {
                     Image(systemName: systemImage).font(.system(size: compact ? 12 : 15, weight: .bold))
                 }

@@ -248,9 +248,6 @@ struct UpgradesView: View {
     @State private var upgrades: Upgrades?
     @State private var error: String?
     @State private var filter = Filter.all
-    @State private var starting: Set<String> = []
-    @State private var startingAll = false
-    @State private var problem: String?
 
     enum Filter: String, CaseIterable, Identifiable {
         case all = "All", lossy = "Lossy", cd = "16-bit"
@@ -288,12 +285,10 @@ struct UpgradesView: View {
                             .foregroundStyle(.inkSecondary)
                         Spacer()
                         if app.canHunt {
-                            Button {
-                                Task { await upgradeAll() }
-                            } label: {
+                            Button(action: upgradeAll) {
                                 HStack(spacing: 6) {
                                     if startingAll {
-                                        ProgressView().controlSize(.small).tint(.onBrand)
+                                        StartingMark(size: 13)
                                     } else {
                                         Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                                     }
@@ -307,8 +302,8 @@ struct UpgradesView: View {
                     }
                     .padding(.top, Spacing.s)
                     .titleRow()
-                    if let problem {
-                        Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                    if let reason = Starts.shared.reason(HuntsModel.upgradeAllID) {
+                        ReasonLine(reason: reason, retry: upgradeAll).titleRow()
                     }
                     ForEach(shown) { album in
                         row(album).flatListRow()
@@ -342,6 +337,10 @@ struct UpgradesView: View {
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.top, 2)
+                if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.didntStart,
+                   let reason = hunt.reason {
+                    ReasonLine(reason: reason)
+                }
             }
             Spacer(minLength: Spacing.xs)
             trailing(album)
@@ -351,7 +350,8 @@ struct UpgradesView: View {
 
     @ViewBuilder
     private func trailing(_ album: UpgradeAlbum) -> some View {
-        if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.status != .done, hunt.status != .cancelled {
+        if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), !hunt.didntStart,
+           hunt.status != .done, hunt.status != .cancelled {
             Button {
                 Router.shared.go(hunt.status == .review ? .review : .tab(.downloads))
             } label: {
@@ -364,20 +364,14 @@ struct UpgradesView: View {
             .buttonStyle(.glass)
             .fixedSize()
         } else if app.canHunt {
+            // Shows as a hunt at once; a refusal shows its reason on the row.
             Button {
-                Task { await upgrade(album) }
+                _ = app.hunts.upgrade(album)
             } label: {
-                Group {
-                    if starting.contains(album.id) {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Upgrade")
-                    }
-                }
-                .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
+                Text("Upgrade")
+                    .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
             }
             .buttonStyle(.glass)
-            .disabled(starting.contains(album.id))
             .fixedSize()
         }
     }
@@ -391,32 +385,10 @@ struct UpgradesView: View {
         }
     }
 
-    private func upgrade(_ album: UpgradeAlbum) async {
-        starting.insert(album.id)
-        problem = nil
-        defer { starting.remove(album.id) }
-        do {
-            let id = album.id
-            let hunt = try await app.api { try await $0.upgrade(id) }
-            app.hunts.upsert(hunt)
-            Haptics.success()
-        } catch {
-            problem = APIError.message(error)
-            Haptics.error()
-        }
-    }
+    private var startingAll: Bool { Starts.shared.isStarting(HuntsModel.upgradeAllID) }
 
-    private func upgradeAll() async {
-        startingAll = true
-        problem = nil
-        defer { startingAll = false }
-        do {
-            _ = try await app.api { try await $0.upgradeAll() }
-            await app.hunts.refresh()
-            Haptics.success()
-        } catch {
-            problem = APIError.message(error)
-            Haptics.error()
-        }
+    /// The next twenty show as looking at once; a refusal shows its reason under the button.
+    private func upgradeAll() {
+        app.hunts.upgradeAll(upgrades?.albums ?? [])
     }
 }

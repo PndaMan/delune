@@ -13,18 +13,16 @@ final class ExploreModel {
     private(set) var error: String?
     /// The server is from before Explore (it answered 404).
     private(set) var outdated = false
-    /// Picks whose Get best copy is on its way to the server.
-    private(set) var starting: Set<String> = []
     /// What happened to picks acted on here, before the server's next answer says so.
     private(set) var states: [String: PickState] = [:]
-    /// Why a Get best copy didn't go, by pick.
-    private(set) var problems: [String: String] = [:]
     /// Not for me, until Undo or the next build drops them.
     private(set) var dismissed: Set<String> = []
     /// A Get the library already has, waiting on "Download anyway", by pick.
     private var repeats: [String: RepeatDownload] = [:]
 
     private var app: AppModel { AppModel.shared }
+    /// How this reaches the server; tests give it their own.
+    @ObservationIgnored var server = ServerRoute.app
 
     var status: ExploreStatus { explore?.status ?? .building }
     var seeds: [Seed] { explore?.seeds ?? [] }
@@ -65,8 +63,13 @@ final class ExploreModel {
     func state(of pick: Pick) -> PickState? { states[pick.id] ?? pick.state }
     func repeatDownload(for pick: Pick) -> RepeatDownload? { repeats[pick.id] }
     func clearRepeat(for pick: Pick) { repeats[pick.id] = nil }
-    func problem(for pick: Pick) -> String? { problems[pick.id] }
-    func isStarting(_ pick: Pick) -> Bool { starting.contains(pick.id) }
+    /// Why a Get best copy didn't go, until it's tried again.
+    func problem(for pick: Pick) -> String? { Starts.shared.reason(Self.startID(pick.id)) }
+    /// Get best copy on its way to the server.
+    func isStarting(_ pick: Pick) -> Bool { Starts.shared.isStarting(Self.startID(pick.id)) }
+
+    /// Where a pick's Get is kept in `Starts`.
+    nonisolated static func startID(_ pickID: String) -> String { StartKey.id("pick", pickID) }
 
     /// The seeds a pick came from, in its own order, with their covers.
     func seeds(for pick: Pick) -> [Seed] {
@@ -120,36 +123,43 @@ final class ExploreModel {
         await refresh()
     }
 
-    /// Get best copy, or Ask for it without download. One tap; a confirm only when the library
-    /// already has it at this quality (the server's 409 `in-library`).
+    /// Get best copy, or Ask for it without download, and wait for the answer.
     func get(_ pick: Pick, again: Bool = false) async {
-        guard !starting.contains(pick.id) else { return }
-        starting.insert(pick.id)
-        problems[pick.id] = nil
-        defer { starting.remove(pick.id) }
-        // The card says so at once; it goes back if the server says no.
-        let before = states[pick.id]
-        states[pick.id] = app.canHunt ? .getting : .requested
-        do {
-            let got = try await app.api { try await $0.getPick(pick.id, again: again) }
+        _ = await begin(pick, again: again)?.value
+    }
+
+    /// Get best copy, or Ask for it, without waiting: the card says so at once, and goes back with
+    /// the reason if the server says no. A confirm only when the library already has it at this
+    /// quality (the server's 409 `in-library`). Nil when one is already on its way.
+    @discardableResult
+    func begin(_ pick: Pick, again: Bool = false) -> Task<Result<PickGot, APIError>, Never>? {
+        let id = Self.startID(pick.id)
+        guard !Starts.shared.isStarting(id) else { return nil }
+        let pickID = pick.id
+        let before = states[pickID]
+        let shown: PickState = app.canHunt ? .getting : .requested
+        let server = server
+        return Starts.shared.run(id, show: { self.states[pickID] = shown }) {
+            try await server.api { try await $0.getPick(pickID, again: again) }
+        } done: { got in
             if let hunt = got.hunt {
-                app.hunts.upsert(hunt)
-                states[pick.id] = .getting
+                self.app.hunts.upsert(hunt)
+                self.states[pickID] = .getting
             } else if got.request != nil {
-                states[pick.id] = .requested
-                Task { await RequestsModel.shared.refresh() }
+                self.states[pickID] = .requested
+                if server.isApp { Task { await RequestsModel.shared.refresh() } }
             }
-            Haptics.success()
-        } catch let error as APIError where error.code == "in-library" && !again {
-            states[pick.id] = before
-            let holding = await app.holding(artist: pick.artist, album: pick.album, context: nil)
-            repeats[pick.id] = RepeatDownload(album: pick.album, fact: LibraryCopy.fact(holding)) {
-                _ = Task { await self.get(pick, again: true) }
+        } failed: { error in
+            self.states[pickID] = before
+            guard error.code == "in-library", !again else { return }
+            // A question, not a failure.
+            Starts.shared.clear(id)
+            Task {
+                let holding = await self.app.holding(artist: pick.artist, album: pick.album, context: nil)
+                self.repeats[pickID] = RepeatDownload(album: pick.album, fact: LibraryCopy.fact(holding)) {
+                    _ = self.begin(pick, again: true)
+                }
             }
-        } catch {
-            states[pick.id] = before
-            problems[pick.id] = APIError.message(error)
-            Haptics.error()
         }
     }
 
@@ -183,9 +193,7 @@ final class ExploreModel {
         loaded = false
         error = nil
         outdated = false
-        starting = []
         states = [:]
-        problems = [:]
         dismissed = []
         repeats = [:]
     }
