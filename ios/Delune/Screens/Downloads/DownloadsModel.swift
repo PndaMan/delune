@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 @MainActor
 @Observable
@@ -16,6 +17,12 @@ final class DownloadsModel {
     @ObservationIgnored private var refreshAgain = false
     /// When the list was last kept on disk: progress refreshes it often, the disk needn't follow.
     @ObservationIgnored private var savedAt = Date.distantPast
+    /// How this reaches the server; tests give it their own.
+    @ObservationIgnored var server = ServerRoute.app
+    /// What each download placeholder asked for, so trying again sends it again.
+    @ObservationIgnored private var asked: [String: DownloadJobRequest] = [:]
+    /// Placeholders taken off before the server answered: the real job is stopped when it comes.
+    @ObservationIgnored private var dropped: Set<String> = []
 
     private var app: AppModel { AppModel.shared }
 
@@ -35,6 +42,8 @@ final class DownloadsModel {
         loaded = false
         speeds = [:]
         lastBytes = [:]
+        asked = [:]
+        dropped = []
     }
 
     func refresh() async {
@@ -58,16 +67,16 @@ final class DownloadsModel {
     private func load() async {
         do {
             // The list and the speeds are asked for together.
-            let app = app
-            async let measuring = try? app.api { try await $0.downloadSpeeds() }
-            let fresh = try await app.api { try await $0.downloads() }
+            let server = server
+            async let measuring = try? server.api { try await $0.downloadSpeeds() }
+            let fresh = try await server.api { try await $0.downloads() }
             // The server measures speed when it can (newer servers); otherwise estimate it here.
             if let measured = await measuring {
                 speeds = measured
             } else {
                 measure(fresh)
             }
-            jobs = fresh.filter { Removals.shared.keeps($0.id) }
+            jobs = merged(fresh.filter { Removals.shared.keeps($0.id) })
             loaded = true
             if savedAt.timeIntervalSinceNow < -30 {
                 savedAt = Date()
@@ -101,44 +110,124 @@ final class DownloadsModel {
         speeds = next
     }
 
-    /// The job for exactly this folder from this person, if one is going (cancelled ones don't count).
+    /// The server's list, with the placeholders it doesn't have yet: still starting, or didn't start.
+    private func merged(_ fresh: [DownloadJob]) -> [DownloadJob] {
+        let starts = Starts.shared
+        let waiting = jobs.filter { job in
+            job.isPlaceholder && (starts.isStarting(job.id) || job.status == .failed)
+                && !fresh.contains { $0.username == job.username && $0.folder == job.folder && $0.createdAt >= job.createdAt }
+        }
+        return waiting + fresh
+    }
+
+    /// The job for exactly this folder from this person, if one is going (cancelled ones, and
+    /// starts that didn't go, don't count: Download is offered again, with the reason).
     func job(for candidate: Candidate) -> DownloadJob? {
-        jobs.first { $0.username == candidate.username && $0.folder == candidate.folder && $0.status != .cancelled }
+        jobs.first {
+            $0.username == candidate.username && $0.folder == candidate.folder && $0.status != .cancelled
+                && !($0.isPlaceholder && $0.status == .failed)
+        }
+    }
+
+    /// Why the last Download of this folder didn't start, if it didn't.
+    func reason(for candidate: Candidate) -> String? {
+        Starts.shared.reason(DownloadJob.placeholderID(username: candidate.username, folder: candidate.folder))
+    }
+
+    /// Whether this folder's Download is on its way to the server.
+    func isStarting(_ candidate: Candidate) -> Bool {
+        Starts.shared.isStarting(DownloadJob.placeholderID(username: candidate.username, folder: candidate.folder))
     }
 
     func job(id: String) -> DownloadJob? { jobs.first { $0.id == id } }
 
     // MARK: Actions
 
+    /// Shows the download as starting at once, then waits for the server's job. A refusal stays
+    /// on the placeholder, with its reason, and is thrown. `begin` is the same without the wait.
     @discardableResult
     func start(_ candidate: Candidate, files: [CandidateFile]? = nil) async throws -> DownloadJob {
-        let request = DownloadJobRequest(candidate: candidate, files: files)
-        do {
-            let job = try await app.api { try await $0.startDownload(request) }
-            upsert(job)
-            Haptics.success()
-            Task { await PushManager.shared.askAfterFirstDownload() }
-            return job
-        } catch {
-            Haptics.error()
-            throw error
+        try await launch(DownloadJobRequest(candidate: candidate, files: files)).task.value.get()
+    }
+
+    /// Download without waiting: the placeholder job is returned at once. A refusal stays on it,
+    /// as a failed job whose error is the reason; Resume or Download again sends it again.
+    @discardableResult
+    func begin(_ candidate: Candidate, files: [CandidateFile]? = nil) -> DownloadJob {
+        launch(DownloadJobRequest(candidate: candidate, files: files)).placeholder
+    }
+
+    private func launch(
+        _ request: DownloadJobRequest
+    ) -> (placeholder: DownloadJob, task: Task<Result<DownloadJob, APIError>, Never>) {
+        let placeholder = DownloadJob.placeholder(for: request, by: app.me?.username)
+        let id = placeholder.id
+        asked[id] = request
+        dropped.remove(id)
+        let server = server
+        let task = Starts.shared.run(id, show: { self.place(placeholder) }) {
+            try await server.api { try await $0.startDownload(request) }
+        } done: { job in
+            self.asked[id] = nil
+            self.jobs.removeAll { $0.id == id }
+            if self.dropped.remove(id) != nil {
+                // Taken off while it was starting: stop the real one too.
+                Task { try? await server.api { try await $0.stop(job.id) } }
+                return
+            }
+            self.upsert(job)
+            if server.isApp { Task { await PushManager.shared.askAfterFirstDownload() } }
+        } failed: { error in
+            if self.dropped.remove(id) != nil { return }
+            self.markDidntStart(id, Starts.reason(error))
         }
+        return (placeholder, task)
+    }
+
+    /// Puts a placeholder at the top, in place of an earlier one for the same thing.
+    private func place(_ placeholder: DownloadJob) {
+        jobs.removeAll { $0.id == placeholder.id }
+        jobs.insert(placeholder, at: 0)
+    }
+
+    private func markDidntStart(_ id: String, _ reason: String) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].status = .failed
+        jobs[index].error = reason
+    }
+
+    /// Sends a placeholder that didn't start again.
+    private func retry(_ placeholder: DownloadJob) {
+        guard let request = asked[placeholder.id] else { return }
+        _ = launch(request)
+    }
+
+    /// Takes a placeholder off this phone. Still starting: the real job is stopped when it comes.
+    private func drop(_ placeholder: DownloadJob) {
+        let id = placeholder.id
+        if Starts.shared.isStarting(id) { dropped.insert(id) } else { asked[id] = nil }
+        Starts.shared.clear(id)
+        withAnimation(.smooth) { jobs.removeAll { $0.id == id } }
     }
 
     func stop(_ job: DownloadJob) async {
+        if job.isPlaceholder { return drop(job) }
         await act { try await $0.stop(job.id) }
     }
 
     func resume(_ job: DownloadJob) async {
+        if job.isPlaceholder { return retry(job) }
         await act { try await $0.resume(job.id) }
     }
 
     func prioritise(_ job: DownloadJob) async {
+        if job.isPlaceholder { return }
         await act { try await $0.prioritise(job.id) }
     }
 
     /// Deletes the download and its files (or, once imported, just takes it off the list).
     func remove(_ job: DownloadJob) async {
+        if job.isPlaceholder { return drop(job) }
         let id = job.id
         let before = jobs
         await Removals.shared.run(
@@ -203,21 +292,46 @@ final class DownloadsModel {
         }
     }
 
-    func anotherSource(_ job: DownloadJob) async {
-        do {
-            let next = try await app.api { try await $0.anotherSource(job.id) }
-            upsert(next)
-            Haptics.success()
-        } catch {
-            Haptics.error()
-            self.error = APIError.message(error)
+    /// Someone else's copy of a stopped download, without waiting: a placeholder shows at once
+    /// while the server looks. If nobody else has it, the placeholder goes and the reason stays
+    /// on `job`'s id in `Starts` (and in `error`, for today's banner).
+    func anotherSource(_ job: DownloadJob) {
+        if job.isPlaceholder { return retry(job) }
+        let from = job.id
+        var placeholder = job
+        placeholder.id = DownloadJob.anotherSourceID(from)
+        placeholder.username = ""
+        placeholder.status = .queued
+        placeholder.error = nil
+        placeholder.files = job.files.map { file in
+            var file = file
+            file.status = .waiting
+            file.bytes = 0
+            file.error = nil
+            file.placeInQueue = nil
+            return file
         }
-        await refresh()
+        placeholder.bytes = 0
+        placeholder.review = .waiting
+        placeholder.waitingForSlot = nil
+        placeholder.createdAt = Int64(Date().timeIntervalSince1970)
+        let id = placeholder.id
+        let server = server
+        Starts.shared.run(from, show: { self.place(placeholder) }) {
+            try await server.api { try await $0.anotherSource(from) }
+        } done: { next in
+            self.jobs.removeAll { $0.id == id }
+            self.upsert(next)
+            Task { await self.refresh() }
+        } failed: { error in
+            self.jobs.removeAll { $0.id == id }
+            self.error = Starts.reason(error)
+        }
     }
 
     private func act(_ op: @Sendable (any DeluneAPI) async throws -> Void) async {
         do {
-            try await app.api(op)
+            try await server.api(op)
         } catch {
             Haptics.error()
             self.error = APIError.message(error)
@@ -234,6 +348,31 @@ final class DownloadsModel {
     }
 }
 
+extension DownloadJob {
+    /// Shown before the server has made it: a Download still starting, or one that didn't start.
+    var isPlaceholder: Bool { StartKey.isPlaceholder(id) }
+
+    static func placeholderID(username: String, folder: String) -> String {
+        StartKey.id("download", username, folder)
+    }
+
+    static func anotherSourceID(_ from: String) -> String { StartKey.id("another", from) }
+
+    /// The placeholder for a download about to start.
+    static func placeholder(for request: DownloadJobRequest, by username: String?) -> DownloadJob {
+        let files = request.files.map { file in
+            let name = file.path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init)
+            return JobFile(path: file.path, name: name ?? file.path, size: file.size, status: .waiting, bytes: 0)
+        }
+        return DownloadJob(
+            id: placeholderID(username: request.username, folder: request.folder), username: request.username,
+            folder: request.folder, title: request.title, parent: request.parent,
+            createdAt: Int64(Date().timeIntervalSince1970), status: .queued, files: files, bytes: 0,
+            totalBytes: request.files.reduce(0) { $0 + $1.size }, review: .waiting, requestedBy: username,
+            importedTo: nil, importedAt: nil, priority: nil, waitingForSlot: nil, error: nil)
+    }
+}
+
 /// One sentence on where a job is, as the web UI says it (web/src/lib/downloads.ts describeJob).
 enum JobDescription {
     private static let audioExtensions: Set<String> = [
@@ -245,6 +384,7 @@ enum JobDescription {
     }
 
     static func describe(_ job: DownloadJob) -> String {
+        if job.isPlaceholder { return job.status == .failed ? job.error ?? "Didn't start" : "Starting" }
         let tracks = job.files.filter { isAudio($0.name) }
         let done = tracks.filter { $0.status == .done }.count
         let active = job.files.first { ![.waiting, .done, .failed, .cancelled].contains($0.status) }

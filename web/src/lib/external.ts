@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { type DownloadJob, toApiError } from "@/lib/api"
-import { putJob } from "@/lib/downloads"
+import { type DownloadJob, type Me, toApiError } from "@/lib/api"
+import { placeholderJob, withJob } from "@/lib/downloads"
+import { type OptimisticStart, useOptimisticStart } from "@/lib/optimistic"
+import { useMe } from "@/lib/session"
 
 /** A program delune may run to fetch a link, for sources it has no downloader for. */
 export type ExternalSource = { enabled: boolean; program: string; arguments: string[] }
@@ -35,10 +37,24 @@ export function useSaveExternalSource() {
   })
 }
 
+/** The link shows in Downloads, starting, the moment it's tapped. */
+export const fetchWithCommandOptions = (
+  me: Pick<Me, "username">,
+): OptimisticStart<FetchRequest, DownloadJob, DownloadJob[]> => ({
+  queryKey: ["downloads"],
+  start: (request: FetchRequest) => call<DownloadJob>("POST", "/external/fetch", request),
+  show: (request) =>
+    withJob(
+      placeholderJob(
+        { username: "", folder: request.url, title: request.title, parent: request.artist, files: [] },
+        me.username,
+        `starting:fetch:${request.url}`,
+      ),
+    ),
+  label: (request) => request.title,
+  key: (request) => request.url,
+})
+
 export function useFetchWithCommand() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (request: FetchRequest) => call<DownloadJob>("POST", "/external/fetch", request),
-    onSuccess: (job) => putJob(client, job),
-  })
+  return useOptimisticStart(fetchWithCommandOptions(useMe()))
 }

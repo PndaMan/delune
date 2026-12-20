@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
-import { ArrowDownToLine, Check, CircleCheck, CircleMinus, LoaderCircle, Pause, Play, Search, X } from "lucide-react"
+import { ArrowDownToLine, Check, CircleCheck, CircleMinus, Pause, Play, Search, X } from "lucide-react"
 import { useState } from "react"
 
 import { Choice } from "@/components/choice"
@@ -8,9 +8,11 @@ import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { SoundcloudGlyph } from "@/components/soundcloud"
+import { FailedStarts, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { type AlbumFollow, useAlbumFollows, useFollows } from "@/lib/automation"
 import { formatAgo, plural } from "@/lib/format"
+import { isStarting } from "@/lib/optimistic"
 import { type AlbumHit, type ArtistHit, useMusicSearch } from "@/lib/music"
 import { type SoundcloudFollow, useSetSoundcloudFollow, useSoundcloudFollows } from "@/lib/soundcloud"
 import {
@@ -102,6 +104,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
               />
             ) : (
               <>
+                <FailedStarts queryKey={["wishlist"]} className="px-3 pt-2" />
                 <Group title="Waiting" count={waiting.length}>
                   {waiting.map((item) => (
                     <WishRow key={item.id} item={item} />
@@ -206,8 +209,10 @@ function Results({
           <Button
             variant="outline"
             className="mt-3"
-            disabled={add.isPending}
-            onClick={() => add.mutate({ query: query.trim() }, { onSuccess: onAdded })}
+            onClick={() => {
+              add.mutate({ query: query.trim() })
+              onAdded()
+            }}
           >
             Watch for “{query.trim()}”
           </Button>
@@ -219,8 +224,10 @@ function Results({
           <Button
             variant="outline"
             className="mt-3"
-            disabled={add.isPending}
-            onClick={() => add.mutate({ query: query.trim() }, { onSuccess: onAdded })}
+            onClick={() => {
+              add.mutate({ query: query.trim() })
+              onAdded()
+            }}
           >
             Watch for “{query.trim()}” anyway
           </Button>
@@ -250,7 +257,7 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
   const wishlist = useWishlist()
   const views = useMusicViews()
   const query = `${album.artist} ${album.title}`
-  const already = (wishlist.data ?? []).some((item) => item.query.toLowerCase() === query.toLowerCase())
+  const already = (wishlist.data ?? []).find((item) => item.query.toLowerCase() === query.toLowerCase())
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2">
       <button
@@ -268,7 +275,9 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
           {album.track_count ? `, ${plural(album.track_count, "track")}` : ""}
         </p>
       </div>
-      {already ? (
+      {already && isStarting(already) ? (
+        <Starting className="pr-2 text-[13px]">On the list</Starting>
+      ) : already ? (
         <span className="flex items-center gap-1.5 pr-2 text-[13px] text-q-lossless">
           <Check className="size-4" /> On the list
         </span>
@@ -276,10 +285,12 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
         <Button
           variant="outline"
           size="sm"
-          disabled={add.isPending}
-          onClick={() => add.mutate({ query, cover: album.cover }, { onSuccess: onAdded })}
+          onClick={() => {
+            add.mutate({ query, cover: album.cover })
+            onAdded()
+          }}
         >
-          {add.isPending ? <LoaderCircle className="animate-spin" /> : null} Watch for it
+          Watch for it
         </Button>
       )}
     </li>
@@ -320,7 +331,7 @@ function WishRow({ item }: { item: WishlistItem }) {
             item.download_id ? "text-q-lossless" : item.paused ? "text-muted-foreground/70" : "text-muted-foreground",
           )}
         >
-          {status}
+          {isStarting(item) ? <Starting className="text-[13px]">Starting</Starting> : status}
           {item.track && <span className="text-muted-foreground/70">, one song</span>}
         </p>
       </div>

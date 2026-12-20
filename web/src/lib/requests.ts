@@ -1,9 +1,13 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 
-import { type DownloadJobRequest, toApiError } from "@/lib/api"
+import { type DownloadJobRequest, type Me, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
+import { markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useRemoval, withoutId } from "@/lib/removal"
+import { useMe } from "@/lib/session"
+
+const REQUESTS = ["requests"]
 
 export type RequestStatus = "pending" | "declined" | "searching" | "downloading" | "review" | "available" | "failed"
 
@@ -62,44 +66,101 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export function useRequests() {
   const live = useStreamLive()
+  // Requests just made or decided show so at once, until the server's own take over.
+  const select = useWithStarts<MusicRequest[]>(REQUESTS)
   return useQuery({
-    queryKey: ["requests"],
+    queryKey: REQUESTS,
+    select,
     queryFn: () => call<MusicRequest[]>("GET", "/requests"),
     refetchInterval: fallback(live, 10_000),
   })
 }
 
-/** Put a request the server just answered with into the list now; a fresh list follows. */
-function putRequest(client: QueryClient, request: MusicRequest) {
-  client.setQueryData<MusicRequest[]>(["requests"], (requests) =>
-    requests?.some((r) => r.id === request.id)
-      ? requests.map((r) => (r.id === request.id ? request : r))
-      : requests && [request, ...requests],
-  )
-  void client.invalidateQueries({ queryKey: ["requests"] })
+/** A request as it looks the moment it's sent: waiting for approval. */
+export function placeholderRequest(request: NewRequest, requestedBy: string): MusicRequest {
+  return markStarting({
+    id: `starting:${request.query.toLowerCase()}`,
+    requested_by: requestedBy,
+    requested_at: Math.floor(Date.now() / 1000),
+    title: request.title,
+    artist: request.artist,
+    query: request.query,
+    link: request.link,
+    download: request.download,
+    quality_label: request.quality_label,
+    note: request.note,
+    status: "pending",
+    decided_by: null,
+    decided_at: null,
+    reason: null,
+    download_id: null,
+    wishlist_id: null,
+    cover: request.cover,
+  })
 }
+
+const OPEN: RequestStatus[] = ["pending", "searching", "downloading"]
+
+/** The requests with this one added, unless the same thing is already asked for (the server's rule). */
+export const withRequest =
+  (request: MusicRequest) =>
+  (requests: MusicRequest[] = []): MusicRequest[] =>
+    requests.some(
+      (r) =>
+        r.requested_by === request.requested_by &&
+        r.query.toLowerCase() === request.query.toLowerCase() &&
+        OPEN.includes(r.status),
+    )
+      ? requests
+      : [request, ...requests]
+
+/** A request decided in place: declined, or approved and on its way, while the server works. */
+export const withDecision =
+  (id: string, approve: boolean, by: string, reason?: string) =>
+  (requests: MusicRequest[] | undefined): MusicRequest[] | undefined =>
+    requests?.map((r) =>
+      r.id === id
+        ? markStarting({
+            ...r,
+            status: approve ? (r.download ? "downloading" : "searching") : "declined",
+            decided_by: by,
+            decided_at: Math.floor(Date.now() / 1000),
+            reason: approve ? null : reason || null,
+          })
+        : r,
+    )
+
+/** Shows in the list the moment it's sent; the screen says why if the server says no. */
+export const createRequestOptions = (
+  me: Pick<Me, "username">,
+): OptimisticStart<NewRequest, MusicRequest, MusicRequest[]> => ({
+  queryKey: REQUESTS,
+  quiet: true,
+  start: (request: NewRequest) => call<MusicRequest>("POST", "/requests", request),
+  show: (request) => withRequest(placeholderRequest(request, me.username)),
+  label: (request) => request.title,
+  key: (request) => request.query.toLowerCase(),
+})
 
 export function useCreateRequest() {
-  const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: (request: NewRequest) => call<MusicRequest>("POST", "/requests", request),
-    onSuccess: (request) => putRequest(client, request),
-  })
+  return useOptimisticStart(createRequestOptions(useMe()))
 }
 
+/** Approved or declined at once; back as it was, with why, if the server says no. */
+export const decideRequestOptions = (
+  me: Pick<Me, "username">,
+): OptimisticStart<{ id: string; approve: boolean; reason?: string }, MusicRequest, MusicRequest[]> => ({
+  queryKey: REQUESTS,
+  quiet: true,
+  start: ({ id, approve, reason }: { id: string; approve: boolean; reason?: string }) =>
+    call<MusicRequest>("POST", `/requests/${encodeURIComponent(id)}/decision`, { approve, reason: reason || null }),
+  show: ({ id, approve, reason }) => withDecision(id, approve, me.username, reason),
+  key: ({ id }) => id,
+  alsoRefresh: [{ queryKey: ["downloads"] }, { queryKey: ["wishlist"] }],
+})
+
 export function useDecideRequest() {
-  const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: ({ id, approve, reason }: { id: string; approve: boolean; reason?: string }) =>
-      call<MusicRequest>("POST", `/requests/${encodeURIComponent(id)}/decision`, { approve, reason: reason || null }),
-    onSuccess: (request) => {
-      putRequest(client, request)
-      void client.invalidateQueries({ queryKey: ["downloads"] })
-      void client.invalidateQueries({ queryKey: ["wishlist"] })
-    },
-  })
+  return useOptimisticStart(decideRequestOptions(useMe()))
 }
 
 /** Withdraw a request (or remove anyone's, for managers). A search it started stops with it. */

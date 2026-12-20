@@ -1,0 +1,3 @@
+[test]
+# Library modules that read the page at load (appearance.ts) can be imported in tests.
+preload = ["./src/test-setup.ts"]

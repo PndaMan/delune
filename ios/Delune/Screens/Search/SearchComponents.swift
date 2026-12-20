@@ -113,15 +113,30 @@ struct FollowButton: View {
 
     let target: Target
     @Environment(AppModel.self) private var app
-    @State private var busy = false
     @State private var confirming = false
     @State private var wiggle = 0
+    /// What the last tap asked for, shown until the server answers.
+    @State private var asked: Bool?
     private var follows: FollowsModel { FollowsModel.shared }
 
-    private var isOn: Bool {
+    /// On, as the server last said.
+    private var saved: Bool {
         switch target {
         case .artist(let name): follows.artist(name) != nil
         case .album(let artist, let title): follows.album(artist: artist, title: title) != nil
+        }
+    }
+
+    /// On, as the tap left it: the server's word once it answers (back as it was if it says no).
+    private var isOn: Bool {
+        if Starts.shared.isStarting(startID), let asked { return asked }
+        return saved
+    }
+
+    private var startID: String {
+        switch target {
+        case .artist(let name): StartKey.id("follow", name)
+        case .album(let artist, let title): StartKey.id("keep", artist, title)
         }
     }
 
@@ -141,23 +156,23 @@ struct FollowButton: View {
 
     var body: some View {
         if app.canHunt {
-            Button(action: tap) {
-                HStack(spacing: 6) {
-                    if busy {
-                        ProgressView().controlSize(.small)
-                    } else {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Button(action: tap) {
+                    HStack(spacing: 6) {
                         Image(systemName: symbol)
                             .symbolEffect(.wiggle, value: wiggle)
+                        Text(label)
+                            .contentTransition(.interpolate)
                     }
-                    Text(label)
-                        .contentTransition(.interpolate)
+                    .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+                    .foregroundStyle(isOn ? Color.brand : Color.ink)
                 }
-                .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
-                .foregroundStyle(isOn ? Color.brand : Color.ink)
+                .buttonStyle(.glass)
+                .animation(.smooth, value: label)
+                if let reason = Starts.shared.reason(startID) {
+                    ReasonLine(reason: reason)
+                }
             }
-            .buttonStyle(.glass)
-            .disabled(busy)
-            .animation(.smooth, value: label)
             .task { await follows.refreshIfStale() }
         }
     }
@@ -173,27 +188,28 @@ struct FollowButton: View {
             return
         }
         confirming = false
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                switch target {
-                case .artist(let name):
-                    if let follow = follows.artist(name) { try await follows.unfollow(follow) } else {
-                        try await follows.follow(artist: name)
-                        wiggle += 1
-                    }
-                case .album(let artist, let title):
-                    if let follow = follows.album(artist: artist, title: title) { try await follows.stopKeeping(follow) } else {
-                        try await follows.keep(artist: artist, album: title)
-                        wiggle += 1
-                    }
-                }
-                Haptics.success()
-            } catch {
-                Haptics.error()
+        guard !Starts.shared.isStarting(startID) else { return }
+        // Flips at once; the server is asked in the background.
+        let follows = follows
+        let call: @MainActor @Sendable () async throws -> Void
+        switch target {
+        case .artist(let name):
+            if let follow = follows.artist(name) {
+                call = { try await follows.unfollow(follow) }
+            } else {
+                call = { try await follows.follow(artist: name) }
+            }
+        case .album(let artist, let title):
+            if let follow = follows.album(artist: artist, title: title) {
+                call = { try await follows.stopKeeping(follow) }
+            } else {
+                call = { try await follows.keep(artist: artist, album: title) }
             }
         }
+        let turningOn = !saved
+        asked = turningOn
+        if turningOn { wiggle += 1 }
+        Starts.shared.run(startID, call)
     }
 }
 

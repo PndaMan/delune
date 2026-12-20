@@ -6,15 +6,18 @@ import {
   Bell,
   BellRing,
   ChevronDown,
+  CircleCheck,
   LoaderCircle,
   Search,
 } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
 import { formatTrackTime, plural } from "@/lib/format"
+import { reasonOf } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import {
   type SoundcloudArtist,
@@ -189,14 +192,21 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
         </span>
       ) : free ? (
         fetchable ? (
-          <Button
-            size="sm"
-            disabled={fetch.isPending || fetch.isSuccess}
-            onClick={() => fetch.mutate({ url: free, title: detail.data?.title ?? track.title, artist })}
-          >
-            {fetch.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
-            {fetch.isSuccess ? "Fetching for review" : "Free download"}
-          </Button>
+          fetch.isPending || fetch.isSuccess ? (
+            <Button size="sm" variant="ghost" nativeButton={false} render={<Link to="/downloads" />}>
+              {fetch.isPending ? <Starting /> : <CircleCheck />} Fetching for review
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                onClick={() => fetch.mutate({ url: free, title: detail.data?.title ?? track.title, artist })}
+              >
+                <ArrowDownToLine /> Free download
+              </Button>
+              {fetch.isError && <FailedLine reason={reasonOf(fetch.error)} className="basis-full" />}
+            </>
+          )
         ) : (
           <Button size="sm" nativeButton={false} render={<a href={free} target="_blank" rel="noreferrer" />}>
             <ArrowDownToLine /> Free download

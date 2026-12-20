@@ -12,8 +12,6 @@ struct BestCopyButton: View {
 
     @Environment(AppModel.self) private var app
     @State private var quality: MinQuality = .lossless
-    @State private var starting = false
-    @State private var problem: String?
     @State private var repeatDownload: RepeatDownload?
     @Namespace private var glass
 
@@ -34,8 +32,10 @@ struct BestCopyButton: View {
                     }
                 }
                 .animation(.smooth, value: app.hunts.hunt(artist: artist, album: album)?.status)
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+                if let hunt = app.hunts.hunt(artist: artist, album: album), hunt.didntStart {
+                    ReasonLine(reason: hunt.message ?? "Didn't start") {
+                        Task { try? await app.hunts.retry(hunt) }
+                    }
                 }
             }
             .repeatDownloadConfirm($repeatDownload)
@@ -45,11 +45,7 @@ struct BestCopyButton: View {
     @ViewBuilder
     private var startButton: some View {
         let label = HStack(spacing: Spacing.xs) {
-            if starting {
-                ProgressView().tint(prominent ? .onBrand : .ink)
-            } else {
-                Image(systemName: "arrow.down.to.line")
-            }
+            Image(systemName: "arrow.down.to.line")
             Text("Get best copy")
         }
         .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
@@ -59,12 +55,10 @@ struct BestCopyButton: View {
             Button(action: start) { label }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .disabled(starting)
         } else {
             Button(action: start) { label.foregroundStyle(.ink) }
                 .buttonStyle(.glass)
                 .controlSize(.large)
-                .disabled(starting)
         }
     }
 
@@ -85,31 +79,27 @@ struct BestCopyButton: View {
         .buttonStyle(.glass)
         .controlSize(.large)
         .fixedSize()
-        .disabled(starting)
         .accessibilityLabel("Lowest quality")
         .accessibilityValue(quality.label)
     }
 
     private func start() { start(again: false) }
 
-    /// The server says 409 `in-library` when the library already has every track at this quality
-    /// or better: ask, then go again with `again`.
+    /// Shows as starting at once (the hunt's placeholder takes the button's place). The server
+    /// says 409 `in-library` when the library already has every track at this quality or better:
+    /// the placeholder goes, and this asks, then goes again with `again`. Any other refusal stays
+    /// on the placeholder, with its reason under it.
     private func start(again: Bool) {
-        starting = true
-        problem = nil
         var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: quality)
         request.again = again
         Task {
-            defer { starting = false }
             do {
                 _ = try await app.hunts.start(request)
-                Haptics.success()
             } catch let error as APIError where error.code == "in-library" && !again {
                 let holding = await app.holding(artist: artist, album: album, context: nil)
                 repeatDownload = RepeatDownload(album: album, fact: LibraryCopy.fact(holding)) { start(again: true) }
             } catch {
-                problem = APIError.message(error)
-                Haptics.error()
+                // Shown on the placeholder.
             }
         }
     }
@@ -151,7 +141,13 @@ struct HuntStatusIcon: View {
     var progress: Double? = nil
 
     var body: some View {
-        if let progress {
+        if hunt.isPlaceholder, !hunt.didntStart {
+            StartingMark(size: 18)
+        } else if hunt.didntStart {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.danger)
+        } else if let progress {
             ZStack {
                 Circle().stroke(Color.ink.opacity(0.15), lineWidth: 2.5)
                 Circle()

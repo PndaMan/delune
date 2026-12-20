@@ -29,33 +29,23 @@ extension MissingState {
 @MainActor
 @Observable
 final class MissingActions {
-    /// Albums (indexes) being asked for.
-    var getting: Set<Int> = []
-    var gettingAll = false
     /// The hunt whose copies to pick from.
     var openHunt: Hunt?
     var problem: String?
 
     private var app: AppModel { AppModel.shared }
 
+    /// Shows as looking at once; a refusal puts it back, with the reason under the title.
     func get(_ playlistID: String, album: Int) {
-        getting.insert(album)
         problem = nil
-        Task {
-            defer { getting.remove(album) }
-            do { try await app.playlists.get(playlistID, albums: [album]) } catch { problem = APIError.message(error) }
-        }
+        Task { try? await app.playlists.get(playlistID, albums: [album]) }
     }
 
     /// Everything "Get all" covers: not started and free FLAC, never Bandcamp or a lossy copy.
     func getAll(_ playlist: SavedPlaylist) {
-        gettingAll = true
         problem = nil
         let id = playlist.id
-        Task {
-            defer { gettingAll = false }
-            do { try await app.playlists.get(id, albums: []) } catch { problem = APIError.message(error) }
-        }
+        Task { try? await app.playlists.get(id, albums: []) }
     }
 
     /// The hunt's own sheet, with its copies to pick from.
@@ -154,15 +144,12 @@ struct MissingAlbumRow: View {
         switch state {
         case .notStarted, .freeFlac:
             Button { actions.get(playlistID, album: index) } label: {
-                Group {
-                    if actions.getting.contains(index) { ProgressView().tint(.onBrand) } else { Text("Get") }
-                }
-                .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                Text("Get")
+                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
             }
             .buttonStyle(.glassProminent)
             .tint(.brand)
             .controlSize(.small)
-            .disabled(actions.getting.contains(index) || actions.gettingAll)
         case .bandcamp:
             if let url = album.freeUrl.flatMap({ URL(string: $0) }) {
                 Link(destination: url) {
@@ -242,7 +229,9 @@ struct MissingView: View {
                 }
             }
             .titleRow()
-            if let problem = actions.problem {
+            if let reason = app.playlists.reason(id) {
+                ReasonLine(reason: reason).titleRow()
+            } else if let problem = actions.problem {
                 Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
             }
             if let playlist {
@@ -287,14 +276,11 @@ struct MissingView: View {
             Spacer(minLength: 0)
             if group == .available, !readOnly, !playlist.getAllAlbums.isEmpty {
                 Button { actions.getAll(playlist) } label: {
-                    Group {
-                        if actions.gettingAll { ProgressView() } else { Text("Get all") }
-                    }
-                    .font(.plex(.bodyMedium))
+                    Text("Get all")
+                        .font(.plex(.bodyMedium))
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.brand)
-                .disabled(actions.gettingAll)
             }
         }
         .padding(.top, Spacing.xl)
