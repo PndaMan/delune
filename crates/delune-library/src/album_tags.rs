@@ -101,7 +101,7 @@ impl Field {
     pub fn fits(self, tag_type: TagType) -> bool {
         match self.key() {
             // The explicit flag is a number in MP4 that a text value doesn't round-trip.
-            Some(ItemKey::ParentalAdvisory) => matches!(tag_type, TagType::VorbisComments | TagType::Id3v2),
+            Some(ItemKey::ParentalAdvisory) => tag_type != TagType::Mp4Ilst && ItemKey::ParentalAdvisory.map_key(tag_type).is_some(),
             Some(key) => key.map_key(tag_type).is_some(),
             None => tag_type == TagType::VorbisComments,
         }
@@ -274,7 +274,11 @@ pub fn read(path: &Path) -> Result<Read, String> {
             if !field.fits(tag_type) {
                 continue;
             }
-            let found = clean(field, tag.get_strings(key));
+            let mut found = clean(field, tag.get_strings(key));
+            // ID3v2 keeps the label in `TPUB`, which reads back as the publisher.
+            if found.is_empty() && field == Field::Label && tag_type == TagType::Id3v2 {
+                found = clean(field, tag.get_strings(ItemKey::Publisher));
+            }
             if !found.is_empty() {
                 values.insert(field, found);
             }
@@ -367,6 +371,9 @@ fn write(path: &Path, target: &Values) -> Result<(), String> {
             continue;
         }
         tag.remove_key(key);
+        if field == Field::Label && tag_type == TagType::Id3v2 {
+            tag.remove_key(ItemKey::Publisher);
+        }
         for value in target.get(&field).into_iter().flatten() {
             tag.push(TagItem::new(key, ItemValue::Text(value.clone())));
         }
@@ -459,10 +466,17 @@ pub fn harmonise(root: &Path, files: &[PathBuf], target: &Values, batch: &str) -
         let mut keys = BTreeSet::new();
         for file in files {
             let after = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
-            if for_tag(&after.values, after.tag_type) != for_tag(&target, after.tag_type) {
+            let (got, wanted) = (for_tag(&after.values, after.tag_type), for_tag(&target, after.tag_type));
+            if got != wanted {
+                let lost: Vec<String> = Field::ALL
+                    .iter()
+                    .filter(|f| got.get(f) != wanted.get(f))
+                    .map(|f| format!("{f:?}: {:?} not {:?}", got.get(f), wanted.get(f)))
+                    .collect();
                 return Err(HarmoniseError::Track(format!(
-                    "{} didn't keep its new album tags",
-                    relative(root, file)
+                    "{} didn't keep its new album tags ({})",
+                    relative(root, file),
+                    lost.join(", ")
                 )));
             }
             keys.insert(navidrome_key(&after));
