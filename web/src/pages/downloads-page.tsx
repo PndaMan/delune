@@ -7,7 +7,6 @@ import {
   CircleCheck,
   History,
   ListMusic,
-  LoaderCircle,
   Pause,
   Play,
   Search,
