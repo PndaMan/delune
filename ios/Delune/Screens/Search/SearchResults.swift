@@ -232,9 +232,15 @@ struct SearchResults: View {
         kindPicker
         switch model.kind {
         case .all:
-            albumStrip
-            copies(showHeader: true)
-            songs(limit: 4)
+            if finishedEmpty {
+                // Why there are no copies goes first, above the albums.
+                copies(showHeader: true)
+                albumStrip
+            } else {
+                albumStrip
+                copies(showHeader: true)
+                songs(limit: 4)
+            }
         case .albums:
             copies(showHeader: false)
         case .songs:
