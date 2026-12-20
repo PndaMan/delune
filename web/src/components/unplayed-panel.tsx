@@ -17,10 +17,10 @@ export function UnplayedPanel() {
   const remove = useRemoveUnplayed()
   const [asking, setAsking] = useState<string | null>(null)
 
-  if (unplayed.isError) return <p className="text-[14px] text-destructive">{errorText(unplayed.error)}</p>
+  if (unplayed.isError) return <p className="type-detail text-destructive">{errorText(unplayed.error)}</p>
   if (!unplayed.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
   const albums = unplayed.data.albums
-  if (albums.length === 0) return <p className="py-3 text-[15px] text-muted-foreground">Everything gets played</p>
+  if (albums.length === 0) return <p className="py-3 type-body text-muted-foreground">Everything gets played</p>
   return (
     <ul className="divide-y border-y">
       {albums.map((album) => (
@@ -59,12 +59,12 @@ function Row({
       <div className="flex items-center gap-3 px-1 py-2.5" title={album.folder}>
         <Cover src={album.cover} alt="" className="size-12 rounded-lg" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px]">{album.album}</span>
-          <span className="block truncate text-[13px] text-muted-foreground">
+          <span className="block truncate type-body">{album.album}</span>
+          <span className="block truncate type-footnote text-muted-foreground">
             {when ? `${album.artist}, added ${when}` : album.artist}
           </span>
         </span>
-        <span className="text-[14px] text-muted-foreground tabular-nums">{formatBytes(album.bytes)}</span>
+        <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(album.bytes)}</span>
         <Button variant="ghost" size="sm" onClick={onAsk} disabled={asking}>
           Remove
         </Button>

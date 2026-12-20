@@ -91,8 +91,7 @@ struct UnplayedSettings: View {
                     EmptyState("Everything gets played", illumination: 0.1).titleRow()
                 } else {
                     Text(Format.bytes(model.freed))
-                        .font(.plex(size: 44, weight: .bold, relativeTo: .largeTitle))
-                        .tracking(-1)
+                        .font(.plex(.display))
                         .monospacedDigit()
                         .foregroundStyle(.ink)
                         .padding(.vertical, Spacing.xs)
