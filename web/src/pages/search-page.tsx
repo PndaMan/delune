@@ -477,9 +477,6 @@ function Results({
                     onLeaveTop={onLeaveTop}
                     paused={open !== null}
                   />
-                  <p className="px-5 pt-6 text-[13px] text-muted-foreground/70 [@media(pointer:coarse)]:hidden">
-                    Use ↑ ↓ to move through results and Enter to open one.
-                  </p>
                 </>
               )}
             </div>

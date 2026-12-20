@@ -76,7 +76,6 @@ struct AlbumView: View {
             CoverArt.album(info?.cover ?? album.cover, artist: album.artist, album: album.title, cornerRadius: Radius.xxl,
                            state: app.coverState(artist: album.artist, album: album.title, inLibrary: owned))
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
-                .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)
             Text(title)
                 .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
@@ -89,25 +88,20 @@ struct AlbumView: View {
                 NavigationLink(value: SearchRoute.artist(artist)) {
                     Text(artist)
                         .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
-                        .foregroundStyle(.inkSecondary)
+                        .foregroundStyle(.brand)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
             }
-            if let facts {
-                Text(facts)
+            if facts != nil || owned {
+                factsLine
                     .font(.plex(.detail))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, Spacing.xs)
             }
             if owned {
-                Label(info?.inLibrary?.qualityLabel.map { "In your library as \($0)" } ?? "In your library",
-                      systemImage: "checkmark.circle")
-                    .font(.plex(.detail))
-                    .foregroundStyle(.qualityLossless)
-                    .padding(.top, Spacing.xs)
                 // Your stars and the diary, for an album you can play.
                 LibraryDiaryRow(artist: artist, album: title)
                     .padding(.top, Spacing.s)
@@ -116,11 +110,20 @@ struct AlbumView: View {
         .padding(.horizontal, Spacing.page)
     }
 
-    /// "1997, 12 tracks, 53 min".
+    /// "1997, 53 min", then the library's copy in green: "1997, 53 min, FLAC 16/44.1 ✓".
+    private var factsLine: Text {
+        var line = Text(facts ?? "")
+        if owned {
+            let have = info?.inLibrary?.qualityLabel ?? "In library"
+            line = Text("\(line)\(facts == nil ? "" : ", ")\(Text("\(have) \(Image(systemName: "checkmark.circle"))").foregroundStyle(Color.qualityLossless))")
+        }
+        return line
+    }
+
+    /// "1997, 53 min"; the tracklist counts the tracks.
     private var facts: String? {
         var parts: [String] = []
         if let year = info?.year ?? album.year { parts.append(String(year)) }
-        if let count = info?.tracks.count ?? album.trackCount, count > 0 { parts.append(Format.plural(count, "track")) }
         let seconds = info?.tracks.compactMap(\.durationSecs).reduce(0, +) ?? 0
         if seconds > 0 { parts.append(SearchFormat.length(seconds)) }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")

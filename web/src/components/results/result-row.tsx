@@ -79,7 +79,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
               ) : c.free_slot ? (
                 <span className="text-q-lossless">Ready</span>
               ) : (
-                <span className="text-muted-foreground">Queued</span>
+                <span className="text-muted-foreground">{c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}</span>
               )}
             </span>
           </span>
@@ -93,19 +93,21 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
           <SharerAvatar username={c.username} className="-right-1.5 -bottom-1.5" />
         </span>
         <span className="min-w-0">
-          <span className={cn("block truncate text-[14.5px] font-semibold", TIER_TEXT[tier])}>{c.quality_label ?? "Unknown"}</span>
-          <span className="block truncate text-[12.5px] text-muted-foreground">
-            {c.mixed_quality ? "Mixed quality" : describeQuality(c.quality)}
+          <span
+            className={cn("block truncate text-[14.5px] font-semibold", TIER_TEXT[tier])}
+            title={describeQuality(c.quality)}
+          >
+            {c.quality_label ?? "Unknown"}
           </span>
+          {c.mixed_quality && <span className="block truncate text-[12.5px] text-muted-foreground">Mixed</span>}
         </span>
         <span className="min-w-0">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[15px] font-medium">{title}</span>
             {badge}
           </span>
-          <span className="flex min-w-0 gap-3 text-[13px] text-muted-foreground">
-            {artist && <span className="truncate">{artist}</span>}
-            <span className="hidden shrink-0 truncate text-muted-foreground/60 lg:inline">shared by {c.username}</span>
+          <span className="block truncate text-[13px] text-muted-foreground" title={`Shared by ${c.username}`}>
+            {artist ?? c.username}
           </span>
         </span>
         <span className="text-sm text-muted-foreground">
@@ -121,10 +123,10 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
             </span>
           ) : (
             <span className="text-sm text-muted-foreground">
-              {c.queue_length > 0 ? `${plural(c.queue_length, "person", "people")} ahead` : "Queued"}
+              {c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
             </span>
           )}
-          <span className="block text-[12.5px] text-muted-foreground/70">{speed ?? "Speed unknown"}</span>
+          {speed && <span className="block text-[12.5px] text-muted-foreground/70">{speed}</span>}
         </span>
       </span>
     </button>
@@ -154,8 +156,8 @@ function LibraryBadge({ owned }: { owned: Ownership | null }) {
     <span
       title={title}
       className={cn(
-        "shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
-        owned.complete ? "bg-q-lossless/15 text-q-lossless" : "bg-q-hires/15 text-q-hires",
+        "shrink-0 text-[12.5px] font-medium whitespace-nowrap",
+        owned.complete ? "text-q-lossless" : "text-q-hires",
       )}
     >
       {owned.complete ? "In library" : `${owned.missing.size} missing`}
@@ -181,12 +183,12 @@ function JobBadge({ exact, sameAlbum }: { exact?: DownloadJob; sameAlbum?: Downl
   const title = !exact ? "You're already downloading a copy of this album from someone else" : undefined
   const tone =
     job.status === "imported" || job.status === "ready"
-      ? "bg-q-lossless/15 text-q-lossless"
+      ? "text-q-lossless"
       : job.status === "failed"
-        ? "bg-destructive/15 text-destructive"
-        : "bg-primary/15 text-primary"
+        ? "text-destructive"
+        : "text-primary"
   return (
-    <span title={title} className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap", tone)}>
+    <span title={title} className={cn("shrink-0 text-[12.5px] font-medium whitespace-nowrap", tone)}>
       {exact && job.status !== "imported" && job.status !== "ready" && job.status !== "failed" ? (
         <span className="hidden md:inline">Downloading </span>
       ) : null}

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// An artist, Nautiline style: their photo fills the top and fades into the night with their name
-/// over it, Follow and Download missing as buttons, then what the library holds and what it
-/// doesn't yet (spec C4).
+/// over it, Download missing as the one button (Follow is under ⋯), then what the library holds
+/// and what it doesn't yet (spec C4).
 struct ArtistView: View {
     let name: String
 
@@ -51,6 +51,16 @@ struct ArtistView: View {
                 Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
             }
             .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .topBarTrailing) {
+                MoreMenu {
+                    FollowMenuItems(artist: info?.name ?? name)
+                    Button {
+                        Router.shared.search(info?.name ?? name)
+                    } label: {
+                        Label("Search Soulseek", systemImage: "magnifyingglass")
+                    }
+                }
+            }
         }
         .task { await load() }
     }
@@ -97,22 +107,18 @@ struct ArtistView: View {
             .frame(height: 430)
             .clipped()
 
-            Text(facts)
-                .font(.plex(.detail))
-                .monospacedDigit()
-                .foregroundStyle(.inkSecondary)
-                .padding(.horizontal, Spacing.page)
+            if failure == nil {
+                Text(facts)
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .padding(.horizontal, Spacing.page)
 
-            if app.canHunt {
-                GlassEffectContainer(spacing: Spacing.xs) {
-                    HStack(spacing: Spacing.xs) {
-                        FollowButton(target: .artist(info?.name ?? name))
-                        Spacer(minLength: 0)
-                        if !missing.isEmpty || gotMissing != nil { downloadMissing }
-                    }
+                if app.canHunt, !missing.isEmpty || gotMissing != nil {
+                    downloadMissing
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.top, Spacing.m)
                 }
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, Spacing.m)
                 if let missingProblem {
                     Text(missingProblem)
                         .font(.plex(.footnote))
@@ -138,8 +144,10 @@ struct ArtistView: View {
         if let gotMissing {
             Button { Router.shared.go(.tab(.downloads)) } label: {
                 Label("Getting \(gotMissing)", systemImage: "checkmark")
-                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.bodyMedium))
                     .foregroundStyle(.qualityLossless)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
             }
             .buttonStyle(.glass)
         } else {
@@ -150,9 +158,11 @@ struct ArtistView: View {
                     } else {
                         Image(systemName: "arrow.down.to.line")
                     }
-                    Text("Download missing")
+                    Text("Download \(Format.plural(missing.count, "missing album"))")
                 }
-                .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                .font(.plex(.bodyMedium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
             }
             .buttonStyle(.glassProminent)
             .disabled(gettingMissing)
@@ -182,7 +192,7 @@ struct ArtistView: View {
 
     /// "3 in your library, 14 released".
     private var facts: String {
-        guard let info else { return failure != nil ? " " : "Looking them up" }
+        guard let info else { return " " }
         var parts: [String] = []
         if !info.inLibrary.isEmpty { parts.append("\(info.inLibrary.count) in your library") }
         if !info.albums.isEmpty { parts.append("\(info.albums.count) released") }
@@ -246,15 +256,10 @@ struct ArtistView: View {
         return NavigationLink(value: SearchRoute.album(hit)) {
             AlbumTile(cover: cover, title: title, artist: artist, zoomID: hit.zoomID, titleColor: inLibrary ? .qualityLossless : .ink,
                       inLibrary: inLibrary) {
-                HStack(spacing: 4) {
-                    Text([year.map(String.init), kind].compactMap { $0 }.joined(separator: ", "))
-                        .monospacedDigit()
-                    if inLibrary {
-                        Image(systemName: "checkmark.circle")
-                        Text("In library")
-                    }
-                }
-                .foregroundStyle(inLibrary ? Color.qualityLossless : Color.inkSecondary)
+                // The cover carries the tick.
+                Text([year.map(String.init), kind].compactMap { $0 }.joined(separator: ", "))
+                    .monospacedDigit()
+                    .foregroundStyle(inLibrary ? Color.qualityLossless : Color.inkSecondary)
             }
         }
         .buttonStyle(.plain)
