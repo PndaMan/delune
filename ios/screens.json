@@ -23,6 +23,7 @@
     "server-settings": ["@settings-all"],
     "server-settings-locked": ["@settings-all"],
     "server-settings-readonly": ["@settings-all"],
+    "services": ["@settings-all"],
     "account-sources": ["@settings-all"],
     "devices": ["@settings-all"],
     "library-hub": ["@settings-all"],

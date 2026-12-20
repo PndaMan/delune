@@ -63,7 +63,7 @@ enum DemoFixtures {
         return (response.status, response.data)
     }
 
-    static let routes: [Route] = round3Routes + parityRoutes + peopleRoutes + playlistRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + [
+    static let routes: [Route] = round3Routes + parityRoutes + peopleRoutes + playlistRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + servicesRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
         route("GET", "/session") { _ in .ok(me) },

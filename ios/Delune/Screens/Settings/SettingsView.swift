@@ -139,6 +139,7 @@ struct SettingsView: View {
                         if app.canSettings {
                             link(.connections, "Connections", "powerplug")
                             link(.sources, "Other sources", "globe")
+                            link(.services, "Services", "waveform.path.ecg")
                             link(.health, "Health", "heart.text.square")
                         }
                     } header: {
@@ -225,6 +226,7 @@ struct SettingsView: View {
         case .appearance: AppearanceSettings()
         case .server: ServerSettings()
         case .health: HealthSettings()
+        case .services: ServicesSettings()
         case .people: PeopleSettings()
         case .person(let username): PersonSettings(username: username)
         case .memberDefaults: MemberDefaultsSettings()

@@ -12,6 +12,7 @@ enum SettingsRoute: Hashable, Sendable {
     /// Saved playlists, one of them, and what it's missing.
     case playlists, playlist(String), playlistMissing(String)
     case libraryCheck, naming, follows, bandcamp
+    case services
 }
 
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.
