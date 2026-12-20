@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
-import { ChevronLeft, FolderSearch, PenSquare, Trash2 } from "lucide-react"
+import { ChevronLeft, MessagesSquare, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
 import { ConfirmStrip } from "@/components/confirm-strip"
+import { ErrorState } from "@/components/empty-state"
 import { Avatar } from "@/components/profile-menu"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
-import { type ChatOverview, chatApi, chatKeys, chatTime, useChatOverview } from "@/lib/chat"
+import { type ChatMessage, type ChatOverview, chatApi, chatKeys, chatTime, useChatOverview } from "@/lib/chat"
 import { useRemoval } from "@/lib/removal"
 import { cn } from "@/lib/utils"
 
@@ -18,16 +19,16 @@ export function MessagesPage() {
   const username = params.username
 
   return (
-    <div className="mb-4 flex min-h-0 flex-1 overflow-hidden rounded-3xl border bg-card/40 md:mb-8">
-      <aside className={cn("flex min-h-0 w-full flex-col border-r lg:w-[320px] lg:shrink-0", username && "hidden lg:flex")}>
+    <div className="-mx-4 mb-2 flex min-h-0 flex-1 overflow-hidden sm:mx-0 md:mb-8 lg:rounded-3xl lg:border lg:bg-card/40">
+      <aside className={cn("flex min-h-0 w-full flex-col lg:w-[320px] lg:shrink-0 lg:border-r", username && "hidden lg:flex")}>
         <Conversations active={username} />
       </aside>
       <section className={cn("min-h-0 flex-1 flex-col", username ? "flex" : "hidden lg:flex")}>
         {username ? (
           <Conversation key={username} username={username} />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
-            Pick a conversation, or start one with a Soulseek username.
+          <div className="flex flex-1 items-center justify-center" aria-hidden>
+            <MessagesSquare className="size-12 text-muted-foreground/25" strokeWidth={1.4} />
           </div>
         )}
       </section>
@@ -66,7 +67,7 @@ function Conversations({ active }: { active?: string }) {
       </form>
       <ul className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
         {overview.data?.conversations.length === 0 && (
-          <li className="px-3 py-8 text-center text-sm text-muted-foreground">No messages yet.</li>
+          <li className="px-3 py-8 text-center text-sm text-muted-foreground">No messages yet</li>
         )}
         {overview.data?.conversations.map((c) => (
           <li key={c.username}>
@@ -131,11 +132,15 @@ function Conversation({ username }: { username: string }) {
         <Link to="/soulseek/messages" className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground lg:hidden" aria-label="All conversations">
           <ChevronLeft className="size-5" />
         </Link>
-        <Avatar name={username} />
-        <p className="min-w-0 flex-1 truncate text-[16px] font-semibold">{username}</p>
-        <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/soulseek/users/$username" params={{ username }} />}>
-          <FolderSearch /> <span className="hidden sm:inline">Shares</span>
-        </Button>
+        <Link
+          to="/soulseek/users/$username"
+          params={{ username }}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`${username}, shares`}
+        >
+          <Avatar name={username} />
+          <span className="min-w-0 truncate text-[16px] font-semibold">{username}</span>
+        </Link>
         <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} aria-label="Delete conversation" className="text-muted-foreground">
           <Trash2 />
         </Button>
@@ -148,17 +153,24 @@ function Conversation({ username }: { username: string }) {
           onConfirm={deleteIt}
         />
       )}
+      {messages.isError ? (
+        <ErrorState error={messages.error} retry={() => void messages.refetch()} className="my-auto" />
+      ) : (
       <ChatThread
         messages={messages.data ?? []}
         self={status.data?.username ?? null}
         placeholder={`Message ${username}`}
         disabled={status.data?.state !== "online"}
-        empty={<>Say hello to {username}. They'll see it next time they're online.</>}
+        empty={messages.isPending ? null : <>Say hello to {username}.</>}
         onSend={async (text) => {
-          await chatApi.send(username, text)
-          await client.invalidateQueries({ queryKey: chatKeys.conversation(username) })
+          // The server answers with the line itself: show it now, no refetch to wait on.
+          const sent = await chatApi.send(username, text)
+          client.setQueryData<ChatMessage[]>(chatKeys.conversation(username), (list = []) =>
+            list.some((m) => m.id === sent.id) ? list : [...list, sent],
+          )
         }}
       />
+      )}
     </>
   )
 }

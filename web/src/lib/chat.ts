@@ -49,7 +49,9 @@ export const chatApi = {
 }
 
 export const chatKeys = {
-  overview: ["chat"] as const,
+  // Not just ["chat"]: invalidating the overview mustn't refetch every open thread, which
+  // invalidates the overview again when it lands (they looped every request).
+  overview: ["chat", "overview"] as const,
   conversation: (username: string) => ["chat", "user", username] as const,
   room: (room: string) => ["chat", "room", room] as const,
 }
