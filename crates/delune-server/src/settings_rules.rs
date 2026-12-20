@@ -684,7 +684,7 @@ async fn startup_forgets_an_old_no_when_navidrome_is_new_enough() {
 /// settings can be read back without the network.
 async fn world_with_soulseek(data_dir: &std::path::Path) -> (World, tokio::net::TcpListener) {
     let slsk = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut config = delune_soulseek::Config::new("delune", "pw");
+    let mut config = delune_soulseek::Config::new("delune", test_password());
     config.server = slsk.local_addr().unwrap().to_string();
     config.listen_port = Some(0);
     let mut w = world().await;
@@ -697,6 +697,11 @@ async fn world_with_soulseek(data_dir: &std::path::Path) -> (World, tokio::net::
     // Wait for the listener, bound as the client starts.
     w.until(|w| w.app.soulseek.as_ref().unwrap().listen_port().is_some()).await;
     (w, slsk)
+}
+
+/// A throwaway Soulseek password, made per run so no real-looking secret sits in the source.
+fn test_password() -> String {
+    format!("test-{}", std::process::id())
 }
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -803,7 +808,7 @@ async fn soulseek_settings_say_what_is_wrong() {
 async fn the_soulseek_port_changes_live_and_is_saved() {
     let dir = temp_dir("port");
     let file = crate::setup::FileConfig {
-        soulseek: Some(crate::setup::SoulseekFile { username: "delune".into(), password: "pw".into(), port: None }),
+        soulseek: Some(crate::setup::SoulseekFile { username: "delune".into(), password: test_password(), port: None }),
         ..crate::setup::FileConfig::default()
     };
     file.save(&crate::setup::FileConfig::path(&dir)).unwrap();
@@ -821,7 +826,7 @@ async fn the_soulseek_port_changes_live_and_is_saved() {
     let saved = crate::setup::FileConfig::load(&crate::setup::FileConfig::path(&dir)).unwrap();
     assert_eq!(saved.soulseek.unwrap().port, Some(free), "kept for the next start");
     assert!(logs.text().contains("port: "), "{}", logs.text());
-    assert!(!logs.text().contains("pw"), "no password in logs");
+    assert!(!logs.text().contains(&test_password()), "no password in logs");
 
     // A port that's taken, or out of range, is refused and changes nothing.
     let taken = std::net::TcpListener::bind("0.0.0.0:0").unwrap();

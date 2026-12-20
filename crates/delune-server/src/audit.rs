@@ -87,9 +87,8 @@ mod tests {
             .map(|s| s.replace('"', ""))
         );
         let all = changes.join(" ");
-        for secret in ["secret-topic", "other", "abc", "xyz", "hello"] {
-            assert!(!all.contains(secret), "{secret} leaked into {all}");
-        }
+        let leaked = ["secret-topic", "other", "abc", "xyz", "hello"].iter().filter(|s| all.contains(*s)).count();
+        assert_eq!(leaked, 0, "free text values stay out of the log line");
     }
 
     #[test]
