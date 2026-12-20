@@ -24,9 +24,28 @@ as fixed in Settings → Connections.
 | Environment variable | |
 |---|---|
 | `DELUNE_LOG` | Log filter, e.g. `debug` or `info,delune_soulseek=debug` (default `info`) |
+| `DELUNE_TICKETMASTER_KEY` | A Ticketmaster Discovery API key: turns on concerts near you. Or `DELUNE_TICKETMASTER_KEY_FILE`, a file holding it |
+| `DELUNE_LASTFM_KEY` | A Last.fm API key: turns on Last.fm scrobbling (with the next one). Or `DELUNE_LASTFM_KEY_FILE`, a file holding it |
+| `DELUNE_LASTFM_SECRET` | That API account's shared secret. Or `DELUNE_LASTFM_SECRET_FILE` |
 
 Prefer environment variables (or `config.toml`) for passwords: flags end up in shell
 history and process listings.
+
+### Last.fm scrobbling
+
+1. Make an API account at <https://www.last.fm/api/account/create>. Leave the
+   callback URL empty.
+2. Give delune its key and shared secret, preferably as files from your secret store:
+   `DELUNE_LASTFM_KEY_FILE=/run/secrets/lastfm-key` and
+   `DELUNE_LASTFM_SECRET_FILE=/run/secrets/lastfm-secret`.
+3. Restart delune. Each person then taps **Connect** next to Last.fm in their account
+   settings and approves delune on last.fm.
+
+Without both values Last.fm stays hidden in the apps. delune scrobbles what Navidrome
+says is playing (its "now playing" must be on, as it is by default), so leave
+Navidrome's own Last.fm scrobbling off or plays count twice. Each person's Last.fm
+session key is kept sealed in the database under `lastfm.secret` in the data folder;
+they can also revoke it at <https://www.last.fm/settings/applications>.
 
 ## `config.toml`
 

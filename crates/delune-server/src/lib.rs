@@ -28,6 +28,7 @@ pub mod favourites;
 pub mod finishing;
 pub mod free_flac;
 pub mod hunts;
+pub mod lastfm;
 pub mod library;
 pub mod library_health;
 #[cfg(test)]
@@ -194,6 +195,8 @@ pub struct AppState {
     pub watch: Arc<watch::Watch>,
     /// Each person's album diary, and the file rating sync.
     pub diaries: Arc<diary::Diaries>,
+    /// Each person's Last.fm link, and scrobbling to it.
+    pub lastfm: Arc<lastfm::Lastfm>,
 }
 
 impl Default for AppState {
@@ -246,6 +249,7 @@ impl Default for AppState {
             free: Arc::default(),
             watch: Arc::default(),
             diaries: Arc::default(),
+            lastfm: Arc::default(),
         }
     }
 }
@@ -282,6 +286,7 @@ impl AppState {
         let bandcamp = Arc::new(bandcamp::Bandcamp::open(&db));
         let soundcloud = Arc::new(soundcloud::SoundCloud::open(&db));
         let navidrome_keys = Arc::new(navidrome_keys::NavidromeKeys::open(&db, &config.data_dir));
+        let lastfm = Arc::new(lastfm::Lastfm::open(&db, &config.data_dir));
         let plays = config.navidrome.as_ref().map(|(url, credentials)| {
             let account = delune_navidrome::Client::new(url, credentials.clone())
                 .ok()
@@ -336,6 +341,7 @@ impl AppState {
             free: Arc::default(),
             watch: Arc::new(watch::Watch::open(&db)),
             diaries: Arc::new(diary::Diaries::open(&db)),
+            lastfm,
             db,
             ..Self::default()
         };
@@ -382,6 +388,7 @@ impl AppState {
         navidrome_keys::start(&state);
         watch::start(&state);
         diary::start(&state);
+        lastfm::start(&state);
         Ok(state)
     }
 }
@@ -407,6 +414,9 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/session/listenbrainz",
             get(listenbrainz::account).put(listenbrainz::link).delete(listenbrainz::unlink),
         )
+        .route("/api/v1/session/lastfm", get(lastfm::account).delete(lastfm::unlink))
+        .route("/api/v1/session/lastfm/connect", post(lastfm::connect))
+        .route("/api/v1/session/lastfm/finish", post(lastfm::finish))
         .route("/api/v1/session/avatar", put(accounts::set_avatar).delete(accounts::remove_avatar))
         .route("/api/v1/avatars/{username}", get(accounts::avatar))
         .route("/api/v1/users/approval", put(accounts::set_approval))
