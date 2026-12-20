@@ -64,6 +64,9 @@ pub mod stats;
 pub mod storage;
 pub mod store;
 pub mod tag_fixer;
+pub mod unplayed;
+#[cfg(test)]
+mod unplayed_tests;
 pub mod uploads;
 pub mod users;
 pub mod watch;
@@ -543,6 +546,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/tags/check", post(tag_fixer::recheck))
         .route("/api/v1/library/tags/fix", post(tag_fixer::fix))
         .route("/api/v1/library/storage", get(storage::storage))
+        .route("/api/v1/library/unplayed", get(unplayed::list))
+        .route("/api/v1/library/unplayed/{id}", delete(unplayed::remove))
+        .route("/api/v1/library/unplayed/undo/{batch}", post(unplayed::undo))
         .route("/api/v1/library/cover/{id}", get(stats::cover))
         .route("/api/v1/stats", get(stats::stats))
         .route("/api/v1/events", get(events::stream))

@@ -35,6 +35,22 @@ pub struct Measured {
     disk: Option<(u64, u64)>,
     people: Vec<PersonStorage>,
     biggest: Vec<AlbumSize>,
+    /// Every `<artist>/<album>` folder and its size.
+    pub(crate) albums: Vec<(String, u64)>,
+    /// Whose request brought each imported album folder in.
+    pub(crate) owners: HashMap<String, String>,
+    /// Something changed since: still shown, but measured again in the background.
+    stale: bool,
+}
+
+impl Measured {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn fresh(&self) -> bool {
+        !self.stale && self.at.elapsed() < KEEP_FOR
+    }
 }
 
 fn size_of(dir: &Path) -> u64 {
@@ -108,11 +124,13 @@ pub fn measure(root: &Path, jobs: &[DownloadJob]) -> Measured {
     }
     let sizes: HashMap<&str, u64> = albums.iter().map(|(f, b)| (f.as_str(), *b)).collect();
     let mut people: HashMap<String, (u64, usize)> = HashMap::new();
+    let mut owned: HashMap<String, String> = HashMap::new();
     for (folder, (who, _)) in owners(jobs) {
         if let Some(bytes) = sizes.get(folder.as_str()) {
-            let row = people.entry(who).or_default();
+            let row = people.entry(who.clone()).or_default();
             row.0 += bytes;
             row.1 += 1;
+            owned.insert(folder, who);
         }
     }
     let mut people: Vec<PersonStorage> = people
@@ -122,11 +140,11 @@ pub fn measure(root: &Path, jobs: &[DownloadJob]) -> Measured {
     people.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.username.cmp(&b.username)));
     albums.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let biggest = albums
-        .into_iter()
+        .iter()
         .take(BIGGEST)
         .map(|(folder, bytes)| {
-            let (artist, album) = folder.split_once('/').unwrap_or(("", &folder));
-            AlbumSize { artist: artist.to_owned(), album: album.to_owned(), folder: folder.clone(), bytes }
+            let (artist, album) = folder.split_once('/').unwrap_or(("", folder));
+            AlbumSize { artist: artist.to_owned(), album: album.to_owned(), folder: folder.clone(), bytes: *bytes }
         })
         .collect();
     Measured {
@@ -137,6 +155,9 @@ pub fn measure(root: &Path, jobs: &[DownloadJob]) -> Measured {
         disk: disk(root),
         people,
         biggest,
+        albums,
+        owners: owned,
+        stale: false,
     }
 }
 
@@ -192,27 +213,67 @@ fn view(measured: &Measured, user: &CurrentUser) -> LibraryStorage {
     ),
 )]
 pub async fn storage(State(app): State<AppState>, user: CurrentUser) -> Response {
+    match current(&app).await {
+        Ok(measured) => Json(view(&measured, &user)).into_response(),
+        Err(response) => response,
+    }
+}
+
+fn kept(app: &AppState, root: &Path) -> Option<Measured> {
+    app.library_health.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|m| m.root == root)
+}
+
+/// The last measure: at once when there is one (measured again in the background when
+/// it's old), else a new one.
+pub(crate) async fn current(app: &AppState) -> Result<Measured, Response> {
     let Some(root) = app.library.library_dir.clone() else {
-        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+        return Err(error(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
     };
-    let kept = app
-        .library_health
-        .storage
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-        .filter(|m| m.root == root && m.at.elapsed() < KEEP_FOR);
-    let measured = if let Some(measured) = kept {
-        measured
-    } else {
-        let jobs = app.downloads.list();
-        let Ok(measured) = tokio::task::spawn_blocking(move || measure(&root, &jobs)).await else {
-            return error(StatusCode::INTERNAL_SERVER_ERROR, "measure-failed", "Measuring stopped unexpectedly.");
-        };
+    match kept(app, &root) {
+        Some(measured) if measured.fresh() => Ok(measured),
+        Some(measured) => {
+            let app = app.clone();
+            tokio::spawn(async move {
+                let _ = measure_again(&app, root).await;
+            });
+            Ok(measured)
+        }
+        None => measure_again(app, root).await,
+    }
+}
+
+/// Measure, once however many ask at the same time.
+async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Response> {
+    let _one_at_a_time = app.library_health.measuring.lock().await;
+    if let Some(measured) = kept(app, &root).filter(Measured::fresh) {
+        return Ok(measured);
+    }
+    let jobs = app.downloads.list();
+    let changes = app.library_health.changes();
+    let Ok(measured) = tokio::task::spawn_blocking(move || measure(&root, &jobs)).await else {
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "measure-failed", "Measuring stopped unexpectedly."));
+    };
+    // Kept only if nothing changed while it ran.
+    if app.library_health.changes() == changes {
         *app.library_health.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(measured.clone());
-        measured
+    }
+    Ok(measured)
+}
+
+/// A measure that's up to date, measured now when the last one isn't.
+pub(crate) async fn fresh(app: &AppState) -> Result<Measured, Response> {
+    let Some(root) = app.library.library_dir.clone() else {
+        return Err(error(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
     };
-    Json(view(&measured, &user)).into_response()
+    measure_again(app, root).await
+}
+
+/// The library changed: the next look shows the last measure and measures again.
+pub(crate) fn changed(scan: &crate::library_health::LastScan) {
+    scan.changes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(measured) = scan.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+        measured.stale = true;
+    }
 }
 
 #[cfg(test)]

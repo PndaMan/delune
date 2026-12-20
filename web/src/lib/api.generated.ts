@@ -2470,6 +2470,47 @@ export type TrashRestored = {
   left: Array<string>
 }
 
+export type UnplayedAlbum = {
+  /**
+   * Navidrome's album id.
+   */
+  id: string
+  /**
+   * Library-relative.
+   */
+  folder: string
+  artist: string
+  album: string
+  bytes: number
+  /**
+   * Unix seconds when Navidrome first saw it.
+   */
+  added_at: number | null
+  /**
+   * `/api/v1/library/cover/...`.
+   */
+  cover: string | null
+  /**
+   * Whose request brought it in, when delune imported it.
+   */
+  owner: string | null
+}
+
+export type UnplayedAlbums = {
+  albums: Array<UnplayedAlbum>
+  /**
+   * Unix seconds when it was worked out.
+   */
+  measured_at: number
+}
+
+export type UnplayedRemoved = {
+  /**
+   * `POST /api/v1/library/unplayed/undo/{batch}` puts it back.
+   */
+  batch: string
+}
+
 export type UpgradeAlbum = {
   /**
    * The album's id in Navidrome.

@@ -125,6 +125,37 @@ pub fn put(root: &Path, relative: &str, batch: &str) -> io::Result<Vec<String>> 
     Ok(moved)
 }
 
+/// Move the folder `relative` (an album in the library) into trash batch `batch`
+/// whole, in one rename. An artist folder it leaves empty goes too. Returns what moved,
+/// as library-relative paths.
+///
+/// # Errors
+///
+/// When the path isn't a plain folder inside the library, or the move fails (nothing
+/// moved then).
+pub fn put_folder(root: &Path, relative: &str, batch: &str) -> io::Result<Vec<String>> {
+    let path = safe(relative)?;
+    safe(batch)?;
+    let source = root.join(path);
+    if !fs::symlink_metadata(&source)?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a folder: {relative}")));
+    }
+    let destination = prepare(root)?.join(batch).join(path);
+    if destination.exists() {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("already in the trash: {relative}")));
+    }
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&source, &destination)?;
+    if let Some(parent) = source.parent().filter(|p| *p != root) {
+        // Only succeeds when empty.
+        let _ = fs::remove_dir(parent);
+    }
+    let prefix = format!("{}/", relative.trim_end_matches('/'));
+    Ok(contents(root, batch).into_iter().filter(|p| p.starts_with(&prefix)).collect())
+}
+
 /// Note that `from` was moved to `to` (both library-relative) as part of `batch`.
 ///
 /// # Errors
@@ -348,6 +379,29 @@ mod tests {
 
         assert!(restore(root.path(), &batch).unwrap().is_empty());
         assert_eq!(fs::read_to_string(album.join("01 - Song.mp3")).unwrap(), "old");
+        assert!(!root.path().join(DIR).join(&batch).exists());
+    }
+
+    #[test]
+    fn whole_albums_go_to_the_trash_and_come_back() {
+        let root = tempfile::tempdir().unwrap();
+        let album = root.path().join("Artist/Album");
+        fs::create_dir_all(album.join("CD2")).unwrap();
+        fs::write(album.join("01.flac"), "one").unwrap();
+        fs::write(album.join("CD2/01.flac"), "two").unwrap();
+        fs::write(album.join("cover.jpg"), "art").unwrap();
+
+        let batch = batch_name();
+        let moved = put_folder(root.path(), "Artist/Album", &batch).unwrap();
+        assert_eq!(moved, ["Artist/Album/01.flac", "Artist/Album/CD2/01.flac", "Artist/Album/cover.jpg"]);
+        assert!(!root.path().join("Artist").exists(), "the empty artist folder went too");
+        assert!(put_folder(root.path(), "Artist/Album", &batch).is_err(), "nothing left to move");
+        assert!(put_folder(root.path(), "../Album", &batch).is_err());
+        assert!(put_folder(root.path(), ".delune-trash", &batch).is_err());
+
+        assert!(restore(root.path(), &batch).unwrap().is_empty());
+        assert_eq!(fs::read_to_string(album.join("CD2/01.flac")).unwrap(), "two");
+        assert_eq!(fs::read_to_string(album.join("cover.jpg")).unwrap(), "art");
         assert!(!root.path().join(DIR).join(&batch).exists());
     }
 

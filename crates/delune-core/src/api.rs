@@ -3031,6 +3031,46 @@ pub struct LibraryStorage {
     pub measured_at: u64,
 }
 
+/// An album in the library that nobody has played, as far as delune can see.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnplayedAlbum {
+    /// Navidrome's album id.
+    pub id: String,
+    /// Library-relative.
+    pub folder: String,
+    pub artist: String,
+    pub album: String,
+    pub bytes: u64,
+    /// Unix seconds when Navidrome first saw it.
+    pub added_at: Option<u64>,
+    /// `/api/v1/library/cover/...`.
+    pub cover: Option<String>,
+    /// Whose request brought it in, when delune imported it.
+    pub owner: Option<String>,
+}
+
+/// `GET /api/v1/library/unplayed`: albums nobody has played, biggest first. Only the
+/// ones you may remove: everyone's with the delete permission, else your own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnplayedAlbums {
+    pub albums: Vec<UnplayedAlbum>,
+    /// Unix seconds when it was worked out.
+    pub measured_at: u64,
+}
+
+/// `DELETE /api/v1/library/unplayed/{id}`: the album went to the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnplayedRemoved {
+    /// `POST /api/v1/library/unplayed/undo/{batch}` puts it back.
+    pub batch: String,
+}
+
 /// `GET /api/v1/session/listenbrainz`: the ListenBrainz account whose listens feed
 /// your Explore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
