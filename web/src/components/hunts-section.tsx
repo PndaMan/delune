@@ -39,7 +39,7 @@ export function HuntsSection() {
   return (
     <section className="mt-10">
       <h2 className="type-title text-[24px]">Best copies</h2>
-      <ul className="mt-4 space-y-3">
+      <ul className="mt-2">
         {going.map((hunt) => (
           <HuntRow key={hunt.id} hunt={hunt} />
         ))}
@@ -72,8 +72,8 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   }
 
   return (
-    <li className="overflow-hidden rounded-2xl border bg-card/60">
-      <div className="flex flex-wrap items-center gap-4 p-4 sm:flex-nowrap sm:p-5">
+    <li className="border-b last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap">
         <Cover
           src={hunt.cover ?? artwork.data?.thumb}
           pending={!hunt.cover && artwork.isPending}
@@ -81,7 +81,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           className="size-14 rounded-xl sm:size-16"
         />
         {/* Phones: cover and words on one line, the buttons under them. */}
-        <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-4.5rem)]">
+        <div className="min-w-0 flex-1">
           <p className="truncate text-[16px] font-semibold">{hunt.album}</p>
           <p className="truncate text-sm text-muted-foreground">
             {hunt.artist}
@@ -102,6 +102,18 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           </p>
           {hunt.message && !offer && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
         </div>
+        {canRemove(me, hunt.requested_by) && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="sm:order-last"
+            aria-label={`Stop getting ${hunt.album}`}
+            onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
+          >
+            <X />
+          </Button>
+        )}
+        {(lossy || canRetry) && (
         <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
           {lossy && (
             <Button variant="outline" size="sm" aria-expanded={anyway} onClick={() => setAnyway((a) => !a)}>
@@ -113,20 +125,11 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
               <RotateCw /> Search again
             </Button>
           )}
-          {canRemove(me, hunt.requested_by) && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Stop getting ${hunt.album}`}
-              onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
-            >
-              <X />
-            </Button>
-          )}
         </div>
+        )}
       </div>
       {offer && mayGetFree(me, hunt) && (
-        <div className="-mt-1 flex gap-2 px-4 pb-4 pl-[5.5rem] sm:px-5 sm:pl-[6.25rem]">
+        <div className="-mt-1 flex gap-2 pb-3 pl-[4.5rem] sm:pl-[5rem]">
           {offer.source === "internet-archive" ? (
             <Button size="sm" disabled={getFree.isPending} onClick={() => getFree.mutate(hunt.id)}>
               {getFree.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get
@@ -150,10 +153,10 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           onConfirm={stopNow}
         />
       )}
-      {error && <p className="px-5 pb-3 text-sm text-destructive">{errorText(error)}</p>}
+      {error && <p className="pb-3 pl-[4.5rem] text-sm text-destructive sm:pl-[5rem]">{errorText(error)}</p>}
 
       {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
-        <ul className="divide-y divide-border/60 border-t">
+        <ul className="divide-y divide-border/60 pl-[4.5rem] sm:pl-[5rem]">
           {hunt.options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
           ))}
@@ -161,18 +164,18 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
       )}
 
       {tried.length > 0 && (
-        <div className="border-t">
+        <div className="pl-[4.5rem] sm:pl-[5rem]">
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="flex w-full items-center gap-2 px-5 py-2.5 text-left text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 py-2.5 text-left text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {plural(tried.length, "copy", "copies")} didn't work out
             <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />
           </button>
           {open && (
-            <ul className="space-y-2 px-5 pb-4">
+            <ul className="space-y-2 pb-4">
               {tried.map((attempt) => (
                 <AttemptRow key={`${attempt.job_id}${attempt.started_at}`} attempt={attempt} />
               ))}
@@ -203,7 +206,7 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
   const pick = usePickCopy()
   const c = option.candidate
   return (
-    <li className="flex items-center gap-4 px-5 py-3">
+    <li className="flex items-center gap-4 py-3">
       <span className="relative size-5 shrink-0">
         <SharerAvatar username={c.username} className="inset-0 ring-0" />
       </span>

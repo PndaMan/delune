@@ -664,11 +664,11 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         if isPlaceholder { return status == .cancelled ? "Didn't start" : "Starting" }
         let tries = attempts.filter { $0.outcome != .running }.count
         switch status {
-        case .searching: return tries > 0 ? "Looking for another copy" : "Looking for the best copy"
-        case .downloading: return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading the best copy"
-        case .checking: return "Checking every track"
+        case .searching: return tries > 0 ? "Looking for another copy" : "Looking"
+        case .downloading: return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading"
+        case .checking: return "Checking"
         case .review: return "Ready to review"
-        case .needsPick: return "No perfect copy. Pick one"
+        case .needsPick: return "Pick a copy"
         case .watching: return noFlac == true ? "No FLAC" : "Waiting for a better copy"
         case .done: return "In your library"
         case .cancelled: return "Stopped"

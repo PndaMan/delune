@@ -143,8 +143,9 @@ private struct WishlistRow: View {
                     .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
             }
             Spacer(minLength: Spacing.xs)
-            if item.minQuality != .any {
-                QualityMark(label: item.minQuality.shortLabel, tier: item.minQuality == .hiRes ? .hiRes : .lossless)
+            // Lossless is the floor anyway; only a higher bar is worth a mark.
+            if item.minQuality == .hiRes {
+                QualityMark(label: item.minQuality.shortLabel, tier: .hiRes)
             }
         }
         .padding(.vertical, 8)
@@ -152,11 +153,11 @@ private struct WishlistRow: View {
     }
 
     private var status: String {
-        if item.downloadId != nil { return "Found, downloading" }
+        if item.downloadId != nil { return "Downloading" }
         if item.paused { return "Paused" }
         guard let searched = item.lastSearched else { return "Looking soon" }
         if item.lastMatches > 0 {
-            return "\(Format.plural(item.lastMatches, "copy", "copies")), none good enough yet"
+            return "No good copy yet"
         }
         return "Looked \(When.short(searched))"
     }
