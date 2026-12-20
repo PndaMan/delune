@@ -82,6 +82,7 @@ export function placeholderJob(
     waiting_for_slot: null,
     hunt_id: null,
     faults_accepted: false,
+    finding_another: false,
   })
 }
 
