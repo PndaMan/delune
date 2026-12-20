@@ -20,6 +20,8 @@ struct AlbumView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
+                // Apple Music's order: the one action under the facts, above the tracks.
+                actions
                 if !artist.isEmpty, !owned {
                     BandcampOfferButton(artist: artist, album: title)
                         .padding(.horizontal, Spacing.page)
@@ -56,7 +58,6 @@ struct AlbumView: View {
             }
         }
         .task { await FollowsModel.shared.refreshIfStale() }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions.bottomScrim() }
         .task {
             let (artist, title) = (album.artist, album.title)
             let found = try? await app.api { try await $0.album(artist: artist.isEmpty ? nil : artist, title: title) }
@@ -186,17 +187,27 @@ struct AlbumView: View {
     /// Get best copy when delune can hunt for it, else Find on Soulseek (then it's under ⋯).
     private var huntsHere: Bool { app.canHunt && !owned && !artist.isEmpty }
 
+    /// In the library already, nothing here needs doing: Find on Soulseek is plain glass.
     private var actions: some View {
         Group {
             if huntsHere {
                 BestCopyButton(artist: artist, album: title, year: info?.year ?? album.year, cover: info?.cover ?? album.cover)
+            } else if owned {
+                Button(action: find) {
+                    Label("Find on Soulseek", systemImage: "magnifyingglass")
+                        .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                        .foregroundStyle(.ink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
             } else {
                 StickyActionButton(title: "Find on Soulseek", systemImage: "magnifyingglass") { find() }
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.s)
-        .padding(.bottom, Spacing.xs)
+        .padding(.top, Spacing.l)
     }
 
     private func find() {

@@ -529,7 +529,8 @@ private struct ReviewDetail: View {
             JobArtwork(job: job, report: check?.report, cornerRadius: Radius.xxl)
                 .frame(maxWidth: 240)
                 .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
-                .frame(maxWidth: .infinity)
+                // One leading edge for the cover, the title and the tracks.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.l)
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One person's copy of a release: the big cover, the title, one line of facts, every track to
-/// tick, and Download pinned on glass at the bottom. Everything else is under ⋯ (spec A10).
+/// One person's copy of a release, in Apple Music's order: the big cover, the title, one line of
+/// facts, Download, then every track to tick. Everything else is under ⋯ (spec A10).
 struct ReleaseView: View {
     let candidate: Candidate
     let context: String?
@@ -29,6 +29,8 @@ struct ReleaseView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero
                 facts
+                // Apple Music's order: the one action sits under the facts, above the tracks.
+                actionBar
                 tracklist
             }
             .padding(.bottom, Spacing.xl)
@@ -40,7 +42,6 @@ struct ReleaseView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .task { await FollowsModel.shared.refreshIfStale() }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar.bottomScrim() }
         .repeatDownloadConfirm($repeatDownload)
         .task(id: candidate.id) { await load() }
     }
@@ -307,10 +308,8 @@ struct ReleaseView: View {
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.s)
-        .padding(.bottom, Spacing.xs)
+        .padding(.top, Spacing.l)
     }
-
 
     private var downloadTitle: String {
         if selected.isEmpty { return "Pick a track" }
@@ -429,7 +428,7 @@ private struct RequestAction: View {
     }
 }
 
-/// A download in flight, where the Download button was: on glass, with a ring for progress.
+/// A download in flight, where the Download button was: a flat row with a ring for progress.
 struct JobProgressCard: View {
     let job: DownloadJob
 
@@ -460,12 +459,9 @@ struct JobProgressCard: View {
                 }
             }
             .font(.plex(.bodyMedium))
-            // Already on glass: no second layer of it.
             .buttonStyle(.borderless)
             .foregroundStyle(.brand)
         }
-        .padding(.horizontal, Spacing.m)
-        .padding(.vertical, Spacing.s)
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.xxl))
+        .padding(.vertical, Spacing.xs)
     }
 }

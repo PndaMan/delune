@@ -27,8 +27,9 @@ struct ArtistView: View {
                 } else if let failure {
                     ErrorState(failure) { Task { await load() } }
                 } else if let info {
-                    ArtistConcerts(artist: name)
+                    // The albums come first; dates follow them, as on Apple Music.
                     discography(info)
+                    ArtistConcerts(artist: name)
                 } else {
                     LazyVGrid(columns: columns, spacing: Spacing.xl) {
                         ForEach(0..<4, id: \.self) { _ in

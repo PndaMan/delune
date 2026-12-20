@@ -53,8 +53,8 @@ export function KindToggle({
               "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px] font-medium outline-none transition-colors sm:px-3.5",
               "focus-visible:ring-2 focus-visible:ring-ring",
               active
-                ? "border-primary/50 bg-primary text-primary-foreground"
-                : "border-border bg-card/60 text-muted-foreground hover:text-foreground",
+                ? "border-transparent bg-foreground text-background"
+                : "border-border text-muted-foreground hover:text-foreground",
             )}
           >
             <Icon className="size-4 max-sm:hidden" />
@@ -170,7 +170,7 @@ export function TrackList({
   }
   return (
     <div>
-      <ul className="divide-y divide-border/60 rounded-2xl border bg-card/40">
+      <ul className="-mx-3 divide-y divide-border/60">
         {shown.map((hit) => (
           <TrackRow key={hit.id} hit={hit} onOpen={onOpen} />
         ))}
@@ -196,7 +196,7 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
       <button
         type="button"
         onClick={() => onOpen(hit.candidate)}
-        className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-accent/60 focus-visible:bg-accent"
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent"
       >
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">

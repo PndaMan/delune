@@ -61,8 +61,8 @@ export function ReviewPage() {
         />
       ) : (
         <ul className="mt-4 divide-y divide-border/60">
-          {waiting.map((job) => (
-            <ReviewCard key={job.id} job={job} />
+          {waiting.map((job, i) => (
+            <ReviewCard key={job.id} job={job} lead={i === 0} />
           ))}
         </ul>
       )}
@@ -269,7 +269,8 @@ function importedWhen(at: number | null): string {
   return when.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
 }
 
-function ReviewCard({ job }: { job: DownloadJob }) {
+/** Only the first card's Approve is filled, so the page has one first thing to do. */
+function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   const me = useMe()
   const requester = requesterLabel(me, job.requested_by)
   const own = job.requested_by === me.username
@@ -316,7 +317,7 @@ function ReviewCard({ job }: { job: DownloadJob }) {
     <Button
       size="lg"
       className="h-11 flex-1 rounded-xl px-6 font-semibold sm:flex-none"
-      variant={faulty ? "outline" : "default"}
+      variant={faulty || !lead ? "outline" : "default"}
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
       onClick={() => importRelease.mutate()}
     >

@@ -15,6 +15,12 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 5, hierarchy and layout (2026-12-20)
+
+- [Area A](round-5/area-a.md): Search, Release, Album, Artist, Review and Inbox on web and iOS.
+  Mean 7.33 → 7.5 over 12 screens; one filled action per screen, Apple Music's order on release
+  and album screens.
+
 ## Round 4 (2026-12-20)
 
 - [Review](round-4/review.md): iOS Review list and detail, review-deleted, review-empty, web

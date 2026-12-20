@@ -57,9 +57,9 @@ type Props = {
 }
 
 /**
- * A release, large: artwork and facts on the left, every track on the right. On
- * desktop it's laid out to fit the window without scrolling; long tracklists flow
- * into more columns instead.
+ * A release, large: artwork, facts and Download on the left, every track on the
+ * right. On desktop it's laid out to fit the window without scrolling; long
+ * tracklists flow into more columns instead. Phones stack it in the same order.
  */
 export function ReleaseModal({ candidate, onClose }: Props) {
   return (
@@ -162,7 +162,8 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         </Dialog.Description>
         <Facts candidate={c} owned={owned} />
 
-        <div className="hidden w-full lg:mt-auto lg:block lg:pt-6">
+        {/* Apple Music's order: cover, title, facts, then the one action, then the tracks. */}
+        <div className="mt-5 w-full lg:mt-6">
           <DownloadAction
             candidate={c}
             title={artwork.data?.album ?? albumFromFolder(c.title)}
@@ -187,17 +188,6 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         />
       </section>
 
-      {/* Phones: the one action stays in reach while the tracklist scrolls. */}
-      <div className="sticky bottom-0 z-10 mt-auto border-t bg-card/90 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
-        <DownloadAction
-          candidate={c}
-          title={artwork.data?.album ?? albumFromFolder(c.title)}
-          owned={owned}
-          library={library.data}
-          picked={picked}
-          onPickAll={() => setExcluded(new Set())}
-        />
-      </div>
     </div>
   )
 }
@@ -428,8 +418,8 @@ function DownloadAction({
     const progress = job.total_bytes ? Math.round((job.bytes / job.total_bytes) * 100) : 0
     const done = job.status === "ready" || job.status === "imported"
     return (
-      <div className="flex items-start gap-2">
-      <div className="min-w-0 flex-1 rounded-xl border bg-background/40 px-4 py-3">
+      <div className="flex items-center gap-2 text-left">
+      <div className="min-w-0 flex-1 py-1">
         <div className="flex items-center gap-3">
           {done ? (
             <Check className="size-4 text-q-lossless" />
@@ -556,14 +546,14 @@ function RequestAction({
 
   if (!me.permissions.request) {
     return (
-      <p className="rounded-xl border bg-background/40 px-4 py-3 text-[14px] text-muted-foreground">
+      <p className="py-3 text-[14px] text-muted-foreground">
         Downloading isn't on for your account.
       </p>
     )
   }
   if (existing) {
     return (
-      <div className="flex items-center gap-3 rounded-xl border bg-background/40 px-4 py-3">
+      <div className="flex items-center gap-3 py-1 text-left">
         <Check className="size-4 text-q-lossless" />
         <p className="min-w-0 flex-1 text-[14px]">{REQUEST_STATUS[existing.status]}</p>
         <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/downloads" />}>
