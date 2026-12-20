@@ -15,6 +15,11 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 4 (2026-12-20)
+
+- [Review](round-4/review.md): iOS Review list and detail, review-deleted, review-empty, web
+  Review. Mean 6.8 → 7.6 over 5 screens; Review detail 6 → 8, web Review 7 → 8.
+
 ## Round 3 (2026-12-19)
 
 Split across five parallel PRs, one file each, every screen in each scope graded from code and
