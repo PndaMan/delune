@@ -140,7 +140,7 @@ export function FollowButton({
   )
 }
 
-function useArtistFollow(artist: string) {
+export function useArtistFollow(artist: string) {
   const follows = useFollows()
   const follow = useFollow()
   const unfollow = useUnfollow()
@@ -152,7 +152,7 @@ function useArtistFollow(artist: string) {
   }
 }
 
-function useAlbumFollow(artist: string, album: string | null) {
+export function useAlbumFollow(artist: string, album: string | null) {
   const follows = useAlbumFollows()
   const follow = useFollowAlbum()
   const unfollow = useUnfollowAlbum()

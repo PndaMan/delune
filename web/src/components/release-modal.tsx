@@ -1,37 +1,54 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
   Check,
+  CircleCheck,
+  Ellipsis,
   Eye,
   EyeOff,
-  Info,
-  MessageSquarePlus,
-  CircleCheck,
   FileImage,
   File as FileIcon,
+  FolderDown,
+  Info,
+  ListChecks,
+  ListPlus,
   LoaderCircle,
+  MessageSquarePlus,
+  Medal,
   TriangleAlert,
+  UserRound,
+  UserRoundCheck,
+  UserRoundPlus,
   X,
 } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 
-import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
-import { FollowButton } from "@/components/follow-button"
+import { useAlbumFollow, useArtistFollow } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { errorText, type Candidate, type CandidateFile, type PeerHistory } from "@/lib/api"
 import { useAccentColour, useArtwork } from "@/lib/artwork"
 import { describeJob, jobForCandidate, useDownloads, useStartDownload } from "@/lib/downloads"
 import { coverStatus, type LibraryMatch, type Ownership, ownership, useLibraryAlbum } from "@/lib/library"
 import { formatBytes, formatRuntime, formatSpeed, formatTrackTime, plural } from "@/lib/format"
-import { describeQuality, isRepeat, TIER_BG, TIER_TEXT, tierOf } from "@/lib/quality"
+import { describeQuality, isRepeat, TIER_TEXT, tierOf } from "@/lib/quality"
 import { albumFromFolder, artistFromFolder, parseTrackName } from "@/lib/track-name"
 import { matchLink, useResolved } from "@/lib/tracklist"
 import { useHiddenUsers } from "@/lib/hidden-users"
+import { huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { REQUEST_STATUS, useCreateRequest, useRequests } from "@/lib/requests"
 import { useMe } from "@/lib/session"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -67,11 +84,9 @@ export function ReleaseModal({ candidate, onClose }: Props) {
 const sheetScroll = "overflow-y-auto scrollbar-themed"
 
 function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
-  const tier = tierOf(c.quality)
   const artwork = useArtwork(c.parent, c.title)
   const accent = useAccentColour(artwork.data?.thumb)
   const audio = c.files.filter((f) => f.audio)
-  const other = c.files.filter((f) => !f.audio)
   const library = useLibraryAlbum(c.parent, c.title)
   const owned = ownership(c, library.data)
   const downloads = useDownloads()
@@ -94,6 +109,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
       return next
     })
   const picked = excluded.size ? audio.filter((f) => !excluded.has(f.path)) : null
+  const artist = artwork.data?.artist ?? c.parent
 
   return (
     <div
@@ -118,92 +134,35 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         <X className="size-5" />
       </Dialog.Close>
 
-      <aside className="relative flex shrink-0 flex-col px-6 lg:min-h-0 lg:shrink pt-8 pb-6 sm:px-9 sm:pt-9 lg:border-r lg:pb-8">
-        <div className="flex gap-5 lg:block">
-          <Cover
-            src={artwork.data?.cover}
-            preview={artwork.data?.thumb}
-            eager
-            pending={artwork.isPending}
-            status={status}
-            alt={artwork.data ? `${artwork.data.album} cover` : ""}
-            className="aspect-square w-24 shrink-0 rounded-xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] sm:w-32 lg:w-[min(100%,34vh,360px)] lg:rounded-2xl"
-          />
-          <div className="min-w-0 pr-10 lg:mt-6 lg:pr-0">
-            <p className={cn("flex flex-wrap items-center gap-x-2 text-[13.5px] font-semibold", TIER_TEXT[tier])}>
-              <span className={cn("size-2 rounded-full", TIER_BG[tier])} aria-hidden />
-              {c.quality_label ?? "Unknown quality"}
-              {c.mixed_quality && (
-                <span
-                  className="flex items-center gap-1 rounded-md bg-q-hires/15 px-1.5 text-[11.5px] font-medium text-q-hires"
-                  title="Not every file is the same quality"
-                >
-                  <TriangleAlert className="size-3" aria-hidden /> lowest
-                </span>
-              )}
-              <span className="font-normal text-muted-foreground">{describeQuality(c.quality)}</span>
-            </p>
-            <Dialog.Title className="type-display mt-2 line-clamp-2 text-[26px] text-balance break-words sm:text-[32px] lg:text-[clamp(26px,3.6vh,38px)]">
-              {artwork.data?.album ?? c.title}
-            </Dialog.Title>
-            <Dialog.Description className="mt-1 truncate text-[17px] text-muted-foreground" render={<div />}>
-              {(artwork.data?.artist ?? c.parent) ? (
-                <Link
-                  to="/artist/$name"
-                  params={{ name: artwork.data?.artist ?? c.parent ?? "" }}
-                  className="underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  {artwork.data?.artist ?? c.parent}
-                </Link>
-              ) : (
-                "Unknown artist"
-              )}
-            </Dialog.Description>
-          </div>
-        </div>
-
-        <p className="mt-6 text-[14px] text-muted-foreground">
-          {[
-            plural(c.audio_files, "track"),
-            formatRuntime(c.duration_secs),
-            formatBytes(c.total_bytes),
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          {", "}
-          <span className={cn(c.free_slot && "text-q-lossless")}>
-            {c.free_slot ? "ready now" : c.queue_length > 0 ? `${c.queue_length} ahead` : "queued"}
-          </span>
-          {formatSpeed(c.avg_speed) && <>, {formatSpeed(c.avg_speed)}</>}
-          {", from "}
-          <Link
-            to="/soulseek/users/$username"
-            params={{ username: c.username }}
-            className="text-foreground underline-offset-4 hover:underline"
-            title={`Browse everything ${c.username} shares`}
-          >
-            {c.username}
-          </Link>
-          {c.peer && <TrackRecord peer={c.peer} username={c.username} />}
-        </p>
-
-        {owned && <LibraryNote owned={owned} library={library.data} />}
-
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {(artwork.data?.artist ?? artistFromFolder(c.parent)) && (
-            <>
-              <FollowButton artist={(artwork.data?.artist ?? artistFromFolder(c.parent))!} size="small" />
-              <FollowButton
-                artist={(artwork.data?.artist ?? artistFromFolder(c.parent))!}
-                album={artwork.data?.album ?? albumFromFolder(c.title)}
-                size="small"
-              />
-            </>
+      <aside className="relative flex shrink-0 flex-col items-center px-6 pt-14 pb-6 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-9 lg:pb-8 lg:text-left lg:border-r">
+        <Cover
+          src={artwork.data?.cover}
+          preview={artwork.data?.thumb}
+          eager
+          pending={artwork.isPending}
+          status={status}
+          alt={artwork.data ? `${artwork.data.album} cover` : ""}
+          className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
+        />
+        <Dialog.Title className="type-display mt-6 line-clamp-2 w-full text-[28px] text-balance break-words sm:text-[32px] lg:text-[clamp(26px,3.6vh,38px)]">
+          {artwork.data?.album ?? c.title}
+        </Dialog.Title>
+        <Dialog.Description className="mt-1 w-full truncate text-[17px] text-primary" render={<div />}>
+          {artist ? (
+            <Link
+              to="/artist/$name"
+              params={{ name: artist }}
+              className="underline-offset-4 hover:underline"
+            >
+              {artist}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">Unknown artist</span>
           )}
-          <HideSharer username={c.username} />
-        </div>
+        </Dialog.Description>
+        <Facts candidate={c} owned={owned} />
 
-        <div className="hidden lg:mt-auto lg:block lg:pt-6">
+        <div className="hidden w-full lg:mt-auto lg:block lg:pt-6">
           <DownloadAction
             candidate={c}
             title={artwork.data?.album ?? albumFromFolder(c.title)}
@@ -224,26 +183,8 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           onToggle={toggle}
           artist={artwork.data?.artist ?? artistFromFolder(c.parent)}
           album={artwork.data?.album ?? albumFromFolder(c.title)}
+          mixed={c.mixed_quality}
         />
-        {other.length > 0 && (
-          <ul className="mx-3 mt-3 flex flex-wrap gap-2 border-t pt-4">
-            {other.map((f) => (
-              <li
-                key={f.path}
-                className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1 text-[12.5px] text-muted-foreground"
-                title={f.path}
-              >
-                {/\.(jpe?g|png|webp|gif)$/i.test(f.name) ? (
-                  <FileImage className="size-3.5" />
-                ) : (
-                  <FileIcon className="size-3.5" />
-                )}
-                {f.name}
-                <span className="text-muted-foreground/60">{formatBytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
 
       {/* Phones: the one action stays in reach while the tracklist scrolls. */}
@@ -277,6 +218,7 @@ function Tracklist({
   onToggle,
   artist,
   album,
+  mixed,
 }: {
   files: CandidateFile[]
   owned: Ownership | null
@@ -285,6 +227,8 @@ function Tracklist({
   onToggle: (path: string) => void
   artist: string | null
   album: string
+  /** Files differ in quality: say each one's. */
+  mixed: boolean
 }) {
   const views = useMusicViews()
   const box = useRef<HTMLDivElement>(null)
@@ -366,19 +310,16 @@ function Tracklist({
                 <span className="truncate">{title}</span>
                 {have && <CircleCheck className="size-3.5 shrink-0 text-q-lossless" aria-label="In your library" />}
                 {owned && !have && (
-                  <span className="shrink-0 rounded-full bg-q-hires/15 px-1.5 text-[11px] font-medium text-q-hires">
-                    Missing
-                  </span>
+                  <span className="shrink-0 text-[12px] font-medium text-q-hires">Missing</span>
                 )}
               </span>
               <span className="flex items-center gap-3 text-[12.5px] text-muted-foreground">
-                {!compact && (
+                {mixed && !compact && (
                   <span className={cn("hidden sm:inline", TIER_TEXT[tierOf(file.quality)])}>
                     {file.quality_label ?? extension.toUpperCase()}
                   </span>
                 )}
                 <span className="w-9 text-right">{formatTrackTime(file.duration_secs)}</span>
-                {!compact && <span className="hidden w-14 text-right sm:inline">{formatBytes(file.size)}</span>}
                 <button
                   type="button"
                   aria-label={`About ${title}`}
@@ -400,26 +341,37 @@ function Tracklist({
   )
 }
 
-function LibraryNote({ owned, library }: { owned: Ownership; library: LibraryMatch | undefined }) {
-  const quality = library?.quality_label ? `, ${library.quality_label}` : ""
-  const total = owned.owned + owned.missing.size
+/**
+ * The one facts line: quality, length, size, whether it can start now, and what the
+ * library already has. Who shares it and how fast sit under the menu.
+ */
+function Facts({ candidate: c, owned }: { candidate: Candidate; owned: Ownership | null }) {
+  const tier = tierOf(c.quality)
+  const total = owned ? owned.owned + owned.missing.size : 0
   return (
-    <p
-      className={cn(
-        "mt-4 flex items-center gap-2 text-[13.5px]",
-        owned.complete ? "text-q-lossless" : "text-q-hires",
-      )}
-    >
-      <CircleCheck className="size-4 shrink-0" />
-      {owned.complete ? `In your library${quality}` : `${owned.owned} of ${total} in your library${quality}`}
-      {!owned.complete && (
-        <span
-          className="rounded-md bg-q-hires/15 px-1.5 text-[12px] font-semibold"
-          title={`This copy fills in ${plural(owned.missing.size, "missing track")}`}
-        >
-          +{owned.missing.size}
+    <p className="mt-3 w-full text-[14px] text-muted-foreground">
+      <span
+        className={cn("font-semibold", TIER_TEXT[tier])}
+        title={c.mixed_quality ? "Not every file is this quality; this is the lowest" : describeQuality(c.quality)}
+      >
+        {c.quality_label ?? "Unknown quality"}
+        {c.mixed_quality && " or better"}
+      </span>
+      {[formatRuntime(c.duration_secs), formatBytes(c.total_bytes)]
+        .filter(Boolean)
+        .map((part) => `, ${part}`)
+        .join("")}
+      {", "}
+      <span className={cn(c.free_slot && "text-q-lossless")}>
+        {c.free_slot ? "Ready" : c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
+      </span>
+      {owned && (
+        <span className={owned.complete ? "text-q-lossless" : "text-q-hires"}>
+          {", "}
+          {owned.complete ? "In library" : `${owned.owned} of ${total} in library`}
         </span>
       )}
+      {c.peer && <TrackRecord peer={c.peer} username={c.username} />}
     </p>
   )
 }
@@ -464,12 +416,20 @@ function DownloadAction({
   const downloads = useDownloads()
   const job = jobForCandidate(downloads.data ?? [], candidate)
   const me = useMe()
+  const menu = (
+    <ReleaseMenu
+      candidate={candidate}
+      onPickAll={picked ? onPickAll : undefined}
+      onWholeFolder={!picked && track && candidate.audio_files > 1 ? () => begin(undefined) : undefined}
+    />
+  )
 
   if (job) {
     const progress = job.total_bytes ? Math.round((job.bytes / job.total_bytes) * 100) : 0
     const done = job.status === "ready" || job.status === "imported"
     return (
-      <div className="rounded-xl border bg-background/40 px-4 py-3">
+      <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1 rounded-xl border bg-background/40 px-4 py-3">
         <div className="flex items-center gap-3">
           {done ? (
             <Check className="size-4 text-q-lossless" />
@@ -495,12 +455,21 @@ function DownloadAction({
           </div>
         )}
       </div>
+      {menu}
+      </div>
     )
   }
 
   // People who can't download ask someone who manages delune instead.
   if (!me.permissions.download) {
-    return <RequestAction candidate={candidate} files={trackFiles} picked={picked} />
+    return (
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <RequestAction candidate={candidate} files={trackFiles} picked={picked} />
+        </div>
+        {menu}
+      </div>
+    )
   }
 
   // Owning every track already: ask once before fetching a second copy.
@@ -531,40 +500,27 @@ function DownloadAction({
 
   return (
     <div>
-      <Button
-        size="lg"
-        variant={owned?.complete && !track && !picked ? "outline" : "default"}
-        className="h-12 w-full rounded-xl text-[15px] font-semibold"
-        disabled={start.isPending || picked?.length === 0}
-        onClick={() => begin(trackFiles)}
-      >
-        {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
-        {picked
-          ? picked.length === 0
-            ? "Pick at least one track"
-            : picked.length === 1
-              ? `Download “${parseTrackName(picked[0].name).title}”`
-              : `Download ${picked.length} of ${candidate.audio_files} tracks`
-          : track
-            ? `Download “${parseTrackName(track.name).title}”`
-            : "Download for review"}
-      </Button>
-      {picked && (
-        <Button variant="outline" className="mt-2 h-10 w-full rounded-xl" onClick={onPickAll}>
-          Every track
-        </Button>
-      )}
-      {!picked && track && candidate.audio_files > 1 && (
+      <div className="flex gap-2">
         <Button
-          variant="outline"
-          className="mt-2 h-10 w-full rounded-xl"
-          disabled={start.isPending}
-          onClick={() => begin(undefined)}
+          size="lg"
+          variant={owned?.complete && !track && !picked ? "outline" : "default"}
+          className="h-12 min-w-0 flex-1 rounded-xl text-[15px] font-semibold"
+          disabled={start.isPending || picked?.length === 0}
+          onClick={() => begin(trackFiles)}
         >
-          Whole folder, {plural(candidate.audio_files, "track")}
+          {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
+          <span className="truncate">
+            {picked
+              ? picked.length === 0
+                ? "Pick a track"
+                : `Download ${picked.length} of ${candidate.audio_files}`
+              : track
+                ? `Download “${parseTrackName(track.name).title}”`
+                : "Download"}
+          </span>
         </Button>
-      )}
-      {!picked && !track && <BestCopyOf candidate={candidate} />}
+        {menu}
+      </div>
       {start.isError && (
         <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
           {errorText(start.error)}
@@ -572,15 +528,6 @@ function DownloadAction({
       )}
     </div>
   )
-}
-
-/** The same album, but whichever complete copy is best, from anyone sharing it. */
-function BestCopyOf({ candidate }: { candidate: Candidate }) {
-  const artwork = useArtwork(candidate.parent, candidate.title)
-  const artist = artwork.data?.artist ?? candidate.parent
-  const album = artwork.data?.album ?? candidate.title
-  if (!artist) return null
-  return <BestCopyButton album={{ artist, album, cover: artwork.data?.cover ?? null }} className="mt-2" />
 }
 
 /** Ask for this copy, for someone who manages delune to approve. */
@@ -676,16 +623,126 @@ function RequestAction({
   )
 }
 
-/** Follow the artist, so new releases land on the wishlist. */
-/** Hide someone's results for good, e.g. after a fake or a failed download. */
-function HideSharer({ username }: { username: string }) {
+/**
+ * Everything but Download: the rest of the picks, the best copy from anyone, following,
+ * who shares this copy and what else is in the folder.
+ */
+function ReleaseMenu({
+  candidate: c,
+  onPickAll,
+  onWholeFolder,
+}: {
+  candidate: Candidate
+  onPickAll?: () => void
+  onWholeFolder?: () => void
+}) {
+  const me = useMe()
+  const navigate = useNavigate()
+  const artwork = useArtwork(c.parent, c.title)
+  const artist = artwork.data?.artist ?? artistFromFolder(c.parent)
+  const album = artwork.data?.album ?? albumFromFolder(c.title)
   const { hidden, hide, unhide } = useHiddenUsers()
-  const isHidden = hidden.includes(username)
+  const isHidden = hidden.includes(c.username)
+  const artistFollow = useArtistFollow(artist ?? "")
+  const albumFollow = useAlbumFollow(artist ?? "", album)
+  const hunt = useHuntFor(artist, album)
+  const startHunt = useStartHunt()
+  const canFollow = !!artist && me.permissions.download && me.permissions.search
+  const others = c.files.filter((f) => !f.audio)
+  const speed = formatSpeed(c.avg_speed)
+
+  const getBest = () => {
+    if (!artist) return
+    startHunt.mutate(huntRequest({ artist, album, cover: artwork.data?.cover ?? null }), {
+      onError: (error) => toast(errorText(error), "error"),
+    })
+  }
+  const toggleArtist = () => {
+    if (artistFollow.following) return artistFollow.unfollow.mutate(artistFollow.following)
+    artistFollow.follow.mutate()
+    toast(`Following ${artist}`)
+  }
+  const toggleAlbum = () => {
+    if (albumFollow.following) return albumFollow.unfollow.mutate(albumFollow.following)
+    albumFollow.follow.mutate()
+    toast(`Keeping ${album} complete`)
+  }
+
   return (
-    <Button variant="outline" size="sm" onClick={() => (isHidden ? unhide(username) : hide(username))}>
-      {isHidden ? <Eye /> : <EyeOff />}
-      {isHidden ? `Show ${username}` : `Hide ${username}`}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label="More"
+        className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-background/40 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Ellipsis className="size-5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="end"
+        sideOffset={8}
+        className="w-72 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-[14px]"
+      >
+        {onPickAll && (
+          <DropdownMenuItem onClick={onPickAll}>
+            <ListChecks /> Every track
+          </DropdownMenuItem>
+        )}
+        {onWholeFolder && (
+          <DropdownMenuItem onClick={onWholeFolder}>
+            <FolderDown /> Whole folder, {plural(c.audio_files, "track")}
+          </DropdownMenuItem>
+        )}
+        {canFollow && (
+          <>
+            {hunt ? (
+              <DropdownMenuItem
+                onClick={() => void navigate({ to: hunt.status === "review" ? "/review" : "/downloads" })}
+              >
+                <LoaderCircle /> {huntLabel(hunt)}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={getBest} disabled={startHunt.isPending}>
+                <Medal /> Get best copy
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onClick={toggleArtist} closeOnClick={false}>
+              {artistFollow.following ? <UserRoundCheck className="text-primary" /> : <UserRoundPlus />}
+              {artistFollow.following ? "Following artist" : "Follow artist"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={toggleAlbum} closeOnClick={false}>
+              {albumFollow.following ? <ListChecks className="text-primary" /> : <ListPlus />}
+              {albumFollow.following ? "Keeping album complete" : "Keep album complete"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem
+          onClick={() => void navigate({ to: "/soulseek/users/$username", params: { username: c.username } })}
+        >
+          <UserRound />
+          <span className="min-w-0 flex-1 truncate">{c.username}</span>
+          {speed && <span className="text-[13px] text-muted-foreground">{speed}</span>}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => (isHidden ? unhide(c.username) : hide(c.username))}>
+          {isHidden ? <Eye /> : <EyeOff />}
+          {isHidden ? `Show ${c.username}` : `Hide ${c.username}`}
+        </DropdownMenuItem>
+        {others.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              {others.map((f) => (
+                <DropdownMenuItem key={f.path} disabled title={f.path}>
+                  {/\.(jpe?g|png|webp|gif)$/i.test(f.name) ? <FileImage /> : <FileIcon />}
+                  <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                  <span className="text-[13px] text-muted-foreground">{formatBytes(f.size)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

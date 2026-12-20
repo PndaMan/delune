@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One person's copy of a release: the big cover, the facts, every track to tick, and Download
-/// pinned on glass at the bottom (spec A10).
+/// One person's copy of a release: the big cover, the title, one line of facts, every track to
+/// tick, and Download pinned on glass at the bottom. Everything else is under ⋯ (spec A10).
 struct ReleaseView: View {
     let candidate: Candidate
     let context: String?
@@ -30,7 +30,6 @@ struct ReleaseView: View {
                 hero
                 facts
                 tracklist
-                otherFiles
             }
             .padding(.bottom, Spacing.xl)
         }
@@ -79,36 +78,19 @@ struct ReleaseView: View {
             CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, cornerRadius: Radius.xxl,
                             state: app.coverState(for: candidate, holding: holding))
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
-                .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)
-            HStack(spacing: Spacing.xs) {
-                Circle().fill(candidate.tier.color).frame(width: 8, height: 8)
-                Text(candidate.qualityLabel ?? "Unknown quality")
-                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
-                    .foregroundStyle(candidate.tier.color)
-                Text(SearchFormat.quality(candidate.quality))
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
-                if candidate.mixedQuality {
-                    Text("lowest")
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkTertiary)
-                        .accessibilityLabel("Not every file is this quality; this is the lowest")
-                }
-            }
-            .padding(.top, Spacing.xl)
             Text(albumTitle)
                 .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
                 .minimumScaleFactor(0.75)
-                .padding(.top, Spacing.xs)
+                .padding(.top, Spacing.xl)
             if let artistName {
                 NavigationLink(value: SearchRoute.artist(artistName)) {
                     Text(artistName)
                         .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
-                        .foregroundStyle(.inkSecondary)
+                        .foregroundStyle(.brand)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -120,11 +102,13 @@ struct ReleaseView: View {
 
     // MARK: Facts
 
-    /// One line: who has it, how big, and whether it can start now. A warning when most earlier
-    /// downloads from them failed; +N when this copy fills in tracks the library is missing.
+    /// One line: the quality, how long and big, whether it can start now, and +N when it fills in
+    /// tracks the library is missing. A warning when most earlier downloads from them failed. Who
+    /// shares it, and how fast, is under ⋯.
     private var facts: some View {
-        let parts = [candidate.username, Format.plural(candidate.audioFiles, "track"), candidate.durationSecs.flatMap { $0 > 0 ? SearchFormat.length($0) : nil },
-                     Format.bytes(candidate.totalBytes), SearchFormat.speed(candidate.avgSpeed)].compactMap { $0 }
+        let parts = [candidate.durationSecs.flatMap { $0 > 0 ? SearchFormat.length($0) : nil }, Format.bytes(candidate.totalBytes)]
+            .compactMap { $0 }
+        let quality = (candidate.qualityLabel ?? "Unknown quality") + (candidate.mixedQuality ? " or better" : "")
         let availability = candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead"
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             if peerMostlyFailed, let peer = candidate.peer {
@@ -132,10 +116,11 @@ struct ReleaseView: View {
                     .foregroundStyle(.danger)
                     .accessibilityLabel("\(peer.filesFailed) of \(peer.filesDone + peer.filesFailed) files from \(candidate.username) failed before")
             }
-            Text("\(parts.joined(separator: ", ")), \(Text(availability).foregroundStyle(candidate.freeSlot ? Color.qualityLossless : Color.inkSecondary))")
+            Text("\(Text(quality).fontWeight(.semibold).foregroundStyle(candidate.tier.color)), \(parts.joined(separator: ", ")), \(Text(availability).foregroundStyle(candidate.freeSlot ? Color.qualityLossless : Color.inkSecondary))")
                 .foregroundStyle(.inkSecondary)
                 .monospacedDigit()
                 .lineLimit(2)
+                .accessibilityHint(SearchFormat.quality(candidate.quality))
             if fillsIn > 0 {
                 Text("+\(fillsIn)")
                     .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
@@ -146,7 +131,7 @@ struct ReleaseView: View {
         }
         .font(.plex(.detail))
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.m)
+        .padding(.top, Spacing.xs)
     }
 
     private var peerMostlyFailed: Bool {
@@ -217,24 +202,20 @@ struct ReleaseView: View {
         if selected.contains(file.path) { selected.remove(file.path) } else { selected.insert(file.path) }
     }
 
-    @ViewBuilder
-    private var otherFiles: some View {
-        if !others.isEmpty {
-            Text(others.map { "\($0.name), \(Format.bytes($0.size))" }.joined(separator: "\n"))
-                .font(.plex(.footnote))
-                .monospacedDigit()
-                .foregroundStyle(.inkTertiary)
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, Spacing.m)
-        }
-    }
-
     // MARK: Toolbar
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                if job == nil, app.canDownload, !allTicked {
+                    Button {
+                        withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
+                    } label: {
+                        Label("Every track", systemImage: "checklist.checked")
+                    }
+                    Divider()
+                }
                 if app.canHunt, let artistName {
                     Button {
                         wish(artist: artistName)
@@ -244,6 +225,12 @@ struct ReleaseView: View {
                     .disabled(wished)
                     FollowMenuItems(artist: artistName, album: albumTitle)
                     Divider()
+                }
+                Button {
+                    Router.shared.go(.soulseek(.user(candidate.username)))
+                } label: {
+                    Label(candidate.username, systemImage: "person")
+                    if let speed = SearchFormat.speed(candidate.avgSpeed) { Text(speed) }
                 }
                 if model.hidden.contains(candidate.username) {
                     Button {
@@ -259,11 +246,26 @@ struct ReleaseView: View {
                         Label("Hide results from \(candidate.username)", systemImage: "eye.slash")
                     }
                 }
+                if !others.isEmpty {
+                    Section {
+                        ForEach(others, id: \.path) { file in
+                            Button {} label: {
+                                Label(file.name, systemImage: Self.isImage(file.name) ? "photo" : "doc")
+                                Text(Format.bytes(file.size))
+                            }
+                            .disabled(true)
+                        }
+                    }
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
             .accessibilityLabel("More")
         }
+    }
+
+    private static func isImage(_ name: String) -> Bool {
+        ["jpg", "jpeg", "png", "webp", "gif"].contains((name as NSString).pathExtension.lowercased())
     }
 
     private func wish(artist: String) {
@@ -300,16 +302,6 @@ struct ReleaseView: View {
                         .foregroundStyle(.danger)
                         .multilineTextAlignment(.center)
                 }
-                if !allTicked && !selected.isEmpty {
-                    Button {
-                        withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
-                    } label: {
-                        Label("Every track", systemImage: "checklist.checked")
-                            .font(.plex(.bodyMedium))
-                            .foregroundStyle(.ink)
-                    }
-                    .buttonStyle(.glass)
-                }
             } else {
                 RequestAction(candidate: candidate, cover: artwork?.cover)
             }
@@ -321,12 +313,9 @@ struct ReleaseView: View {
 
 
     private var downloadTitle: String {
-        if selected.isEmpty { return "Pick at least one track" }
-        if allTicked { return "Download for review" }
-        if selected.count == 1, let file = audio.first(where: { selected.contains($0.path) }) {
-            return "Download \u{201C}\(Format.trackTitle(file.name))\u{201D}"
-        }
-        return "Download \(selected.count) of \(audio.count) tracks"
+        if selected.isEmpty { return "Pick a track" }
+        if allTicked { return "Download" }
+        return "Download \(selected.count) of \(audio.count)"
     }
 
     /// Every picked track already in the library, at this quality or better: ask first.
