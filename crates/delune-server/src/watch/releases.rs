@@ -71,7 +71,7 @@ impl Release {
         let Some(rest) = id.strip_prefix(PICK_PREFIX) else { return false };
         match rest.strip_prefix(MB_PICK) {
             Some(mbid) => self.mbid.as_deref() == Some(mbid),
-            None => rest.parse::<u64>().ok().is_some_and(|d| self.deezer_id == Some(d)),
+            None => rest.parse::<u64>().is_ok_and(|d| self.deezer_id == Some(d)),
         }
     }
 
@@ -153,8 +153,7 @@ pub(crate) fn window_start(today: u64) -> String {
     i64::try_from(start)
         .ok()
         .and_then(|s| jiff::Timestamp::from_second(s).ok())
-        .map(|t| t.strftime("%Y-%m-%d").to_string())
-        .unwrap_or_else(|| "1970-01-01".to_owned())
+        .map_or_else(|| "1970-01-01".to_owned(), |t| t.strftime("%Y-%m-%d").to_string())
 }
 
 /// Which of an artist's Deezer albums count: albums and EPs [`in_window`]. Newest first.

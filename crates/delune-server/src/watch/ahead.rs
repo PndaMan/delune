@@ -86,7 +86,7 @@ fn hunted(hunts: &[Hunt], album: &UpgradeAlbum) -> bool {
 }
 
 /// A hunt that's never saved or started, for searching the way a real one would.
-fn probe_hunt(album: &UpgradeAlbum, tracks: Vec<HuntTrack>, deezer_id: Option<u64>) -> Option<Hunt> {
+fn probe_hunt(album: &UpgradeAlbum, tracks: &[HuntTrack], deezer_id: Option<u64>) -> Option<Hunt> {
     // Built from JSON so fields a hunt gains later take their defaults here too.
     serde_json::from_value(serde_json::json!({
         "id": format!("ahead-{}", album.id),
@@ -119,7 +119,7 @@ async fn look(app: &AppState, client: &delune_soulseek::Client, album: &UpgradeA
         Some(id) => crate::hunts::deezer_tracks(app, id).await.unwrap_or_default(),
         None => Vec::new(),
     };
-    let hunt = probe_hunt(album, tracks, deezer_id)?;
+    let hunt = probe_hunt(album, &tracks, deezer_id)?;
     let found = crate::hunts::search(app, client, &hunt, false).await;
     let expected: Vec<ExpectedTrack> = hunt
         .tracks

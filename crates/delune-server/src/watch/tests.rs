@@ -529,12 +529,12 @@ fn musicbrainz_answers_keep_new_albums_and_eps_by_the_artist_only() {
     let titles: Vec<&str> = read.iter().map(|r| r.title.as_str()).collect();
     assert_eq!(titles, ["Antidawn", "Live at Home"]);
     assert_eq!(read[0].artist, "Burial & Four Tet");
-    let today = crate::automation::release_timestamp("2026-12-17").unwrap();
+    let today = crate::automation::release_timestamp("2026-12-13").unwrap();
     assert!(releases::pushable(&read[0], today));
     assert!(!releases::pushable(&read[1], today), "a month alone isn't pushed: it could be weeks old");
     assert!(releases::in_window("2026-12", today) && !releases::in_window("2026-10-01", today));
     assert!(!releases::in_window("2027-01-02", today), "not out yet");
-    assert_eq!(releases::window_start(today), "2026-11-17");
+    assert_eq!(releases::window_start(today), "2026-11-13");
 }
 
 #[test]
@@ -656,7 +656,7 @@ fn looking_ahead_for_upgrades_is_bounded() {
         due(&few, &mut ahead, day + FOUND_AGAIN_AFTER, |_| false).into_iter().map(|a| a.id).collect();
     assert_eq!(again, ["al-b"]);
     let again: Vec<String> = due(&few, &mut ahead, day + AGAIN_AFTER, |_| false).into_iter().map(|a| a.id).collect();
-    assert_eq!(again, ["al-a"]);
+    assert_eq!(again, ["al-a", "al-b"], "the longest ago first");
 }
 
 #[tokio::test]

@@ -322,7 +322,9 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
             if !description.is_empty() {
                 description.push_str("\n\n");
             }
-            description.push_str(&format!("[Get]({get})"));
+            description.push_str("[Get](");
+            description.push_str(get);
+            description.push(')');
         }
         let body = serde_json::json!({
             "username": "delune",
@@ -636,7 +638,12 @@ mod tests {
                     let n = stream.read(&mut buf).await.unwrap_or(0);
                     got.extend_from_slice(&buf[..n]);
                     let text = String::from_utf8_lossy(&got).to_lowercase();
-                    let Some(end) = text.find("\r\n\r\n") else { if n == 0 { break } else { continue } };
+                    let Some(end) = text.find("\r\n\r\n") else {
+                        if n == 0 {
+                            break;
+                        }
+                        continue;
+                    };
                     let length = text
                         .lines()
                         .find_map(|l| l.strip_prefix("content-length:"))

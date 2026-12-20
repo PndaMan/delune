@@ -124,10 +124,8 @@ pub(crate) fn read(found: &Value, artist: &str, mbid: &str) -> Vec<Release> {
             }
             let credited: String = credits
                 .iter()
-                .map(|c| {
-                    let name = c.get("name").and_then(Value::as_str).unwrap_or_default();
-                    let join = c.get("joinphrase").and_then(Value::as_str).unwrap_or_default();
-                    format!("{name}{join}")
+                .flat_map(|c| {
+                    [c.get("name"), c.get("joinphrase")].map(|v| v.and_then(Value::as_str).unwrap_or_default())
                 })
                 .collect();
             let date = g.get("first-release-date").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
