@@ -9,6 +9,7 @@ Everything delune keeps is in its data folder (`DELUNE_DATA_DIR`).
 | `staging/<job>/` | Downloads waiting for review. Removed after import or discard; finished jobs are forgotten after 60 days and leftover folders are cleared at startup. |
 | `avatars/` | Profile pictures |
 | `share-cache.json` | The index of what you share, so a restart doesn't rescan the library |
+| `lastfm.secret` | Seals each person's Last.fm session key in the database. Readable only by delune; without it everyone connects Last.fm again. |
 
 Older versions kept `*.json` files instead of `delune.db`. They're imported the first
 time the database opens and renamed to `*.json.imported`.

@@ -107,7 +107,7 @@ impl Default for NavidromeKeys {
     }
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("the operating system's random number generator is unavailable");
     bytes
@@ -131,7 +131,12 @@ pub fn new_key() -> String {
 /// The sealing key from `dir`, made on first use. `None` when it can't be read or
 /// written, and the keys then live only until delune restarts.
 fn load_secret(dir: &Path) -> Option<[u8; 32]> {
-    let path = dir.join(SECRET_FILE);
+    load_secret_file(dir, SECRET_FILE)
+}
+
+/// A 32-byte secret kept in `dir/file`, readable by delune only, made on first use.
+pub(crate) fn load_secret_file(dir: &Path, file: &str) -> Option<[u8; 32]> {
+    let path = dir.join(file);
     if let Ok(bytes) = std::fs::read(&path) {
         return <[u8; 32]>::try_from(bytes.as_slice()).ok();
     }

@@ -14,6 +14,7 @@
 //! | List, invite, change, remove people | Navidrome's own `/api/user` (admin only) |
 //! | Read someone's plays without their password | Navidrome's own `/api/player` API keys (0.65+) |
 //! | Someone's album and song ratings  | `getAlbum`, `search3`, `setRating` |
+//! | What people are playing, for Last.fm | `getNowPlaying`      |
 //!
 //! Navidrome has no upload endpoint, so delune runs on the same host and writes to
 //! the music folder directly; this client only *tells* Navidrome about it.
@@ -287,6 +288,12 @@ impl Client {
     pub async fn scan_status(&self) -> Result<ScanStatus, Error> {
         let body: Envelope<ScanBody> = self.get("getScanStatus", &[]).await?;
         body.into_result().map(|(_, b)| b.scan_status)
+    }
+
+    /// What everyone is playing right now (`getNowPlaying`).
+    pub async fn now_playing(&self) -> Result<Vec<NowPlaying>, Error> {
+        let body: Envelope<NowPlayingBody> = self.get("getNowPlaying", &[]).await?;
+        body.into_result().map(|(_, b)| b.now_playing.entry)
     }
 
     /// A new playlist of these songs, in this order, owned by this client's user.
@@ -780,6 +787,32 @@ struct AlbumBody {
     album: AlbumWithSongs,
 }
 
+/// A song someone is playing (`getNowPlaying`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NowPlaying {
+    #[serde(flatten)]
+    pub song: Song,
+    /// Whose player it is.
+    pub username: String,
+    /// Whole minutes since it started.
+    #[serde(default)]
+    pub minutes_ago: u64,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct NowPlayingEntries {
+    #[serde(default)]
+    entry: Vec<NowPlaying>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NowPlayingBody {
+    #[serde(default)]
+    now_playing: NowPlayingEntries,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Song {
@@ -975,6 +1008,20 @@ mod tests {
           "musicBrainzId":"9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6","album":[]}}}"#;
         let env: Envelope<ArtistBody> = serde_json::from_str(json).unwrap();
         assert!(env.into_result().unwrap().1.artist.music_brainz_id.is_some());
+    }
+
+    #[test]
+    fn parses_now_playing() {
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","nowPlaying":{"entry":[
+          {"id":"s1","title":"Archangel","album":"Untrue","artist":"Burial","duration":238,"username":"sam","minutesAgo":2,"playerId":1}]}}}"#;
+        let env: Envelope<NowPlayingBody> = serde_json::from_str(json).unwrap();
+        let entries = env.into_result().unwrap().1.now_playing.entry;
+        assert_eq!((entries[0].username.as_str(), entries[0].minutes_ago), ("sam", 2));
+        assert_eq!((entries[0].song.title.as_str(), entries[0].song.duration), ("Archangel", Some(238)));
+
+        let json = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","nowPlaying":{}}}"#;
+        let env: Envelope<NowPlayingBody> = serde_json::from_str(json).unwrap();
+        assert!(env.into_result().unwrap().1.now_playing.entry.is_empty());
     }
 
     #[test]
