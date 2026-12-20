@@ -2,10 +2,13 @@ import { formatAgo } from "@/lib/format"
 import type { WishlistItem } from "@/lib/wishlist"
 
 /**
- * The album and artist to show for an item: from its cover address when the server wrote one,
- * else split from "Artist - Album", else the query as it was typed.
+ * The album and artist to show for an item: as the server keeps them, else from its cover address
+ * when the server wrote one, else split from "Artist - Album", else the query as it was typed.
  */
-export function wishDisplay(item: Pick<WishlistItem, "query" | "cover">): { title: string; artist: string | null } {
+export function wishDisplay(
+  item: Pick<WishlistItem, "query" | "cover"> & Partial<Pick<WishlistItem, "artist" | "album">>,
+): { title: string; artist: string | null } {
+  if (item.album?.trim()) return { title: item.album.trim(), artist: item.artist?.trim() || null }
   if (item.cover) {
     const params = new URL(item.cover, "http://x").searchParams
     const album = params.get("album")?.trim()

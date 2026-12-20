@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react"
+import { CircleAlert, LoaderCircle } from "lucide-react"
 import { useState } from "react"
 
 import { Moon } from "@/components/moon"
@@ -55,7 +55,8 @@ export function SignInPage() {
           </Field>
 
           {signIn.isError && (
-            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+            <p role="alert" className="flex items-center gap-2 text-[14px] text-destructive">
+              <CircleAlert className="size-4 shrink-0" />
               {errorText(signIn.error)}
             </p>
           )}

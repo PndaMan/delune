@@ -2054,6 +2054,12 @@ pub struct WishlistItem {
     /// cover it was added with, else one the server looks up from the query.
     #[serde(default)]
     pub cover: Option<String>,
+    /// The album's artist, when it's known apart from the query.
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// The album's title, when it's known apart from the query.
+    #[serde(default)]
+    pub album: Option<String>,
 }
 
 /// `POST /api/v1/wishlist`
@@ -2073,6 +2079,12 @@ pub struct WishlistRequest {
     /// The album's cover, when the client already has it (a Deezer result).
     #[serde(default)]
     pub cover: Option<String>,
+    /// The album's artist and title apart, when the client has them (a Deezer
+    /// result), so the list can show the album over its artist.
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
 }
 
 const fn yes() -> bool {

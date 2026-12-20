@@ -250,7 +250,7 @@ struct AddMusicRow: View {
             if sending.failure != nil {
                 Button("Try again") { model.retry() }
                     .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glass)
                     .tint(.brand)
                     .controlSize(.small)
             } else {

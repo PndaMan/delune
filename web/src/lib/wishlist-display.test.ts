@@ -18,10 +18,18 @@ const item = (over: Partial<WishlistItem>): WishlistItem => ({
   best: null,
   download_id: null,
   cover: null,
+  artist: null,
+  album: null,
   ...over,
 })
 
 describe("wishDisplay", () => {
+  test("shows the album over its artist when the server keeps them apart", () => {
+    expect(wishDisplay(item({ query: "Burial Untrue", artist: "Burial", album: "Untrue" }))).toEqual({
+      title: "Untrue",
+      artist: "Burial",
+    })
+  })
   test("reads album and artist from the cover address", () => {
     expect(wishDisplay(item({ cover: "/api/v1/artwork/image?artist=Burial&album=Untrue+%282007%29" }))).toEqual({
       title: "Untrue (2007)",

@@ -201,6 +201,7 @@ async fn new_releases_are_your_own_and_get_hunts_them() {
     crate::automation::queue(
         &w.app,
         "Burial Antidawn".into(),
+        Some(("Burial", "Antidawn")),
         None,
         "ada",
         MinQuality::Lossless,

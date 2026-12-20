@@ -147,9 +147,12 @@ impl Automation {
 pub(crate) const UPGRADE_SOURCE: &str = "Quality upgrades";
 
 /// Add an automation-made item to the wishlist unless the same search is there.
+/// `names` is the album's artist and title, when they're known apart.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn queue(
     app: &AppState,
     query: String,
+    names: Option<(&str, &str)>,
     track: Option<String>,
     added_by: &str,
     min_quality: MinQuality,
@@ -178,6 +181,8 @@ pub(crate) fn queue(
             best: None,
             download_id: None,
             cover: None,
+            artist: names.map(|(artist, _)| artist.to_owned()),
+            album: names.map(|(_, album)| album.to_owned()),
         };
         items.push(item);
     });
@@ -243,6 +248,7 @@ async fn check_follows(app: &AppState) {
             queue(
                 app,
                 format!("{} {title}", follow.artist),
+                Some((&follow.artist, title)),
                 None,
                 &follow.added_by,
                 MinQuality::Lossless,
@@ -315,6 +321,7 @@ async fn check_album(app: &AppState, follow: AlbumFollow) {
                 queue(
                     app,
                     format!("{} {}", follow.artist, follow.title),
+                    Some((&follow.artist, &follow.title)),
                     None,
                     &follow.added_by,
                     MinQuality::Lossless,
@@ -333,6 +340,7 @@ async fn check_album(app: &AppState, follow: AlbumFollow) {
                 queue(
                     app,
                     format!("{} {}", follow.artist, follow.title),
+                    Some((&follow.artist, &follow.title)),
                     Some(track.title.clone()),
                     &follow.added_by,
                     MinQuality::Lossless,
@@ -386,6 +394,7 @@ async fn look_for_upgrades(app: &AppState) {
         queue(
             app,
             format!("{} {}", album.artist, album.title).trim().to_owned(),
+            Some((&album.artist, &album.title)),
             None,
             "delune",
             album.target,

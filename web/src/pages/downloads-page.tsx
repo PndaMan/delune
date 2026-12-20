@@ -2,11 +2,11 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowUpToLine,
   Bookmark,
-  ChevronDown,
   CircleAlert,
   Ellipsis,
   CircleCheck,
   History,
+  ListMusic,
   LoaderCircle,
   Pause,
   Play,
@@ -44,6 +44,7 @@ import {
 } from "@/lib/downloads"
 import { toast } from "@/lib/toast"
 import { isActive, useHunts } from "@/lib/hunts"
+import { useRequests } from "@/lib/requests"
 import { canRemove } from "@/lib/roles"
 import { personName, requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
@@ -59,7 +60,11 @@ export function DownloadsPage() {
   const jobs = all.filter((job) => job.status !== "imported")
   const going = jobs.filter((job) => job.status !== "failed" && job.status !== "cancelled")
   const failed = jobs.filter((job) => job.status === "failed" || job.status === "cancelled")
+  // What's ready to check leads, as on the iPhone; then requests, best copies, the rest on the way.
+  const ready = going.filter((job) => job.status === "ready")
+  const onTheWay = going.filter((job) => job.status !== "ready")
   const hunting = (useHunts().data ?? []).some(isActive)
+  const asked = (useRequests().data ?? []).length > 0
 
   return (
     <PageFrame
@@ -76,6 +81,16 @@ export function DownloadsPage() {
         </div>
       }
     >
+      {ready.length > 0 && (
+        <section className="mt-6">
+          <SectionHeader title="Ready to check" to="/review" />
+          <ul>
+            {ready.map((job) => (
+              <JobCard key={job.id} job={job} />
+            ))}
+          </ul>
+        </section>
+      )}
       <RequestsSection />
       <HuntsSection />
       {downloads.isPending ? (
@@ -98,12 +113,15 @@ export function DownloadsPage() {
         />
       ) : (
         <>
-          {going.length > 0 && (
-            <ul className="mt-6">
-              {going.map((job) => (
-                <JobCard key={job.id} job={job} />
-              ))}
-            </ul>
+          {onTheWay.length > 0 && (
+            <section className={ready.length || asked || hunting ? "mt-10" : "mt-6"}>
+              {(ready.length > 0 || asked || hunting) && <SectionHeader title="On the way" />}
+              <ul>
+                {onTheWay.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
+              </ul>
+            </section>
           )}
           {failed.length > 0 && (
             <section className="mt-10">
@@ -182,6 +200,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
   const me = useMe()
   const requester = requesterLabel(me, job.requested_by)
   const removable = canRemove(me, job.requested_by)
+  const navigate = useNavigate()
 
   return (
     <li className="border-b last:border-b-0">
@@ -194,10 +213,12 @@ export function JobCard({ job }: { job: DownloadJob }) {
           aria-label={`About ${artwork.data?.album ?? job.title}`}
           className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          {/* Progress is a ring over the cover, as on the iPhone, not a bar under the row. */}
           <Cover
             src={artwork.data?.thumb}
             pending={artwork.isPending}
             alt=""
+            status={running ? { kind: "downloading", progress } : undefined}
             className="size-16 rounded-xl sm:size-20"
           />
         </button>
@@ -205,110 +226,93 @@ export function JobCard({ job }: { job: DownloadJob }) {
           <p className="truncate text-[16px] font-semibold">{artwork.data?.album ?? job.title}</p>
           <p className="truncate text-sm text-muted-foreground">
             {artwork.data?.artist ?? job.parent}
-            {requester && <span className="text-muted-foreground/70">, for {personName(requester)}</span>}
-            <span className="sm:hidden">
-              {running || job.status === "failed" ? `, ${Math.round(progress * 100)}%` : ""}
-            </span>
+            {requester && <span>, for {personName(requester)}</span>}
           </p>
           <p
             className={cn(
-              "mt-2 flex items-center gap-2 text-[13.5px]",
+              "mt-1.5 flex items-center gap-2 text-[13.5px]",
               job.status === "ready" && "text-q-lossless",
               job.status === "failed" && "text-destructive",
-              running && "text-muted-foreground",
+              (running || job.status === "cancelled") && "text-muted-foreground",
             )}
           >
             {job.status === "ready" ? (
               <CircleCheck className="size-4 shrink-0" />
             ) : job.status === "failed" ? (
               <CircleAlert className="size-4 shrink-0" />
-            ) : running ? (
-              <LoaderCircle className="size-4 shrink-0 animate-spin" />
             ) : null}
             <span className="line-clamp-2 sm:truncate">{describeJob(job)}</span>
           </p>
         </div>
-        <div className="hidden text-right text-sm text-muted-foreground sm:block">
-          <p className="text-foreground">{Math.round(progress * 100)}%</p>
-          <p>
-            {formatBytes(job.bytes)} of {formatBytes(job.total_bytes)}
-          </p>
-        </div>
+        {running && (
+          <div className="text-right text-sm text-muted-foreground tabular-nums">
+            <p className="text-foreground">{Math.round(progress * 100)}%</p>
+            <p className="hidden sm:block">
+              {formatBytes(job.bytes)} of {formatBytes(job.total_bytes)}
+            </p>
+          </div>
+        )}
+        {/* One control for the next step; everything else under ⋯ (iPhone: the job sheet). */}
         <div className="flex items-center gap-1">
-          {job.status === "ready" && (
-            <Button size="sm" nativeButton={false} render={<Link to="/review" />}>
+          {job.status === "ready" ? (
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/review" />}>
               Review
             </Button>
+          ) : (
+            removable &&
+            (running || (stopped && !fetched)) && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => toggle.mutate({ id: job.id, action: running ? "stop" : "resume" })}
+                disabled={toggle.isPending}
+                aria-label={running ? "Pause download" : "Resume download"}
+                title={running ? "Pause" : "Resume"}
+              >
+                {running ? <Pause /> : <Play />}
+              </Button>
+            )
           )}
-          {stopped && !fetched && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => elsewhere.mutate(job.id)}
-              disabled={elsewhere.isPending}
-              aria-label="Try someone else"
-              title="Search again and take the best copy from someone else"
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`More for ${artwork.data?.album ?? job.title}`}
+              render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}
             >
-              {elsewhere.isPending ? <LoaderCircle className="animate-spin" /> : <UserRoundSearch />}
-            </Button>
-          )}
-          {stopped && (
-            <Button
-              variant="ghost"
-              size="icon"
-              nativeButton={false}
-              render={<Link to="/" search={{ q: [job.parent, job.title].filter(Boolean).join(" ") }} />}
-              aria-label="Find another copy"
-              title="Find another copy"
-            >
-              <Search />
-            </Button>
-          )}
-          {job.waiting_for_slot !== null && job.waiting_for_slot > 1 && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => toggle.mutate({ id: job.id, action: "prioritise" })}
-              disabled={toggle.isPending}
-              aria-label="Start next"
-              title="Start next"
-            >
-              <ArrowUpToLine />
-            </Button>
-          )}
-          {removable && (running || (stopped && !fetched)) && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => toggle.mutate({ id: job.id, action: running ? "stop" : "resume" })}
-              disabled={toggle.isPending}
-              aria-label={running ? "Stop download" : "Resume download"}
-              title={running ? "Stop, keeping what's arrived" : "Resume"}
-            >
-              {running ? <Pause /> : <Play />}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden sm:inline-flex"
-            onClick={() => setOpen(!open)}
-            aria-expanded={open}
-            aria-label={open ? "Hide files" : "Show files"}
-          >
-            <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
-          </Button>
-          {removable && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setConfirming(true)}
-              aria-label="Delete"
-              title="Delete"
-            >
-              <Trash2 />
-            </Button>
-          )}
+              {elsewhere.isPending ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {job.waiting_for_slot !== null && job.waiting_for_slot > 1 && (
+                <DropdownMenuItem onClick={() => toggle.mutate({ id: job.id, action: "prioritise" })}>
+                  <ArrowUpToLine /> Start next
+                </DropdownMenuItem>
+              )}
+              {stopped && !fetched && (
+                <DropdownMenuItem onClick={() => elsewhere.mutate(job.id)}>
+                  <UserRoundSearch /> Try someone else
+                </DropdownMenuItem>
+              )}
+              {stopped && (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({ to: "/", search: { q: [job.parent, job.title].filter(Boolean).join(" ") } })
+                  }
+                >
+                  <Search /> Find another copy
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onClick={() => setOpen(!open)}>
+                <ListMusic /> {open ? "Hide files" : "Show files"}
+              </DropdownMenuItem>
+              {removable && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+                    <Trash2 /> Delete
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -323,16 +327,6 @@ export function JobCard({ job }: { job: DownloadJob }) {
           }}
         />
       )}
-
-      <div className="h-1 bg-muted/60" aria-hidden>
-        <div
-          className={cn(
-            "h-full transition-[width] duration-500",
-            job.status === "failed" ? "bg-destructive" : job.status === "ready" ? "bg-q-lossless" : "bg-primary",
-          )}
-          style={{ width: `${Math.max(progress * 100, running ? 1.5 : 0)}%` }}
-        />
-      </div>
 
       {open && (
         <ol className="px-3 py-3 sm:px-5">

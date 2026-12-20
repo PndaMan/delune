@@ -297,7 +297,84 @@ pub(crate) fn shown(mut item: WishlistItem) -> WishlistItem {
     if item.cover.is_none() {
         item.cover = Some(crate::artwork::query_address(&item.query));
     }
+    if item.album.is_none()
+        && let Some((artist, album)) = split_query(&item)
+    {
+        item.artist = Some(artist);
+        item.album = Some(album);
+    }
     item
+}
+
+/// The artist and album in an item's query, when it says where one ends: "Artist - Album",
+/// or a query that starts with its known artist (or the best copy's artist folder).
+fn split_query(item: &WishlistItem) -> Option<(String, String)> {
+    let query = item.query.trim();
+    let known = item.artist.iter().chain(item.best.as_ref().and_then(|b| b.parent.as_ref()));
+    for artist in known {
+        let artist = artist.trim();
+        let head = query.get(..artist.len()).filter(|head| !artist.is_empty() && head.eq_ignore_ascii_case(artist));
+        if let Some((head, rest)) = head.and_then(|head| Some((head, query[artist.len()..].strip_prefix(' ')?))) {
+            let rest = rest.trim_start_matches(['-', '–', '—', ' ']).trim();
+            if !rest.is_empty() {
+                return Some((head.to_owned(), rest.to_owned()));
+            }
+        }
+    }
+    [" - ", " – ", " — "].iter().find_map(|dash| {
+        let (artist, album) = query.split_once(dash)?;
+        let (artist, album) = (artist.trim(), album.trim());
+        (!artist.is_empty() && !album.is_empty()).then(|| (artist.to_owned(), album.to_owned()))
+    })
+}
+
+/// Names items saved as one "Artist Album" string before artist and album were kept
+/// apart: asks Deezer for each and keeps the album whose artist and title make up the
+/// query exactly. Runs once at startup; anything it can't tell stays as typed.
+pub fn name_old_items(app: &AppState) {
+    let unnamed: Vec<(String, String)> = app
+        .wishlist
+        .lock()
+        .iter()
+        .filter(|i| i.album.is_none() && i.track.is_none() && split_query(i).is_none())
+        .map(|i| (i.id.clone(), i.query.clone()))
+        .collect();
+    if unnamed.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        for (id, query) in unnamed {
+            let Some(found) = crate::music::deezer(&app, "/search/album", &[("q", &query), ("limit", "10")]).await
+            else {
+                continue;
+            };
+            let Some((artist, album)) = exact_album(&found, &query) else { continue };
+            app.wishlist.update(&id, |item| {
+                if item.album.is_none() {
+                    item.artist = Some(artist);
+                    item.album = Some(album);
+                }
+            });
+        }
+        crate::events::changed(&app, crate::events::Topic::Wishlist);
+    });
+}
+
+/// The album in a Deezer search whose "artist title" is the query.
+fn exact_album(found: &serde_json::Value, query: &str) -> Option<(String, String)> {
+    let query = query.split_whitespace().collect::<Vec<_>>().join(" ");
+    found.get("data")?.as_array()?.iter().find_map(|album| {
+        let title = album.pointer("/title")?.as_str()?.trim();
+        let artist = album.pointer("/artist/name")?.as_str()?.trim();
+        let joined = format!("{artist} {title}").split_whitespace().collect::<Vec<_>>().join(" ");
+        joined.eq_ignore_ascii_case(&query).then(|| (artist.to_owned(), title.to_owned()))
+    })
+}
+
+/// A name a client sent, trimmed, or nothing.
+fn name(value: Option<String>) -> Option<String> {
+    value.map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|v| !v.is_empty() && v.len() <= 500)
 }
 
 /// `POST /api/v1/wishlist`
@@ -419,6 +496,8 @@ fn insert(
         best: None,
         download_id: None,
         cover: crate::artwork::safe_cover(request.cover.as_deref()),
+        artist: name(request.artist),
+        album: name(request.album),
     };
     items.push(item.clone());
     Ok((true, item))
@@ -539,6 +618,8 @@ mod tests {
             best: None,
             download_id: None,
             cover: None,
+            artist: None,
+            album: None,
         }
     }
 
@@ -557,6 +638,43 @@ mod tests {
 
         let (matches, _) = best_match(&item(MinQuality::Any), found);
         assert_eq!(matches, 3);
+    }
+
+    #[test]
+    fn shows_the_album_over_its_artist() {
+        let mut typed = item(MinQuality::Any);
+        typed.query = "Burial - Untrue".into();
+        let split = shown(typed);
+        assert_eq!((split.artist.as_deref(), split.album.as_deref()), (Some("Burial"), Some("Untrue")));
+
+        // Saved as one string, before the two were kept apart: the copy found says where the artist ends.
+        let mut old = item(MinQuality::Any);
+        old.query = "Boards of Canada Music Has the Right to Children".into();
+        let mut best = candidate("c", Quality::lossless(Codec::Flac, 16, 44_100), 10);
+        best.parent = Some("boards of canada".into());
+        old.best = Some(best);
+        let split = shown(old);
+        assert_eq!(split.artist.as_deref(), Some("Boards of Canada"));
+        assert_eq!(split.album.as_deref(), Some("Music Has the Right to Children"));
+
+        // Nothing to go on: left as typed.
+        let mut plain = item(MinQuality::Any);
+        plain.query = "Burial Untrue".into();
+        assert_eq!(shown_album(plain), None);
+    }
+
+    fn shown_album(item: WishlistItem) -> Option<String> {
+        shown(item).album
+    }
+
+    #[test]
+    fn names_old_items_from_an_exact_deezer_album() {
+        let found = serde_json::json!({"data": [
+            {"title": "Untrue (Deluxe)", "artist": {"name": "Burial"}},
+            {"title": "Untrue", "artist": {"name": "Burial"}},
+        ]});
+        assert_eq!(exact_album(&found, "burial  untrue"), Some(("Burial".into(), "Untrue".into())));
+        assert_eq!(exact_album(&found, "Burial Kindred"), None);
     }
 
     #[test]

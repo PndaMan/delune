@@ -116,11 +116,12 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
     return (
       <div className="pb-28">
         {(asking || mirror.isPending || mirror.data || mirror.isError) && (
-          <div className="mb-6 flex min-h-12 flex-wrap items-center justify-end gap-3 border-b px-2 pb-3">
+          <div className="mb-6 flex min-h-12 flex-wrap items-center justify-end gap-3 border-b pb-3">
             {asking ? (
               <>
                 <span className="min-w-0 flex-1 text-[15px] font-medium">Make it a Navidrome playlist?</span>
                 <Button
+                  variant="outline"
                   size="sm"
                   onClick={() => {
                     setAsking(false)
@@ -243,7 +244,7 @@ function AlbumRow({ album, on, onToggle }: { album: PlaylistAlbum; on: boolean; 
       )}
     </>
   )
-  const row = cn("flex w-full items-center gap-4 rounded-2xl px-2 py-2 text-left", album.in_library && "opacity-55")
+  const row = cn("-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-2xl px-2 py-2 text-left", album.in_library && "opacity-55")
   if (!onToggle) return <div className={row}>{body}</div>
   return (
     <button
@@ -266,12 +267,12 @@ function Unmatched({ songs }: { songs: string[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 px-2 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-1.5 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {plural(songs.length, "song")} without an album
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <p className="mt-2 px-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
+      {open && <p className="mt-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
     </div>
   )
 }

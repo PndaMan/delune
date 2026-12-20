@@ -158,7 +158,7 @@ export function HistoryPage() {
           }
         />
       ) : (
-        <ol className="mt-6 space-y-2 pb-24">
+        <ol className="mt-4 pb-24">
           {entries.map((entry) => (
             <HistoryRow key={entry.key} entry={entry} showWho={person === "everyone" && entry.who !== me.username} />
           ))}
@@ -168,17 +168,21 @@ export function HistoryPage() {
   )
 }
 
+const THIS_YEAR = new Date().getFullYear()
+
 function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   const artwork = useArtwork(entry.artist, entry.title)
   const views = useMusicViews()
-  const when = new Date(entry.at * 1000).toLocaleDateString(undefined, {
+  // Day and month, as on the iPhone; the year only when it isn't this one.
+  const date = new Date(entry.at * 1000)
+  const when = date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
-    year: "numeric",
+    year: date.getFullYear() === THIS_YEAR ? undefined : "numeric",
   })
   return (
-    <li>
-      <div className="flex items-center gap-4 rounded-2xl px-3 py-2.5 transition-colors hover:bg-card/60">
+    <li className="border-b last:border-b-0">
+      <div className="flex items-center gap-4 py-2.5">
         <button
           type="button"
           onClick={() => views.openAlbum({ artist: artwork.data?.artist ?? entry.artist, title: entry.title })}
@@ -189,14 +193,13 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
             src={entry.cover ?? artwork.data?.thumb}
             pending={!entry.cover && artwork.isPending}
             alt=""
-            className="size-12 rounded-lg"
+            className="size-14 rounded-xl"
           />
+          {/* The album over its artist, as on Downloads and the wishlist. */}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-medium">
-              {artwork.data?.album ?? entry.title}
-              <span className="font-normal text-muted-foreground">
-                , {artwork.data?.artist ?? entry.artist ?? "Unknown artist"}
-              </span>
+            <p className="truncate text-[15.5px] font-semibold">{artwork.data?.album ?? entry.title}</p>
+            <p className="truncate text-sm text-muted-foreground">
+              {artwork.data?.artist ?? entry.artist ?? "Unknown artist"}
             </p>
             <p
               className={cn(
@@ -215,7 +218,7 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
         </button>
         <Link
           to={entry.link}
-          className="hidden shrink-0 text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:block"
+          className="shrink-0 text-[13px] text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline"
         >
           {when}
         </Link>

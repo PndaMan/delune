@@ -25,6 +25,9 @@ export type WishlistItem = {
   download_id: string | null
   /** Same-origin address of the album's cover. The server always sets it. */
   cover: string | null
+  /** The album's artist and title apart, when the server knows them. */
+  artist: string | null
+  album: string | null
 }
 
 export const MIN_QUALITY_LABELS: Record<MinQuality, string> = {
@@ -54,7 +57,15 @@ export function useWishlist() {
   })
 }
 
-export type NewWishlistItem = { query: string; auto_download?: boolean; min_quality?: MinQuality; cover?: string | null }
+export type NewWishlistItem = {
+  query: string
+  auto_download?: boolean
+  min_quality?: MinQuality
+  cover?: string | null
+  /** The album's artist and title apart, when known (a Deezer result). */
+  artist?: string | null
+  album?: string | null
+}
 
 /** A wishlist item as it looks the moment it's added: not searched yet. */
 export function placeholderWish(item: NewWishlistItem, addedBy: string): WishlistItem {
@@ -73,6 +84,8 @@ export function placeholderWish(item: NewWishlistItem, addedBy: string): Wishlis
     best: null,
     download_id: null,
     cover: item.cover ?? null,
+    artist: item.artist ?? null,
+    album: item.album ?? null,
   })
 }
 

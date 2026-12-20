@@ -2544,6 +2544,14 @@ export type WishlistItem = {
    * cover it was added with, else one the server looks up from the query.
    */
   cover: string | null
+  /**
+   * The album's artist, when it's known apart from the query.
+   */
+  artist: string | null
+  /**
+   * The album's title, when it's known apart from the query.
+   */
+  album: string | null
 }
 
 export type WishlistRequest = {
@@ -2556,6 +2564,12 @@ export type WishlistRequest = {
    * The album's cover, when the client already has it (a Deezer result).
    */
   cover: string | null
+  /**
+   * The album's artist and title apart, when the client has them (a Deezer
+   * result), so the list can show the album over its artist.
+   */
+  artist: string | null
+  album: string | null
 }
 
 export type WishlistUpdate = { auto_download: boolean | null; min_quality: MinQuality | null; paused: boolean | null }

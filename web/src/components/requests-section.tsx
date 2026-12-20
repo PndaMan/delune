@@ -2,6 +2,7 @@ import { Check, LoaderCircle, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { SectionHeader } from "@/components/section-header"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { type MusicRequest, REQUEST_STATUS, useDecideRequest, useRemoveRequest, useRequests } from "@/lib/requests"
@@ -16,8 +17,8 @@ export function RequestsSection() {
 
   return (
     <section className="mt-10">
-      <h2 className="type-title text-[24px]">Requests</h2>
-      <ul className="mt-2">
+      <SectionHeader title="Requests" />
+      <ul>
         {items.map((request) => (
           <RequestRow key={request.id} request={request} />
         ))}
@@ -84,6 +85,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
                 <X />
               </Button>
               <Button
+                variant="outline"
                 size="sm"
                 disabled={decide.isPending}
                 onClick={() => decide.mutate({ id: request.id, approve: true })}

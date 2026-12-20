@@ -224,6 +224,7 @@ pub async fn check_follows(app: &AppState) {
             crate::automation::queue(
                 app,
                 query,
+                None,
                 Some(item.title.clone()),
                 &follow.added_by,
                 MinQuality::Any,
