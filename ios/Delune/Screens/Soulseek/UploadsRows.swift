@@ -16,6 +16,7 @@ struct UploadsRows: View {
         @Bindable var model = model
         if model.notSharing {
             EmptyState("You're not sharing anything yet", illumination: 0.1, actionTitle: "Set up sharing") {
+                router.go(.settings)
                 SettingsNavigation.shared.path.append(SettingsRoute.sharing)
             }
             .listRowSeparator(.hidden)

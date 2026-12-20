@@ -728,4 +728,54 @@ mod tests {
         assert!(app.chat.overview().conversations.is_empty());
         assert_eq!(forget(&ada).await, StatusCode::NOT_FOUND);
     }
+
+    /// Everything the Soulseek tab calls, refused to a member who hasn't been given the
+    /// soulseek or settings permission (members start with neither), and let through for an admin.
+    #[tokio::test]
+    async fn the_soulseek_tab_is_deny_by_default() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sam, _) = accounts.signed_in("sam", false);
+        let (ada, _) = accounts.signed_in("ada", true);
+        let router = crate::router(AppState { accounts, ..AppState::default() });
+        let call = |method: &'static str, uri: &'static str, token: String, body: Option<&'static str>| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(body.map_or_else(Body::empty, Body::from))
+                .unwrap();
+            let router = router.clone();
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        let tab = [
+            ("GET", "/api/v1/soulseek/chat", None),
+            ("GET", "/api/v1/soulseek/chat/users/alice", None),
+            ("POST", "/api/v1/soulseek/chat/users/alice", Some(r#"{"text":"hi"}"#)),
+            ("PUT", "/api/v1/soulseek/chat/rooms/ambient", None),
+            ("POST", "/api/v1/soulseek/chat/rooms/ambient/messages", Some(r#"{"text":"hi"}"#)),
+            ("GET", "/api/v1/soulseek/uploads", None),
+            ("POST", "/api/v1/soulseek/uploads/clear", None),
+            ("DELETE", "/api/v1/soulseek/uploads/1", None),
+            ("GET", "/api/v1/soulseek/uploads/history", None),
+            ("GET", "/api/v1/sharing", None),
+            (
+                "PUT",
+                "/api/v1/sharing",
+                Some(
+                    r#"{"enabled":false,"share_name":"music","slots":4,"queue_per_user":200,"speed_limit_kib":null,"download_limit_kib":null,"refuse_leechers":false,"downloads_at_once":null,"upnp":false,"distributed_children":0,"banned":[],"schedule":null,"description":null}"#,
+                ),
+            ),
+        ];
+        for (method, uri, body) in tab {
+            assert_eq!(call(method, uri, sam.clone(), body).await, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        for (method, uri, body) in tab {
+            assert_ne!(call(method, uri, ada.clone(), body).await, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+    }
 }

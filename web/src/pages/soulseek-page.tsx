@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
 import { Moon } from "@/components/moon"
 import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
+import { BlockedList, SharingBar } from "@/components/sharing-bar"
 import { Button } from "@/components/ui/button"
 import { useChatEvents, useChatOverview } from "@/lib/chat"
 import { useFavourites } from "@/lib/favourites"
@@ -37,6 +38,7 @@ export function SoulseekLayout() {
         <h1 className="type-display text-[40px] sm:text-[44px]">Soulseek</h1>
         {me.permissions.soulseek && <Tabs />}
       </header>
+      {!fill && <SharingBar />}
       <div className={cn("flex min-h-0 flex-col", fill && "flex-1")}>
         <Outlet />
       </div>
@@ -280,6 +282,8 @@ export function PeopleTab() {
           </ul>
         </section>
       )}
+
+      <BlockedList />
 
       <Stats />
     </div>

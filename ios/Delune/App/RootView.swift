@@ -25,8 +25,8 @@ struct RootView: View {
     }
 }
 
-/// The app once signed in: Explore, Downloads and Profile on Liquid Glass with Search as the round
-/// button, sheets for the inbox, wishlist and history, and the offline banner. Each tab's root view
+/// The app once signed in: Explore, Downloads and Soulseek on Liquid Glass with Search as the round
+/// button, sheets for the inbox, wishlist, history and Profile (the avatar), and the offline banner. Each tab's root view
 /// owns its NavigationStack and `.deluneTopBar(_:)`; replace a tab's contents by changing the view
 /// inside its `Tab`.
 struct MainTabs: View {
@@ -45,8 +45,10 @@ struct MainTabs: View {
                 DownloadsView()
             }
             .badge(app.downloads.readyForReview.count)
-            Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) {
-                SettingsView()
+            if app.canSoulseek {
+                Tab("Soulseek", systemImage: "globe.europe.africa", value: AppTab.soulseek) {
+                    SoulseekTab()
+                }
             }
             Tab(value: AppTab.search, role: .search) {
                 SearchView()
@@ -60,6 +62,7 @@ struct MainTabs: View {
             case .inbox: InboxView()
             case .wishlist: WishlistView()
             case .history: HistoryScreen()
+            case .profile: SettingsView()
             }
         }
         // Off while a sheet is up; sheets that delete things show their own.
@@ -67,6 +70,10 @@ struct MainTabs: View {
         .onChange(of: app.canExplore, initial: true) { _, canExplore in
             // Explore needs search or request; without them Downloads comes first.
             if !canExplore, router.tab == .explore { router.tab = .downloads }
+        }
+        .onChange(of: router.tab == .soulseek && !app.canSoulseek, initial: true) { _, missing in
+            // Soulseek is a tab only for people with the soulseek permission.
+            if missing { router.tab = .downloads }
         }
         .confirmationDialog(
             "Switch servers?",

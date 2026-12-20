@@ -1,6 +1,6 @@
 import { Link, Outlet } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
-import { ArrowDownToLine, Earth, Inbox, Search, SlidersHorizontal } from "lucide-react"
+import { ArrowDownToLine, Earth, Inbox, Search } from "lucide-react"
 
 import { ErrorState } from "@/components/empty-state"
 import { Moon } from "@/components/moon"
@@ -24,8 +24,8 @@ const NAV = [
   { to: "/review", label: "Review", icon: Inbox, soulseek: false },
   // delune's own Soulseek account: its chat and uploads.
   { to: "/soulseek", label: "Soulseek", icon: Earth, soulseek: true },
-  { to: "/settings", label: "Settings", icon: SlidersHorizontal, soulseek: false },
 ] as const
+// Profile and settings open from the avatar (ProfileMenu), as on the iPhone.
 
 export function AppShell() {
   const session = useSession()
