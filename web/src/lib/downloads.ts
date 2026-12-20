@@ -145,6 +145,8 @@ export function useToggleDownload() {
  */
 export const anotherSourceOptions = (): OptimisticStart<string, DownloadJob, DownloadJob[]> => ({
   queryKey: DOWNLOADS,
+  // The stopped job's row says why itself.
+  quiet: true,
   start: (id: string) => api.anotherSource(id),
   show: (id) => (jobs: DownloadJob[] | undefined) => {
     const from = jobs?.find((j) => j.id === id)

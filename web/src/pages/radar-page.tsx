@@ -7,9 +7,11 @@ import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
+import { FailedLine } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { type RadarRelease, useRadar } from "@/lib/alerts"
 import { useMe } from "@/lib/session"
+import { useStartOf } from "@/lib/optimistic"
 import { useAddToWishlist } from "@/lib/wishlist"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -100,7 +102,11 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
   const views = useMusicViews()
   const add = useAddToWishlist()
   const client = useQueryClient()
-  const [wished, setWished] = useState(release.wished)
+  const query = `${release.artist} ${release.title}`
+  // On the list the moment it's tapped; if the server says no, it comes off again with why.
+  const adding = useStartOf(["wishlist"], query.toLowerCase())
+  const [added, setAdded] = useState(false)
+  const wished = release.wished || added || adding.starting
   const canWish = !release.in_library && !release.downloading
 
   return (
@@ -132,15 +138,15 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
             variant="ghost"
             size="icon"
             className="-mr-2 shrink-0"
-            disabled={wished || add.isPending}
+            disabled={wished}
             aria-label={wished ? "On your wishlist" : "Add to wishlist"}
             title={wished ? "On your wishlist" : "Add to wishlist"}
             onClick={() =>
               add.mutate(
-                { query: `${release.artist} ${release.title}`, cover: release.cover },
+                { query, cover: release.cover },
                 {
                   onSuccess: () => {
-                    setWished(true)
+                    setAdded(true)
                     void client.invalidateQueries({ queryKey: ["radar"] })
                   },
                 },
@@ -151,6 +157,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
           </Button>
         )}
       </div>
+      {adding.reason && <FailedLine reason={adding.reason} onDismiss={adding.dismiss} />}
     </li>
   )
 }

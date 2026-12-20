@@ -60,6 +60,9 @@ const placeholders = new WeakSet<object>()
 
 export const startsKey = (queryKey: QueryKey): QueryKey => ["started", ...queryKey]
 
+/** The key a start gets when its options don't say: its variables as JSON. */
+export const startKey = (vars: unknown): string => JSON.stringify(vars) ?? ""
+
 /** Mark an item as a placeholder, so a screen can show it as starting. */
 export function markStarting<T extends object>(item: T): T {
   placeholders.add(item)
@@ -110,7 +113,7 @@ export function optimisticStart<V, R, D>(
 
   const begin = (vars: V): number => {
     const id = nextId++
-    const key = opts.key?.(vars) ?? JSON.stringify(vars) ?? ""
+    const key = opts.key?.(vars) ?? startKey(vars)
     const start: Start<D> = {
       id,
       key,
@@ -199,4 +202,24 @@ export function useStarts<D>(queryKey: QueryKey) {
 export function useWithStarts<D>(queryKey: QueryKey): (data: D) => D {
   const { all } = useStarts<D>(queryKey)
   return useCallback((data: D) => withStarts(data, all) ?? data, [all])
+}
+
+/** The latest start with one of these keys: a retry replaces an earlier failure, so newest wins. */
+export function startOf<D>(starts: Start<D>[], ...keys: string[]): Start<D> | undefined {
+  for (let i = starts.length - 1; i >= 0; i--) if (keys.includes(starts[i].key)) return starts[i]
+  return undefined
+}
+
+/**
+ * Where one thing's start is, for the row that shows it: on its way, or why it didn't go.
+ * `keys` are the starts' keys (`startKey(vars)` unless the options set their own).
+ */
+export function useStartOf(queryKey: QueryKey, ...keys: string[]) {
+  const { all, dismiss } = useStarts(queryKey)
+  const start = startOf(all, ...keys)
+  return {
+    starting: start?.state === "starting",
+    reason: start?.state === "failed" ? (start.reason ?? "Didn't start.") : null,
+    dismiss: () => start && dismiss(start.id),
+  }
 }

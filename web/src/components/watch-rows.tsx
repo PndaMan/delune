@@ -5,11 +5,14 @@ import { useState } from "react"
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
+import { FailedLine } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { errorText } from "@/lib/api"
 import { plural } from "@/lib/format"
-import { huntLabel, useHuntFor } from "@/lib/hunts"
+import { huntLabel } from "@/lib/hunts"
+import { useShownHuntFor } from "@/lib/hunt-view"
+import { startKey, useStartOf } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import {
   type Concert,
@@ -168,6 +171,8 @@ export function UpgradesPanel() {
   const me = useMe()
   const upgrades = useUpgrades(me.permissions.approve)
   const all = useUpgradeAll()
+  // Upgrade all shows every album looking at once; if the server says no, why.
+  const allFailure = useStartOf(["hunts"], "all")
   const [filter, setFilter] = useState<Filter>("all")
   if (upgrades.isError) return <p className="text-sm text-destructive">{errorText(upgrades.error)}</p>
   if (!upgrades.data) return <div className="h-24 animate-pulse rounded-xl bg-muted/50" />
@@ -199,12 +204,14 @@ export function UpgradesPanel() {
           />
         )}
         {canHunt && (
-          <Button disabled={all.isPending} onClick={() => all.mutate()}>
-            {all.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowUpCircle />} Upgrade all
+          <Button onClick={() => all.mutate()}>
+            <ArrowUpCircle /> Upgrade all
           </Button>
         )}
       </div>
-      {all.isError && <p className="mt-2 text-sm text-destructive">{errorText(all.error)}</p>}
+      {allFailure.reason && (
+        <FailedLine className="mt-2" reason={allFailure.reason} onRetry={() => all.mutate()} onDismiss={allFailure.dismiss} />
+      )}
       <ul className="mt-2 divide-y">
         {albums.map((album) => (
           <UpgradeLine key={album.id} album={album} canHunt={canHunt} />
@@ -215,8 +222,10 @@ export function UpgradesPanel() {
 }
 
 function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean }) {
-  const hunt = useHuntFor(album.artist, album.title)
+  // Shows as looking the moment Upgrade is tapped.
+  const hunt = useShownHuntFor(album.artist, album.title)
   const upgrade = useUpgrade()
+  const failure = useStartOf(["hunts"], startKey(album.id))
   return (
     <li className="flex items-center gap-3 py-3">
       <Cover src={album.cover ?? undefined} alt="" className="size-12 shrink-0 rounded-lg" />
@@ -230,7 +239,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
             {TARGET_LABEL[album.target]}
           </span>
         </span>
-        {upgrade.isError && <span className="mt-1 block text-sm text-destructive">{errorText(upgrade.error)}</span>}
+        {failure.reason && <FailedLine className="mt-1" reason={failure.reason} onDismiss={failure.dismiss} />}
       </span>
       {hunt ? (
         <Button
@@ -244,8 +253,8 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
         </Button>
       ) : (
         canHunt && (
-          <Button variant="outline" size="sm" disabled={upgrade.isPending} onClick={() => upgrade.mutate(album.id)}>
-            {upgrade.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowUpCircle />} Upgrade
+          <Button variant="outline" size="sm" onClick={() => upgrade.mutate(album.id)}>
+            <ArrowUpCircle /> Upgrade
           </Button>
         )
       )}

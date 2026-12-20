@@ -5,6 +5,7 @@ import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
 import { SharerAvatar } from "@/components/source-marks"
+import { FailedLine, StartingRow } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
@@ -16,23 +17,19 @@ import {
   huntLabel,
   isActive,
   mayGetFree,
-  useDeclineFree,
-  useGetFree,
-  useHunts,
-  usePickCopy,
-  useRetryHunt,
   useStopHunt,
 } from "@/lib/hunts"
+import { useDeclineFree, useGetFree, usePickCopy, useRetryHunt } from "@/lib/hunt-starts"
+import { useShownHunts } from "@/lib/hunt-view"
+import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
 import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
-import { errorText } from "@/lib/api"
 
 /** Albums delune is getting the best copy of, and where each has got to. */
 export function HuntsSection() {
-  const hunts = useHunts()
-  const going = (hunts.data ?? []).filter(isActive)
+  const going = (useShownHunts() ?? []).filter(isActive)
   if (!going.length) return null
   // Ones waiting on a choice first, then newest.
   going.sort((a, b) => Number(b.status === "needs-pick") - Number(a.status === "needs-pick") || b.created_at - a.created_at)
@@ -64,7 +61,11 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const getFree = useGetFree()
   const declineFree = useDeclineFree()
   const offer = hunt.free_offer
-  const error = retry.error ?? getFree.error ?? declineFree.error
+  // Search again, Get and Not now show on the row at once; if one didn't go, why.
+  const failure = useStartOf(["hunts"], startKey(hunt.id))
+  const starting = isStarting(hunt)
+  // A hunt just asked for isn't on the server yet: nothing to stop or search again.
+  const placeholder = hunt.id.startsWith("starting:")
   // Stopping throws away a copy downloading now, so that asks first; otherwise it just goes.
   const [confirmingStop, setConfirmingStop] = useState(false)
   const stopNow = () => {
@@ -74,7 +75,10 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
 
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap">
+      <StartingRow
+        starting={starting}
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap"
+      >
         <Cover
           src={hunt.cover ?? artwork.data?.thumb}
           pending={!hunt.cover && artwork.isPending}
@@ -103,7 +107,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           </p>
           {hunt.message && !offer && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
         </div>
-        {canRemove(me, hunt.requested_by) && (
+        {!placeholder && canRemove(me, hunt.requested_by) && (
           <Button
             variant="ghost"
             size="icon"
@@ -114,7 +118,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             <X />
           </Button>
         )}
-        {(lossy || canRetry) && (
+        {!starting && (lossy || canRetry) && (
         <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
           {lossy && (
             <Button variant="outline" size="sm" aria-expanded={anyway} onClick={() => setAnyway((a) => !a)}>
@@ -122,18 +126,18 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             </Button>
           )}
           {canRetry && (
-            <Button variant="outline" size="sm" disabled={retry.isPending} onClick={() => retry.mutate(hunt.id)}>
+            <Button variant="outline" size="sm" onClick={() => retry.mutate(hunt.id)}>
               <RotateCw /> Search again
             </Button>
           )}
         </div>
         )}
-      </div>
-      {offer && mayGetFree(me, hunt) && (
+      </StartingRow>
+      {offer && !starting && mayGetFree(me, hunt) && (
         <div className="-mt-1 flex gap-2 pb-3 pl-[4.5rem] sm:pl-[5rem]">
           {offer.source === "internet-archive" ? (
-            <Button variant="outline" size="sm" disabled={getFree.isPending} onClick={() => getFree.mutate(hunt.id)}>
-              {getFree.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get
+            <Button variant="outline" size="sm" onClick={() => getFree.mutate(hunt.id)}>
+              <ArrowDownToLine /> Get
             </Button>
           ) : (
             <Button
@@ -145,7 +149,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
               <ExternalLink /> Open in Bandcamp
             </Button>
           )}
-          <Button variant="outline" size="sm" disabled={declineFree.isPending} onClick={() => declineFree.mutate(hunt.id)}>
+          <Button variant="outline" size="sm" onClick={() => declineFree.mutate(hunt.id)}>
             Not now
           </Button>
         </div>
@@ -159,7 +163,9 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           onConfirm={stopNow}
         />
       )}
-      {error && <p className="pb-3 pl-[4.5rem] text-sm text-destructive sm:pl-[5rem]">{errorText(error)}</p>}
+      {failure.reason && (
+        <FailedLine className="pb-3 pl-[4.5rem] sm:pl-[5rem]" reason={failure.reason} onDismiss={failure.dismiss} />
+      )}
 
       {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
         <ul className="divide-y divide-border/60 pl-[4.5rem] sm:pl-[5rem]">
@@ -211,6 +217,8 @@ function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
 export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) {
   const pick = usePickCopy()
   const c = option.candidate
+  const vars = { id: hunt.id, candidate_id: c.id }
+  const failure = useStartOf(["hunts"], startKey(vars))
   return (
     <li className="flex items-center gap-4 py-3">
       <span className="relative size-5 shrink-0">
@@ -226,16 +234,13 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
         {option.problems.length > 0 && (
           <p className="text-[13px] text-muted-foreground">{option.problems.join(". ")}</p>
         )}
-        {pick.isError && <p className="text-[13px] text-destructive">{errorText(pick.error)}</p>}
+        {failure.reason && <FailedLine reason={failure.reason} onRetry={() => pick.mutate(vars)} />}
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={pick.isPending}
-        onClick={() => pick.mutate({ id: hunt.id, candidate_id: c.id })}
-      >
-        {pick.isPending && <LoaderCircle className="animate-spin" />} Get this one
-      </Button>
+      {!failure.reason && (
+        <Button variant="outline" size="sm" onClick={() => pick.mutate(vars)}>
+          Get this one
+        </Button>
+      )}
     </li>
   )
 }
