@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// What a search found: the words as a big title with the moon filling as answers arrive, the
-/// artist they name, Deezer's albums, single songs, then everyone's copies (spec A3).
+/// What a search found, artwork first: the album or artist the words name as a big cover with
+/// Get best copy, that artist's other albums, then everyone's copies as a flat list, then songs.
+/// The copies' section says how the search is going; placeholders hold its place until the
+/// first answer (spec A3).
 struct SearchResults: View {
     let submit: (String) -> Void
 
@@ -12,29 +14,22 @@ struct SearchResults: View {
         @Bindable var model = model
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                fixedLine
                 header
-                if waitingForFirstAnswer {
-                    RisingMoon()
-                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                if showsBigState {
+                    bigState
                 } else {
                     bodyContent
                 }
             }
-            .padding(.bottom, 80)
+            .padding(.bottom, 120)
         }
         .scrollDismissesKeyboard(.immediately)
-        .safeAreaInset(edge: .bottom) {
-            if model.correctedFrom != nil, let fixed = model.query {
-                FixedBar(fixed: fixed) {
-                    Haptics.light()
-                    model.undoFix()
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .animation(.smooth, value: model.visible.count)
         .animation(.smooth, value: model.status)
         .animation(.smooth, value: model.correctedFrom)
+        .animation(.smooth, value: model.albums.count)
         .repeatDownloadConfirm($model.repeatDownload)
     }
 
@@ -42,49 +37,182 @@ struct SearchResults: View {
         model.status == .running && model.candidates.isEmpty
     }
 
+    private var finishedEmpty: Bool {
+        model.status == .failed || (model.status == .done && model.candidates.isEmpty)
+    }
+
+    /// Nothing from the catalogue either: the empty or failed state gets the whole screen.
+    private var showsBigState: Bool {
+        finishedEmpty && heroAlbum == nil && model.artist == nil && model.resolved == nil && model.albums.isEmpty
+    }
+
+    /// The catalogue album the words name (not a guess from the top copy).
+    private var heroAlbum: AlbumHit? {
+        guard model.resolved == nil, let target = model.bestCopyTarget else { return nil }
+        return model.albums.first { $0.title == target.album && $0.artist == target.artist }
+    }
+
+    /// Whose music the page is about, so copies by them don't repeat the name.
+    private var knownArtist: String? {
+        heroAlbum?.artist ?? model.artist?.name ?? model.resolved?.artist
+    }
+
+    // MARK: Fixed typo
+
+    /// The search fixed a typo: what it searched for instead, and the words as typed.
+    @ViewBuilder
+    private var fixedLine: some View {
+        if model.correctedFrom != nil, let fixed = model.query {
+            HStack(spacing: Spacing.xs) {
+                Text("Fixed to \(fixed)")
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: Spacing.xs)
+                Button {
+                    Haptics.light()
+                    model.undoFix()
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.brand)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .padding(.horizontal, Spacing.page)
+            .transition(.opacity)
+        }
+    }
+
     // MARK: Header
 
+    @ViewBuilder
     private var header: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(title)
+        if let link = model.resolved {
+            linkHero(link)
+        } else if let album = heroAlbum {
+            albumHero(album)
+        } else if let artist = model.artist {
+            artistHero(artist)
+        } else {
+            wordsHeader
+        }
+    }
+
+    private func albumHero(_ album: AlbumHit) -> some View {
+        VStack(spacing: 0) {
+            NavigationLink(value: SearchRoute.album(album)) {
+                CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 248,
+                               state: app.coverState(artist: album.artist, album: album.title))
+                    .searchZoomSource(album.zoomID)
+                    .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
+            }
+            .buttonStyle(.plain)
+            Text(album.title)
+                .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                .tracking(-0.5)
+                .foregroundStyle(.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.top, Spacing.l)
+            NavigationLink(value: SearchRoute.artist(album.artist)) {
+                HStack(spacing: 6) {
+                    Text(album.artist).foregroundStyle(Color.brand)
+                    if let year = album.year {
+                        Text(String(year)).foregroundStyle(.inkSecondary)
+                    }
+                }
+                .font(.plex(size: 17, weight: .medium, relativeTo: .body))
+                .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, Spacing.xxs)
+            BestCopyButton(artist: album.artist, album: album.title, year: album.year, cover: album.cover)
+                .padding(.top, Spacing.l)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.s)
+    }
+
+    private func artistHero(_ artist: ArtistHit) -> some View {
+        NavigationLink(value: SearchRoute.artist(artist.name)) {
+            VStack(spacing: 0) {
+                CoverArt(artist.picture, size: 168, cornerRadius: 84)
+                    .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
+                HStack(spacing: 6) {
+                    Text(artist.name)
+                        .font(.plex(size: 26, weight: .bold, relativeTo: .title))
+                        .tracking(-0.5)
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.inkTertiary)
+                }
+                .padding(.top, Spacing.l)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.s)
+    }
+
+    private func linkHero(_ link: ResolvedLink) -> some View {
+        VStack(spacing: 0) {
+            if let album = ResolvedLinkActions.album(of: link) {
+                CoverArt.folder(artist: link.artist, album: album, size: 216)
+                    .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
+                    .padding(.bottom, Spacing.l)
+            }
+            Text(link.title)
+                .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                .tracking(-0.5)
+                .foregroundStyle(.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            if let facts = linkFacts {
+                Text(facts)
+                    .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                    .foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, Spacing.xxs)
+            }
+            if let target = model.bestCopyTarget {
+                BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover)
+                    .padding(.top, Spacing.l)
+            }
+            ResolvedLinkActions(link: link, url: model.query ?? model.text,
+                                nothingFound: model.status == .done && model.candidates.isEmpty)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Spacing.xs)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.s)
+    }
+
+    /// Words the catalogue doesn't know: the words themselves, and Get best copy for the top copy.
+    private var wordsHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(SearchModel.looksLikeLink(model.query ?? "") ? "Reading that link" : model.query ?? "")
                 .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
-            if let facts = linkFacts {
-                Text(facts)
-                    .font(.plex(size: 17, weight: .regular, relativeTo: .body))
-                    .foregroundStyle(Color.ink.opacity(0.85))
-            }
-            if !waitingForFirstAnswer, !model.statusLine.isEmpty {
-                HStack(spacing: Spacing.xs) {
-                    SearchMoon(size: 18)
-                    Text(model.statusLine)
-                        .font(.plex(.detail))
-                        .monospacedDigit()
-                        .foregroundStyle(.inkSecondary)
-                        .contentTransition(.numericText())
-                }
-            }
             if let target = model.bestCopyTarget, !waitingForFirstAnswer {
                 BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover)
-                    .padding(.top, Spacing.s)
-            }
-            if let link = model.resolved, !waitingForFirstAnswer {
-                ResolvedLinkActions(link: link, url: model.query ?? model.text,
-                                    nothingFound: model.status == .done && model.candidates.isEmpty)
-                    .padding(.top, Spacing.xs)
+                    .padding(.top, Spacing.m)
             }
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
-    }
-
-    private var title: String {
-        if let link = model.resolved { return link.title }
-        if SearchModel.looksLikeLink(model.query ?? "") { return "Reading that link" }
-        return model.query ?? ""
     }
 
     /// "Radiohead, 1997, Spotify album": what a pasted link turned out to be.
@@ -101,47 +229,16 @@ struct SearchResults: View {
 
     @ViewBuilder
     private var bodyContent: some View {
-        if model.status == .failed {
-            failure
-        } else if model.status == .done && model.candidates.isEmpty {
-            nothingFound
-        } else {
-            artistRow
-            kindPicker
-            switch model.kind {
-            case .all:
-                albumStrip
-                songs(limit: 4)
-                copies(showHeader: true)
-            case .albums:
-                copies(showHeader: false)
-            case .songs:
-                songs(limit: nil)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var artistRow: some View {
-        if let artist = model.artist, model.resolved == nil {
-            NavigationLink(value: SearchRoute.artist(artist.name)) {
-                HStack(spacing: Spacing.m) {
-                    CoverArt(artist.picture, size: 56, cornerRadius: 28)
-                        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-                    Text(artist.name)
-                        .font(.plex(size: 18, weight: .semibold, relativeTo: .headline))
-                        .foregroundStyle(.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.inkTertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.xl)
+        kindPicker
+        switch model.kind {
+        case .all:
+            albumStrip
+            copies(showHeader: true)
+            songs(limit: 4)
+        case .albums:
+            copies(showHeader: false)
+        case .songs:
+            songs(limit: nil)
         }
     }
 
@@ -163,22 +260,19 @@ struct SearchResults: View {
 
     @ViewBuilder
     private var albumStrip: some View {
-        if !model.albums.isEmpty {
-            Text(model.artist.map { "\($0.name)\u{2019}s albums" } ?? "Albums")
-                .font(.plex(size: 19, weight: .semibold, relativeTo: .title3))
-                .foregroundStyle(.ink)
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, Spacing.xl)
-                .padding(.bottom, Spacing.s)
+        let hero = heroAlbum
+        let others = model.albums.filter { $0.id != hero?.id }
+        if !others.isEmpty {
+            sectionTitle(knownArtist.map { "More by \($0)" } ?? "Albums")
+                .padding(.bottom, Spacing.s - Spacing.xxs)
             Shelf {
-                ForEach(model.albums) { album in
+                ForEach(others) { album in
                     NavigationLink(value: SearchRoute.album(album)) {
-                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: album.zoomID, width: 132) {
-                            HStack(spacing: 4) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: album.zoomID, width: 140) {
+                            if let year = album.year, album.artist == knownArtist {
+                                Text(String(year))
+                            } else {
                                 Text(album.artist)
-                                if let year = album.year {
-                                    Text(String(year)).foregroundStyle(.inkTertiary)
-                                }
                             }
                         }
                     }
@@ -192,7 +286,20 @@ struct SearchResults: View {
     private func songs(limit: Int?) -> some View {
         let hits = limit.map { Array(model.tracks.prefix($0)) } ?? model.tracks
         if !hits.isEmpty {
-            if limit != nil { sectionTitle("Songs") } else { Color.clear.frame(height: Spacing.m) }
+            if limit != nil {
+                sectionTitle("Songs") {
+                    if let limit, model.tracks.count > limit {
+                        Button { model.kind = .songs } label: {
+                            Text("See all")
+                                .font(.plex(size: 15, weight: .medium, relativeTo: .body))
+                                .foregroundStyle(Color.brand)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                Color.clear.frame(height: Spacing.m)
+            }
             VStack(spacing: 0) {
                 ForEach(hits) { hit in
                     NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file))) {
@@ -210,40 +317,38 @@ struct SearchResults: View {
                 }
             }
             .padding(.horizontal, Spacing.page)
-            if let limit, model.tracks.count > limit {
-                Button {
-                    model.kind = .songs
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("All \(model.tracks.count) copies of these songs")
-                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
-                    }
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, Spacing.xs)
-            }
         }
     }
 
+    // MARK: Copies on Soulseek
+
     @ViewBuilder
     private func copies(showHeader: Bool) -> some View {
-        if model.visible.isEmpty {
-            VStack(spacing: Spacing.m) {
-                Text("No results match these filters")
+        if showHeader || finishedEmpty || waitingForFirstAnswer {
+            sectionTitle("On Soulseek") { searchProgress }
+        } else {
+            Color.clear.frame(height: Spacing.xs)
+        }
+        if waitingForFirstAnswer {
+            CopyPlaceholders()
+                .padding(.horizontal, Spacing.page)
+        } else if model.status == .failed {
+            failure
+        } else if model.status == .done && model.candidates.isEmpty {
+            nothingFound
+        } else if model.visible.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                Text("No copies match these filters")
                     .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                 ClearFiltersButton()
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Spacing.section)
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.xs)
         } else {
-            if showHeader { sectionTitle("Copies on Soulseek") } else { Color.clear.frame(height: Spacing.m) }
             ForEach(model.visible) { candidate in
                 NavigationLink(value: SearchRoute.release(candidate)) {
-                    CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query)
+                    CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query, knownArtist: knownArtist)
                 }
                 .buttonStyle(.plain)
                 .contextMenu { CandidateMenu(candidate: candidate) }
@@ -252,45 +357,82 @@ struct SearchResults: View {
         }
     }
 
+    /// The moon filling while it runs, then how many copies.
+    @ViewBuilder
+    private var searchProgress: some View {
+        if !model.statusLine.isEmpty {
+            HStack(spacing: 6) {
+                if model.status == .running { SearchMoon(size: 15) }
+                Text(model.statusLine)
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+        }
+    }
+
     private func sectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.plex(size: 19, weight: .semibold, relativeTo: .title3))
-            .foregroundStyle(.ink)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.xl)
-            .padding(.bottom, Spacing.xxs)
+        sectionTitle(text) { EmptyView() }
+    }
+
+    private func sectionTitle<Trailing: View>(_ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Text(text)
+                .font(.plex(size: 20, weight: .bold, relativeTo: .title3))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Spacing.xs)
+            trailing()
+        }
+        .padding(.horizontal, Spacing.page)
+        .padding(.top, Spacing.section - Spacing.xs)
+        .padding(.bottom, Spacing.xxs)
     }
 
     // MARK: Nothing, or a failure
 
+    /// Under the album or artist: a few words and, when nothing above does it, one way on.
     @ViewBuilder
     private var failure: some View {
         if model.errorCode == "search-excluded" {
-            ResultsEmpty(title: "Soulseek won't search for this") {
-                if let artist = model.artist {
-                    NavigationLink(value: SearchRoute.artist(artist.name)) {
-                        Text("See \(artist.name)\u{2019}s albums")
-                    }
-                    .buttonStyle(.glassProminent)
-                }
-            }
+            InlineState(title: "Soulseek won't search for this")
         } else {
-            ErrorState(model.error ?? "") { submit(model.query ?? model.text) }
-                .padding(.top, Spacing.s)
+            InlineState(title: ErrorState(model.error ?? "").message, color: .danger) {
+                Button { submit(model.query ?? model.text) } label: {
+                    Label("Try again", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.glass)
+            }
         }
     }
 
     @ViewBuilder
     private var nothingFound: some View {
-        let shown = model.resolved?.title ?? model.query ?? ""
-        if let artist = model.artist, (artist.listeners ?? 0) > 100_000, model.resolved == nil {
+        if let artist = model.artist, (artist.listeners ?? 0) > 100_000, model.resolved == nil, heroAlbum == nil {
             // A well-known artist with nobody answering: Soulseek quietly drops some names.
-            ResultsEmpty(title: "Nothing on Soulseek") {
-                NavigationLink(value: SearchRoute.artist(artist.name)) {
-                    Text("See \(artist.name)\u{2019}s albums")
-                }
-                .buttonStyle(.glassProminent)
+            InlineState(title: "Nothing on Soulseek")
+        } else if model.bestCopyTarget != nil {
+            // Get best copy above keeps trying.
+            InlineState(title: "Nobody's sharing it right now")
+        } else {
+            InlineState(title: "Nobody's sharing it right now") {
+                KeepLookingButton(query: model.searchedFor ?? model.query ?? "", prominent: false)
+            }
+        }
+    }
+
+    /// No catalogue match either: the whole screen says it.
+    @ViewBuilder
+    private var bigState: some View {
+        if model.status == .failed {
+            if model.errorCode == "search-excluded" {
+                ResultsEmpty(title: "Soulseek won't search for this") { EmptyView() }
+            } else {
+                ErrorState(model.error ?? "") { submit(model.query ?? model.text) }
+                    .padding(.top, Spacing.s)
             }
         } else {
             ResultsEmpty(title: "Nobody's sharing it right now") {
@@ -300,35 +442,63 @@ struct SearchResults: View {
     }
 }
 
-/// The moon for a search: waxes while it runs, full when it's done.
-/// The search fixed a typo: what it searched for instead, and a way back to the words as typed.
-struct FixedBar: View {
-    let fixed: String
-    let undo: () -> Void
+/// A few words in place of the copies, and at most one button.
+private struct InlineState<Action: View>: View {
+    let title: String
+    var color: Color = .inkSecondary
+    @ViewBuilder var action: Action
+
+    init(title: String, color: Color = .inkSecondary, @ViewBuilder action: () -> Action) {
+        self.title = title
+        self.color = color
+        self.action = action()
+    }
 
     var body: some View {
-        HStack(spacing: Spacing.xs) {
-            Text("Fixed to \(fixed)")
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Text(title)
                 .font(.plex(.body))
-                .foregroundStyle(.ink)
-                .lineLimit(1)
-            Spacer(minLength: Spacing.xs)
-            Button(action: undo) {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-                    .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.brand)
-            .padding(.horizontal, Spacing.s)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+                .foregroundStyle(color)
+            action
         }
-        .padding(.leading, 18)
-        .padding(.trailing, Spacing.xs)
-        .frame(height: 48)
-        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.page)
-        .padding(.bottom, Spacing.s)
+        .padding(.top, Spacing.xxs)
+    }
+}
+
+extension InlineState where Action == EmptyView {
+    init(title: String, color: Color = .inkSecondary) {
+        self.init(title: title, color: color) { EmptyView() }
+    }
+}
+
+/// Where the copies will be, while Soulseek is asked: rows in the copies' shape, breathing.
+private struct CopyPlaceholders: View {
+    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<5, id: \.self) { index in
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                        .frame(width: CoverSize.row, height: CoverSize.row)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Capsule().frame(width: [150, 118, 170, 132, 104][index], height: 11)
+                        Capsule().frame(width: 72, height: 9)
+                    }
+                    Spacer(minLength: 0)
+                    Capsule().frame(width: 58, height: 9)
+                }
+                .padding(.vertical, 10)
+            }
+        }
+        .foregroundStyle(Color.ink.opacity(dim ? 0.05 : 0.1))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: dim)
+        .onAppear { dim = true }
+        .accessibilityElement()
+        .accessibilityLabel("Asking Soulseek")
     }
 }
 
@@ -346,28 +516,6 @@ struct SearchMoon: View {
     }
 }
 
-/// Before anyone answers: one big moon filling up, and what's happening in a few words.
-private struct RisingMoon: View {
-    @Environment(SearchModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: Spacing.xl) {
-            SearchMoon(size: 168, glow: true)
-            Text(model.statusLine)
-                .font(.plex(.body))
-                .foregroundStyle(.inkSecondary)
-                .multilineTextAlignment(.center)
-                .phaseAnimator([1.0, 0.55]) { view, opacity in
-                    view.opacity(opacity)
-                } animation: { _ in .easeInOut(duration: 1.2) }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.top, 72)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// An empty search: the shared state layout with a thin moon and the search's own action.
 private struct ResultsEmpty<Action: View>: View {
     let title: String
@@ -382,6 +530,8 @@ private struct ResultsEmpty<Action: View>: View {
 /// "Keep looking for it": the wishlist searches until someone shares a good copy.
 struct KeepLookingButton: View {
     let query: String
+    /// The screen's one primary action; otherwise plain glass under something that is.
+    var prominent = true
     @Environment(AppModel.self) private var app
     @State private var state: Phase = .idle
 
@@ -403,14 +553,18 @@ struct KeepLookingButton: View {
                     Button("Try again", action: add).buttonStyle(.glass)
                 }
             default:
-                Button(action: add) {
-                    HStack(spacing: 6) {
-                        if case .working = state { ProgressView().tint(.onBrand) } else { Image(systemName: "bookmark") }
-                        Text("Keep looking for it")
-                    }
+                let label = HStack(spacing: 6) {
+                    if case .working = state { ProgressView().tint(prominent ? .onBrand : .ink) } else { Image(systemName: "bookmark") }
+                    Text("Keep looking for it")
                 }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+                if prominent {
+                    Button(action: add) { label }
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                } else {
+                    Button(action: add) { label.foregroundStyle(.ink) }
+                        .buttonStyle(.glass)
+                }
             }
         }
     }
@@ -432,54 +586,55 @@ struct KeepLookingButton: View {
 
 // MARK: - Rows
 
-/// One person's folder: art with the sharer's initial, what it is, and how good a copy it is.
-/// The tier's colour runs down the left edge.
+/// One person's folder as a flat row: art with the sharer's initial, the album and its track
+/// count, then quality and whether it can start now on the right.
 struct CandidateRow: View {
     let candidate: Candidate
     let context: String?
+    /// The artist the page is about: copies by them don't repeat the name.
+    var knownArtist: String? = nil
 
     @Environment(AppModel.self) private var app
     @State private var holding: LibraryHolding?
 
+    private var detail: String {
+        let tracks = Format.plural(candidate.audioFiles, "track")
+        let artist = candidate.parent ?? candidate.username
+        if let knownArtist, artist.lowercased() == knownArtist.lowercased() { return tracks }
+        return "\(artist), \(tracks)"
+    }
+
     var body: some View {
         HStack(spacing: 14) {
-            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: 64,
+            CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: CoverSize.row,
                             state: app.coverState(for: candidate, holding: holding))
                 .searchZoomSource(candidate.zoomID)
                 .overlay(alignment: .bottomTrailing) {
-                    SharerMark(username: candidate.username).offset(x: 5, y: 5)
+                    SharerMark(username: candidate.username, size: 18).offset(x: 4, y: 4)
                 }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(Format.albumName(candidate.title))
-                    .font(.plex(size: 15.5, weight: .medium, relativeTo: .body))
+                    .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
-                    .lineLimit(2)
-                Text(candidate.parent ?? candidate.username)
+                    .lineLimit(1)
+                Text(detail)
                     .font(.plex(.detail))
+                    .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                HStack(spacing: 10) {
-                    QualityMark(candidate)
-                        .fontWeight(.semibold)
-                    Text(Format.plural(candidate.audioFiles, "track"))
-                        .font(.plex(.caption))
-                        .monospacedDigit()
-                        .foregroundStyle(.inkSecondary)
-                    Spacer(minLength: 4)
-                    status
-                        .font(.plex(size: 12, weight: .medium, relativeTo: .caption))
-                        .lineLimit(1)
-                }
-                .padding(.top, 2)
+            }
+            Spacer(minLength: Spacing.xs)
+            VStack(alignment: .trailing, spacing: 3) {
+                QualityMark(candidate)
+                    .fontWeight(.semibold)
+                status
+                    .font(.plex(.caption))
+                    .lineLimit(1)
             }
         }
         .padding(.vertical, 10)
-        .padding(.leading, 12)
-        .overlay(alignment: .leading) {
-            Capsule()
-                .fill(candidate.tier.color.opacity(0.8))
-                .frame(width: 3)
-                .padding(.vertical, 20)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.row + 14)
         }
         .contentShape(Rectangle())
         .task(id: candidate.id) {
@@ -508,37 +663,35 @@ struct CandidateRow: View {
     }
 }
 
-/// A song inside someone's folder.
+/// A song inside someone's folder: the song, where it's from, and its quality.
 struct SongRow: View {
     let hit: SongHit
     let context: String?
 
     var body: some View {
-        HStack(spacing: Spacing.s) {
+        HStack(spacing: 14) {
             CoverArt.folder(artist: hit.candidate.parent, album: hit.candidate.title, context: context, size: CoverSize.small)
                 .overlay(alignment: .bottomTrailing) {
                     SharerMark(username: hit.candidate.username, size: 16).offset(x: 4, y: 4)
                 }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(hit.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text([hit.candidate.parent, Format.albumName(hit.candidate.title)].compactMap { $0 }.joined(separator: ", "))
-                    .font(.plex(.footnote))
+                    .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: Spacing.xs)
-            VStack(alignment: .trailing, spacing: 2) {
-                QualityMark(label: hit.file.qualityLabel ?? hit.candidate.qualityText, tier: QualityTier(hit.file.quality ?? hit.candidate.quality))
-                Text(Format.bytes(hit.file.size))
-                    .font(.plex(.footnote))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkSecondary)
-            }
+            QualityMark(label: hit.file.qualityLabel ?? hit.candidate.qualityText, tier: QualityTier(hit.file.quality ?? hit.candidate.quality))
+                .fontWeight(.semibold)
         }
         .padding(.vertical, 9)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.small + 14)
+        }
         .contentShape(Rectangle())
     }
 }

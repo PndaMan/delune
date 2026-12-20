@@ -201,7 +201,7 @@ struct SearchSuggestions: View {
                     Image(systemName: isLink ? "link" : "magnifyingglass")
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(isLink ? Color.brand : Color.inkSecondary)
-                        .frame(width: 44)
+                        .frame(width: CoverSize.small)
                     Text(typed)
                         .font(.plex(.rowTitle))
                         .foregroundStyle(.ink)
@@ -211,7 +211,7 @@ struct SearchSuggestions: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.inkTertiary)
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -219,8 +219,8 @@ struct SearchSuggestions: View {
 
             ForEach(model.suggestedArtists, id: \.name) { artist in
                 NavigationLink(value: SearchRoute.artist(artist.name)) {
-                    FlatRow(artist.name, detail: "Artist") {
-                        CoverArt(artist.picture, size: 44, cornerRadius: 22)
+                    FlatRow(artist.name) {
+                        CoverArt(artist.picture, size: CoverSize.small, cornerRadius: CoverSize.small / 2)
                     }
                 }
                 .flatListRow()
@@ -229,7 +229,7 @@ struct SearchSuggestions: View {
             ForEach(model.suggestedAlbums) { album in
                 NavigationLink(value: SearchRoute.album(album)) {
                     FlatRow(album.title, detail: [album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")) {
-                        CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 44)
+                        CoverArt.album(album.cover, artist: album.artist, album: album.title, size: CoverSize.small)
                             .searchZoomSource(album.zoomID)
                     }
                 }

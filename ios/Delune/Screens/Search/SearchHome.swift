@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Search before anything is typed: what you opened lately as big covers, then the library and
-/// the server as plain rows. New releases and recent imports live in Explore.
+/// Search before anything is typed: what you opened lately as a grid of covers, songs you
+/// identified, then one row for the library. Soulseek only shows when it's down.
 struct SearchHome: View {
     /// Pushes a screen in the Search tab.
     let open: (SearchRoute) -> Void
@@ -10,17 +10,19 @@ struct SearchHome: View {
     @Environment(Router.self) private var router
     @State private var recent = RecentlyOpened.shared
     @State private var stats: LibraryStats?
-    @State private var version: String?
+
+    /// Two columns of covers, like a library grid.
+    private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
+                           GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     PageTitle("Search") { IdentifyButton() }.padding(.horizontal, Spacing.page)
-                    recentRow
+                    recentGrid
                     IdentifiedShelf()
-                    library
-                    server
+                    rows
                 }
                 // Room for the search field and tab bar floating at the bottom.
                 .padding(.bottom, 120)
@@ -42,23 +44,17 @@ struct SearchHome: View {
     }
 
     private func load() async {
-        async let s = try? await app.api { try await $0.libraryStats() }
-        async let h = try? await app.api { try await $0.health() }
-        let (fresh, health) = await (s, h)
-        withAnimation(.smooth) {
-            stats = fresh
-            version = health?.version
-        }
+        let fresh = try? await app.api { try await $0.libraryStats() }
+        withAnimation(.smooth) { stats = fresh }
     }
 
     // MARK: Recent
 
     @ViewBuilder
-    private var recentRow: some View {
+    private var recentGrid: some View {
         if !recent.items.isEmpty {
-            SectionHeader("Recent").padding(.horizontal, Spacing.page)
-            Shelf {
-                ForEach(recent.items) { item in
+            LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.l) {
+                ForEach(recent.items.prefix(6)) { item in
                     RecentTile(item: item)
                         .contextMenu {
                             Button(role: .destructive) {
@@ -67,48 +63,42 @@ struct SearchHome: View {
                         }
                 }
             }
-        }
-    }
-
-    // MARK: Library
-
-    @ViewBuilder
-    private var library: some View {
-        if app.permissions?.search ?? true, let stats, stats.songs > 0 {
-            SectionHeader("Library") { open(.stats) }
-                .padding(.horizontal, Spacing.page)
-            VStack(spacing: 0) {
-                ForEach(LibraryFacts.rows(stats), id: \.label) { row in
-                    ValueRow(row.label, value: row.value)
-                }
-            }
             .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.m)
         }
     }
 
-    // MARK: Server
+    // MARK: Library and Soulseek
 
     @ViewBuilder
-    private var server: some View {
-        let status = app.canSoulseek ? app.soulseek : nil
-        let navidrome = stats?.navidromeVersion.map { $0.split(separator: " ").first.map(String.init) ?? $0 }
-        if status != nil || version != nil || navidrome != nil {
-            SectionHeader("Server").padding(.horizontal, Spacing.page)
+    private var rows: some View {
+        let library = (app.permissions?.search ?? true) ? stats.flatMap(LibraryFacts.headline) : nil
+        let down = app.canSoulseek ? app.soulseek.flatMap { Self.isDown($0.state) ? $0 : nil } : nil
+        if library != nil || down != nil {
             VStack(spacing: 0) {
-                if let status {
-                    Button { router.go(.soulseek(.home)) } label: {
-                        ValueRow("Soulseek", value: Self.soulseekWord(status.state), valueColor: Self.soulseekColor(status.state))
+                if let library {
+                    Button { open(.stats) } label: {
+                        ValueRow("Library", value: library, chevron: true)
                     }
                     .buttonStyle(.plain)
                 }
-                if let navidrome {
-                    ValueRow("Navidrome", value: navidrome)
-                }
-                if let version {
-                    ValueRow("delune", value: version)
+                if let down {
+                    Button { router.go(.soulseek(.home)) } label: {
+                        ValueRow("Soulseek", value: Self.soulseekWord(down.state), valueColor: .statusBad, chevron: true)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.xl)
+        }
+    }
+
+    /// Only worth a row on Search when it can't search.
+    nonisolated static func isDown(_ state: SoulseekState) -> Bool {
+        switch state {
+        case .stopped, .notConfigured: true
+        default: false
         }
     }
 
@@ -121,45 +111,14 @@ struct SearchHome: View {
         case .unknown: "Checking"
         }
     }
-
-    private static func soulseekColor(_ state: SoulseekState) -> Color {
-        switch state {
-        case .online: .statusGood
-        case .stopped, .notConfigured: .statusBad
-        default: .inkSecondary
-        }
-    }
 }
 
-/// The library as rows of numbers (Search before typing).
+/// The library in one number for Search's home.
 enum LibraryFacts {
-    struct Fact: Hashable {
-        var label: String
-        var value: String
-        init(_ label: String, _ value: String) {
-            self.label = label
-            self.value = value
-        }
-    }
-
-    /// Albums, artists, songs, hi-res songs and this month's imports, each only when there's any.
-    static func rows(_ stats: LibraryStats, now: Date = Date()) -> [Fact] {
-        var rows: [Fact] = [
-            Fact("Albums", SearchFormat.count(stats.albums)),
-            Fact("Artists", SearchFormat.count(stats.artists)),
-            Fact("Songs", SearchFormat.count(stats.songs)),
-        ]
-        if let albums = stats.hiresAlbums {
-            if albums > 0 { rows.append(Fact("Hi-res albums", SearchFormat.count(albums))) }
-        } else {
-            let hires = stats.qualities.filter { $0.tier == "hires" }.reduce(0) { $0 + $1.count }
-            if hires > 0 { rows.append(Fact("Hi-res songs", SearchFormat.count(hires))) }
-        }
-        let month = month(now)
-        if let added = stats.imports?.first(where: { $0.label == month })?.count, added > 0 {
-            rows.append(Fact("Added this month", SearchFormat.count(added)))
-        }
-        return rows
+    /// "1,284 albums", or nil for an empty library.
+    static func headline(_ stats: LibraryStats) -> String? {
+        guard stats.songs > 0 else { return nil }
+        return "\(SearchFormat.count(stats.albums)) \(stats.albums == 1 ? "album" : "albums")"
     }
 
     /// "2026-12", the way the server names months.
@@ -174,11 +133,13 @@ struct ValueRow: View {
     let label: String
     let value: String
     var valueColor: Color = .inkSecondary
+    var chevron = false
 
-    init(_ label: String, value: String, valueColor: Color = .inkSecondary) {
+    init(_ label: String, value: String, valueColor: Color = .inkSecondary, chevron: Bool = false) {
         self.label = label
         self.value = value
         self.valueColor = valueColor
+        self.chevron = chevron
     }
 
     var body: some View {
@@ -193,6 +154,11 @@ struct ValueRow: View {
                 .monospacedDigit()
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
+            }
         }
         .padding(.vertical, 13)
         .overlay(alignment: .bottom) {
@@ -203,37 +169,34 @@ struct ValueRow: View {
     }
 }
 
-/// One thing opened lately: an album's cover, or an artist's round picture.
+/// One thing opened lately: an album's cover, or an artist's round picture, filling its column.
 private struct RecentTile: View {
     let item: OpenedItem
-    private let size: CGFloat = 150
 
     var body: some View {
         switch item.kind {
         case .album:
             let hit = AlbumHit(title: item.title, artist: item.artist, cover: item.cover)
             NavigationLink(value: SearchRoute.album(hit)) {
-                AlbumTile(cover: item.cover, title: item.title, artist: item.artist, zoomID: hit.zoomID, width: size) {
+                AlbumTile(cover: item.cover, title: item.title, artist: item.artist, zoomID: hit.zoomID) {
                     Text(item.artist)
                 }
             }
             .buttonStyle(.plain)
         case .artist:
             NavigationLink(value: SearchRoute.artist(item.title)) {
-                VStack(spacing: 0) {
-                    CoverArt(item.cover, size: size, cornerRadius: size / 2)
+                VStack(alignment: .leading, spacing: 0) {
+                    CoverArt(item.cover, cornerRadius: 0)
+                        .clipShape(.circle)
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     Text(item.title)
                         .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
+                        .frame(maxWidth: .infinity)
                         .padding(.top, Spacing.xs)
-                    Text("Artist")
-                        .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
-                        .foregroundStyle(.inkSecondary)
-                        .padding(.top, 2)
                 }
-                .frame(width: size)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(item.title), artist")
