@@ -4,7 +4,7 @@
 //! Nothing is downloaded until someone taps it.
 //!
 //! The searches are the hunts' own, so they find what a hunt would. They're kept few: a
-//! small round every half hour, one album at a time, at most [`PER_DAY`] a day, never an
+//! small round every half hour, one album at a time, at most 30 a day, never an
 //! album already being hunted, and each album looked at again only after a week (three
 //! days when a copy was found, since sharers come and go).
 

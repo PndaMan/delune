@@ -1,6 +1,6 @@
 //! New releases: once a day, each person's watched artists (the ones they follow, and the
 //! ones they play most) are looked up on MusicBrainz and Deezer, and the two answers are
-//! merged release by release ([`super::merge`]): MusicBrainz finds indie and
+//! merged release by release: MusicBrainz finds indie and
 //! Bandcamp-only records, Deezer adds covers and catches what MusicBrainz is late on.
 //! Albums and EPs out in the last month that the library doesn't have lead their Explore
 //! as "Out now"; one out in the last few days is pushed too ("New from Burial",
