@@ -112,15 +112,23 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                       "mt-0.5 size-4 shrink-0",
                       n.kind === "download-failed" || n.kind === "request-declined"
                         ? "text-destructive"
-                        : "text-primary",
+                        : "text-muted-foreground",
                     )}
                   />
+                  {/* As on the iPhone: what happened leads, the time sits on its right. */}
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block text-[14px] leading-snug", n.read && "text-muted-foreground")}>
-                      {n.title}
+                    <span className="flex items-baseline gap-2">
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 text-[14px] leading-snug",
+                          n.read ? "text-muted-foreground" : "font-medium",
+                        )}
+                      >
+                        {n.title}
+                      </span>
+                      <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">{ago(n.at)}</span>
                     </span>
-                    {n.detail && <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{n.detail}</span>}
-                    <span className="mt-0.5 block text-[12px] text-muted-foreground/80">{ago(n.at)}</span>
+                    {n.detail && <span className="mt-0.5 block truncate text-[12.5px] text-muted-foreground">{n.detail}</span>}
                   </span>
                   {n.kind === "free-flac" && n.hunt ? (
                     <FreeGet notification={n} onDone={() => !n.read && markRead.mutate([n.id])} />
@@ -150,6 +158,7 @@ function FreeGet({ notification, onDone }: { notification: Notification; onDone:
   return (
     <Button
       size="sm"
+      variant="outline"
       className="self-center"
       disabled={getFree.isPending}
       onClick={(event) => {

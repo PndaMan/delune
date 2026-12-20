@@ -392,7 +392,11 @@ function Results({
               title="Soulseek won't search for this"
               action={
                 artist ? (
-                  <Button nativeButton={false} render={<Link to="/artist/$name" params={{ name: artist.name }} />}>
+                  <Button
+                    variant={bestCopy ? "outline" : "default"}
+                    nativeButton={false}
+                    render={<Link to="/artist/$name" params={{ name: artist.name }} />}
+                  >
                     See {artist.name}'s albums
                   </Button>
                 ) : undefined
@@ -407,7 +411,11 @@ function Results({
             illumination={0.08}
             title={`Soulseek returned nothing for “${query}”`}
             action={
-              <Button nativeButton={false} render={<Link to="/artist/$name" params={{ name: artist.name }} />}>
+              <Button
+                    variant={bestCopy ? "outline" : "default"}
+                    nativeButton={false}
+                    render={<Link to="/artist/$name" params={{ name: artist.name }} />}
+                  >
                 See {artist.name}'s albums
               </Button>
             }
@@ -416,7 +424,7 @@ function Results({
           <EmptyState
             illumination={0.08}
             title={`Nobody is sharing “${resolved?.title ?? query}” right now`}
-            action={<KeepLooking query={search.searchedFor ?? query} />}
+            action={<KeepLooking query={search.searchedFor ?? query} quiet={!!bestCopy} />}
           />
         ) : (
           <>
@@ -619,7 +627,8 @@ function looksLikeLink(query: string) {
   return /^(spotify:|https?:\/\/)/i.test(query) || (!/\s/.test(query) && /^[\w.-]+\.[a-z]{2,}\//i.test(query))
 }
 
-function KeepLooking({ query }: { query: string }) {
+/** Get best copy, when it's on screen, stays the one filled button. */
+function KeepLooking({ query, quiet }: { query: string; quiet?: boolean }) {
   const me = useMe()
   const add = useAddToWishlist()
   if (!me.permissions.search || !me.permissions.download) return null
@@ -635,7 +644,7 @@ function KeepLooking({ query }: { query: string }) {
   }
   return (
     <div className="flex flex-col items-center gap-2">
-      <Button onClick={() => add.mutate({ query })} disabled={add.isPending}>
+      <Button variant={quiet ? "outline" : "default"} onClick={() => add.mutate({ query })} disabled={add.isPending}>
         <Bookmark /> Add to wishlist
       </Button>
       {add.isError && <p className="text-sm text-destructive">{errorText(add.error)}</p>}
