@@ -119,9 +119,12 @@ async fn world() -> World {
     let url = navidrome().await;
     let dir = tempfile::tempdir().unwrap();
     let library = dir.path().join("music");
-    for (folder, bytes) in
-        [("Burial/Untrue", 100), ("Burial/Rival Dealer (2013)", 200), ("Four Tet/Rounds", 50), ("Jai Paul/Leak 04-13", 70)]
-    {
+    for (folder, bytes) in [
+        ("Burial/Untrue", 100),
+        ("Burial/Rival Dealer (2013)", 200),
+        ("Four Tet/Rounds", 50),
+        ("Jai Paul/Leak 04-13", 70),
+    ] {
         std::fs::create_dir_all(library.join(folder)).unwrap();
         std::fs::write(library.join(folder).join("01.flac"), vec![0; bytes]).unwrap();
     }
