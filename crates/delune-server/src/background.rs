@@ -103,7 +103,10 @@ impl<T: Clone> Background<T> {
     fn wants_check(&self, force: bool) -> bool {
         let slot = self.lock();
         !slot.running
-            && (force || slot.stale || slot.value.is_none() || slot.at.is_none_or(|at| now().saturating_sub(at) >= FRESH_FOR.as_secs()))
+            && (force
+                || slot.stale
+                || slot.value.is_none()
+                || slot.at.is_none_or(|at| now().saturating_sub(at) >= FRESH_FOR.as_secs()))
     }
 
     /// Take the right to run a check; `false` when one is running.
@@ -178,7 +181,12 @@ where
 
 /// Start the check when it's due and answer with what there is: waiting up to
 /// [`FIRST_WAIT`] when there's no result yet.
-pub async fn answer<T, F, Fut>(app: &AppState, pick: fn(&AppState) -> &Background<T>, force: bool, job: F) -> Snapshot<T>
+pub async fn answer<T, F, Fut>(
+    app: &AppState,
+    pick: fn(&AppState) -> &Background<T>,
+    force: bool,
+    job: F,
+) -> Snapshot<T>
 where
     T: Clone + Send + 'static,
     F: Fn(AppState) -> Fut + Send + 'static,

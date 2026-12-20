@@ -214,9 +214,9 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
     let strays = others.iter().map(|(p, _)| relative(root, p)).collect();
     Some(Look {
         album: first(Field::Album).unwrap_or(album),
-        album_artist: tags.get(&Field::AlbumArtist).and_then(|v| {
-            album_artist(&Identity { album_artists: v.clone(), ..Identity::default() })
-        }),
+        album_artist: tags
+            .get(&Field::AlbumArtist)
+            .and_then(|v| album_artist(&Identity { album_artists: v.clone(), ..Identity::default() })),
         date: first(Field::Date),
         release_date: first(Field::ReleaseDate),
         year: first(Field::Year),
@@ -568,7 +568,10 @@ mod tests {
         assert_eq!(look.date.as_deref(), Some("2025-12-12"));
         assert_eq!(look.release_id.as_deref(), Some("be7a"), "from the track most of the others agree with");
         assert_eq!(look.strays, ["Fred again._/USB (2025)/11 - Clara.flac"]);
-        assert_eq!(look.retag, ["Fred again._/USB (2025)/01 - Lights Burn Dimmer.flac", "Fred again._/USB (2025)/17 - Back 2 Back.flac"]);
+        assert_eq!(
+            look.retag,
+            ["Fred again._/USB (2025)/01 - Lights Burn Dimmer.flac", "Fred again._/USB (2025)/17 - Back 2 Back.flac"]
+        );
         let before_clara = identity(&usb.join("11 - Clara.flac")).unwrap();
 
         let batch = trash::batch_name();
@@ -703,8 +706,20 @@ mod tests {
         flac(&remaster.join("01 - Shine On.flac"), name, &pf, "2011-09-26", Some("r2011"));
         flac(&remaster.join("02 - Welcome to the Machine.flac"), name, &pf, "2011-09-26", Some("r2011"));
         flac(&fifty.join("01 - Shine On.flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
-        flac(&fifty.join("02 - Welcome to the Machine.flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
-        flac(&fifty.join("05 - Shine On (Live at Wembley).flac"), "Wish You Were Here 50 [Explicit]", &pf, "2025-12-12", Some("r2025"));
+        flac(
+            &fifty.join("02 - Welcome to the Machine.flac"),
+            "Wish You Were Here 50 [Explicit]",
+            &pf,
+            "2025-12-12",
+            Some("r2025"),
+        );
+        flac(
+            &fifty.join("05 - Shine On (Live at Wembley).flac"),
+            "Wish You Were Here 50 [Explicit]",
+            &pf,
+            "2025-12-12",
+            Some("r2025"),
+        );
         // A 2011 track that ended up in the 50th anniversary folder.
         flac(&fifty.join("03 - Have a Cigar.flac"), name, &pf, "2011-09-26", Some("r2011"));
         // And one of a third edition nobody has.
@@ -712,7 +727,9 @@ mod tests {
 
         let scan = crate::health::scan(root);
         assert!(
-            scan.findings.iter().all(|f| f.kind != crate::health::Kind::SplitAlbum && f.kind != crate::health::Kind::DuplicateAlbum),
+            scan.findings
+                .iter()
+                .all(|f| f.kind != crate::health::Kind::SplitAlbum && f.kind != crate::health::Kind::DuplicateAlbum),
             "different editions aren't one album held twice: {:?}",
             scan.findings
         );
@@ -725,10 +742,8 @@ mod tests {
         for dir in [&remaster, &fifty] {
             crate::album_tags::check_one_album(root, dir).unwrap();
         }
-        let years: Vec<_> = [&remaster, &fifty]
-            .iter()
-            .map(|d| identity(&d.join("01 - Shine On.flac")).unwrap().release_id)
-            .collect();
+        let years: Vec<_> =
+            [&remaster, &fifty].iter().map(|d| identity(&d.join("01 - Shine On.flac")).unwrap().release_id).collect();
         assert_eq!(years, [Some("r2011".to_owned()), Some("r2025".to_owned())], "each keeps its own edition");
     }
 

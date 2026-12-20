@@ -101,7 +101,9 @@ impl Field {
     pub fn fits(self, tag_type: TagType) -> bool {
         match self.key() {
             // The explicit flag is a number in MP4 that a text value doesn't round-trip.
-            Some(ItemKey::ParentalAdvisory) => tag_type != TagType::Mp4Ilst && ItemKey::ParentalAdvisory.map_key(tag_type).is_some(),
+            Some(ItemKey::ParentalAdvisory) => {
+                tag_type != TagType::Mp4Ilst && ItemKey::ParentalAdvisory.map_key(tag_type).is_some()
+            }
             Some(key) => key.map_key(tag_type).is_some(),
             None => tag_type == TagType::VorbisComments,
         }
@@ -217,10 +219,8 @@ fn write_vorbis_version(path: &Path, values: &[String]) -> Result<(), String> {
             tag.push("ALBUMVERSION".to_owned(), value.clone());
         }
     }
-    let kind = Probe::open(path)
-        .and_then(|p| p.guess_file_type().map_err(Into::into))
-        .map_err(|e| e.to_string())?
-        .file_type();
+    let kind =
+        Probe::open(path).and_then(|p| p.guess_file_type().map_err(Into::into)).map_err(|e| e.to_string())?.file_type();
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let options = ParseOptions::new().read_properties(false);
     let saved = match kind {
@@ -339,9 +339,9 @@ pub fn navidrome_key(read: &Read) -> String {
     // What Navidrome reads as the release date, by format: `TDRL`; `RELEASEDATE` then
     // `YEAR`; `©day`.
     let release_date = match read.tag_type {
-        TagTypeName::Vorbis | TagTypeName::Ape => Some(get(Field::ReleaseDate))
-            .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| get(Field::Year)),
+        TagTypeName::Vorbis | TagTypeName::Ape => {
+            Some(get(Field::ReleaseDate)).filter(|d| !d.is_empty()).unwrap_or_else(|| get(Field::Year))
+        }
         TagTypeName::Mp4 => Some(get(Field::ReleaseDate)).filter(|d| !d.is_empty()).unwrap_or_else(|| get(Field::Date)),
         TagTypeName::Id3v2 | TagTypeName::Other => get(Field::ReleaseDate),
     };
@@ -521,7 +521,8 @@ pub fn undo(root: &Path, batch: &str) {
     let Ok(text) = fs::read_to_string(root.join(trash::DIR).join(batch).join(BACKUP)) else { return };
     let befores: Vec<Before> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     put_back(root, &befores);
-    let dirs: BTreeSet<PathBuf> = befores.iter().filter_map(|b| root.join(&b.file).parent().map(Path::to_path_buf)).collect();
+    let dirs: BTreeSet<PathBuf> =
+        befores.iter().filter_map(|b| root.join(&b.file).parent().map(Path::to_path_buf)).collect();
     for dir in dirs {
         crate::tidy::nudge(&dir);
     }

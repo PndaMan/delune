@@ -191,8 +191,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let mut places = BTreeSet::new();
     let copies = tracks.iter().any(|(_, r)| {
         let (Some(track), Some(title)) = (r.track, r.title.as_deref()) else { return false };
-        !places.insert((r.disc.unwrap_or(1).max(1), track, title_key(title)))
-            && !title_key(title).is_empty()
+        !places.insert((r.disc.unwrap_or(1).max(1), track, title_key(title))) && !title_key(title).is_empty()
     });
     let blocked = if names.len() > 1 {
         Some(Blocked::OtherAlbum)
@@ -394,8 +393,24 @@ mod tests {
         wywh(root);
         // An album that's fine, and two editions that are rightly two albums.
         flac(&root.join("Burial/Untrue/01.flac"), &[("ALBUM", "Untrue"), ("ALBUMARTIST", "Burial"), ("DATE", "2007")]);
-        flac(&root.join("Pink Floyd/WYWH (2011)/01.flac"), &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2011"), ("MUSICBRAINZ_ALBUMID", "a")]);
-        flac(&root.join("Pink Floyd/WYWH (1975)/01.flac"), &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "1975"), ("MUSICBRAINZ_ALBUMID", "b")]);
+        flac(
+            &root.join("Pink Floyd/WYWH (2011)/01.flac"),
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("DATE", "2011"),
+                ("MUSICBRAINZ_ALBUMID", "a"),
+            ],
+        );
+        flac(
+            &root.join("Pink Floyd/WYWH (1975)/01.flac"),
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("DATE", "1975"),
+                ("MUSICBRAINZ_ALBUMID", "b"),
+            ],
+        );
 
         let scan = scan(root);
         assert_eq!(scan.findings.len(), 1, "{:?}", scan.findings);
@@ -407,7 +422,10 @@ mod tests {
         let files: Vec<&str> = found.changes.iter().map(|c| c.file.as_str()).collect();
         assert_eq!(
             files,
-            ["Pink Floyd/Wish You Were Here 50 [Explicit]/04 - Wish You Were Here.flac", "Pink Floyd/Wish You Were Here 50 [Explicit]/05 - Shine On (Parts VI-IX).flac"]
+            [
+                "Pink Floyd/Wish You Were Here 50 [Explicit]/04 - Wish You Were Here.flac",
+                "Pink Floyd/Wish You Were Here 50 [Explicit]/05 - Shine On (Parts VI-IX).flac"
+            ]
         );
         let year = found.changes[0].changes.iter().find(|c| c.field == Field::Year).unwrap();
         assert_eq!((year.from.as_slice(), year.to.as_slice()), (&["2011".to_owned()][..], &["2025".to_owned()][..]));

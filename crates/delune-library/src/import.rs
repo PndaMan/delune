@@ -1022,10 +1022,54 @@ mod tests {
         let staging = tempfile::tempdir().unwrap();
         let album = ("ALBUM", "Wish You Were Here 50 [Explicit]");
         let tracks = [
-            staged_flac(staging.path(), "01.flac", &[album, ("TITLE", "Shine On"), ("TRACKNUMBER", "1"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2025"), ("YEAR", "2025")]),
-            staged_flac(staging.path(), "02.flac", &[album, ("TITLE", "Welcome to the Machine"), ("TRACKNUMBER", "2"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2025"), ("YEAR", "2025")]),
-            staged_flac(staging.path(), "03.flac", &[album, ("TITLE", "Have a Cigar"), ("TRACKNUMBER", "3"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2011"), ("YEAR", "2011"), ("MUSICBRAINZ_ALBUMID", "x")]),
-            staged_flac(staging.path(), "04.flac", &[album, ("TITLE", "Wish You Were Here"), ("TRACKNUMBER", "4"), ("ALBUMARTIST", "Pink Floyd; Roger Waters"), ("DATE", "2025")]),
+            staged_flac(
+                staging.path(),
+                "01.flac",
+                &[
+                    album,
+                    ("TITLE", "Shine On"),
+                    ("TRACKNUMBER", "1"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2025"),
+                    ("YEAR", "2025"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "02.flac",
+                &[
+                    album,
+                    ("TITLE", "Welcome to the Machine"),
+                    ("TRACKNUMBER", "2"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2025"),
+                    ("YEAR", "2025"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "03.flac",
+                &[
+                    album,
+                    ("TITLE", "Have a Cigar"),
+                    ("TRACKNUMBER", "3"),
+                    ("ALBUMARTIST", "Pink Floyd"),
+                    ("DATE", "2011"),
+                    ("YEAR", "2011"),
+                    ("MUSICBRAINZ_ALBUMID", "x"),
+                ],
+            ),
+            staged_flac(
+                staging.path(),
+                "04.flac",
+                &[
+                    album,
+                    ("TITLE", "Wish You Were Here"),
+                    ("TRACKNUMBER", "4"),
+                    ("ALBUMARTIST", "Pink Floyd; Roger Waters"),
+                    ("DATE", "2025"),
+                ],
+            ),
         ];
         let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
         let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
@@ -1047,17 +1091,32 @@ mod tests {
         let there = root.path().join("Pink Floyd/Wish You Were Here");
         crate::album_tags::tests::flac(
             &there.join("01 - Shine On.flac"),
-            &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2011"), ("MUSICBRAINZ_ALBUMID", "a2011")],
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("DATE", "2011"),
+                ("MUSICBRAINZ_ALBUMID", "a2011"),
+            ],
         );
         let tracks = [staged_flac(
             staging.path(),
             "02.flac",
-            &[("ALBUM", "Wish You Were Here"), ("ALBUMARTIST", "Pink Floyd"), ("TITLE", "Welcome to the Machine"), ("TRACKNUMBER", "2"), ("DATE", "2025"), ("MUSICBRAINZ_ALBUMID", "b2025")],
+            &[
+                ("ALBUM", "Wish You Were Here"),
+                ("ALBUMARTIST", "Pink Floyd"),
+                ("TITLE", "Welcome to the Machine"),
+                ("TRACKNUMBER", "2"),
+                ("DATE", "2025"),
+                ("MUSICBRAINZ_ALBUMID", "b2025"),
+            ],
         )];
         let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
         let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
         let error = execute(&plan, root.path()).unwrap_err();
-        assert!(matches!(&error, ImportError::Album(reason) if reason.contains("already holds another album")), "{error}");
+        assert!(
+            matches!(&error, ImportError::Album(reason) if reason.contains("already holds another album")),
+            "{error}"
+        );
         assert!(staging.path().join("02.flac").exists(), "the track went back to staging");
         assert_eq!(crate::album_tags::audio_in(&there).len(), 1);
     }
