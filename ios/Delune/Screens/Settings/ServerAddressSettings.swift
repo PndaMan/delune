@@ -109,7 +109,14 @@ struct ServerAddressRows: View {
         } header: {
             SettingsHeader("Addresses")
         }
-        .task { await load() }
+        .task {
+            // The last copy straight away (invites keep one), then the server's.
+            if saved == nil, let cached = PeopleCache.shared.addresses {
+                saved = cached
+                draft = Draft(cached)
+            }
+            await load()
+        }
     }
 
     private func trash(_ saved: ServerAddresses) -> some View {
@@ -149,8 +156,10 @@ struct ServerAddressRows: View {
     private func load() async {
         do {
             let fresh = try await app.api { try await $0.serverAddresses() }
+            // Keep anything typed while the fresh copy was on its way.
+            let typing = saved.map { draft != Draft($0) } ?? false
+            if !typing { draft = Draft(fresh) }
             saved = fresh
-            draft = Draft(fresh)
             PeopleCache.shared.addresses = fresh
             error = nil
         } catch {
