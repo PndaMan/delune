@@ -11,6 +11,7 @@
 //! - [`rating`] — star ratings kept in files.
 
 pub mod album_check;
+pub mod album_tags;
 pub mod extras;
 pub mod health;
 pub mod import;
