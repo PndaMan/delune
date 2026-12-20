@@ -1,8 +1,8 @@
 import Charts
 import SwiftUI
 
-/// The Uploads part: what went out and came in, a month of traffic, who's downloading from us right now
-/// (only when someone is), who takes the most, what they take, and what went lately.
+/// The Uploads part: who's downloading from us right now (only when someone is), what went out and
+/// came in with a month of traffic, who takes the most, what they take, and what went lately.
 struct UploadsRows: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -21,6 +21,8 @@ struct UploadsRows: View {
             .listRowSeparator(.hidden)
             .flatListRow()
         } else if let history = model.history {
+            sendingNow
+
             Picker("Period", selection: $model.period) {
                 ForEach(HistoryPeriod.allCases) { Text($0.label).tag($0) }
             }
@@ -33,7 +35,6 @@ struct UploadsRows: View {
                 .listRowSeparator(.hidden)
                 .flatListRow()
 
-            sendingNow
             takers(history)
             wanted(history)
             recent(history)
@@ -324,6 +325,8 @@ private struct Balance: View {
                 .font(.plex(size: 28, weight: .bold, relativeTo: .title))
                 .tracking(-0.6)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(.ink)
                 .contentTransition(.numericText())
         }
@@ -369,7 +372,7 @@ private struct Balance: View {
             .chartYAxis(.hidden)
             .chartLegend(.hidden)
             .chartXSelection(value: $picked)
-            .frame(height: 168)
+            .frame(height: 132)
             .sensoryFeedback(.selection, trigger: pickedDay?.date)
             .accessibilityLabel("Traffic per day")
 
