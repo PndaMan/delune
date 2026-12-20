@@ -1,17 +1,26 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Link } from "@tanstack/react-router"
-import { ArrowDownToLine, Check, CircleCheck, CircleMinus, Pause, Play, Search, X } from "lucide-react"
+import { ArrowDownToLine, Check, CircleCheck, CircleMinus, Ellipsis, Pause, Play, Search, X } from "lucide-react"
 import { useState } from "react"
 
-import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
+import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { SoundcloudGlyph } from "@/components/soundcloud"
 import { FailedStarts, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { type AlbumFollow, useAlbumFollows, useFollows } from "@/lib/automation"
-import { formatAgo, plural } from "@/lib/format"
+import { plural } from "@/lib/format"
 import { isStarting } from "@/lib/optimistic"
 import { type AlbumHit, type ArtistHit, useMusicSearch } from "@/lib/music"
 import { type SoundcloudFollow, useSetSoundcloudFollow, useSoundcloudFollows } from "@/lib/soundcloud"
@@ -26,13 +35,11 @@ import {
 } from "@/lib/wishlist"
 import { canRemove } from "@/lib/roles"
 import { useMe } from "@/lib/session"
+import { orderWishes, wishDisplay, wishStatus } from "@/lib/wishlist-display"
 import { useDebounced } from "@/lib/use-debounced"
 import { cn } from "@/lib/utils"
 
-const QUALITY_OPTIONS = (Object.keys(MIN_QUALITY_LABELS) as MinQuality[]).map((value) => ({
-  value,
-  label: MIN_QUALITY_LABELS[value],
-}))
+const QUALITIES = Object.keys(MIN_QUALITY_LABELS) as MinQuality[]
 
 /**
  * Everything delune is watching for, in one place: search for an artist or album,
@@ -46,11 +53,11 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
   const follows = useFollows()
   const albumFollows = useAlbumFollows()
   const soundcloud = useSoundcloudFollows()
-  const items = wishlist.data ?? []
-  const waiting = items.filter((item) => !item.download_id && !item.paused)
-  const found = items.filter((item) => item.download_id)
-  const paused = items.filter((item) => item.paused && !item.download_id)
+  const items = orderWishes(wishlist.data ?? [])
   const typing = query.trim().length >= 2
+  const lists = [wishlist, follows, albumFollows, soundcloud]
+  const empty = !items.length && !follows.data?.length && !albumFollows.data?.length && !soundcloud.data?.length
+  // The list itself failing is an error; a follow list failing alone just leaves its group out.
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -67,15 +74,12 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
                 <X className="size-4" />
               </Dialog.Close>
             </div>
-            <p className="mt-1 text-[14px] text-muted-foreground">
-              delune keeps looking, and downloads a good copy for review as soon as one turns up.
-            </p>
             <div className="relative mt-4">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="An artist or album to watch for"
+                placeholder="Artist or album"
                 aria-label="Search for an artist or album"
                 autoComplete="off"
                 className="h-12 w-full rounded-xl border bg-background/60 pr-10 pl-10 text-[15.5px] outline-none focus:border-primary/50"
@@ -102,44 +106,35 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
                 query={query}
                 onAdded={() => setQuery("")}
               />
+            ) : wishlist.isError && !wishlist.data ? (
+              <ErrorState error={wishlist.error} retry={() => void wishlist.refetch()} className="py-14" />
+            ) : empty && lists.some((list) => list.isPending) ? (
+              <LoadingState className="py-14" />
+            ) : empty ? (
+              <EmptyState illumination={0.15} title="Nothing on the wishlist" className="py-14" />
             ) : (
               <>
                 <FailedStarts queryKey={["wishlist"]} className="px-3 pt-2" />
-                <Group title="Waiting" count={waiting.length}>
-                  {waiting.map((item) => (
+                <Group title="Albums" count={items.length}>
+                  {items.map((item) => (
                     <WishRow key={item.id} item={item} />
                   ))}
                 </Group>
-                <Group title="Found" count={found.length}>
-                  {found.map((item) => (
-                    <WishRow key={item.id} item={item} />
-                  ))}
-                </Group>
-                <Group title="Paused" count={paused.length}>
-                  {paused.map((item) => (
-                    <WishRow key={item.id} item={item} />
-                  ))}
-                </Group>
-                <Group title="Artists you follow" count={follows.data?.length ?? 0}>
+                <Group title="Artists" count={follows.data?.length ?? 0}>
                   {(follows.data ?? []).map((follow) => (
                     <FollowRow key={follow.deezer_id} follow={follow} onClose={onClose} />
                   ))}
                 </Group>
-                <Group title="Albums kept complete" count={albumFollows.data?.length ?? 0}>
+                <Group title="Kept complete" count={albumFollows.data?.length ?? 0}>
                   {(albumFollows.data ?? []).map((follow) => (
                     <AlbumFollowRow key={`${follow.id}-${follow.added_by}`} follow={follow} />
                   ))}
                 </Group>
-                <Group title="Following on SoundCloud" count={soundcloud.data?.length ?? 0}>
+                <Group title="SoundCloud" count={soundcloud.data?.length ?? 0}>
                   {(soundcloud.data ?? []).map((follow) => (
                     <SoundcloudFollowRow key={follow.id} follow={follow} onClose={onClose} />
                   ))}
                 </Group>
-                {!items.length && !follows.data?.length && !albumFollows.data?.length && !soundcloud.data?.length && (
-                  <p className="px-4 py-10 text-center text-[15px] text-muted-foreground">
-                    Nothing on the list yet. Search above for an album to watch for, or an artist to follow.
-                  </p>
-                )}
               </>
             )}
           </div>
@@ -152,10 +147,8 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
 function Group({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   if (!count) return null
   return (
-    <section className="pt-4">
-      <h3 className="px-3 pb-1.5 text-[12.5px] tracking-wide text-muted-foreground uppercase">
-        {title} <span className="text-muted-foreground/60">{count}</span>
-      </h3>
+    <section className="pt-5">
+      <h3 className="type-title px-3 pb-1 text-[17px]">{title}</h3>
       <ul>{children}</ul>
     </section>
   )
@@ -203,9 +196,7 @@ function Results({
       )}
       {failed && !search && (
         <div className="px-4 py-8 text-center">
-          <p className="text-[15px] text-muted-foreground">
-            Couldn't reach the catalogue delune looks names up in. You can still watch for it by name.
-          </p>
+          <p className="text-[15px] text-muted-foreground">Search is down</p>
           <Button
             variant="outline"
             className="mt-3"
@@ -220,7 +211,7 @@ function Results({
       )}
       {nothing && !pending && (
         <div className="px-4 py-8 text-center">
-          <p className="text-[15px] text-muted-foreground">Nothing found for “{query}”.</p>
+          <p className="text-[15px] text-muted-foreground">Nothing for “{query.trim()}”</p>
           <Button
             variant="outline"
             className="mt-3"
@@ -297,53 +288,43 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
   )
 }
 
+/** Cover first, the album over its artist, a word on where it is; everything else under ⋯. */
 function WishRow({ item }: { item: WishlistItem }) {
   const me = useMe()
   const update = useUpdateWishlist()
   const remove = useRemoveFromWishlist()
   const views = useMusicViews()
   const best = item.best
-  const status = item.download_id
-    ? "Downloading for review"
-    : item.paused
-      ? "Paused"
-      : item.last_searched
-        ? item.last_matches
-          ? `${plural(item.last_matches, "copy", "copies")} found, waiting for a good one`
-          : "Nobody sharing it yet"
-        : "Searching soon"
+  const shown = wishDisplay(item)
+  const starting = isStarting(item)
+  const under = item.track ? (shown.artist ?? shown.title) : shown.artist
 
   return (
-    <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
+    <li className="flex items-center gap-3.5 rounded-xl px-3 py-2 hover:bg-accent/40">
       <button
         type="button"
-        onClick={() => views.openAlbum({ artist: best?.parent ?? null, title: best?.title ?? item.query })}
+        onClick={() => views.openAlbum({ artist: best?.parent ?? shown.artist, title: best?.title ?? shown.title })}
         aria-label={`About ${item.query}`}
-        className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Cover src={item.cover ?? undefined} alt="" className="size-11 rounded-lg" />
+        <Cover
+          src={item.cover ?? undefined}
+          alt=""
+          className={cn("size-14 rounded-lg transition-[filter]", item.paused && "grayscale")}
+        />
       </button>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px]">{item.query}</p>
-        <p
-          className={cn(
-            "truncate text-[13px]",
-            item.download_id ? "text-q-lossless" : item.paused ? "text-muted-foreground/70" : "text-muted-foreground",
-          )}
-        >
-          {isStarting(item) ? <Starting className="text-[13px]">Starting</Starting> : status}
-          {item.track && <span className="text-muted-foreground/70">, one song</span>}
-        </p>
+      <div className={cn("min-w-0 flex-1", item.paused && "opacity-60")}>
+        <p className="truncate text-[15.5px] font-medium">{item.track ?? shown.title}</p>
+        {under && <p className="truncate text-[14px] text-muted-foreground">{under}</p>}
+        {starting ? (
+          <Starting className="text-[13px]">Adding</Starting>
+        ) : (
+          <p className={cn("truncate text-[13px]", item.download_id ? "text-q-lossless" : "text-muted-foreground")}>
+            {wishStatus(item)}
+          </p>
+        )}
       </div>
-      <Choice
-        value={item.min_quality}
-        onChange={(min_quality) => update.mutate({ id: item.id, min_quality })}
-        options={QUALITY_OPTIONS}
-        label={`Quality for ${item.query}`}
-        size="sm"
-        className="hidden text-[13px] sm:flex"
-      />
-      {item.download_id ? (
+      {item.download_id && (
         <Button
           variant="ghost"
           size="icon"
@@ -353,26 +334,41 @@ function WishRow({ item }: { item: WishlistItem }) {
         >
           <ArrowDownToLine />
         </Button>
-      ) : (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={item.paused ? "Resume searching" : "Pause searching"}
-          onClick={() => update.mutate({ id: item.id, paused: !item.paused })}
-          disabled={update.isPending}
-        >
-          {item.paused ? <Play /> : <Pause />}
-        </Button>
       )}
-      {canRemove(me, item.added_by) && (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Remove ${item.query}`}
-          onClick={() => remove.mutate(item.id)}
-        >
-          <CircleMinus />
-        </Button>
+      {!starting && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={`More for ${item.query}`}
+            render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}
+          >
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuRadioGroup
+              value={item.min_quality}
+              onValueChange={(min_quality: MinQuality) => update.mutate({ id: item.id, min_quality })}
+            >
+              {QUALITIES.map((quality) => (
+                <DropdownMenuRadioItem key={quality} value={quality}>
+                  {MIN_QUALITY_LABELS[quality]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {!item.download_id && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => update.mutate({ id: item.id, paused: !item.paused })}>
+                  {item.paused ? <Play /> : <Pause />} {item.paused ? "Resume" : "Pause"}
+                </DropdownMenuItem>
+              </>
+            )}
+            {canRemove(me, item.added_by) && (
+              <DropdownMenuItem variant="destructive" onClick={() => remove.mutate(item.id)}>
+                <CircleMinus /> Remove
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </li>
   )
@@ -387,18 +383,16 @@ function FollowRow({
 }) {
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <Cover src={follow.picture ?? undefined} alt="" className="size-11 rounded-full" />
+      <Cover src={follow.picture ?? undefined} alt="" className="size-14 rounded-full" />
       <Link
         to="/artist/$name"
         params={{ name: follow.artist }}
         onClick={onClose}
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="truncate text-[15px] underline-offset-4 hover:underline">{follow.artist}</p>
+        <p className="truncate text-[15.5px] font-medium underline-offset-4 hover:underline">{follow.artist}</p>
         <p className="text-[13px] text-muted-foreground">
-          {follow.seen.length
-            ? `${plural(follow.seen.length, "release")} picked up so far`
-            : "Watching for new releases"}
+          {follow.seen.length ? plural(follow.seen.length, "release") : "Watching"}
         </p>
       </Link>
       <FollowButton artist={follow.artist} size="small" />
@@ -410,24 +404,23 @@ function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
   const views = useMusicViews()
   const asked = follow.queued.filter((q) => q !== "*album*").length
   const status = follow.queued.includes("*album*")
-    ? "Whole album on the list"
+    ? "Whole album wanted"
     : asked
-      ? `${plural(asked, "track")} put on the list so far`
+      ? `${plural(asked, "track")} wanted`
       : follow.last_checked
         ? "Complete"
-        : "Checking what's missing"
+        : "Checking"
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <Cover src={follow.cover ?? undefined} alt="" className="size-11 rounded-lg" />
+      <Cover src={follow.cover ?? undefined} alt="" className="size-14 rounded-lg" />
       <button
         type="button"
         onClick={() => views.openAlbum({ artist: follow.artist, title: follow.title })}
         className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="truncate text-[15px]">{follow.title}</p>
+        <p className="truncate text-[15.5px] font-medium">{follow.title}</p>
         <p className="truncate text-[13px] text-muted-foreground">
           {follow.artist}, {status.toLowerCase()}
-          {follow.last_checked ? `, checked ${formatAgo(follow.last_checked)}` : ""}
         </p>
       </button>
       <FollowButton artist={follow.artist} album={follow.title} size="small" />
@@ -439,17 +432,16 @@ function SoundcloudFollowRow({ follow, onClose }: { follow: SoundcloudFollow; on
   const unfollow = useSetSoundcloudFollow()
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <Cover src={follow.avatar ?? undefined} alt="" className="size-11 rounded-full" />
+      <Cover src={follow.avatar ?? undefined} alt="" className="size-14 rounded-full" />
       <Link
         to="/artist/$name"
         params={{ name: follow.name }}
         onClick={onClose}
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="flex items-center gap-1.5 truncate text-[15px] underline-offset-4 hover:underline">
+        <p className="flex items-center gap-1.5 truncate text-[15.5px] font-medium underline-offset-4 hover:underline">
           {follow.name} <SoundcloudGlyph className="size-3.5 shrink-0 text-[#ff5500]" />
         </p>
-        <p className="text-[13px] text-muted-foreground">New tracks go on the wishlist</p>
       </Link>
       <Button
         variant="ghost"
