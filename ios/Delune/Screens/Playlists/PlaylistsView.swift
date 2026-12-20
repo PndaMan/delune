@@ -87,7 +87,7 @@ struct PlaylistRow: View {
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(facts)
+                facts
                     .font(.plex(.detail))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)

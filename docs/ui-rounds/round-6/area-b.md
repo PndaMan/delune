@@ -25,11 +25,13 @@ partial), then web Playwright shots (phone 390×844, desktop 1440, mocked API, 1
 | iOS Sign in | 4 → 3 | 6→8 | 8 | 7→8 | 7→8 | Stay signed in 16 like the fields; Sign in 15 semibold like the web (was 18); wordmark on the display role's tracking |
 | iOS Pairing | 3 | 7→8 | 8 | 7→8 | 7→8 | title on the role's tracking; the hint pointed at Settings, but the code is under Pair a phone in the profile menu |
 | iOS Add music row | 3 | 7 | 7 | 8 | 7 | not changed: it sits in the Downloads list and matches the download rows (#114 owns them) |
-| Web Downloads, Requests, Playlist import | | | | | blocked by #114 | `downloads-page`, `requests-section`, `hunts-section`, `playlist-import` |
-| iOS Downloads, Wishlist, Playlist import | | | | | blocked by #114 | `DownloadsView`, `HuntViews`, `WishlistView`, `PlaylistImportView` |
+| Web Downloads, Requests, Playlist import | | | | | blocked by #114 (merged as this PR finished; next round) | `downloads-page`, `requests-section`, `hunts-section`, `playlist-import` |
+| iOS Downloads, Wishlist, Playlist import | | | | | blocked by #114 (merged as this PR finished; next round) | `DownloadsView`, `HuntViews`, `WishlistView`, `PlaylistImportView` |
 
-No area B file is in the type-scale baseline except the #114 files above, so no baseline count moved: every
-unblocked file was already on the scale. What this round fixed is how many roles each screen mixes.
+No area B file is in the type-scale baseline except the #114 files above: every unblocked file was already on
+the scale, and what this round fixed is how many roles each screen mixes. #114 merged with a stale baseline and
+left main's check red; this PR lowers `hunts-section` (10→8), `requests-section` (7→6) and `watch-rows`
+(20→18), and allows `PlaylistImportView` 8, not 7, because #114 added a raw size there and #123 now owns the file.
 
 ## Decisions taken
 
@@ -42,6 +44,8 @@ unblocked file was already on the scale. What this round fixed is how many roles
 - Form fields are 16 on web and iOS. Under 16 px, iOS Safari zooms into the field.
 - The pairing code is 22 under the QR, a step under the title: the phone reads the QR, and the code can't be
   typed on iOS.
+- `PlaylistImportView` baseline goes up by one (shortcut, flagged): #114 added the raw size and #123 owns the file, so
+  fixing it there would conflict. The fix is one `.plex(role)` swap once #123 merges.
 - The iOS pairing hint now names Pair a phone, where the code really is. That's a fact, not a caption.
 
 ## Left for later
