@@ -85,8 +85,8 @@ function Form({ settings }: { settings: AlertSettings }) {
             <Smartphone className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-medium">Notifications on this device</p>
-            <p className="text-[13.5px] text-muted-foreground">
+            <p className="type-body font-medium">Notifications on this device</p>
+            <p className="type-detail text-muted-foreground">
               {pushSupported()
                 ? "Hear about finished downloads even when delune isn't open."
                 : iphone && !isStandalone()
@@ -105,17 +105,17 @@ function Form({ settings }: { settings: AlertSettings }) {
             />
           )}
         </div>
-        {pushError && <p className="mt-2 text-[13.5px] text-destructive">{pushError}</p>}
+        {pushError && <p className="mt-2 type-detail text-destructive">{pushError}</p>}
         {settings.devices.length > 0 && (
           <ul className="mt-4 space-y-1">
             {settings.devices.map((device) => (
-              <li key={device.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-[14px]">
+              <li key={device.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 type-detail">
                 <BellRing className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
                   {device.label}
                   {device.id === here && <span className="text-muted-foreground">, this one</span>}
                 </span>
-                <span className="text-[12.5px] text-muted-foreground">added {formatAgo(device.added_at)}</span>
+                <span className="type-footnote text-muted-foreground">added {formatAgo(device.added_at)}</span>
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -133,25 +133,25 @@ function Form({ settings }: { settings: AlertSettings }) {
 
       <section className="space-y-4 px-5 py-5">
         <div>
-          <p className="text-[15px] font-medium">Elsewhere</p>
-          <p className="text-[13.5px] text-muted-foreground">
+          <p className="type-body font-medium">Elsewhere</p>
+          <p className="type-detail text-muted-foreground">
             Send them to an ntfy topic (the ntfy app on any phone), or a Discord channel's webhook.
           </p>
         </div>
         <label className="block">
-          <span className="text-[13px] text-muted-foreground">ntfy topic</span>
+          <span className="type-footnote text-muted-foreground">ntfy topic</span>
           <input
             value={ntfy}
             onChange={(e) => setNtfy(e.target.value)}
             placeholder={me.permissions.settings ? "https://ntfy.sh/your-topic or http://ntfy.home/…" : "https://ntfy.sh/your-topic"}
-            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 text-[14px] outline-none focus-visible:border-ring"
+            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-detail outline-none focus-visible:border-ring"
             inputMode="url"
             autoComplete="off"
           />
         </label>
         {settings.ntfy && (
           <label className="flex cursor-pointer items-center justify-between gap-3">
-            <span className="text-[14.5px]">Open in the app</span>
+            <span className="type-detail">Open in the app</span>
             <Switch
               checked={settings.app_links}
               onCheckedChange={(app_links) =>
@@ -161,17 +161,17 @@ function Form({ settings }: { settings: AlertSettings }) {
           </label>
         )}
         <label className="block">
-          <span className="text-[13px] text-muted-foreground">Discord webhook</span>
+          <span className="type-footnote text-muted-foreground">Discord webhook</span>
           <input
             value={discord}
             onChange={(e) => setDiscord(e.target.value)}
             placeholder="https://discord.com/api/webhooks/…"
-            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 text-[14px] outline-none focus-visible:border-ring"
+            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-detail outline-none focus-visible:border-ring"
             inputMode="url"
             autoComplete="off"
           />
         </label>
-        {save.isError && <p className="text-[13.5px] text-destructive">{errorText(save.error)}</p>}
+        {save.isError && <p className="type-detail text-destructive">{errorText(save.error)}</p>}
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => persist({})} disabled={!dirty || save.isPending}>
             {save.isPending ? <LoaderCircle className="animate-spin" /> : null} Save
@@ -181,7 +181,7 @@ function Form({ settings }: { settings: AlertSettings }) {
           </Button>
         </div>
         {test.data && (
-          <ul className="space-y-1 text-[13.5px]">
+          <ul className="space-y-1 type-detail">
             {test.data.length === 0 && (
               <li className="text-muted-foreground">Nothing to send to yet: turn one of these on first.</li>
             )}
@@ -197,12 +197,12 @@ function Form({ settings }: { settings: AlertSettings }) {
       </section>
 
       <section className="px-5 py-5">
-        <p className="text-[15px] font-medium">What to send</p>
-        <p className="text-[13.5px] text-muted-foreground">Everything still shows in delune's bell.</p>
+        <p className="type-body font-medium">What to send</p>
+        <p className="type-detail text-muted-foreground">Everything still shows in delune's bell.</p>
         <ul className="mt-3 space-y-2">
           {digest.data && (
             <li className="flex items-center justify-between gap-3 pb-2">
-              <span className="text-[14.5px]">Weekly digest</span>
+              <span className="type-detail">Weekly digest</span>
               <Switch
                 checked={digest.data.weekly}
                 onCheckedChange={(weekly) => setDigest.mutate(weekly)}
@@ -214,7 +214,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             const on = !settings.muted.includes(kind)
             return (
               <li key={kind} className="flex items-center justify-between gap-3">
-                <span className="text-[14.5px]">{label}</span>
+                <span className="type-detail">{label}</span>
                 <Switch
                   checked={on}
                   onCheckedChange={(next) =>
@@ -226,7 +226,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             )
           })}
         </ul>
-        {setDigest.isError && <p className="mt-2 text-[13.5px] text-destructive">{errorText(setDigest.error)}</p>}
+        {setDigest.isError && <p className="mt-2 type-detail text-destructive">{errorText(setDigest.error)}</p>}
       </section>
     </div>
   )

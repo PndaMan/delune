@@ -20,7 +20,7 @@ export function SignInPage() {
       <div className="w-full max-w-[400px]">
         <div className="flex flex-col items-center text-center">
           <Moon illumination={Math.max(tonight.illumination, 0.12)} waxing={tonight.waxing} size={112} glow />
-          <h1 className="type-display mt-8 text-[clamp(2.4rem,9vw,3.2rem)]">delune</h1>
+          <h1 className="type-display mt-8">delune</h1>
         </div>
 
         <form
@@ -55,19 +55,19 @@ export function SignInPage() {
           </Field>
 
           {signIn.isError && (
-            <p role="alert" className="flex items-center gap-2 text-[14px] text-destructive">
+            <p role="alert" className="flex items-center gap-2 type-detail text-destructive">
               <CircleAlert className="size-4 shrink-0" />
               {errorText(signIn.error)}
             </p>
           )}
 
-          <Button type="submit" size="lg" disabled={signIn.isPending} className="h-12 w-full rounded-xl text-[15px] font-semibold">
+          <Button type="submit" size="lg" disabled={signIn.isPending} className="h-12 w-full rounded-xl type-body font-semibold">
             {signIn.isPending && <LoaderCircle className="animate-spin" />}
             Sign in
           </Button>
         </form>
 
-        <p className="mt-8 text-center text-[13px] leading-relaxed text-muted-foreground/80">
+        <p className="mt-8 text-center type-footnote leading-relaxed text-muted-foreground/80">
           Checked by Navidrome, never stored
         </p>
       </div>
@@ -76,14 +76,14 @@ export function SignInPage() {
 }
 
 const fieldClass = cn(
-  "h-12 w-full rounded-xl border bg-card/70 px-4 text-[16px] outline-none transition-[border-color,box-shadow]",
+  "h-12 w-full rounded-xl border bg-card/70 px-4 type-row-title outline-none transition-[border-color,box-shadow]",
   "focus:border-primary/50 focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)]",
 )
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13.5px] text-muted-foreground">{label}</span>
+      <span className="mb-1.5 block type-detail text-muted-foreground">{label}</span>
       {children}
     </label>
   )

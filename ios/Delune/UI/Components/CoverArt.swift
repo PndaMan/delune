@@ -94,7 +94,7 @@ struct CoverPlaceholder: View {
             ZStack {
                 Rectangle().fill(.washMuted)
                 Image(systemName: "opticaldisc")
-                    .font(.system(size: max(12, proxy.size.width * 0.3), weight: .light))
+                    .font(.system(size: max(12, proxy.size.width * 0.3), weight: .light)) // type-scale: fixed
                     .foregroundStyle(.inkTertiary)
             }
         }

@@ -118,7 +118,7 @@ export function HistoryPage() {
               ...people.map((p) => ({ value: p, label: p === me.username ? "You" : personName(p) })),
             ]}
             label="Whose history"
-            className="h-9 rounded-full px-3 text-[14px]"
+            className="h-9 rounded-full px-3 type-detail"
           />
         )
       }
@@ -130,7 +130,7 @@ export function HistoryPage() {
             type="button"
             aria-pressed={filter === id}
             onClick={() => setFilter(id)}
-            className="h-9 rounded-full border px-3.5 text-[14px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-transparent aria-pressed:bg-foreground aria-pressed:text-background"
+            className="h-9 rounded-full border px-3.5 type-detail text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-transparent aria-pressed:bg-foreground aria-pressed:text-background"
           >
             {label}
           </button>
@@ -197,13 +197,13 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
           />
           {/* The album over its artist, as on Downloads and the wishlist. */}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15.5px] font-semibold">{artwork.data?.album ?? entry.title}</p>
-            <p className="truncate text-sm text-muted-foreground">
+            <p className="truncate type-row-title font-semibold">{artwork.data?.album ?? entry.title}</p>
+            <p className="truncate type-detail text-muted-foreground">
               {artwork.data?.artist ?? entry.artist ?? "Unknown artist"}
             </p>
             <p
               className={cn(
-                "truncate text-[13.5px]",
+                "truncate type-detail",
                 entry.tone === "good"
                   ? "text-q-lossless"
                   : entry.tone === "bad"
@@ -218,7 +218,7 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
         </button>
         <Link
           to={entry.link}
-          className="shrink-0 text-[13px] text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline"
+          className="shrink-0 type-footnote text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline"
         >
           {when}
         </Link>

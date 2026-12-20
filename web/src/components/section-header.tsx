@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
  * instead of a separate "All →" text link.
  */
 export function SectionHeader({ title, to, className }: { title: string; to?: string; className?: string }) {
-  const heading = <h2 className="type-title text-[20px]">{title}</h2>
+  const heading = <h2 className="type-section">{title}</h2>
   if (!to) return <div className={cn("mb-3", className)}>{heading}</div>
   return (
     <Link

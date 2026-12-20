@@ -378,25 +378,25 @@ function Card({
           />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">{title}</span>
-          <span className="block truncate text-[13px] text-muted-foreground">
+          <span className="block type-body">{title}</span>
+          <span className="block truncate type-footnote text-muted-foreground">
             {locked ? `Set by ${locked}` : (live ?? summary)}
           </span>
         </span>
         {locked ? (
-          <span className="flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
+          <span className="flex shrink-0 items-center gap-1 type-caption text-muted-foreground">
             <Lock className="size-3.5" /> Fixed
           </span>
         ) : (
-          <span className="shrink-0 text-[13px] text-muted-foreground">
+          <span className="shrink-0 type-footnote text-muted-foreground">
             {open ? "Close" : state === "missing" ? "Set up" : "Change"}
           </span>
         )}
       </button>
       {locked ? (
         <div className="border-t px-4 py-3 sm:px-5">
-          <p className="text-[13px] break-words text-foreground/80">{summary}</p>
-          <p className="mt-1 text-[12.5px] text-muted-foreground">Change it where delune is started, then restart.</p>
+          <p className="type-footnote break-words text-foreground/80">{summary}</p>
+          <p className="mt-1 type-footnote text-muted-foreground">Change it where delune is started, then restart.</p>
         </div>
       ) : (
         open && <div className="space-y-3 border-t px-4 py-4 sm:px-5">{children}</div>
@@ -427,17 +427,17 @@ function Actions({
   return (
     <div className="space-y-3 pt-1">
       {applying ? (
-        <p className="flex items-center gap-2 text-[13.5px] text-muted-foreground">
+        <p className="flex items-center gap-2 type-detail text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" /> Applying, and reconnecting when delune is back
         </p>
       ) : error ? (
-        <p className="flex items-start gap-2 text-[13.5px] text-destructive">
+        <p className="flex items-start gap-2 type-detail text-destructive">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           {error}
         </p>
       ) : (
         result && (
-          <p className={cn("flex items-start gap-2 text-[13.5px]", result.ok ? "text-q-lossless" : "text-destructive")}>
+          <p className={cn("flex items-start gap-2 type-detail", result.ok ? "text-q-lossless" : "text-destructive")}>
             {result.ok ? (
               <CircleCheck className="mt-0.5 size-4 shrink-0" />
             ) : (
@@ -471,14 +471,14 @@ function Actions({
 }
 
 const input =
-  "h-11 w-full rounded-xl border bg-background/50 px-3 text-[15px] outline-none focus:border-primary/50 disabled:opacity-60"
+  "h-11 w-full rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50 disabled:opacity-60"
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] text-muted-foreground">{label}</span>
+      <span className="mb-1.5 block type-footnote text-muted-foreground">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[12.5px] text-muted-foreground/80">{hint}</span>}
+      {hint && <span className="mt-1 block type-footnote text-muted-foreground/80">{hint}</span>}
     </label>
   )
 }

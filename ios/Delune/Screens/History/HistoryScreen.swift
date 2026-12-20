@@ -156,7 +156,7 @@ struct HistoryScreen: View {
         } label: {
             HStack(spacing: 4) {
                 Text(whose.map { $0 == me ? "You" : $0.firstName } ?? "Everyone")
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold))
             }
             .font(.plex(.bodyMedium))
         }

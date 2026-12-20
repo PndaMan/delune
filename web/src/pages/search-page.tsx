@@ -117,7 +117,7 @@ function WishlistButton({ withLabel }: { withLabel?: boolean }) {
       {waiting > 0 && (
         <span
           className={cn(
-            "flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground",
+            "flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 type-caption font-semibold text-primary-foreground",
             !withLabel && "absolute top-1 right-1",
           )}
         >
@@ -141,7 +141,7 @@ function Idle({
   return (
     <div className="mx-auto w-full max-w-[1100px] px-5 pt-10 pb-10 sm:pt-14">
       <div className="flex items-end justify-between gap-4 pb-4">
-        <h1 className="type-display text-[44px]">Search</h1>
+        <h1 className="type-display">Search</h1>
         <div className="flex shrink-0 items-center gap-1 pb-1.5">
           <PurchasesButton />
           <WishlistButton />
@@ -151,7 +151,7 @@ function Idle({
         {me.permissions.search ? (
           <SearchField size="lg" onSubmit={onSubmit} />
         ) : (
-          <p className="py-4 text-[15px] text-muted-foreground">Your account can't search yet.</p>
+          <p className="py-4 type-body text-muted-foreground">Your account can't search yet.</p>
         )}
         {recent.length > 0 && (
           <ul className="mt-1">
@@ -160,7 +160,7 @@ function Idle({
                 <button
                   type="button"
                   onClick={() => onSubmit(query)}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left text-[15px] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left type-body outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="truncate">{recentLabel(query) ?? query}</span>
@@ -358,7 +358,7 @@ function Results({
               </>
             ) : (
               <>
-                <h1 className="type-display text-[clamp(1.9rem,4vw,2.75rem)] text-balance break-words">
+                <h1 className="type-display text-balance break-words">
                   {looksLikeLink(query) ? "Reading that link" : (search.correctedTo ?? query)}
                 </h1>
                 <StatusLine search={search} visible={visible.length} query={query} />
@@ -458,13 +458,13 @@ function Results({
             )}
             {plainSearch && kind === "all" && tracks.length > 0 && (
               <section className="mt-6">
-                <h2 className="mb-3 text-[17px] font-semibold">Songs</h2>
+                <h2 className="mb-3 type-headline font-semibold">Songs</h2>
                 <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
               </section>
             )}
             <div className="mt-6 pb-16">
               {plainSearch && kind === "all" && visible.length > 0 && (
-                <h2 className="mb-3 text-[17px] font-semibold">Copies on Soulseek</h2>
+                <h2 className="mb-3 type-headline font-semibold">Copies on Soulseek</h2>
               )}
               {search.candidates.length === 0 ? (
                 <Waiting />
@@ -508,7 +508,7 @@ function FixedBar({ fixed, onUndo }: { fixed: string; onUndo: () => void }) {
         role="status"
         className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border bg-card/80 pr-1.5 pl-5 shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
       >
-        <p className="min-w-0 flex-1 truncate text-[15px]">Fixed to {fixed}</p>
+        <p className="min-w-0 flex-1 truncate type-body">Fixed to {fixed}</p>
         <Button variant="ghost" className="rounded-full text-primary hover:text-primary" onClick={onUndo}>
           <Undo2 /> Undo
         </Button>
@@ -526,7 +526,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
   if (!source.data?.enabled || !source.data.program) return null
   if (fetchIt.isSuccess) {
     return (
-      <p className="mt-3 text-[14px] text-q-lossless">
+      <p className="mt-3 type-detail text-q-lossless">
         Fetching with {source.data.program}.{" "}
         <Link to="/downloads" className="underline underline-offset-4">
           See downloads
@@ -544,7 +544,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
         {fetchIt.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Fetch with{" "}
         {source.data.program}
       </Button>
-      {fetchIt.isError && <p className="mt-1.5 text-sm text-destructive">{errorText(fetchIt.error)}</p>}
+      {fetchIt.isError && <p className="mt-1.5 type-detail text-destructive">{errorText(fetchIt.error)}</p>}
     </div>
   )
 }
@@ -559,13 +559,13 @@ function ResolvedHeading({ link }: { link: ResolvedLink }) {
   ].filter(Boolean)
   return (
     <>
-      <h1 className="type-display text-[clamp(1.9rem,4vw,2.75rem)] text-balance break-words">{link.title}</h1>
-      <p className="mt-1 text-[17px] text-foreground/85">
+      <h1 className="type-display text-balance break-words">{link.title}</h1>
+      <p className="mt-1 type-headline font-normal text-foreground/85">
         {facts.join(", ")}
         {link.kind === "track" && link.album ? <span className="text-muted-foreground"> from {link.album}</span> : null}
       </p>
       {link.musicbrainz && (
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
+        <p className="mt-1 type-detail text-muted-foreground">
           <a
             href={
               link.musicbrainz.release_id
@@ -634,7 +634,7 @@ function KeepLooking({ query, quiet }: { query: string; quiet?: boolean }) {
   if (!me.permissions.search || !me.permissions.download) return null
   if (add.isSuccess) {
     return (
-      <p className="text-[15px] text-q-lossless">
+      <p className="type-body text-q-lossless">
         On your wishlist.{" "}
         <Link to="/" search={{ q: query, wishlist: true }} className="underline underline-offset-4">
           See the wishlist
@@ -647,7 +647,7 @@ function KeepLooking({ query, quiet }: { query: string; quiet?: boolean }) {
       <Button variant={quiet ? "outline" : "default"} onClick={() => add.mutate({ query })} disabled={add.isPending}>
         <Bookmark /> Add to wishlist
       </Button>
-      {add.isError && <p className="text-sm text-destructive">{errorText(add.error)}</p>}
+      {add.isError && <p className="type-detail text-destructive">{errorText(add.error)}</p>}
     </div>
   )
 }
@@ -680,7 +680,7 @@ function StatusLine({ search, visible, query }: { search: SearchState; visible: 
   return (
     <p
       className={cn(
-        "mt-1.5 text-[15px] text-muted-foreground",
+        "mt-1.5 type-body text-muted-foreground",
         search.status === "running" && "animate-pulse [animation-duration:2.4s]",
       )}
     >

@@ -57,8 +57,8 @@ export function ShelfCard({ item, className }: { item: ShelfItem; className?: st
         status={item.library_album ? { kind: "in-library" } : undefined}
         className="aspect-square w-full rounded-xl shadow-md transition-transform duration-300 group-hover:scale-[1.03]"
       />
-      <span className="mt-2 block truncate text-[14px] font-medium">{item.album}</span>
-      <span className={cn("block truncate text-[12.5px]", item.by ? "text-primary" : "text-muted-foreground")}>
+      <span className="mt-2 block truncate type-detail font-medium">{item.album}</span>
+      <span className={cn("block truncate type-footnote", item.by ? "text-primary" : "text-muted-foreground")}>
         {item.by ?? item.artist}
       </span>
     </button>

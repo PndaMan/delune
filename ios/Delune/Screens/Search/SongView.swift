@@ -75,7 +75,7 @@ struct SongView: View {
                 .padding(.horizontal, Spacing.xl)
                 .padding(.top, Spacing.s)
             Text(song.title)
-                .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
@@ -84,7 +84,7 @@ struct SongView: View {
             if let artist = song.artist, !artist.isEmpty {
                 NavigationLink(value: SearchRoute.artist(artist)) {
                     Text(artist)
-                        .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                        .font(.plex(.headline, weight: .regular))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
@@ -128,7 +128,7 @@ struct SongView: View {
             } else {
                 ForEach(Array(LyricsText.verses(lines).enumerated()), id: \.offset) { _, verse in
                     Text(verse.joined(separator: "\n"))
-                        .font(.plex(size: 19, weight: .medium, relativeTo: .body))
+                        .font(.plex(.headline, weight: .medium))
                         .lineSpacing(6)
                         .foregroundStyle(Color.ink.opacity(0.92))
                         .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +155,7 @@ struct SongView: View {
             if app.permissions?.search ?? true {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
-                        .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                        .font(.plex(.bodyMedium))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity)
                 }

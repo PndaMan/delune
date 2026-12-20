@@ -71,14 +71,14 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
       >
         <Bell className="size-[19px]" strokeWidth={1.8} />
         {unread > 0 && (
-          <span className="absolute top-1.5 right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
+          <span className="absolute top-1.5 right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 type-caption font-semibold text-primary-foreground">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent side={side} align="end" sideOffset={12} className="w-[min(22rem,calc(100vw-2rem))] p-0">
         <div className="flex items-center gap-2 border-b px-4 py-3">
-          <p className="flex-1 text-[15px] font-semibold">Notifications</p>
+          <p className="flex-1 type-body font-semibold">Notifications</p>
           {unread > 0 && (
             <Button variant="ghost" size="sm" onClick={() => markRead.mutate(undefined)}>
               <CheckCheck /> Mark all read
@@ -92,7 +92,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
         </div>
         <div className="max-h-[min(28rem,70vh)] overflow-y-auto p-1.5">
           {items.length === 0 ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+            <p className="px-3 py-6 text-center type-detail text-muted-foreground">
               All quiet
             </p>
           ) : (
@@ -120,15 +120,15 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                     <span className="flex items-baseline gap-2">
                       <span
                         className={cn(
-                          "min-w-0 flex-1 text-[14px] leading-snug",
+                          "min-w-0 flex-1 type-detail leading-snug",
                           n.read ? "text-muted-foreground" : "font-medium",
                         )}
                       >
                         {n.title}
                       </span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">{ago(n.at)}</span>
+                      <span className="shrink-0 type-caption text-muted-foreground tabular-nums">{ago(n.at)}</span>
                     </span>
-                    {n.detail && <span className="mt-0.5 block truncate text-[12.5px] text-muted-foreground">{n.detail}</span>}
+                    {n.detail && <span className="mt-0.5 block truncate type-footnote text-muted-foreground">{n.detail}</span>}
                   </span>
                   {n.kind === "free-flac" && n.hunt ? (
                     <FreeGet notification={n} onDone={() => !n.read && markRead.mutate([n.id])} />

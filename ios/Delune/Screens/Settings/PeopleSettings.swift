@@ -513,7 +513,7 @@ struct LimitRows: View {
                     .accessibilityLabel("More")
                 }
                 .buttonStyle(.borderless)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.glyph(.detail, weight: .semibold))
                 .foregroundStyle(.ink)
                 .glassEffect(.regular.interactive(), in: .capsule)
             }

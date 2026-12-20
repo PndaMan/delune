@@ -95,7 +95,7 @@ struct ArtistView: View {
                     }
                     .accessibilityHidden(true)
                 Text(info?.name ?? name)
-                    .font(.plex(size: 40, weight: .bold, relativeTo: .largeTitle))
+                    .font(.plex(.display))
                     .tracking(-1)
                     .foregroundStyle(.ink)
                     .lineLimit(2)

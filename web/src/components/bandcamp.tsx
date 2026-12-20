@@ -74,7 +74,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
     const id = data.purchase
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 sm:px-6">
-        <p className="flex min-w-0 flex-1 items-center gap-2 text-[14px]">
+        <p className="flex min-w-0 flex-1 items-center gap-2 type-detail">
           <BandcampGlyph className="text-[#1da0c3]" />
           <span className="truncate">Bought on Bandcamp</span>
         </p>
@@ -107,7 +107,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
       href={data.url}
       target="_blank"
       rel="noreferrer"
-      className="group flex items-center gap-3 border-t px-5 py-3 text-[14px] outline-none hover:bg-accent/50 focus-visible:bg-accent/50 sm:px-6"
+      className="group flex items-center gap-3 border-t px-5 py-3 type-detail outline-none hover:bg-accent/50 focus-visible:bg-accent/50 sm:px-6"
     >
       <BandcampGlyph className="text-[#1da0c3]" />
       <span className="min-w-0 flex-1 truncate">
@@ -143,8 +143,8 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
             <BandcampGlyph className="size-6" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[16.5px] font-semibold">{a.name ?? a.username}</p>
-            <p className="mt-0.5 text-[13.5px] text-muted-foreground">
+            <p className="truncate type-row-title font-semibold">{a.name ?? a.username}</p>
+            <p className="mt-0.5 type-detail text-muted-foreground">
               {a.syncing
                 ? "Fetching your purchases…"
                 : `${a.purchases.toLocaleString()} ${a.purchases === 1 ? "purchase" : "purchases"}${
@@ -157,7 +157,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           </Button>
         </div>
         {a.problem && (
-          <p className="flex items-start gap-2 border-t bg-destructive/8 px-5 py-3 text-[13.5px]">
+          <p className="flex items-start gap-2 border-t bg-destructive/8 px-5 py-3 type-detail">
             <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" /> {a.problem}
           </p>
         )}
@@ -186,10 +186,10 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
   return (
     <div className="overflow-hidden rounded-2xl border bg-card/50">
       <div className="px-5 pt-5">
-        <p className="flex items-center gap-2 text-[16px] font-semibold">
+        <p className="flex items-center gap-2 type-row-title font-semibold">
           <BandcampGlyph className="size-5 text-[#1da0c3]" /> Link your Bandcamp
         </p>
-        <p className="mt-1 max-w-[60ch] text-[14px] text-muted-foreground">
+        <p className="mt-1 max-w-[60ch] type-detail text-muted-foreground">
           See what you've bought, spot albums you already own, and let delune fetch the files for review. Your login
           stays on this server and is only ever sent to Bandcamp.
         </p>
@@ -208,14 +208,14 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           type="password"
           autoComplete="off"
           spellCheck={false}
-          className="h-11 w-full min-w-0 rounded-xl border bg-background/60 px-3.5 text-[15px] outline-none focus:border-primary/50 sm:flex-1"
+          className="h-11 w-full min-w-0 rounded-xl border bg-background/60 px-3.5 type-body outline-none focus:border-primary/50 sm:flex-1"
         />
         <Button type="submit" size="lg" className="h-11 rounded-xl px-5" disabled={!pasted.trim() || link.isPending}>
           {link.isPending ? <LoaderCircle className="animate-spin" /> : null} Link
         </Button>
       </form>
-      {link.isError && <p className="px-5 pt-2 text-[13.5px] text-destructive">{errorText(link.error)}</p>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-3 pb-4 text-[13.5px]">
+      {link.isError && <p className="px-5 pt-2 type-detail text-destructive">{errorText(link.error)}</p>}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-3 pb-4 type-detail">
         <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
           <FileUp /> Use a cookies.txt file
         </Button>
@@ -235,7 +235,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
         </Button>
       </div>
       {help && (
-        <ol className="list-decimal space-y-1.5 border-t bg-background/30 py-4 pr-5 pl-10 text-[13.5px] text-muted-foreground">
+        <ol className="list-decimal space-y-1.5 border-t bg-background/30 py-4 pr-5 pl-10 type-detail text-muted-foreground">
           <li>
             Sign in at{" "}
             <a
@@ -306,7 +306,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
             <div className="flex items-center gap-3">
               <BandcampGlyph className="size-5 text-[#1da0c3]" />
-              <Dialog.Title className="type-title flex-1 text-[22px]">Bought on Bandcamp</Dialog.Title>
+              <Dialog.Title className="flex-1 type-section">Bought on Bandcamp</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
                 className="flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -314,7 +314,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 <X className="size-4" />
               </Dialog.Close>
             </div>
-            <p className="mt-1 text-[14px] text-muted-foreground">
+            <p className="mt-1 type-detail text-muted-foreground">
               Fetch anything you've bought; it arrives in Review like any other download.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -322,7 +322,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter purchases"
-                className="h-10 min-w-0 flex-1 basis-40 rounded-xl border bg-background/60 px-3.5 text-[15px] outline-none focus:border-primary/50"
+                className="h-10 min-w-0 flex-1 basis-40 rounded-xl border bg-background/60 px-3.5 type-body outline-none focus:border-primary/50"
               />
               <div role="radiogroup" aria-label="Format" className="flex rounded-xl border bg-background/40 p-0.5">
                 {FORMATS.map((f) => (
@@ -333,7 +333,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                     aria-checked={format === f.id}
                     onClick={() => setFormat(f.id)}
                     className={cn(
-                      "rounded-[10px] px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "rounded-[10px] px-2.5 py-1.5 type-footnote whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       format === f.id && "bg-accent text-foreground",
                     )}
                   >
@@ -345,7 +345,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
             {account.data && !account.data.linked ? (
-              <div className="px-4 py-10 text-center text-[14.5px] text-muted-foreground">
+              <div className="px-4 py-10 text-center type-detail text-muted-foreground">
                 <p>Link your Bandcamp account to see what you've bought.</p>
                 <Button
                   className="mt-4"
@@ -356,7 +356,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 </Button>
               </div>
             ) : purchases.isError ? (
-              <div className="px-4 py-10 text-center text-[14.5px]">
+              <div className="px-4 py-10 text-center type-detail">
                 <p className="text-destructive">{errorText(purchases.error)}</p>
                 <Button variant="outline" className="mt-4" onClick={() => void purchases.refetch()}>
                   Try again
@@ -375,7 +375,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 ))}
               </ul>
             ) : (
-              <p className="px-4 py-10 text-center text-[14.5px] text-muted-foreground">
+              <p className="px-4 py-10 text-center type-detail text-muted-foreground">
                 {filter ? `Nothing you've bought matches “${filter}”.` : "No purchases yet."}
               </p>
             )}
@@ -408,8 +408,8 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
     <li className="flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-accent/40">
       <Cover src={p.art} alt="" className="size-14 shrink-0 rounded-lg" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px]">{p.title}</p>
-        <p className="truncate text-[13px] text-muted-foreground">
+        <p className="truncate type-body">{p.title}</p>
+        <p className="truncate type-footnote text-muted-foreground">
           {p.artist}
           {p.purchased_at ? `, ${new Date(p.purchased_at * 1000).getFullYear()}` : ""}
         </p>

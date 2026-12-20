@@ -18,7 +18,7 @@ struct StickyActionButton: View {
                 }
                 Text(title)
             }
-            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+            .font(.plex(.headline))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
         }

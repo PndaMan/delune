@@ -48,7 +48,7 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
         aria-live="polite"
       >
         {messages.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-center text-[15px] text-muted-foreground">{empty}</div>
+          <div className="flex h-full items-center justify-center text-center type-body text-muted-foreground">{empty}</div>
         ) : (
           <ol>
             {messages.map((m, i) => {
@@ -59,15 +59,15 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
               return (
                 <li key={m.id} className={cn("flex flex-col", own ? "items-end" : "items-start", starts ? "pt-3" : "pt-0.5")}>
                   {timeAbove && (
-                    <time className="w-full pt-2 pb-2 text-center text-[12px] text-muted-foreground/80">{chatTime(m.at)}</time>
+                    <time className="w-full pt-2 pb-2 text-center type-caption text-muted-foreground/80">{chatTime(m.at)}</time>
                   )}
                   {senders && !own && starts && (
-                    <p className="px-3 pb-1 text-[12.5px] font-medium text-muted-foreground">{m.from}</p>
+                    <p className="px-3 pb-1 type-footnote font-medium text-muted-foreground">{m.from}</p>
                   )}
                   <p
                     title={chatTime(m.at)}
                     className={cn(
-                      "max-w-[min(80%,34rem)] rounded-[20px] px-3.5 py-2 text-[15px] leading-snug break-words whitespace-pre-wrap",
+                      "max-w-[min(80%,34rem)] rounded-[20px] px-3.5 py-2 type-body leading-snug break-words whitespace-pre-wrap",
                       own ? "bg-primary text-primary-foreground" : "bg-accent text-foreground",
                     )}
                   >
@@ -116,7 +116,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
 
   return (
     <div className="border-t px-3 pt-3 pb-3 sm:px-5">
-      {error && <p className="mb-2 text-sm text-destructive">{error}</p>}
+      {error && <p className="mb-2 type-detail text-destructive">{error}</p>}
       <div className="flex items-end gap-2 rounded-2xl border bg-card/70 p-1.5 pl-4 focus-within:border-primary/50">
         <textarea
           ref={box}
@@ -131,7 +131,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
             }
           }}
           placeholder={placeholder}
-          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 text-[15px] outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 type-body outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
         />
         <button
           type="button"

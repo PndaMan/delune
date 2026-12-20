@@ -128,13 +128,13 @@ export function ReviewPlayerProvider({ children }: { children: React.ReactNode }
             </Button>
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
-                <p className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{current.title}</p>
-                <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+                <p className="min-w-0 flex-1 truncate type-detail font-medium">{current.title}</p>
+                <span className="shrink-0 type-caption text-muted-foreground tabular-nums">
                   {formatTrackTime(Math.floor(time.at)) || "0:00"} / {formatTrackTime(Math.floor(time.duration)) || "–"}
                 </span>
               </div>
               {error ? (
-                <p className="truncate text-[12.5px] text-destructive">{error}</p>
+                <p className="truncate type-footnote text-destructive">{error}</p>
               ) : (
                 <input
                   type="range"
@@ -187,7 +187,7 @@ export function PlayButton({ track, label }: { track: Playable; label: React.Rea
         active ? "bg-primary text-primary-foreground" : "hover:bg-accent",
       )}
     >
-      <span className={cn("text-[13px] text-muted-foreground/70", active ? "hidden" : "group-hover/play:hidden [@media(hover:none)]:hidden")}>
+      <span className={cn("type-footnote text-muted-foreground/70", active ? "hidden" : "group-hover/play:hidden [@media(hover:none)]:hidden")}>
         {label}
       </span>
       <Icon
@@ -222,8 +222,8 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[min(960px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-3xl border bg-card p-5 shadow-2xl outline-none sm:p-6">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="type-title truncate text-[20px]">{track?.title}</Dialog.Title>
-              <Dialog.Description className="text-[13.5px] text-muted-foreground">
+              <Dialog.Title className="truncate type-section">{track?.title}</Dialog.Title>
+              <Dialog.Description className="type-detail text-muted-foreground">
                 Frequencies over time. A lossy file shows a flat ceiling well below the top.
               </Dialog.Description>
             </div>
@@ -235,7 +235,7 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
             </Dialog.Close>
           </div>
           <div className="mt-4 flex gap-2">
-            <div className="flex flex-col justify-between py-0.5 text-right text-[11px] text-muted-foreground tabular-nums">
+            <div className="flex flex-col justify-between py-0.5 text-right type-caption text-muted-foreground tabular-nums">
               <span>{khz(1)} kHz</span>
               <span>{khz(0.75)}</span>
               <span>{khz(0.5)}</span>
@@ -254,12 +254,12 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
                 />
               )}
               {!ready && failed !== src && (
-                <p className="absolute inset-0 flex items-center justify-center gap-2 text-[13.5px] text-white/70">
+                <p className="absolute inset-0 flex items-center justify-center gap-2 type-detail text-white/70">
                   <LoaderCircle className="size-4 animate-spin" /> Drawing it; long tracks take a few seconds
                 </p>
               )}
               {failed === src && (
-                <p className="absolute inset-0 flex items-center justify-center text-[13.5px] text-white/70">
+                <p className="absolute inset-0 flex items-center justify-center type-detail text-white/70">
                   This file couldn't be drawn.
                 </p>
               )}
@@ -268,14 +268,14 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
                   className="absolute inset-x-0 border-t border-dashed border-white/70"
                   style={{ bottom: `${cutoffShare * 100}%` }}
                 >
-                  <span className="absolute right-2 bottom-1 rounded bg-black/60 px-1.5 text-[11px] text-white">
+                  <span className="absolute right-2 bottom-1 rounded bg-black/60 px-1.5 type-caption text-white">
                     content ends at {Math.round((track?.cutoffHz ?? 0) / 100) / 10} kHz
                   </span>
                 </div>
               )}
             </div>
           </div>
-          {track?.subtitle && <p className="mt-3 text-[13px] text-muted-foreground">{track.subtitle}</p>}
+          {track?.subtitle && <p className="mt-3 type-footnote text-muted-foreground">{track.subtitle}</p>}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

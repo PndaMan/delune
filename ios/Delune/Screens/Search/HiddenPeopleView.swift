@@ -17,7 +17,7 @@ struct HiddenPeopleView: View {
                             Haptics.light()
                         }
                         .buttonStyle(.glass)
-                        .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+                        .font(.plex(.detail, weight: .medium))
                         .foregroundStyle(.ink)
                     }
                     .flatListRow()

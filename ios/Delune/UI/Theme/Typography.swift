@@ -20,7 +20,12 @@ enum PlexWeight: Sendable {
 }
 
 /// The type scale. Strong hierarchy: one big title per page, then headlines, then body.
+/// The web mirrors it as `type-*` utilities (web/src/index.css); docs/ui-rounds/round-6/type-scale.md
+/// lists both. Use a role, with a `weight:` when a row needs one, never a raw size: web/test/type-scale.test.ts
+/// rejects new `.plex(size:)` and `.system(size:)` calls.
 enum TypeRole: Sendable, CaseIterable {
+    /// Big figures (a library's album count): 52 pt bold.
+    case hero
     /// Page titles: 34 pt bold.
     case display
     /// Hero headings ("Find something to listen to"), empty-state titles.
@@ -33,7 +38,7 @@ enum TypeRole: Sendable, CaseIterable {
     case rowTitle
     /// Body text, 15 pt like the web.
     case body
-    /// Buttons and emphasised body.
+    /// `.body` at medium weight, for buttons. Same as `.plex(.body, weight: .medium)`.
     case bodyMedium
     /// Row details: artist, status sentence.
     case detail
@@ -44,6 +49,7 @@ enum TypeRole: Sendable, CaseIterable {
 
     var size: CGFloat {
         switch self {
+        case .hero: 52
         case .display: 34
         case .title: 28
         case .section: 22
@@ -52,14 +58,14 @@ enum TypeRole: Sendable, CaseIterable {
         case .body: 15
         case .bodyMedium: 15
         case .detail: 14
-        case .footnote: 12.5
+        case .footnote: 13
         case .caption: 12
         }
     }
 
     var weight: PlexWeight {
         switch self {
-        case .display: .bold
+        case .hero, .display: .bold
         case .title, .section, .headline: .semibold
         case .rowTitle, .bodyMedium, .caption: .medium
         case .body, .detail, .footnote: .regular
@@ -68,7 +74,7 @@ enum TypeRole: Sendable, CaseIterable {
 
     var textStyle: Font.TextStyle {
         switch self {
-        case .display: .largeTitle
+        case .hero, .display: .largeTitle
         case .title: .title
         case .section: .title2
         case .headline: .headline
@@ -82,6 +88,7 @@ enum TypeRole: Sendable, CaseIterable {
     /// Tighter tracking for big type, like the web's `.type-display` and `.type-title`.
     var tracking: CGFloat {
         switch self {
+        case .hero: -1.4
         case .display: -0.9
         case .title: -0.5
         case .section, .headline: -0.2
@@ -96,9 +103,25 @@ extension Font {
         .custom(role.weight.postScriptName, size: role.size, relativeTo: role.textStyle)
     }
 
-    /// Any size, still scaling with Dynamic Type.
+    /// A role at another weight: size and Dynamic Type scaling stay the role's.
+    static func plex(_ role: TypeRole, weight: PlexWeight) -> Font {
+        .custom(weight.postScriptName, size: role.size, relativeTo: role.textStyle)
+    }
+
+    /// Any size, still scaling with Dynamic Type. Only for type drawn to fit a fixed shape (initials in an
+    /// avatar sized by its frame); mark the call `// type-scale: fixed`. Everything else uses a role.
     static func plex(size: CGFloat, weight: PlexWeight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
         .custom(weight.postScriptName, size: size, relativeTo: style)
+    }
+
+    /// SF Symbols at a role's text style, so icons scale with Dynamic Type next to their text.
+    static func glyph(_ role: TypeRole, weight: Font.Weight = .regular) -> Font {
+        .system(role.textStyle, weight: weight)
+    }
+
+    /// Codes and keys (pairing codes, recovery keys) in the system monospaced face, scaling with Dynamic Type.
+    static func mono(_ role: TypeRole, weight: Font.Weight = .regular) -> Font {
+        .system(role.textStyle, design: .monospaced, weight: weight)
     }
 }
 

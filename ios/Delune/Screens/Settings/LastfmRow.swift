@@ -26,7 +26,7 @@ struct LastfmRow: View {
     private var row: some View {
         HStack(spacing: 14) {
             Text("fm")
-                .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
+                .font(.plex(.caption, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Color(red: 0.84, green: 0.06, blue: 0.03), in: Circle())

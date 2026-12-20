@@ -115,7 +115,7 @@ struct MissingAlbumRow: View {
             Spacer(minLength: Spacing.xs)
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.glyph(.footnote, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
             } else if !readOnly {
                 action
@@ -145,7 +145,7 @@ struct MissingAlbumRow: View {
         case .notStarted, .freeFlac:
             Button { actions.get(playlistID, album: index) } label: {
                 Text("Get")
-                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.body, weight: .semibold))
             }
             // Get all is the screen's one filled button; a row's Get is glass.
             .buttonStyle(.glass)
@@ -155,14 +155,14 @@ struct MissingAlbumRow: View {
             if let url = album.freeUrl.flatMap({ URL(string: $0) }) {
                 Link(destination: url) {
                     Label("Open", systemImage: "arrow.up.right")
-                        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                        .font(.plex(.body, weight: .semibold))
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
             }
         case .noFlac, .noFullCopy:
             Button(state == .noFlac ? "Get anyway" : "Pick") { actions.pick(huntID: album.huntId) }
-                .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                .font(.plex(.body, weight: .semibold))
                 .buttonStyle(.glass)
                 .controlSize(.small)
                 .disabled(album.huntId == nil)
@@ -278,7 +278,7 @@ struct MissingView: View {
             if group == .available, !readOnly, !playlist.getAllAlbums.isEmpty {
                 Button { actions.getAll(playlist) } label: {
                     Text("Get all")
-                        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                        .font(.plex(.body, weight: .semibold))
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.brand)

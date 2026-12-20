@@ -114,7 +114,7 @@ struct PeopleRows: View {
         HStack(spacing: Spacing.xs) {
             SoulseekField(placeholder: "Soulseek username", text: $lookup, systemImage: "person.crop.circle") { browse() }
             Button("Browse") { browse() }
-                .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+                .font(.plex(.body, weight: .semibold))
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
                 .controlSize(.large)
@@ -213,7 +213,7 @@ private struct GlyphRow: View {
     var body: some View {
         HStack(spacing: Spacing.s) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .medium))
+                .font(.glyph(.rowTitle, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 24)
             Text(label)
@@ -240,7 +240,7 @@ private struct GlyphRow: View {
                 EmptyView()
             }
         }
-        .font(.system(size: 17))
+        .font(.glyph(.headline))
         .padding(.vertical, 11)
         .accessibilityElement(children: .combine)
         .flatListRow()

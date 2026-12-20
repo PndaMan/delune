@@ -95,7 +95,7 @@ struct SavedPlaylistView: View {
                 PlaylistMosaic(covers: playlist.covers, size: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.title)
-                        .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                        .font(.plex(.section, weight: .bold))
                         .tracking(-0.5)
                         .foregroundStyle(.ink)
                         .lineLimit(2)
@@ -128,7 +128,7 @@ struct SavedPlaylistView: View {
                     Button { showingMissing = true } label: {
                         HStack(spacing: 4) {
                             Text("\(playlist.missing) missing")
-                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                            Image(systemName: "chevron.right").font(.glyph(.caption, weight: .semibold))
                         }
                         .font(.plex(.bodyMedium))
                         .monospacedDigit()
@@ -235,7 +235,7 @@ struct SavedSongRow: View {
             Spacer(minLength: Spacing.xs)
             if let state {
                 Image(systemName: state.symbol)
-                    .font(.system(size: 17))
+                    .font(.glyph(.headline))
                     .foregroundStyle(state.tint)
                     .accessibilityLabel("Missing")
             } else if let seconds = song.durationSecs {

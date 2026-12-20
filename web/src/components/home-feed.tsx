@@ -67,8 +67,8 @@ function RecentlyOpened() {
                     artist ? "rounded-full" : "rounded-xl",
                   )}
                 />
-                <span className="mt-2 block truncate text-[14px] font-medium">{item.title}</span>
-                {!artist && <span className="block truncate text-[12.5px] text-muted-foreground">{item.artist}</span>}
+                <span className="mt-2 block truncate type-detail font-medium">{item.title}</span>
+                {!artist && <span className="block truncate type-footnote text-muted-foreground">{item.artist}</span>}
               </button>
             </li>
           )
@@ -80,7 +80,7 @@ function RecentlyOpened() {
 
 function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "good" | "bad" }) {
   return (
-    <li className="flex items-baseline justify-between gap-4 border-b border-border/60 py-3 text-[15.5px] last:border-b-0">
+    <li className="flex items-baseline justify-between gap-4 border-b border-border/60 py-3 type-row-title last:border-b-0">
       <span>{label}</span>
       <span
         className={cn(
@@ -113,8 +113,8 @@ function LibraryHeadline() {
         aria-label={`Your library: ${s.albums.toLocaleString()} albums`}
       >
         <span className="flex items-baseline gap-2">
-          <span className="type-title text-[52px] leading-none tabular-nums">{s.albums.toLocaleString()}</span>
-          <span className="text-[20px] text-muted-foreground">albums</span>
+          <span className="type-hero leading-none tabular-nums">{s.albums.toLocaleString()}</span>
+          <span className="type-section font-normal text-muted-foreground">albums</span>
           <ChevronRight className="size-5 self-center text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         </span>
         <span className="mt-3 flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
@@ -185,8 +185,8 @@ function RecentlyAdded() {
                 alt=""
                 className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
               />
-              <span className="mt-2 block truncate text-[14px] font-medium">{album.title}</span>
-              <span className="block truncate text-[12.5px] text-muted-foreground">
+              <span className="mt-2 block truncate type-detail font-medium">{album.title}</span>
+              <span className="block truncate type-footnote text-muted-foreground">
                 {[album.artist, album.year].filter(Boolean).join(", ")}
               </span>
             </button>

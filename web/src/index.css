@@ -263,17 +263,63 @@
   }
 }
 
+/*
+ * The type scale. Mirrors iOS `TypeRole` (ios/Delune/UI/Theme/Typography.swift);
+ * see docs/ui-rounds/round-6/type-scale.md. Use these instead of raw text sizes:
+ * web/test/type-scale.test.ts rejects new `text-[13.5px]`-style sizes.
+ * Heading roles carry weight and tracking; a `font-*`, `tracking-*` or `leading-*`
+ * class on the same element still wins (they set the --tw-* variables read here).
+ */
+@utility type-hero {
+  font-size: 52px;
+  font-weight: var(--tw-font-weight, 600);
+  letter-spacing: var(--tw-tracking, -0.03em);
+  line-height: var(--tw-leading, 1);
+  @media (width >= 40rem) {
+    font-size: 64px;
+  }
+}
+@utility type-display {
+  font-size: 34px;
+  font-weight: var(--tw-font-weight, 600);
+  letter-spacing: var(--tw-tracking, -0.03em);
+  line-height: var(--tw-leading, 1.05);
+  @media (width >= 40rem) {
+    font-size: 44px;
+  }
+}
+@utility type-title {
+  font-size: 28px;
+  font-weight: var(--tw-font-weight, 600);
+  letter-spacing: var(--tw-tracking, -0.012em);
+}
+@utility type-section {
+  font-size: 22px;
+  font-weight: var(--tw-font-weight, 600);
+  letter-spacing: var(--tw-tracking, -0.012em);
+}
+@utility type-headline {
+  font-size: 18px;
+  font-weight: var(--tw-font-weight, 600);
+  letter-spacing: var(--tw-tracking, -0.012em);
+}
+@utility type-row-title {
+  font-size: 16px;
+}
+@utility type-body {
+  font-size: 15px;
+}
+@utility type-detail {
+  font-size: 14px;
+}
+@utility type-footnote {
+  font-size: 13px;
+}
+@utility type-caption {
+  font-size: 12px;
+}
+
 @layer utilities {
-  /* Display type: IBM Plex Sans set heavy and tight for large sizes. */
-  .type-display {
-    font-weight: 600;
-    letter-spacing: -0.03em;
-    line-height: 1.02;
-  }
-  .type-title {
-    font-weight: 600;
-    letter-spacing: -0.012em;
-  }
   /*
    * Scrollbars match the theme and stay out of sight until you scroll or point
    * at a scrollable area. `data-scrolling` is set briefly by main.tsx on scroll.

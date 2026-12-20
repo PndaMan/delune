@@ -102,10 +102,10 @@ export function NamingEditor({ editable }: { editable: boolean }) {
           spellCheck={false}
           readOnly={!editable}
           aria-invalid={error ? true : undefined}
-          className="h-12 rounded-xl bg-card/60 font-mono text-[14px]"
+          className="h-12 rounded-xl bg-card/60 font-mono type-detail"
         />
         {error && (
-          <p className="mt-2 text-sm text-destructive">
+          <p className="mt-2 type-detail text-destructive">
             {capitalise(error.message)}:{" "}
             <span className="font-mono text-muted-foreground">
               {[...template].slice(0, error.position).join("")}
@@ -122,15 +122,15 @@ export function NamingEditor({ editable }: { editable: boolean }) {
       <div className="divide-y border-y">
         {editable && tokens.data && tokens.data.length > 0 && (
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex w-full items-center gap-4 px-1 py-3 text-left text-[15px] text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40">
+            <DropdownMenuTrigger className="flex w-full items-center gap-4 px-1 py-3 text-left type-body text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40">
               <Plus className="size-5 shrink-0" strokeWidth={1.8} />
               Add a field
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto p-1.5">
               {tokens.data.map((t) => (
                 <DropdownMenuItem key={t.name} onClick={() => insert(t.name)} className="flex-col items-start gap-0 px-2.5 py-2">
-                  <span className="text-[14px]">{t.name.replace(/_/g, " ")}</span>
-                  <span className="text-[12px] text-muted-foreground">{t.description}</span>
+                  <span className="type-detail">{t.name.replace(/_/g, " ")}</span>
+                  <span className="type-caption text-muted-foreground">{t.description}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -203,7 +203,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             type="button"
             disabled={detect.isPending}
             onClick={() => detect.mutate()}
-            className="flex w-full items-center gap-4 px-1 py-3 text-left text-[15px] outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-60"
+            className="flex w-full items-center gap-4 px-1 py-3 text-left type-body outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-60"
           >
             {detect.isPending ? (
               <LoaderCircle className="size-5 shrink-0 animate-spin text-muted-foreground" />
@@ -212,18 +212,18 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             )}
             <span className="min-w-0 flex-1">Match my library</span>
             {detected && (
-              <span className="text-[14px] text-muted-foreground tabular-nums">
+              <span className="type-detail text-muted-foreground tabular-nums">
                 {detected.matching} of {detected.sampled}
               </span>
             )}
           </button>
         )}
-        {detect.isError && <p className="px-1 py-2 text-sm text-destructive">{errorText(detect.error)}</p>}
+        {detect.isError && <p className="px-1 py-2 type-detail text-destructive">{errorText(detect.error)}</p>}
       </div>
 
       {editable && (dirty || save.isError) && (
         <div className="sticky bottom-[calc(var(--chrome-bottom)+1rem)] z-10 flex items-center gap-3 rounded-2xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
-          <p className="min-w-0 flex-1 text-sm text-destructive">{save.isError && errorText(save.error)}</p>
+          <p className="min-w-0 flex-1 type-detail text-destructive">{save.isError && errorText(save.error)}</p>
           <Button
             variant="ghost"
             onClick={() => {
@@ -247,7 +247,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-4 px-1 py-2.5">
-      <label htmlFor={htmlFor} className="min-w-0 flex-1 text-[15px]">
+      <label htmlFor={htmlFor} className="min-w-0 flex-1 type-body">
         {label}
       </label>
       {children}
@@ -268,7 +268,7 @@ function Preview({ examples, dimmed }: { examples: { label: string; path: string
   return (
     <ul
       aria-label="How imports will be named"
-      className={cn("mt-3 space-y-1.5 font-mono text-[12.5px] transition-opacity", dimmed && "opacity-40")}
+      className={cn("mt-3 space-y-1.5 font-mono type-footnote transition-opacity", dimmed && "opacity-40")}
     >
       {examples.map((example) => {
         const parts = example.path.split("/")

@@ -128,7 +128,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
           spellCheck={false}
           className={cn(
             "h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/60",
-            large ? "text-xl" : "text-[17px]",
+            large ? "type-section font-normal" : "type-headline font-normal",
           )}
         />
         {trimmed && (
@@ -151,7 +151,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
         </KbdGroup>
       </label>
       {showHint && (
-        <p className={cn("h-5 text-sm text-muted-foreground", large ? "mt-3 px-2" : "mt-2 px-1")} aria-live="polite">
+        <p className={cn("h-5 type-detail text-muted-foreground", large ? "mt-3 px-2" : "mt-2 px-1")} aria-live="polite">
           {trimmed ? hint(classification.data) : null}
         </p>
       )}

@@ -49,14 +49,14 @@ export function ListenBrainzLink() {
   const linked = account.data.username
   return (
     <div className="flex flex-wrap items-center gap-3 border-b px-1 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#eb743b] text-[12px] font-semibold text-white">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#eb743b] type-caption font-semibold text-white">
         LB
       </span>
       {linked ? (
         <>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px]">ListenBrainz</span>
-            <span className="block truncate text-[13px] text-muted-foreground">{linked}</span>
+            <span className="block type-body">ListenBrainz</span>
+            <span className="block truncate type-footnote text-muted-foreground">{linked}</span>
           </span>
           <Button variant="outline" size="sm" onClick={() => unlink.mutate()} disabled={unlink.isPending}>
             Unlink
@@ -70,7 +70,7 @@ export function ListenBrainzLink() {
             if (token.trim()) link.mutate(token.trim())
           }}
         >
-          <span className="text-[15px]">ListenBrainz</span>
+          <span className="type-body">ListenBrainz</span>
           <input
             value={token}
             onChange={(e) => setToken(e.target.value)}
@@ -79,13 +79,13 @@ export function ListenBrainzLink() {
             spellCheck={false}
             placeholder="User token"
             aria-label="ListenBrainz user token"
-            className="h-9 min-w-0 flex-1 basis-48 rounded-lg border bg-background/60 px-3 text-[14px] outline-none focus:border-primary/50"
+            className="h-9 min-w-0 flex-1 basis-48 rounded-lg border bg-background/60 px-3 type-detail outline-none focus:border-primary/50"
           />
           <a
             href="https://listenbrainz.org/settings/"
             target="_blank"
             rel="noreferrer"
-            className="text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            className="type-footnote text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
           >
             Find it
           </a>

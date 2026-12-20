@@ -68,7 +68,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
         {picture ? (
           <img src={picture} alt="" className="size-full rounded-3xl object-cover" />
         ) : (
-          <span className="flex size-full items-center justify-center rounded-3xl bg-primary/15 text-4xl font-semibold text-primary">
+          <span className="flex size-full items-center justify-center rounded-3xl bg-primary/15 type-display font-semibold text-primary">
             {initial(username)}
           </span>
         )}
@@ -84,22 +84,22 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-3">
-          <h1 className="type-display min-w-0 truncate text-[clamp(2.2rem,6vw,3.2rem)]">{username}</h1>
+          <h1 className="type-display min-w-0 truncate">{username}</h1>
           {user?.exists && <FavouriteStar username={user.username} />}
         </div>
         {pending ? (
           <LoaderCircle aria-label="Loading" className="mt-3 size-5 animate-spin text-muted-foreground" />
         ) : user?.exists ? (
           <>
-            <p className="mt-1.5 text-[16px] text-foreground/85">
+            <p className="mt-1.5 type-row-title text-foreground/85">
               {presence === "online" ? "Online" : presence === "away" ? "Away" : "Offline"}
               {user.country ? ` in ${countryName(user.country)}` : ""}
             </p>
-            <p className="mt-3 text-[14.5px] text-muted-foreground tabular-nums">
+            <p className="mt-3 type-detail text-muted-foreground tabular-nums">
               {user.files.toLocaleString()} files in {user.folders.toLocaleString()} folders
             </p>
             {(speed || user.profile) && (
-              <p className="text-[14.5px] text-muted-foreground tabular-nums">
+              <p className="type-detail text-muted-foreground tabular-nums">
                 {speed}
                 {speed && user.profile && ", "}
                 {user.profile &&
@@ -111,7 +111,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
               </p>
             )}
             {user.profile?.description.trim() && (
-              <p className="mt-4 max-w-[70ch] text-[14.5px] whitespace-pre-line text-muted-foreground">
+              <p className="mt-4 max-w-[70ch] type-detail whitespace-pre-line text-muted-foreground">
                 {user.profile.description.trim()}
               </p>
             )}
@@ -212,22 +212,22 @@ function Shares({ username }: { username: string }) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={`Filter ${tree.data.folders.length.toLocaleString()} folders`}
-            className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/60"
+            className="h-full min-w-0 flex-1 bg-transparent type-body outline-none placeholder:text-muted-foreground/60"
           />
         </label>
         {tree.data.private_folders > 0 && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <span className="flex items-center gap-1.5 type-footnote text-muted-foreground">
             <Lock className="size-3.5" /> {plural(tree.data.private_folders, "private folder")} hidden
           </span>
         )}
       </div>
       {tree.data.saved_at && (
-        <p className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
+        <p className="mt-1 flex items-center gap-2 type-footnote text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin" />
           Saved {savedWhen(tree.data.saved_at)}
         </p>
       )}
-      {openError && <p className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">{openError}</p>}
+      {openError && <p className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 type-detail">{openError}</p>}
       {rows.length === 0 ? (
         <p className="px-2 py-10 text-muted-foreground">No folders match “{filter}”.</p>
       ) : (
@@ -323,9 +323,9 @@ function TreeRows({
                 ) : (
                   <Folder className="size-4 shrink-0 text-muted-foreground" />
                 )}
-                <span className="min-w-0 flex-1 truncate text-[14.5px] text-foreground/85">{displayName(node.name)}</span>
+                <span className="min-w-0 flex-1 truncate type-detail text-foreground/85">{displayName(node.name)}</span>
                 {expandable && (
-                  <span className="shrink-0 text-[12.5px] text-muted-foreground/70">{plural(node.count, "album")}</span>
+                  <span className="shrink-0 type-footnote text-muted-foreground/70">{plural(node.count, "album")}</span>
                 )}
               </button>
             )}
@@ -390,12 +390,12 @@ function AlbumRow({
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{title}</span>
-        <span className="block truncate text-[13px] text-muted-foreground">
+        <span className="block truncate type-body font-medium">{title}</span>
+        <span className="block truncate type-footnote text-muted-foreground">
           {[artist, year].filter(Boolean).join(", ") || displayName(node.name)}
         </span>
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 text-[12.5px] sm:flex-row sm:items-center sm:gap-4">
+      <span className="flex shrink-0 flex-col items-end gap-0.5 type-footnote sm:flex-row sm:items-center sm:gap-4">
         <span className={cn("font-semibold", TIER_TEXT[tier])}>{folder.quality_label ?? "Unknown"}</span>
         <span className="text-muted-foreground">
           {status?.kind === "in-library" ? (

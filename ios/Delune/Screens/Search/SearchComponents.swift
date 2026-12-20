@@ -164,7 +164,7 @@ struct FollowButton: View {
                         Text(label)
                             .contentTransition(.interpolate)
                     }
-                    .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .medium))
                     .foregroundStyle(isOn ? Color.brand : Color.ink)
                 }
                 .buttonStyle(.glass)
@@ -288,12 +288,12 @@ struct AlbumTile<Meta: View>: View {
                 .modifier(OptionalZoom(id: zoomID))
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             Text(title)
-                .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                .font(.plex(.detail, weight: .medium))
                 .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .padding(.top, Spacing.xs)
             meta
-                .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                .font(.plex(.footnote))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
                 .padding(.top, 2)
@@ -345,7 +345,7 @@ struct TrackLine<Trailing: View>: View {
                 .foregroundStyle(.inkTertiary)
                 .frame(width: 24, alignment: .trailing)
             Text(title)
-                .font(.plex(size: 15, weight: .regular, relativeTo: .body))
+                .font(.plex(.body))
                 .foregroundStyle(dimmed ? Color.inkSecondary : Color.ink)
                 .lineLimit(1)
             trailing

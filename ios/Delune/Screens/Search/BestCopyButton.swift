@@ -48,7 +48,7 @@ struct BestCopyButton: View {
             Image(systemName: "arrow.down.to.line")
             Text("Get best copy")
         }
-        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+        .font(.plex(.rowTitle, weight: .semibold))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         if prominent {
@@ -70,9 +70,9 @@ struct BestCopyButton: View {
         } label: {
             HStack(spacing: 5) {
                 Text(quality.shortLabel)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold))
             }
-            .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+            .font(.plex(.bodyMedium))
             .foregroundStyle(.ink)
             .padding(.vertical, 4)
         }
@@ -119,12 +119,12 @@ struct HuntStatusButton: View {
             HStack(spacing: Spacing.s) {
                 HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
                 Text(hunt.label)
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .font(.plex(.bodyMedium))
                     .foregroundStyle(hunt.labelColor)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.glyph(.caption, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
             }
             .padding(.vertical, 4)
@@ -145,7 +145,7 @@ struct HuntStatusIcon: View {
             StartingMark(size: 18)
         } else if hunt.didntStart {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.glyph(.body, weight: .semibold))
                 .foregroundStyle(.danger)
         } else if let progress {
             ZStack {
@@ -161,7 +161,7 @@ struct HuntStatusIcon: View {
             ProgressView().controlSize(.small).tint(.brand)
         } else {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.glyph(.body, weight: .semibold))
                 .foregroundStyle(hunt.labelColor)
         }
     }

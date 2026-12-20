@@ -142,7 +142,7 @@ struct RequestRow: View {
                 Text("Approve")
             }
         }
-        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+        .font(.plex(.body, weight: .semibold))
         // One per row, so not filled: a list of filled buttons has no first thing.
         .buttonStyle(.glass)
         .tint(.brand)

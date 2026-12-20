@@ -138,18 +138,18 @@ export function AlbumBody({
         />
         <div className="w-full min-w-0 flex-1 sm:pr-10">
           {/* A plain heading, so these bodies also work as pages outside a dialog. */}
-          <h2 className="type-title text-[24px] leading-tight text-balance sm:text-[30px]">{title}</h2>
+          <h2 className="type-section leading-tight text-balance sm:type-title">{title}</h2>
           {artist && (
             <Link
               to="/artist/$name"
               params={{ name: artist }}
               onClick={onClose}
-              className="mt-1 block truncate text-[17px] font-medium text-primary underline-offset-4 hover:underline"
+              className="mt-1 block truncate type-headline font-medium text-primary underline-offset-4 hover:underline"
             >
               {artist}
             </Link>
           )}
-          <p className="mt-1 flex items-center justify-center gap-1.5 text-[13.5px] text-muted-foreground sm:justify-start">
+          <p className="mt-1 flex items-center justify-center gap-1.5 type-detail text-muted-foreground sm:justify-start">
             {owned && <CircleCheck className="size-4 text-q-lossless" aria-label="In library" />}
             {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
@@ -206,11 +206,11 @@ export function AlbumBody({
                   }
                   className="flex min-h-11 w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                 >
-                  <span className="w-6 shrink-0 text-right text-[13px] text-muted-foreground/70 tabular-nums">
+                  <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground/70 tabular-nums">
                     {track.position}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[15px]">{track.title}</span>
-                  <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+                  <span className="min-w-0 flex-1 truncate type-body">{track.title}</span>
+                  <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">
                     {formatTrackTime(track.duration_secs)}
                   </span>
                 </button>
@@ -218,7 +218,7 @@ export function AlbumBody({
             ))}
           </ol>
         ) : (
-          <p className="px-5 py-6 text-[14.5px] text-muted-foreground">No tracklist</p>
+          <p className="px-5 py-6 type-detail text-muted-foreground">No tracklist</p>
         )}
       </div>
 
@@ -280,8 +280,8 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         <div className="relative flex gap-4 p-5 pr-14 sm:p-6 sm:pr-14">
           <Cover src={cover} pending={artwork.isPending} alt="" className="size-16 shrink-0 rounded-xl sm:size-20" />
           <div className="min-w-0 flex-1">
-            <h2 className="type-title text-[20px] leading-tight text-balance sm:text-[23px]">{track.title}</h2>
-            <p className="mt-1 text-[15px] text-muted-foreground">
+            <h2 className="type-section leading-tight text-balance">{track.title}</h2>
+            <p className="mt-1 type-body text-muted-foreground">
               {track.artist && (
                 <Link
                   to="/artist/$name"
@@ -313,7 +313,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         ) : lines.length ? (
           <div className="mx-auto max-w-[42ch] space-y-6">
             {verses(lines).map((verse, index) => (
-              <p key={index} className="text-[16px] leading-[1.7] text-foreground/90">
+              <p key={index} className="type-row-title leading-[1.7] text-foreground/90">
                 {verse.map((line, i) => (
                   <span key={i} className="block [text-wrap:pretty]">
                     {line}
@@ -325,7 +325,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         ) : (
           <div className="mx-auto max-w-[42ch] py-6 text-center">
             <Quote className="mx-auto size-6 text-muted-foreground/40" strokeWidth={1.6} />
-            <p className="mt-3 text-[14.5px] text-muted-foreground">
+            <p className="mt-3 type-detail text-muted-foreground">
               No words for this one on LRCLIB, the open lyrics database delune asks. Songs get added all the time, so
               it's worth another look later.
             </p>
@@ -335,7 +335,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
 
       {lines.length > 0 && (
         <div className="flex shrink-0 items-center gap-3 border-t px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-          <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+          <p className="min-w-0 flex-1 type-footnote text-muted-foreground">
             Words from{" "}
             <a
               href="https://lrclib.net"

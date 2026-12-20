@@ -39,7 +39,7 @@ function Sheet({
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-y-auto rounded-t-3xl border-t bg-card p-6 outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:w-[min(94vw,420px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <div className="flex items-center gap-3">
-            <Dialog.Title className="type-title min-w-0 flex-1 truncate text-[22px]">{title}</Dialog.Title>
+            <Dialog.Title className="min-w-0 flex-1 truncate type-section">{title}</Dialog.Title>
             <Dialog.Close
               aria-label="Close"
               className="flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -105,7 +105,7 @@ function PasswordPicker({ choice, disabled }: { choice: ReturnType<typeof usePas
   }
   return (
     <div className="space-y-2">
-      <p className="rounded-xl bg-muted/50 px-4 py-3 font-mono text-[17px] break-all select-all" aria-label="Password">
+      <p className="rounded-xl bg-muted/50 px-4 py-3 font-mono type-headline font-normal break-all select-all" aria-label="Password">
         {choice.words || " "}
       </p>
       <div className="flex gap-2">
@@ -138,7 +138,7 @@ function Handoff({ shown, copyText, shareText, onDone }: { shown: string; copyTe
   }
   return (
     <div className="mt-5 space-y-4">
-      <pre className="rounded-xl bg-muted/50 px-4 py-3 font-mono text-[15px] leading-relaxed whitespace-pre-wrap break-all select-all">
+      <pre className="rounded-xl bg-muted/50 px-4 py-3 font-mono type-body leading-relaxed whitespace-pre-wrap break-all select-all">
         {shown}
       </pre>
       <div className="flex flex-wrap gap-2">
@@ -160,7 +160,7 @@ function Handoff({ shown, copyText, shareText, onDone }: { shown: string; copyTe
           Done
         </Button>
       </div>
-      {failed && <p className="text-sm text-destructive">Couldn't copy</p>}
+      {failed && <p className="type-detail text-destructive">Couldn't copy</p>}
     </div>
   )
 }
@@ -200,7 +200,7 @@ function ResetPassword({ person, onClose }: { person: Person; onClose: () => voi
   return (
     <div className="mt-5 space-y-4">
       <PasswordPicker choice={choice} disabled={reset.isPending} />
-      {reset.isError && <p className="text-sm text-destructive">{errorText(reset.error)}</p>}
+      {reset.isError && <p className="type-detail text-destructive">{errorText(reset.error)}</p>}
       <Button
         className="w-full"
         size="lg"
@@ -286,7 +286,7 @@ function Invite({ onClose, onJoined }: { onClose: () => void; onJoined: (name: s
         className="h-10"
       />
       <PasswordPicker choice={choice} disabled={invite.isPending} />
-      {invite.isError && <p className="text-sm text-destructive">{errorText(invite.error)}</p>}
+      {invite.isError && <p className="type-detail text-destructive">{errorText(invite.error)}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={!ready}>
         Invite
       </Button>

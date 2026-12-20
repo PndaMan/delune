@@ -64,7 +64,7 @@ function RoomList({ active }: { active?: string }) {
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Find or create a room"
           aria-label="Room name"
-          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 text-[15px] outline-none focus:border-primary/50"
+          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
         />
         <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => refresh.mutate()} aria-label="Refresh room list">
           <RefreshCw className={cn(refresh.isPending && "animate-spin")} />
@@ -75,14 +75,14 @@ function RoomList({ active }: { active?: string }) {
           <Link
             to="/soulseek/rooms/$room"
             params={{ room: filter.trim() }}
-            className="mb-2 flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] transition-colors hover:bg-accent/60"
+            className="mb-2 flex items-center gap-3 rounded-xl px-3 py-2.5 type-body transition-colors hover:bg-accent/60"
           >
             <MessageSquarePlus className="size-[18px] text-primary" /> Open “{filter.trim()}”
           </Link>
         )}
         {joined.length > 0 && <RoomGroup title="Joined" rooms={joined} active={active} />}
         <RoomGroup title="Public rooms" rooms={available} active={active} />
-        {rooms.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted-foreground">No rooms yet</p>}
+        {rooms.length === 0 && <p className="px-3 py-6 text-center type-detail text-muted-foreground">No rooms yet</p>}
       </div>
     </>
   )
@@ -92,7 +92,7 @@ function RoomGroup({ title, rooms, active }: { title: string; rooms: RoomSummary
   if (!rooms.length) return null
   return (
     <section className="mb-3">
-      <h2 className="px-3 pt-2 pb-1.5 text-[12.5px] text-muted-foreground">{title}</h2>
+      <h2 className="px-3 pt-2 pb-1.5 type-footnote text-muted-foreground">{title}</h2>
       <ul>
         {rooms.map((r) => (
           <li key={r.name}>
@@ -104,13 +104,13 @@ function RoomGroup({ title, rooms, active }: { title: string; rooms: RoomSummary
                 active === r.name && "bg-accent",
               )}
             >
-              <span className={cn("min-w-0 flex-1 truncate text-[15px]", r.unread > 0 && "font-semibold")}>{r.name}</span>
+              <span className={cn("min-w-0 flex-1 truncate type-body", r.unread > 0 && "font-semibold")}>{r.name}</span>
               {r.unread > 0 ? (
-                <span className="rounded-full bg-primary px-1.5 text-[11.5px] leading-5 font-semibold text-primary-foreground">
+                <span className="rounded-full bg-primary px-1.5 type-caption leading-5 font-semibold text-primary-foreground">
                   {r.unread > 99 ? "99+" : r.unread}
                 </span>
               ) : (
-                <span className="text-[12.5px] text-muted-foreground">{r.members.toLocaleString()}</span>
+                <span className="type-footnote text-muted-foreground">{r.members.toLocaleString()}</span>
               )}
             </Link>
           </li>
@@ -148,8 +148,8 @@ function Room({ name }: { name: string }) {
             <ChevronLeft className="size-5" />
           </Link>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[16px] font-semibold">{name}</p>
-            {joined && <p className="text-[12.5px] text-muted-foreground">{members.length.toLocaleString()} here</p>}
+            <p className="truncate type-row-title font-semibold">{name}</p>
+            {joined && <p className="type-footnote text-muted-foreground">{members.length.toLocaleString()} here</p>}
           </div>
           {joined && (
             <>
@@ -182,7 +182,7 @@ function Room({ name }: { name: string }) {
                 <Button onClick={() => join.mutate()} disabled={join.isPending || status.data?.state !== "online"}>
                   {join.isPending && <LoaderCircle className="animate-spin" />} Join
                 </Button>
-                {join.isError && <p className="text-sm text-destructive">{errorText(join.error)}</p>}
+                {join.isError && <p className="type-detail text-destructive">{errorText(join.error)}</p>}
               </div>
             }
           />
@@ -192,14 +192,14 @@ function Room({ name }: { name: string }) {
       </div>
       {joined && (
         <aside className={cn("scrollbar-themed min-h-0 w-60 shrink-0 overflow-y-auto border-l p-2", showMembers ? "block" : "hidden xl:block")}>
-          <h2 className="px-2 pt-1 pb-2 text-[12.5px] text-muted-foreground">People here</h2>
+          <h2 className="px-2 pt-1 pb-2 type-footnote text-muted-foreground">People here</h2>
           <ul>
             {members.map((m) => (
               <li key={m.username}>
                 <Link
                   to="/soulseek/users/$username"
                   params={{ username: m.username }}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-accent/60"
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 type-detail hover:bg-accent/60"
                 >
                   <span
                     className={cn("size-2 shrink-0 rounded-full", m.presence === "online" ? "bg-q-lossless" : m.presence === "away" ? "bg-q-hires" : "bg-muted-foreground/40")}

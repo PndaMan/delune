@@ -80,8 +80,8 @@ export function DiagnosticsPanel() {
           <Overall className={cn("size-6", LOOK[overall].tone)} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[18px] font-semibold">{headline}</p>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="type-headline font-semibold">{headline}</p>
+          <p className="type-footnote text-muted-foreground">
             delune {data.version}, checked {formatAgo(data.checked_at)}
           </p>
         </div>
@@ -102,7 +102,7 @@ export function DiagnosticsPanel() {
         if (!checks.length) return null
         return (
           <section key={area.id} className="border-b px-5 py-4 last:border-b-0">
-            <h3 className="text-[12.5px] font-semibold tracking-wide text-muted-foreground uppercase">{area.title}</h3>
+            <h3 className="type-footnote font-semibold tracking-wide text-muted-foreground uppercase">{area.title}</h3>
             <ul className="mt-2 space-y-1">
               {checks.map((check) => (
                 <CheckRow key={check.id} check={check} />
@@ -122,9 +122,9 @@ function CheckRow({ check }: { check: DiagnosticCheck }) {
     <li className={cn("flex gap-3 rounded-xl px-2 py-2.5", attention && "bg-accent/40")}>
       <Icon className={cn("mt-0.5 size-[18px] shrink-0", tone)} />
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-medium">{check.title}</p>
-        <p className="text-[14px] text-pretty text-muted-foreground">{check.summary}</p>
-        {check.fix && attention && <p className="mt-1 text-[14px] text-pretty">{check.fix}</p>}
+        <p className="type-body font-medium">{check.title}</p>
+        <p className="type-detail text-pretty text-muted-foreground">{check.summary}</p>
+        {check.fix && attention && <p className="mt-1 type-detail text-pretty">{check.fix}</p>}
       </div>
       {check.link && attention && (
         <Button

@@ -79,7 +79,7 @@ function Badge({ count, className }: { count: number; className?: string }) {
   return (
     <span
       className={cn(
-        "absolute flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-primary px-1 text-[10.5px] font-semibold text-primary-foreground",
+        "absolute flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-primary px-1 type-caption font-semibold text-primary-foreground",
         className,
       )}
       aria-hidden
@@ -160,7 +160,7 @@ function SignedIn() {
             className="flex items-center gap-2 rounded-full px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Moon illumination={Math.max(tonight.illumination, 0.18)} waxing={tonight.waxing} size={22} />
-            <span className="type-title text-[17px]">delune</span>
+            <span className="type-headline">delune</span>
           </Link>
           <div className="ml-auto flex items-center gap-1">
             <NotificationsButton side="bottom" />
@@ -185,7 +185,7 @@ function SignedIn() {
               key={to}
               to={to}
               activeOptions={{ exact: to === "/", includeSearch: false }}
-              className="relative flex min-w-16 flex-col items-center gap-1 rounded-lg px-3 py-1 text-[11.5px] text-muted-foreground data-[status=active]:text-foreground"
+              className="relative flex min-w-16 flex-col items-center gap-1 rounded-lg px-3 py-1 type-caption text-muted-foreground data-[status=active]:text-foreground"
               aria-label={to === "/review" && reviews ? `${label}, ${reviews} waiting` : undefined}
             >
               <Icon className="size-5" strokeWidth={1.8} />

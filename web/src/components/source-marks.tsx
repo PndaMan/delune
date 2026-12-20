@@ -40,7 +40,7 @@ export function SharerAvatar({ username, className }: { username: string; classN
       title={username}
       aria-hidden
       className={cn(
-        "absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full text-[10.5px] leading-none font-semibold text-white ring-2 ring-background",
+        "absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full type-caption leading-none font-semibold text-white ring-2 ring-background",
         className,
       )}
       style={{ background: `oklch(0.58 0.14 ${hueOf(username)})` }}

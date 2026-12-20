@@ -81,7 +81,7 @@ struct ReleaseView: View {
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 .padding(.top, Spacing.s)
             Text(albumTitle)
-                .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
@@ -90,7 +90,7 @@ struct ReleaseView: View {
             if let artistName {
                 NavigationLink(value: SearchRoute.artist(artistName)) {
                     Text(artistName)
-                        .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                        .font(.plex(.headline, weight: .regular))
                         .foregroundStyle(.brand)
                         .lineLimit(1)
                 }
@@ -124,7 +124,7 @@ struct ReleaseView: View {
                 .accessibilityHint(SearchFormat.quality(candidate.quality))
             if fillsIn > 0 {
                 Text("+\(fillsIn)")
-                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.qualityHiRes)
                     .accessibilityLabel("Fills in \(Format.plural(fillsIn, "missing track"))")
@@ -162,18 +162,18 @@ struct ReleaseView: View {
                 } label: {
                     HStack(spacing: Spacing.s) {
                         Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20))
+                            .font(.glyph(.section))
                             .foregroundStyle(on ? Color.brand : Color.inkTertiary)
                             .contentTransition(.symbolEffect(.replace))
                         TrackLine(number: index + 1, title: Format.trackTitle(file.name), duration: file.durationSecs,
                                   dimmed: owned && !missingPaths.contains(file.path)) {
                             if owned && !missingPaths.contains(file.path) {
                                 Image(systemName: "checkmark.circle")
-                                    .font(.system(size: 13))
+                                    .font(.glyph(.footnote))
                                     .foregroundStyle(.qualityLossless)
                             } else if owned {
                                 Text("Missing")
-                                    .font(.plex(size: 11.5, weight: .medium, relativeTo: .caption))
+                                    .font(.plex(.caption))
                                     .foregroundStyle(.qualityHiRes)
                             }
                         }
@@ -442,7 +442,7 @@ struct JobProgressCard: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.smooth, value: job.progress)
                 if job.status == .imported || job.status == .ready {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.brand)
+                    Image(systemName: "checkmark").font(.glyph(.caption, weight: .bold)).foregroundStyle(.brand)
                 }
             }
             .frame(width: 26, height: 26)

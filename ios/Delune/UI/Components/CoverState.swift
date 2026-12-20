@@ -109,7 +109,7 @@ struct CoverStateOverlay: View {
         return ZStack(alignment: .bottomTrailing) {
             Rectangle().fill(wash)
             Image(systemName: "checkmark")
-                .font(.system(size: badge * 0.55, weight: .heavy))
+                .font(.system(size: badge * 0.55, weight: .heavy)) // type-scale: fixed
                 .foregroundStyle(Color.ground)
                 .frame(width: badge, height: badge)
                 .background(colour, in: Circle())

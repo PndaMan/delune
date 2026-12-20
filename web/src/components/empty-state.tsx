@@ -23,8 +23,8 @@ export function EmptyState({ illumination, title, children, action, glow = true,
   return (
     <div className={cn("mx-auto flex max-w-md flex-col items-center px-6 py-20 text-center", className)}>
       <Moon illumination={illumination} size={72} glow={glow} />
-      <h2 className="type-title mt-7 text-[26px] text-balance">{title}</h2>
-      {children && <div className="mt-3 text-[15px] leading-relaxed text-pretty text-muted-foreground">{children}</div>}
+      <h2 className="type-title mt-7 text-balance">{title}</h2>
+      {children && <div className="mt-3 type-body leading-relaxed text-pretty text-muted-foreground">{children}</div>}
       {action && <div className="mt-7">{action}</div>}
     </div>
   )

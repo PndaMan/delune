@@ -57,7 +57,7 @@ struct Stars: View {
     private func star(_ n: Int) -> some View {
         let filled = n <= value
         return Image(systemName: filled ? "star.fill" : "star")
-            .font(.system(size: size, weight: .medium))
+            .font(.system(size: size, weight: .medium)) // type-scale: fixed
             .foregroundStyle(filled ? Color.qualityHiRes.opacity(faded ? 0.42 : 1) : Color.inkTertiary)
             .contentTransition(.symbolEffect(.replace))
     }
