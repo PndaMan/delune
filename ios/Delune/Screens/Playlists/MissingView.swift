@@ -147,7 +147,8 @@ struct MissingAlbumRow: View {
                 Text("Get")
                     .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
             }
-            .buttonStyle(.glassProminent)
+            // Get all is the screen's one filled button; a row's Get is glass.
+            .buttonStyle(.glass)
             .tint(.brand)
             .controlSize(.small)
         case .bandcamp:
@@ -277,10 +278,11 @@ struct MissingView: View {
             if group == .available, !readOnly, !playlist.getAllAlbums.isEmpty {
                 Button { actions.getAll(playlist) } label: {
                     Text("Get all")
-                        .font(.plex(.bodyMedium))
+                        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.brand)
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.small)
             }
         }
         .padding(.top, Spacing.xl)

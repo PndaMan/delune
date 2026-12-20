@@ -400,6 +400,7 @@ extension WishlistItem {
     /// I Believe in You"), so the cover's address, which names both when they're known, splits it;
     /// else "Artist - Album" splits at the dash; else the query stays whole.
     var display: (title: String, artist: String?) {
+        if let album, !album.isEmpty { return (album, artist?.isEmpty == false ? artist : nil) }
         if let cover, let parts = URLComponents(string: cover)?.percentEncodedQueryItems {
             // The server writes spaces as "+" (form encoding).
             func value(_ name: String) -> String? {

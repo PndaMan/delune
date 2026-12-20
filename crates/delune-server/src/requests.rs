@@ -309,6 +309,8 @@ pub async fn decide(
             auto_download: true,
             min_quality: MinQuality::Any,
             cover: request.cover.clone(),
+            artist: request.artist.clone(),
+            album: None,
         };
         match crate::wishlist::insert_for(&app, &request.requested_by, wish) {
             Ok(item) => (RequestStatus::Searching, None, Some(item.id)),

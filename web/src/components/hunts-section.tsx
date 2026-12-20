@@ -3,6 +3,7 @@ import { useState } from "react"
 
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
+import { SectionHeader } from "@/components/section-header"
 import { SharerAvatar } from "@/components/source-marks"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
@@ -38,8 +39,8 @@ export function HuntsSection() {
 
   return (
     <section className="mt-10">
-      <h2 className="type-title text-[24px]">Best copies</h2>
-      <ul className="mt-2">
+      <SectionHeader title="Best copies" />
+      <ul>
         {going.map((hunt) => (
           <HuntRow key={hunt.id} hunt={hunt} />
         ))}
@@ -131,11 +132,16 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
       {offer && mayGetFree(me, hunt) && (
         <div className="-mt-1 flex gap-2 pb-3 pl-[4.5rem] sm:pl-[5rem]">
           {offer.source === "internet-archive" ? (
-            <Button size="sm" disabled={getFree.isPending} onClick={() => getFree.mutate(hunt.id)}>
+            <Button variant="outline" size="sm" disabled={getFree.isPending} onClick={() => getFree.mutate(hunt.id)}>
               {getFree.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get
             </Button>
           ) : (
-            <Button size="sm" nativeButton={false} render={<a href={offer.url} target="_blank" rel="noreferrer" />}>
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<a href={offer.url} target="_blank" rel="noreferrer" />}
+            >
               <ExternalLink /> Open in Bandcamp
             </Button>
           )}
@@ -223,6 +229,7 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
         {pick.isError && <p className="text-[13px] text-destructive">{errorText(pick.error)}</p>}
       </div>
       <Button
+        variant="outline"
         size="sm"
         disabled={pick.isPending}
         onClick={() => pick.mutate({ id: hunt.id, candidate_id: c.id })}

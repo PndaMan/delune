@@ -511,6 +511,9 @@ struct WishlistRequest: Codable, Sendable, Equatable {
     var minQuality: MinQuality = .lossless
     /// The album's cover, when this side already has it.
     var cover: String? = nil
+    /// The album's artist and title apart, when this side has them.
+    var artist: String? = nil
+    var album: String? = nil
 }
 
 struct WishlistItem: Codable, Sendable, Identifiable, Equatable {
@@ -528,6 +531,9 @@ struct WishlistItem: Codable, Sendable, Identifiable, Equatable {
     var downloadId: String?
     /// The album's cover: always set by the server (looked up from the query when added without one).
     var cover: String? = nil
+    /// The album's artist and title apart, when the server knows them.
+    var artist: String? = nil
+    var album: String? = nil
 }
 
 struct WishlistUpdate: Encodable, Sendable {

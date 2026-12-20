@@ -102,7 +102,7 @@ export function TrackList({ playlist, songs = playlist.songs }: { playlist: Save
         const state = songState(playlist, song)
         const album = song.album === null ? null : playlist.albums[song.album]
         return (
-          <li key={`${i}-${song.title}`} className="flex items-center gap-4 rounded-xl px-2 py-2">
+          <li key={`${i}-${song.title}`} className="flex items-center gap-4 py-2">
             <Cover src={album?.cover} alt="" className={cn("size-11 rounded-lg", state && "opacity-40")} />
             <span className={cn("min-w-0 flex-1", state && "opacity-50")}>
               <span className="block truncate text-[15px] font-medium">{song.title}</span>
@@ -147,15 +147,16 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
         if (!rows.length && !extra.length) return null
         return (
           <section key={group.id}>
-            <div className="flex h-9 items-center justify-between gap-4 px-2">
+            <div className="flex h-9 items-center justify-between gap-4">
               <h2 className="text-[17px] font-semibold">{group.title}</h2>
               {group.id === "available" && getAll && (
-                <Button size="sm" variant="ghost" className="text-primary" onClick={() => get.mutate([])}>
-                  Get all
+                // The page's one filled button; each row's Get is outlined.
+                <Button size="sm" className="rounded-full px-3.5" onClick={() => get.mutate([])}>
+                  <ArrowDownToLine /> Get all
                 </Button>
               )}
             </div>
-            {group.id === "available" && <FailedStarts queryKey={["playlists", playlist.id]} className="px-2" />}
+            {group.id === "available" && <FailedStarts queryKey={["playlists", playlist.id]} />}
             <ul className="mt-1 space-y-0.5">
               {rows.map(({ album, index }) => (
                 <MissingAlbumRow
@@ -166,7 +167,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
                 />
               ))}
               {extra.map((song, i) => (
-                <li key={`song-${i}`} className="flex items-center gap-4 rounded-xl px-2 py-2">
+                <li key={`song-${i}`} className="flex items-center gap-4 py-2">
                   <Cover src={null} alt="" className="size-14 rounded-xl opacity-60" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15.5px] font-semibold">{song.title}</span>
@@ -203,7 +204,7 @@ function MissingAlbumRow({
 
   return (
     <li>
-      <div className="flex items-center gap-4 rounded-xl px-2 py-2">
+      <div className="flex items-center gap-4 py-2">
         <Cover src={album.cover} alt="" className="size-14 rounded-xl" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15.5px] font-semibold">{album.album}</span>
@@ -211,7 +212,7 @@ function MissingAlbumRow({
           <StateLine album={album} />
         </span>
         {mayGet && getsAll(album) && (
-          <Button size="sm" className="rounded-full px-3.5" onClick={onGet}>
+          <Button size="sm" variant="outline" className="rounded-full px-3.5" onClick={onGet}>
             <ArrowDownToLine /> Get
           </Button>
         )}
@@ -242,7 +243,7 @@ function MissingAlbumRow({
         )}
       </div>
       {choosable && picking && hunt && (
-        <ul className="mx-2 mt-1 mb-3 divide-y divide-border/60 overflow-hidden rounded-2xl border bg-card/60">
+        <ul className="mb-3 ml-[4.5rem] divide-y divide-border/60">
           {options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
           ))}
@@ -288,7 +289,7 @@ export function SavedPlaylistBody({ playlist }: { playlist: SavedPlaylist }) {
       <MissingSections playlist={playlist} />
       {owned.length > 0 && (
         <section>
-          <h2 className="flex h-9 items-center px-2 text-[17px] font-semibold">In your library</h2>
+          <h2 className="flex h-9 items-center text-[17px] font-semibold">In your library</h2>
           <TrackList playlist={playlist} songs={owned} />
         </section>
       )}

@@ -461,9 +461,10 @@ struct DownloadRow: View {
     @ViewBuilder
     private var trailing: some View {
         if job.status == .ready {
+            // A row's button, not the screen's: one filled action per screen.
             Button("Review") { Router.shared.openReview(job.id) }
                 .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
                 .tint(.brand)
                 .controlSize(.small)
         } else if job.isRunning {

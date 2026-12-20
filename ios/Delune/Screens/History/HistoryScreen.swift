@@ -166,12 +166,17 @@ struct HistoryScreen: View {
     private func row(_ entry: Entry) -> some View {
         HStack(spacing: 14) {
             if let folder = entry.folder {
-                CoverArt.album(entry.cover, artist: folder.artist, album: folder.album, size: CoverSize.small)
+                CoverArt.album(entry.cover, artist: folder.artist, album: folder.album, size: CoverSize.row)
             }
             VStack(alignment: .leading, spacing: 3) {
-                (Text(entry.title).foregroundStyle(.ink)
-                    + Text(", \(entry.artist ?? "Unknown artist")").foregroundStyle(.inkSecondary))
+                // The album over its artist, as on every other list.
+                Text(entry.title)
                     .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                Text(entry.artist ?? "Unknown artist")
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                 Text(whatLine(entry))
                     .font(.plex(.footnote))

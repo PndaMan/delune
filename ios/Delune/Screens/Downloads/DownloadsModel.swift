@@ -397,10 +397,9 @@ enum JobDescription {
             return "In your library"
         case .failed:
             if let error = job.error { return error }
+            // Web: describeJob. The first file's reason, else just how many.
             let failed = job.files.filter { $0.status == .failed }
-            let count = failed.count == 1 ? "1 file" : "\(failed.count) files"
-            if let reason = failed.first?.error { return "\(count) couldn't be downloaded: \(reason)" }
-            return "\(count) couldn't be downloaded"
+            return failed.first?.error ?? "\(Format.plural(failed.count, "file")) failed"
         case .downloading:
             return "Track \(min(done + 1, max(tracks.count, 1))) of \(max(tracks.count, 1)) from \(job.username)"
         case .queued:

@@ -137,13 +137,14 @@ struct RequestRow: View {
     private var decideButtons: some View {
         Button { Task { await model.decide(request, approve: true) } } label: {
             if model.deciding.contains(request.id) {
-                ProgressView().tint(.onBrand)
+                ProgressView()
             } else {
                 Text("Approve")
             }
         }
         .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
-        .buttonStyle(.glassProminent)
+        // One per row, so not filled: a list of filled buttons has no first thing.
+        .buttonStyle(.glass)
         .tint(.brand)
         .disabled(model.deciding.contains(request.id))
     }

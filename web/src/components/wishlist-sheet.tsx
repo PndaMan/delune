@@ -277,7 +277,7 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
           variant="outline"
           size="sm"
           onClick={() => {
-            add.mutate({ query, cover: album.cover })
+            add.mutate({ query, cover: album.cover, artist: album.artist, album: album.title })
             onAdded()
           }}
         >

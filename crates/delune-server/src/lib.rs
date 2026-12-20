@@ -377,6 +377,7 @@ impl AppState {
         sharing::start(&state);
         nat::start(&state);
         wishlist::start(&state);
+        wishlist::name_old_items(&state);
         hunts::start(&state);
         sharing::Totals::start(&state);
         automation::start(&state);

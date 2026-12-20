@@ -90,11 +90,11 @@ struct FreeGetButton: View {
                     }
                 } label: {
                     Group {
-                        if getting { ProgressView().tint(.onBrand) } else { Text("Get") }
+                        if getting { ProgressView() } else { Text("Get") }
                     }
                     .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
                 .tint(.brand)
                 .disabled(getting)
             } else if let url = URL(string: offer.url) {
@@ -425,11 +425,11 @@ struct HuntDetailView: View {
                 pick(option)
             } label: {
                 Group {
-                    if picking == option.id { ProgressView().tint(.onBrand) } else { Text("Get this one") }
+                    if picking == option.id { ProgressView() } else { Text("Get this one") }
                 }
                 .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.glass)
             .tint(.brand)
             .controlSize(.small)
             .disabled(picking != nil || working)
