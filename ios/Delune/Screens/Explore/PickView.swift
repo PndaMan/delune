@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// A pick's album page, Nautiline style: the cover centred and big, title, artist, year, then Not
-/// for me beside Get best copy, the albums it's similar to, and the songs. Not for me dims the page
-/// and offers Undo, then goes back to Explore by itself.
+/// A pick's album page in Apple Music's order: the cover centred and big, title, the artist in the
+/// accent, one line of facts, Get best copy, the albums it's similar to, then the songs. Not for me
+/// dims the page and offers Undo, then goes back to Explore by itself.
 struct PickView: View {
     let pickID: String
 
@@ -99,15 +99,18 @@ struct PickView: View {
             NavigationLink(value: SearchRoute.artist(pick.artist)) {
                 Text(pick.artist)
                     .font(.plex(size: 19, weight: .regular, relativeTo: .title3))
-                    .foregroundStyle(.ink)
+                    .foregroundStyle(.brand)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)
             .padding(.top, 4)
-            if let year = pick.year {
-                Text(String(year))
-                    .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
-                    .foregroundStyle(.inkTertiary)
+            // One line of facts, as on an Apple Music album: year, songs, length.
+            if let facts = facts(pick) {
+                Text(facts)
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center)
                     .padding(.top, 4)
             }
             HStack(spacing: Spacing.s) {
@@ -124,25 +127,23 @@ struct PickView: View {
         .padding(.horizontal, Spacing.page)
     }
 
+    /// "1988, 6 songs, 41 min", from the songs once they've loaded, else from the pick.
+    private func facts(_ pick: Pick) -> String? {
+        let songs = detail?.songs ?? []
+        let count = songs.isEmpty ? pick.tracks : songs.count
+        let seconds = songs.isEmpty ? pick.durationSecs : songs.compactMap(\.durationSecs).reduce(0, +)
+        let parts = [pick.year.map { String($0) }, count.map { Format.plural($0, "song") },
+                     seconds.flatMap { $0 > 0 ? Format.runtime(Double($0)) : nil }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
     // MARK: Songs
 
     @ViewBuilder
     private func songs(_ pick: Pick) -> some View {
         let songs = detail?.songs ?? []
-        let count = songs.isEmpty ? pick.tracks : songs.count
-        let seconds = songs.isEmpty ? pick.durationSecs : songs.compactMap(\.durationSecs).reduce(0, +)
         VStack(spacing: 0) {
-            HStack {
-                if let count { Text(Format.plural(count, "song")) }
-                Spacer()
-                if let seconds, seconds > 0 { Text(Format.runtime(Double(seconds))) }
-            }
-            .font(.plex(size: 13.5, weight: .regular, relativeTo: .footnote))
-            .foregroundStyle(.inkSecondary)
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.xl)
-            .padding(.bottom, Spacing.xs)
-            Rectangle().fill(.hairline).frame(height: 1).padding(.leading, Spacing.page)
+            Rectangle().fill(.hairline).frame(height: 1).padding(.leading, Spacing.page).padding(.top, Spacing.xl)
             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                 HStack(spacing: Spacing.s) {
                     Text("\(index + 1)")

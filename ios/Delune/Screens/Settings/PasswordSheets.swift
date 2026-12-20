@@ -135,11 +135,14 @@ struct InviteSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // As in Contacts' new contact: Cancel on the leading edge before, Done on the trailing
+            // edge once they're in. The one filled action is Invite, then Share.
             HStack {
-                Spacer()
+                if done != nil { Spacer() }
                 Button(done == nil ? "Cancel" : "Done") { dismiss() }
                     .font(.plex(.bodyMedium))
                     .buttonStyle(.glass)
+                if done == nil { Spacer() }
             }
             .padding(.horizontal, Spacing.page)
             .padding(.top, Spacing.l)

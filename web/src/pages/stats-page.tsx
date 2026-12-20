@@ -72,41 +72,48 @@ export function StatsPage() {
         </Button>
       }
     >
+      {/* One number leads; the rest of the totals are a single line of facts under it, as on an Apple Music album. */}
       <p className="mt-2 flex items-baseline gap-3">
         <span className="type-title text-[64px] leading-none tabular-nums">{s.albums.toLocaleString()}</span>
         <span className="text-[22px] text-muted-foreground">albums</span>
       </p>
-
-      <dl className="mt-6 max-w-xl">
+      <p className="mt-3 text-[15px] text-muted-foreground tabular-nums">
         {[
-          ["Artists", s.artists.toLocaleString()],
-          ["Songs", s.songs.toLocaleString()],
-          ["Listening", formatListeningTime(s.seconds)],
-          ["Size", formatBytes(s.bytes)],
-        ].map(([label, value]) => (
-          <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
-            <dt className="text-[15px] text-muted-foreground">{label}</dt>
-            <dd className="text-[15px] tabular-nums">{value}</dd>
-          </div>
+          plural(s.artists, "artist"),
+          plural(s.songs, "song"),
+          `${formatListeningTime(s.seconds)} of music`,
+          formatBytes(s.bytes),
+        ].map((fact, i, all) => (
+          <span key={fact} className="whitespace-nowrap">
+            {fact}
+            {i < all.length - 1 && ", "}
+          </span>
         ))}
-      </dl>
+      </p>
 
-      <div className="mt-10 grid gap-10 pb-24 lg:grid-cols-2">
-        <Card title="Sound quality">
-          <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
-            {s.qualities.map((q) => (
-              <span
-                key={q.label}
-                className={cn("h-full", TIER_COLOUR[q.tier ?? "lossy"], q.label.includes("under") && "opacity-60")}
-                style={{ width: `${(q.count / Math.max(s.songs, 1)) * 100}%` }}
-              />
-            ))}
-          </div>
-          <Bars items={s.qualities} unit="song" tiered showBytes />
-        </Card>
+      {/* Sound quality is what delune is for, so it gets the full width before the lists. */}
+      <Card title="Sound quality" className="mt-10 max-w-3xl">
+        <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
+          {s.qualities.map((q) => (
+            <span
+              key={q.label}
+              className={cn("h-full", TIER_COLOUR[q.tier ?? "lossy"], q.label.includes("under") && "opacity-60")}
+              style={{ width: `${(q.count / Math.max(s.songs, 1)) * 100}%` }}
+            />
+          ))}
+        </div>
+        <ul className="mt-3">
+          {s.qualities.map((q) => (
+            <Line key={q.label} label={q.label} value={`${plural(q.count, "song")}${q.bytes > 0 ? `, ${formatBytes(q.bytes)}` : ""}`}>
+              <span className={cn("size-2.5 shrink-0 self-center rounded-full", TIER_COLOUR[q.tier ?? "lossy"])} aria-hidden />
+            </Line>
+          ))}
+        </ul>
+      </Card>
 
+      <div className="mt-10 grid gap-x-16 gap-y-10 pb-24 lg:grid-cols-2">
         <Card title="Most albums">
-          <Bars items={s.top_artists} unit="album" linkArtist />
+          <Ranked items={s.top_artists} unit="album" linkArtist />
         </Card>
 
         <Card title="By decade">
@@ -115,7 +122,7 @@ export function StatsPage() {
 
         {s.genres.length > 0 && (
           <Card title="Genres">
-            <Bars items={s.genres} unit="song" />
+            <Ranked items={s.genres} unit="song" />
           </Card>
         )}
 
@@ -127,13 +134,13 @@ export function StatsPage() {
 
         {s.importers.length > 1 && (
           <Card title="Who added the most">
-            <Bars items={s.importers} unit="album" showBytes />
+            <Ranked items={s.importers} unit="album" showBytes />
           </Card>
         )}
 
         {me.permissions.soulseek && s.top_peers.length > 0 && (
           <Card title="Downloaded most from">
-            <Bars items={s.top_peers} unit="file" showBytes linkPeer />
+            <Ranked items={s.top_peers} unit="file" showBytes linkPeer />
           </Card>
         )}
       </div>
@@ -146,10 +153,20 @@ function monthLabel(month: string) {
   return new Date(year, m - 1, 1).toLocaleDateString(undefined, { month: "short", year: "2-digit" })
 }
 
-function Card({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+function Card({
+  title,
+  note,
+  className,
+  children,
+}: {
+  title: string
+  note?: string
+  className?: string
+  children: React.ReactNode
+}) {
   return (
-    <section>
-      <div className="mb-4 flex items-baseline justify-between gap-3">
+    <section className={className}>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 className="type-title text-[19px]">{title}</h2>
         {note && <span className="text-[13.5px] text-muted-foreground">{note}</span>}
       </div>
@@ -158,25 +175,34 @@ function Card({ title, note, children }: { title: string; note?: string; childre
   )
 }
 
-function Bars({
+/** A flat row: what it is on the left, how many on the right, a hairline under it. */
+function Line({ label, value, children }: { label: React.ReactNode; value: string; children?: React.ReactNode }) {
+  return (
+    <li className="flex items-baseline gap-3 border-b border-border/60 py-3 last:border-b-0">
+      {children}
+      <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
+      <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{value}</span>
+    </li>
+  )
+}
+
+/** Top lists as ranked rows, the way the iPhone app shows them: a quiet rank, the name, the count. */
+function Ranked({
   items,
   unit,
-  tiered,
   showBytes,
   linkArtist,
   linkPeer,
 }: {
   items: StatShare[]
   unit: string
-  tiered?: boolean
   showBytes?: boolean
   linkArtist?: boolean
   linkPeer?: boolean
 }) {
-  const most = Math.max(1, ...items.map((i) => i.count))
   return (
-    <ul className="mt-3 space-y-3">
-      {items.map((item) => {
+    <ol>
+      {items.slice(0, 8).map((item, i) => {
         const label = linkArtist ? (
           <Link to="/artist/$name" params={{ name: item.label }} className="hover:underline">
             {item.label}
@@ -189,24 +215,16 @@ function Bars({
           item.label
         )
         return (
-          <li key={item.label}>
-            <div className="flex items-baseline gap-3 text-[14.5px]">
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-              <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
-                {plural(item.count, unit)}
-                {showBytes && item.bytes > 0 ? `, ${formatBytes(item.bytes)}` : ""}
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn("h-full rounded-full", tiered ? TIER_COLOUR[item.tier ?? "lossy"] : "bg-primary/75")}
-                style={{ width: `${(item.count / most) * 100}%` }}
-              />
-            </div>
-          </li>
+          <Line
+            key={item.label}
+            label={label}
+            value={`${plural(item.count, unit)}${showBytes && item.bytes > 0 ? `, ${formatBytes(item.bytes)}` : ""}`}
+          >
+            <span className="w-7 shrink-0 text-[17px] font-bold text-muted-foreground tabular-nums">{i + 1}</span>
+          </Line>
         )
       })}
-    </ul>
+    </ol>
   )
 }
 

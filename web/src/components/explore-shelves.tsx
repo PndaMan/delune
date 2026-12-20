@@ -1,10 +1,6 @@
-import { Play } from "lucide-react"
-
-import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
 import { SectionHeader } from "@/components/section-header"
-import { Button } from "@/components/ui/button"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { type Shelf, type ShelfItem, useExplore } from "@/lib/watch"
@@ -39,44 +35,32 @@ function ShelfRow({ shelf }: { shelf: Shelf }) {
   )
 }
 
-/** Cover first; Play in Navidrome when the library has it, Get best copy when it doesn't. */
+/**
+ * Cover, title, artist and nothing else, like a Doppler shelf: the album opens on a tap, and
+ * Get best copy or Play waits there, so a shelf isn't a wall of equal buttons.
+ */
 export function ShelfCard({ item, className }: { item: ShelfItem; className?: string }) {
   const views = useMusicViews()
   return (
-    <div className={cn("animate-in fade-in slide-in-from-bottom-2 duration-500", className)}>
-      <button
-        type="button"
-        onClick={() => views.openAlbum({ artist: item.artist, title: item.album })}
-        className="group w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Cover
-          src={item.cover ?? undefined}
-          alt=""
-          className="aspect-square w-full rounded-xl shadow-md transition-transform duration-300 group-hover:scale-[1.03]"
-        />
-        <span className="mt-2 block truncate text-[14px] font-medium">{item.album}</span>
-        <span className={cn("block truncate text-[12.5px]", item.by ? "text-primary" : "text-muted-foreground")}>
-          {item.by ?? item.artist}
-        </span>
-      </button>
-      {item.library_album ? (
-        item.navidrome_link && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-2 w-full"
-            nativeButton={false}
-            render={<a href={item.navidrome_link} target="_blank" rel="noopener noreferrer" />}
-          >
-            <Play /> Play
-          </Button>
-        )
-      ) : (
-        <BestCopyButton
-          album={{ artist: item.artist, album: item.album, deezer_id: item.deezer_album, cover: item.cover }}
-          className="mt-2 w-full"
-        />
+    <button
+      type="button"
+      onClick={() => views.openAlbum({ artist: item.artist, title: item.album })}
+      className={cn(
+        "group w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "animate-in fade-in slide-in-from-bottom-2 duration-500",
+        className,
       )}
-    </div>
+    >
+      <Cover
+        src={item.cover ?? undefined}
+        alt=""
+        status={item.library_album ? { kind: "in-library" } : undefined}
+        className="aspect-square w-full rounded-xl shadow-md transition-transform duration-300 group-hover:scale-[1.03]"
+      />
+      <span className="mt-2 block truncate text-[14px] font-medium">{item.album}</span>
+      <span className={cn("block truncate text-[12.5px]", item.by ? "text-primary" : "text-muted-foreground")}>
+        {item.by ?? item.artist}
+      </span>
+    </button>
   )
 }
