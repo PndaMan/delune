@@ -6,7 +6,7 @@
 // Tester comments and crash logs are untrusted text: quoted or fenced, never run.
 //
 // Env: GITHUB_TOKEN, REPO (owner/name), OUT, DATA_BRANCH, RUN_URL.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const { GITHUB_TOKEN, REPO, OUT, DATA_BRANCH, RUN_URL } = process.env;
@@ -87,6 +87,7 @@ function issueBody(i) {
 }
 
 let created = 0, updated = 0;
+const fresh = []; // new issues this run, for the email digest
 for (const i of [...index].reverse()) { // oldest first, so issue numbers follow time
   const body = issueBody(i);
   const prev = existing.get(i.id);
@@ -102,10 +103,12 @@ for (const i of [...index].reverse()) { // oldest first, so issue numbers follow
       i.fromOwner ? "Owner's own feedback: auto-fix, merge and ship" : "Another tester: fix on a branch, merge only on the owner's yes");
     const title = `[${i.app}] ${i.kind} · build ${i.build ?? "?"} · ${oneLine(i.comment, 70) || "no comment"}`;
     await new Promise((r) => setTimeout(r, 1000)); // stay under GitHub's content-creation rate limit
-    await gh("POST", "/issues", { title: title.slice(0, 250), body, labels: ["tf-feedback", appLabel, `tf-${i.kind}`, i.fromOwner ? "from:owner" : "from:tester"] });
+    const issue = await gh("POST", "/issues", { title: title.slice(0, 250), body, labels: ["tf-feedback", appLabel, `tf-${i.kind}`, i.fromOwner ? "from:owner" : "from:tester"] });
+    fresh.push({ ...i, issue: issue.number, url: issue.html_url, crashLogLater: false });
     created++;
   } else if (i.kind === "crash" && i.crashLog && !prev.hasLog) {
     await gh("PATCH", `/issues/${prev.number}`, { body });
+    fresh.push({ ...i, issue: prev.number, url: `https://github.com/${REPO}/issues/${prev.number}`, crashLogLater: true });
     updated++;
   }
 }
@@ -125,5 +128,6 @@ if (missing.length) {
 } else {
   for (const x of open) await gh("PATCH", `/issues/${x.number}`, { state: "closed" });
 }
+writeFileSync(join(OUT, "new.json"), JSON.stringify(fresh, null, 2) + "\n");
 // Counts only: this may run in a public repo's log.
 console.log(`${created} new feedback issue(s), ${updated} updated with a crash log, ${missing.length} app(s) not visible`);

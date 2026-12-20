@@ -7,6 +7,9 @@
 # tf-screenshot), with its screenshots on that repo's tf-feedback-data branch and the latest per-app table in
 # summary.md there. Writing there needs the TF_FEED_TOKEN secret: a fine-grained token for that one repo with
 # Contents and Issues read and write. The App Store Connect key only reads, and is only in the fetch step.
+# Then a digest mail (subject "TestFlight feedback digest <date>: ...") goes to the owner's own Gmail, for readers
+# without GitHub access. That needs TF_DIGEST_SMTP_USER (the Gmail address) and TF_DIGEST_SMTP_PASSWORD (a Gmail
+# app password); without them the run skips the mail with a warning.
 name: TestFlight feedback
 
 on:
@@ -103,4 +106,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.TF_FEED_TOKEN }}
           REPO: ${{ env.FEED_REPO }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - name: Email the digest
+        if: env.DRY != '1'
+        run: node .github/scripts/tf-feedback-digest.mjs
+        env:
+          SMTP_USER: ${{ secrets.TF_DIGEST_SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.TF_DIGEST_SMTP_PASSWORD }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
