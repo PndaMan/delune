@@ -31,6 +31,7 @@
     "library-storage": ["@settings-all"],
     "library-splits": ["@settings-all", "ios/Delune/Screens/Library/"],
     "library-split": ["@settings-all", "ios/Delune/Screens/Library/"],
+    "library-unplayed": ["@settings-all"],
     "library-check": ["@settings-all"],
     "file-naming": ["@settings-all"],
     "transfer-settings": ["@settings-all"],

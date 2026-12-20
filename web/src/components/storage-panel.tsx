@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { Avatar } from "@/components/profile-menu"
-import { UnplayedPanel } from "@/components/unplayed-panel"
 import { api, toApiError } from "@/lib/api"
 import type { LibraryStorage } from "@/lib/api.generated"
 import { avatarUrl } from "@/lib/appearance"
@@ -118,8 +117,6 @@ export function StoragePanel() {
           </ul>
         </>
       )}
-      <h4 className="mt-6 mb-1 text-[14px] font-semibold">Never played</h4>
-      <UnplayedPanel />
     </div>
   )
 }

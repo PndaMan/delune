@@ -220,7 +220,12 @@ pub async fn storage(State(app): State<AppState>, user: CurrentUser) -> Response
 }
 
 fn kept(app: &AppState, root: &Path) -> Option<Measured> {
-    app.library_health.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|m| m.root == root)
+    app.library_health
+        .storage
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .filter(|m| m.root == root)
 }
 
 /// The last measure: at once when there is one (measured again in the background when

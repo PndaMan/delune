@@ -27,12 +27,7 @@ struct LibraryHubSettings: View {
             if app.canPeople || app.canSettings {
                 link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))
             }
-            NavigationLink {
-                UnplayedSettings()
-            } label: {
-                SettingsLabel(title: "Never played", systemImage: "moon.zzz", value: nil)
-            }
-            .flatListRow()
+            link(.unplayed, "Never played", "moon.zzz", value: nil)
         }
         .task {
             if app.canPeople || app.canSettings {
