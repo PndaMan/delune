@@ -92,3 +92,8 @@ isn't known.
 
 Run with `DELUNE_LOG=debug` and [open an issue](https://github.com/PndaMan/delune/issues)
 with what you did, what happened, and the log around it (passwords are never logged).
+
+**If Soulseek downloads or uploads seem stuck,** run `scripts/soulseek-check.sh https://your-delune` from a
+checkout. It asks for an admin sign-in and checks the connection, whether your listen port is
+reachable from outside (others can only download from you if it is), the share, transfers, failed
+downloads, and one test search. It exits 1 if something needs fixing.
