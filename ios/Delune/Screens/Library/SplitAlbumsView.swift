@@ -172,7 +172,7 @@ struct SplitAlbumView: View {
                 .strikethrough()
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
-            Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.inkSecondary)
+            Image(systemName: "arrow.right").font(.glyph(.caption, weight: .semibold)).foregroundStyle(.inkSecondary)
             Text(change.to.isEmpty ? "none" : change.to.joined(separator: "; "))
                 .foregroundStyle(.qualityLossless)
                 .lineLimit(1)
