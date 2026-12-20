@@ -50,7 +50,11 @@ pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) 
     let mut albums: HashSet<String> = HashSet::new();
     let mut active = 0u32;
     for hunt in hunts.iter().filter(|h| h.requested_by == username) {
-        if hunt.created_at >= since && hunt.status != HuntStatus::Cancelled {
+        // A hunt that ended because the library had the album got nothing.
+        let had_it = hunt.status == HuntStatus::Done
+            && hunt.attempts.is_empty()
+            && hunt.message.as_deref() == Some(crate::hunts::prep::IN_LIBRARY);
+        if hunt.created_at >= since && hunt.status != HuntStatus::Cancelled && !had_it {
             albums.insert(format!("h:{}", hunt.id));
         }
         if matches!(hunt.status, HuntStatus::Searching | HuntStatus::Downloading | HuntStatus::Checking) {
@@ -159,6 +163,7 @@ pub(crate) mod tests {
             error: None,
             hunt_id: hunt.map(str::to_owned),
             faults_accepted: false,
+            finding_another: false,
         }
     }
 
@@ -185,6 +190,7 @@ pub(crate) mod tests {
             tracks_guessed: false,
             free_offer: None,
             free_declined: Vec::new(),
+            looking_up: false,
         }
     }
 

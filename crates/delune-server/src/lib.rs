@@ -1089,6 +1089,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            finding_another: false,
         };
         requests::job_changed(&state, &job);
         let (_, body) = call("GET", "/api/v1/requests", &sam, None).await;

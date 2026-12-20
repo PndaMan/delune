@@ -391,7 +391,6 @@ pub async fn get_missing(
     let before = view(&app, &mirror);
     let mut started = 0u32;
     let mut fresh = Vec::new();
-    let mut have_some = false;
     for index in chosen(&before, &request.albums) {
         let album = &before.albums[index];
         let outcome = if let (Some(MissingState::FreeFlac), Some(hunt)) = (album.state, &album.hunt_id) {
@@ -409,14 +408,10 @@ pub async fn get_missing(
                 playlist: Some(mirror.title.clone()),
                 again: false,
             };
-            let request = crate::hunts::with_deezer(&app, request).await;
-            if crate::hunts::in_library(&app, &request).await {
-                have_some = true;
-                continue;
-            }
-            crate::hunts::create_hunt(&app, &user.username, request).map(|(new, hunt)| {
+            // Started now, looked up in the background (`crate::hunts::prep`).
+            crate::hunts::prep::insert(&app, &user.username, &request).map(|(new, hunt)| {
                 if new {
-                    fresh.push(hunt.id);
+                    fresh.push((hunt.id, request));
                 }
             })
         };
@@ -424,16 +419,11 @@ pub async fn get_missing(
             Ok(()) => started += 1,
             // The first refusal (over quota, too many going) is the answer when
             // nothing started; otherwise what started stands.
-            Err(response) if started == 0 && !have_some => return *response,
+            Err(response) if started == 0 => return *response,
             Err(_) => break,
         }
     }
-    for hunt in &fresh {
-        crate::hunts::launch(&app, hunt);
-    }
-    if have_some {
-        crate::mirrors::check(&app, &mirror.id);
-    }
+    crate::hunts::prep::look_up(&app, &user.username, fresh, Some(mirror.id.clone()));
     tracing::info!(%id, started, by = %user.username, "getting a saved playlist's missing albums");
     crate::hunts::changed(&app);
     changed(&app, Topic::Playlists);

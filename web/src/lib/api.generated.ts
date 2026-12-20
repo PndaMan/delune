@@ -495,6 +495,11 @@ export type DownloadJob = {
    * Someone looked at its album faults and wants it anyway.
    */
   faults_accepted: boolean
+  /**
+   * Someone asked for another copy and delune is searching for one in the
+   * background. If none turns up, this clears and `error` says why.
+   */
+  finding_another: boolean
 }
 
 export type DownloadJobRequest = {
@@ -783,6 +788,12 @@ export type Hunt = {
    * Sources someone said "not now" to; they aren't offered for this album again.
    */
   free_declined: Array<FreeSource>
+  /**
+   * Just asked for: its tracklist and whether the library has it are being looked
+   * up in the background, before the search starts. `status` is `searching`
+   * meanwhile. An album the library already has ends `done`, with a `message`.
+   */
+  looking_up: boolean
 }
 
 export type HuntAttempt = {
