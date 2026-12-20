@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The People part: one line for this node, looking someone up, favourites and the people browsed
-/// lately.
+/// The People part: this node's name under the moon, looking someone up, favourites and the people
+/// browsed lately, then what this node is doing as glyph rows.
 struct PeopleRows: View {
     @Environment(AppModel.self) private var app
     @Environment(SoulseekModel.self) private var model
@@ -23,26 +23,89 @@ struct PeopleRows: View {
                 .flatListRow()
             favourites
             recents
+            statusRows
         }
     }
 
     // MARK: This node
 
+    /// Online: the moon and our Soulseek name. Otherwise a dim moon and one word for the state, and
+    /// the server's reason only when it stopped.
     private var connection: some View {
         let status = model.status
-        let online = status?.state == .online
+        let state = status?.state ?? .unknown
+        let online = state == .online
+        let waiting = state == .connecting || state == .reconnecting || state == .unknown
         return HStack(spacing: Spacing.s) {
-            MoonView(illumination: online ? 1 : (status?.state == .connecting || status?.state == .reconnecting ? 0.4 : 0.08),
-                     size: 34, glow: online)
-            Text(status?.summary ?? "Checking")
-                .font(.plex(.headline))
-                .foregroundStyle(.ink)
-                .lineLimit(1)
+            MoonView(illumination: online ? 1 : (waiting ? 0.4 : 0.08), size: 34, glow: online)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(online ? (status?.username ?? "Online") : Self.word(state))
+                    .font(.plex(.headline))
+                    .foregroundStyle(online ? Color.ink : (state == .stopped ? Color.statusBad : Color.inkSecondary))
+                    .lineLimit(1)
+                if state == .stopped, let reason = status?.message {
+                    Text(reason)
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(2)
+                }
+            }
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.xs)
         .accessibilityElement(children: .combine)
+        .animation(.smooth, value: state)
+    }
+
+    static func word(_ state: SoulseekState) -> String {
+        switch state {
+        case .online: "Online"
+        case .connecting: "Connecting"
+        case .reconnecting: "Reconnecting"
+        case .stopped: "Stopped"
+        case .notConfigured: "Not set up"
+        case .unknown: "Checking"
+        }
+    }
+
+    // MARK: What this node is doing
+
+    /// Sharing, uploads, downloads and the port as glyph rows, last, like the web page.
+    @ViewBuilder
+    private var statusRows: some View {
+        if let stats = model.stats {
+            let offline = model.status?.state != .online
+            Section {
+                GlyphRow(systemImage: "folder", label: "Sharing",
+                         value: stats.sharedFiles > 0 ? "\(stats.sharedFiles.formatted()) files" : "Nothing")
+                GlyphRow(systemImage: "arrow.up", label: "Uploading",
+                         value: offline ? "Idle" : Self.uploading(stats),
+                         tint: stats.uploadsRunning > 0 && !offline ? .brand : .inkSecondary)
+                GlyphRow(systemImage: "arrow.down", label: "Downloading",
+                         value: offline || stats.downloadsRunning == 0 ? "Idle" : Format.plural(stats.downloadsRunning, "release"),
+                         tint: stats.downloadsRunning > 0 && !offline ? .brand : .inkSecondary)
+                if let port = model.status?.listenPort {
+                    let reachable = model.status?.reachable == true
+                    GlyphRow(systemImage: "network", label: "Port \(port)",
+                             value: nil,
+                             tint: .inkSecondary,
+                             status: offline ? nil : (reachable ? .good : .bad))
+                }
+            } header: {
+                Color.clear.frame(height: Spacing.l)
+            }
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    static func uploading(_ stats: SoulseekStats) -> String {
+        switch (stats.uploadsRunning, stats.uploadsWaiting) {
+        case (0, 0): "Idle"
+        case (let now, 0): "\(now) now"
+        case (0, let waiting): "\(waiting) waiting"
+        case (let now, let waiting): "\(now) now, \(waiting) waiting"
+        }
     }
 
     // MARK: Look someone up
@@ -134,5 +197,52 @@ struct PeopleRows: View {
                 SectionHeader("Recently browsed").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
+    }
+}
+
+/// A status line: a glyph, a short label, and its value or a check on the right.
+private struct GlyphRow: View {
+    enum Mark { case good, bad }
+
+    var systemImage: String
+    var label: String
+    var value: String?
+    var tint: Color = .inkSecondary
+    var status: Mark?
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+            Text(label)
+                .font(.plex(.body))
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+            Spacer(minLength: Spacing.xs)
+            if let value {
+                Text(value)
+                    .font(.plex(.body))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            switch status {
+            case .good:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.statusGood)
+                    .accessibilityLabel("Reachable")
+            case .bad:
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.statusWait)
+                    .accessibilityLabel("Not reachable")
+            case nil:
+                EmptyView()
+            }
+        }
+        .font(.system(size: 17))
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+        .flatListRow()
     }
 }

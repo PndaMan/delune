@@ -1,8 +1,8 @@
 import Charts
 import SwiftUI
 
-/// The Uploads part: what went out and came in, a month of traffic, who's downloading from us right now, who
-/// takes the most, what they take, and what went lately.
+/// The Uploads part: what went out and came in, a month of traffic, who's downloading from us right now
+/// (only when someone is), who takes the most, what they take, and what went lately.
 struct UploadsRows: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -52,51 +52,52 @@ struct UploadsRows: View {
     private var sendingNow: some View {
         let sending = model.sending
         let queued = model.queued
-        Section {
-            if sending.isEmpty {
-                Text("No uploads")
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.vertical, Spacing.xs)
-                    .listRowSeparator(.hidden)
-                    .flatListRow()
-            }
-            ForEach(sending) { upload in liveRow(upload) }
-            if !queued.isEmpty {
-                Button {
-                    withAnimation(.smooth) { showQueue.toggle() }
-                } label: {
-                    HStack {
-                        let people = Set(queued.map(\.username)).count
-                        Text("\(Format.plural(queued.count, "file")) waiting, for \(Format.plural(people, "person", "people"))")
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .rotationEffect(.degrees(showQueue ? 180 : 0))
+        if !sending.isEmpty || !queued.isEmpty || model.hasFinished {
+            Section {
+                ForEach(sending) { upload in liveRow(upload) }
+                if !queued.isEmpty {
+                    Button {
+                        withAnimation(.smooth) { showQueue.toggle() }
+                    } label: {
+                        HStack(spacing: Spacing.s) {
+                            let people = Set(queued.map(\.username)).count
+                            Image(systemName: "hourglass")
+                                .font(.system(size: 16, weight: .medium))
+                                .frame(width: CoverSize.small)
+                            Text("\(queued.count.formatted()) waiting")
+                                .font(.plex(.body))
+                                .foregroundStyle(.ink)
+                            Spacer()
+                            Text(Format.plural(people, "person", "people"))
+                                .font(.plex(.detail))
+                                .monospacedDigit()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .rotationEffect(.degrees(showQueue ? 180 : 0))
+                        }
+                        .foregroundStyle(.inkSecondary)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .flatListRow()
+                    if showQueue {
+                        ForEach(queued.prefix(200)) { upload in liveRow(upload) }
+                    }
                 }
-                .buttonStyle(.plain)
-                .flatListRow()
-                if showQueue {
-                    ForEach(queued.prefix(200)) { upload in liveRow(upload) }
+            } header: {
+                HStack(alignment: .center) {
+                    CountedHeader(title: "Sending now", count: sending.count)
+                    Spacer(minLength: Spacing.xs)
+                    if model.hasFinished {
+                        Button("Clear finished") { Task { await model.clearFinished() } }
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                    }
                 }
+                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
-        } header: {
-            HStack(alignment: .center) {
-                CountedHeader(title: "Sending now", count: sending.count)
-                Spacer(minLength: Spacing.xs)
-                if model.hasFinished {
-                    Button("Clear finished") { Task { await model.clearFinished() } }
-                        .font(.plex(.bodyMedium))
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                }
-            }
-            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
         }
     }
 
@@ -112,18 +113,13 @@ struct UploadsRows: View {
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text([upload.username, album?.album].compactMap { $0 }.joined(separator: ", "))
+                Text(upload.username)
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                Text(detail(upload))
-                    .font(.plex(.footnote))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkTertiary)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: Spacing.xs)
+            liveTrailing(upload)
         }
         .padding(.vertical, 8)
         .contentShape(Rectangle())
@@ -150,14 +146,27 @@ struct UploadsRows: View {
         }
     }
 
-    private func detail(_ upload: SoulseekUpload) -> String {
+    /// Speed while it moves, a glyph while it connects or waits, the size otherwise.
+    @ViewBuilder
+    private func liveTrailing(_ upload: SoulseekUpload) -> some View {
         switch upload.status {
         case .transferring:
-            let speed = Format.speed(upload.speed)
-            let amount = "\(Format.bytes(upload.bytes)) of \(Format.bytes(upload.size))"
-            return speed.isEmpty ? amount : "\(amount), \(speed)"
-        case .connecting: return "Connecting"
-        default: return Format.bytes(upload.size)
+            Text(Format.speed(upload.speed).isEmpty ? Format.bytes(upload.bytes) : Format.speed(upload.speed))
+                .font(.plex(.detail))
+                .monospacedDigit()
+                .foregroundStyle(.ink)
+                .contentTransition(.numericText())
+        case .connecting:
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: 15))
+                .foregroundStyle(.inkTertiary)
+                .symbolEffect(.variableColor.iterative, isActive: true)
+                .accessibilityLabel("Connecting")
+        default:
+            Text(Format.bytes(upload.size))
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(.inkTertiary)
         }
     }
 
@@ -188,7 +197,7 @@ struct UploadsRows: View {
                     }
                 }
             } header: {
-                SectionHeader("Who downloads from you")
+                SectionHeader("Top people")
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
@@ -217,7 +226,7 @@ struct UploadsRows: View {
                     .flatListRow()
                 }
             } header: {
-                SectionHeader("Most wanted from you")
+                SectionHeader("Top albums")
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
@@ -295,8 +304,8 @@ private struct Balance: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xl) {
-                figure(Format.bytes(history.uploadedBytes), "sent", systemImage: "arrow.up", tint: .brand)
-                figure(Format.bytes(history.downloadedBytes), "received", systemImage: "arrow.down", tint: .inkSecondary)
+                figure(Format.bytes(history.uploadedBytes), "Sent", systemImage: "arrow.up", tint: .brand)
+                figure(Format.bytes(history.downloadedBytes), "Received", systemImage: "arrow.down", tint: .inkSecondary)
             }
             .padding(.top, Spacing.l)
 
@@ -317,11 +326,9 @@ private struct Balance: View {
                 .monospacedDigit()
                 .foregroundStyle(.ink)
                 .contentTransition(.numericText())
-            Text(label)
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) \(value)")
     }
 
     private var pickedDay: TransferDay? {
