@@ -20,6 +20,7 @@ use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag};
 use serde::{Deserialize, Serialize};
 
+use crate::album_tags::Field;
 use crate::merge::{album_folders, album_key};
 use crate::trash;
 
@@ -136,6 +137,9 @@ pub struct Look {
     pub retag: Vec<String>,
     /// Library-relative tracks tagged for another album.
     pub strays: Vec<String>,
+    /// Every album-level tag the album's tracks are made to carry.
+    #[serde(default)]
+    pub tags: crate::album_tags::Values,
 }
 
 impl Look {
@@ -183,63 +187,45 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
 
     let (members, others): (Vec<_>, Vec<_>) =
         tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == main_key));
+    // The album's tags come whole from one of its tracks: the one whose Navidrome album
+    // most of them are in. Every track that says anything else gets that set.
+    let reads: Vec<(PathBuf, crate::album_tags::Read)> =
+        members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
+    let only_reads: Vec<crate::album_tags::Read> = reads.iter().map(|(_, r)| r.clone()).collect();
+    let mut tags = crate::album_tags::reference(&only_reads);
     let album = most_common(members.iter().filter_map(|(_, id)| id.album.as_deref()))
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
         .unwrap_or_default();
-    let artists: Vec<String> = members.iter().filter_map(|(_, id)| album_artist(id)).collect();
-    let main_artist = most_common(artists.iter().map(String::as_str));
-    let date = most_common(members.iter().filter_map(|(_, id)| id.date.as_deref()));
-    let release_date = most_common(members.iter().filter_map(|(_, id)| id.release_date.as_deref()));
-    let year = most_common(members.iter().filter_map(|(_, id)| id.year.as_deref()));
-    let joined: Vec<String> = members
+    tags.entry(Field::Album).or_insert_with(|| vec![album.clone()]);
+    if !tags.contains_key(&Field::AlbumArtist) {
+        let artists: Vec<String> = members.iter().filter_map(|(_, id)| album_artist(id)).collect();
+        if let Some(artist) = most_common(artists.iter().map(String::as_str)) {
+            tags.insert(Field::AlbumArtist, vec![artist]);
+        }
+    }
+    let first = |f: Field| tags.get(&f).and_then(|v| v.first()).cloned();
+    let retag = reads
         .iter()
-        .filter(|(_, id)| !id.original_dates.is_empty())
-        .map(|(_, id)| id.original_dates.join("\u{1f}"))
-        .collect();
-    let original_dates: Vec<String> = most_common(joined.iter().map(String::as_str))
-        .map(|j| j.split('\u{1f}').map(str::to_owned).collect())
-        .unwrap_or_default();
-    let ids: Vec<&str> = members.iter().filter_map(|(_, id)| id.release_id.as_deref()).collect();
-    // Tracks without the id would still be their own album, so it's all or nothing.
-    let release_id = ids
-        .first()
-        .filter(|first| ids.len() == members.len() && ids.iter().all(|i| i == *first))
-        .map(|i| (*i).to_owned());
-    let artist_ids: Vec<&str> = members.iter().filter_map(|(_, id)| id.release_artist_id.as_deref()).collect();
-    let release_artist_id = artist_ids
-        .first()
-        .filter(|first| artist_ids.len() == members.len() && artist_ids.iter().all(|i| i == *first))
-        .map(|i| (*i).to_owned());
-
-    let retag = members
-        .iter()
-        .filter(|(_, id)| {
-            // The same album artist under several tag names ("ALBUM ARTIST", "ALBUMARTIST")
-            // is one artist; only a different one splits the album.
-            id.album.as_deref() != Some(album.as_str())
-                || album_artist(id) != main_artist
-                || (date.is_some() && id.date != date)
-                || (release_date.is_some() && id.release_date != release_date)
-                || (year.is_some() && id.year != year)
-                || (!original_dates.is_empty() && id.original_dates != original_dates)
-                || id.release_id != release_id
-                || (release_id.is_none() && id.release_group_id.is_some())
-                || id.release_artist_id != release_artist_id
+        .filter(|(_, read)| {
+            crate::album_tags::for_tag(&read.values, read.tag_type) != crate::album_tags::for_tag(&tags, read.tag_type)
         })
         .map(|(p, _)| relative(root, p))
         .collect();
     let strays = others.iter().map(|(p, _)| relative(root, p)).collect();
     Some(Look {
-        album,
-        album_artist: main_artist,
-        date,
-        release_date,
-        year,
-        original_dates,
-        release_id,
-        release_artist_id,
+        album: first(Field::Album).unwrap_or(album),
+        album_artist: tags.get(&Field::AlbumArtist).and_then(|v| {
+            album_artist(&Identity { album_artists: v.clone(), ..Identity::default() })
+        }),
+        date: first(Field::Date),
+        release_date: first(Field::ReleaseDate),
+        year: first(Field::Year),
+        original_dates: tags.get(&Field::OriginalDate).cloned().unwrap_or_default(),
+        release_id: first(Field::ReleaseId),
+        release_artist_id: first(Field::ReleaseArtistId),
         retag,
         strays,
+        tags,
     })
 }
 
@@ -272,14 +258,6 @@ struct Before {
 
 const TAGS: &str = ".delune-tags";
 
-fn record(root: &Path, batch: &str, before: &Before) -> io::Result<()> {
-    use std::io::Write as _;
-    let dir = root.join(trash::DIR).join(batch);
-    fs::create_dir_all(&dir)?;
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(TAGS))?;
-    writeln!(file, "{}", serde_json::to_string(before).map_err(io::Error::other)?)
-}
-
 fn set(tag: &mut Tag, key: ItemKey, value: Option<&str>) {
     tag.remove_key(key);
     if let Some(value) = value {
@@ -310,38 +288,38 @@ fn write(path: &Path, id: &Identity, with_year: bool) -> Result<(), String> {
     file.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
 }
 
-/// Set the year and/or album artist on one track (library-relative), keeping what it
-/// said before in trash batch `batch` so [`undo`] can put it back. Nothing else changes.
+/// Set the year and/or album artist of the album `files` (library-relative) make up.
+/// Every track gets the album's whole set of album tags, with these changed, so they
+/// keep agreeing; their old tags are kept in trash batch `batch` so [`undo`] can put
+/// them back. Returns how many tracks changed.
 ///
 /// # Errors
 ///
-/// When the track can't be read or written, or the record can't be kept.
+/// When a track can't be read or written, after which every track is as it was.
 pub fn set_album_fields(
     root: &Path,
-    relative: &str,
+    files: &[String],
     year: Option<&str>,
     album_artist: Option<&str>,
     batch: &str,
-) -> io::Result<bool> {
-    let path = root.join(relative);
-    let before = identity(&path).map_err(io::Error::other)?;
-    let mut wanted = before.clone();
+) -> io::Result<usize> {
+    let paths: Vec<PathBuf> = files.iter().filter(|f| trash::is_safe(f)).map(|f| root.join(f)).collect();
+    let reads: Vec<crate::album_tags::Read> =
+        paths.iter().map(|p| crate::album_tags::read(p).map_err(io::Error::other)).collect::<io::Result<_>>()?;
+    let mut tags = crate::album_tags::reference(&reads);
     if let Some(year) = year {
-        wanted.year = Some(year.to_owned());
-        // Players read the date first: one with no date gets the year as its date.
-        if wanted.date.is_none() {
-            wanted.date = Some(year.to_owned());
+        tags.insert(Field::Year, vec![year.to_owned()]);
+        // Players read the date first: it says the same year.
+        let keeps = tags.get(&Field::Date).and_then(|d| d.first()).is_some_and(|d| d.starts_with(year));
+        if !keeps {
+            tags.insert(Field::Date, vec![year.to_owned()]);
         }
     }
     if let Some(artist) = album_artist {
-        wanted.album_artists = vec![artist.to_owned()];
+        tags.insert(Field::AlbumArtist, vec![artist.to_owned()]);
     }
-    if wanted == before {
-        return Ok(false);
-    }
-    record(root, batch, &Before { file: relative.to_owned(), identity: before, with_year: true })?;
-    write(&path, &wanted, true).map_err(io::Error::other)?;
-    Ok(true)
+    let done = crate::album_tags::harmonise(root, &paths, &tags, batch).map_err(io::Error::other)?;
+    Ok(done.retagged)
 }
 
 /// A track's title before a fix changed it.
@@ -413,6 +391,7 @@ pub fn tidy(root: &Path, dir: &Path, batch: &str) -> io::Result<Tidied> {
     let mut done = Tidied::default();
     let Some(look) = look(root, dir) else { return Ok(done) };
 
+    let mut homes = std::collections::BTreeSet::new();
     for stray in &look.strays {
         let path = root.join(stray);
         let Ok(id) = identity(&path) else { continue };
@@ -420,46 +399,46 @@ pub fn tidy(root: &Path, dir: &Path, batch: &str) -> io::Result<Tidied> {
             done.left.push(stray.clone());
             continue;
         };
-        // Its album's folder, or a new one for it beside this album.
-        let home = album_folders(root, &artist, &album)
-            .into_iter()
-            .find(|d| d != dir)
-            .or_else(|| dir.parent().map(|artist_dir| artist_dir.join(folder_name(&album))));
+        // Only to a folder holding that very edition; never to one that merely shares
+        // its name.
+        let edition = crate::album_tags::read(&path)
+            .ok()
+            .and_then(|r| crate::merge::Edition::of(&r.values, r.artist.as_deref()))
+            .unwrap_or_else(|| crate::merge::Edition::new(&artist, &album, id.year.as_deref(), None));
+        let same = |d: &PathBuf| crate::merge::Edition::of_folder(d).is_some_and(|e| e.same(&edition));
+        let home = album_folders(root, &artist, &album).into_iter().find(|d| d != dir && same(d)).or_else(|| {
+            let new = dir.parent().map(|artist_dir| artist_dir.join(folder_name(&album)))?;
+            // A folder by that name holding something else stays as it is.
+            (!new.exists() || crate::album_tags::audio_in(&new).is_empty() || same(&new)).then_some(new)
+        });
         match home {
             Some(home) if home != *dir => {
                 fs::create_dir_all(&home)?;
-                crate::health::move_in(root, &path, &home, batch, None)?;
+                crate::health::move_in(root, &path, &home, batch)?;
                 done.moved_out += 1;
+                homes.insert(home);
             }
             _ => done.left.push(stray.clone()),
         }
     }
 
-    for file in &look.retag {
-        let path = root.join(file);
-        let before = identity(&path).map_err(io::Error::other)?;
-        let wanted = Identity {
-            album: Some(look.album.clone()),
-            album_artists: look.album_artist.iter().cloned().collect(),
-            artist: before.artist.clone(),
-            date: look.date.clone().or_else(|| before.date.clone()),
-            release_date: look.release_date.clone().or_else(|| before.release_date.clone()),
-            year: look.year.clone().or_else(|| before.year.clone()),
-            original_dates: if look.original_dates.is_empty() {
-                before.original_dates.clone()
-            } else {
-                look.original_dates.clone()
-            },
-            release_id: look.release_id.clone(),
-            release_group_id: look.release_id.as_ref().and(before.release_group_id.clone()),
-            release_artist_id: look.release_artist_id.clone(),
-        };
-        if wanted == before {
-            continue;
-        }
-        record(root, batch, &Before { file: file.clone(), identity: before, with_year: true })?;
-        write(&path, &wanted, true).map_err(io::Error::other)?;
-        done.retagged += 1;
+    // A track that joined another folder takes that album's whole set too.
+    for home in &homes {
+        let files: Vec<PathBuf> =
+            crate::album_tags::audio_in(home).into_iter().filter(|p| crate::album_tags::read(p).is_ok()).collect();
+        let reads: Vec<crate::album_tags::Read> =
+            files.iter().filter_map(|p| crate::album_tags::read(p).ok()).collect();
+        let tags = crate::album_tags::reference(&reads);
+        crate::album_tags::harmonise(root, &files, &tags, batch).map_err(io::Error::other)?;
+    }
+    if !look.retag.is_empty() {
+        let members: Vec<PathBuf> = audio(dir)
+            .into_iter()
+            .filter(|p| !look.strays.contains(&relative(root, p)))
+            .filter(|p| crate::album_tags::read(p).is_ok())
+            .collect();
+        let harmonised = crate::album_tags::harmonise(root, &members, &look.tags, batch).map_err(io::Error::other)?;
+        done.retagged = harmonised.retagged;
     }
     if done.retagged + done.moved_out > 0 {
         nudge(dir);
@@ -478,7 +457,9 @@ pub fn nudge(dir: &Path) {
 
 /// Put back the tags a batch changed (before its files move back).
 pub fn undo_tags(root: &Path, batch: &str) {
-    let Ok(text) = fs::read_to_string(root.join(trash::DIR).join(batch).join(TAGS)) else { return };
+    crate::album_tags::undo(root, batch);
+    // Batches from before album tags were kept as a set.
+    let text = fs::read_to_string(root.join(trash::DIR).join(batch).join(TAGS)).unwrap_or_default();
     // Newest first, so a file changed twice ends up as it began.
     let mut touched = std::collections::BTreeSet::new();
     for line in text.lines().rev() {
@@ -585,26 +566,26 @@ mod tests {
         assert_eq!(look.album, "USB");
         assert_eq!(look.album_artist.as_deref(), Some("Fred again.."));
         assert_eq!(look.date.as_deref(), Some("2025-12-12"));
-        assert_eq!(look.release_id, None, "the tracks disagree");
+        assert_eq!(look.release_id.as_deref(), Some("be7a"), "from the track most of the others agree with");
         assert_eq!(look.strays, ["Fred again._/USB (2025)/11 - Clara.flac"]);
-        assert_eq!(look.retag.len(), 5);
+        assert_eq!(look.retag, ["Fred again._/USB (2025)/01 - Lights Burn Dimmer.flac", "Fred again._/USB (2025)/17 - Back 2 Back.flac"]);
         let before_clara = identity(&usb.join("11 - Clara.flac")).unwrap();
 
         let batch = trash::batch_name();
         let done = tidy(root, &usb, &batch).unwrap();
-        assert_eq!((done.retagged, done.moved_out), (5, 1));
+        assert_eq!((done.retagged, done.moved_out), (2, 1));
         assert!(done.left.is_empty());
         assert!(home.join("11 - Clara.flac").exists(), "the stray joined its own album");
         let after = look_of(root, &usb);
         assert!(after.is_tidy(), "{after:?}");
-        let solo = identity(&usb.join("04 - solo.flac")).unwrap();
-        assert_eq!(solo.album_artists, ["Fred again.."]);
-        assert_eq!((solo.date.as_deref(), solo.release_id), (Some("2025-12-12"), None));
+        let dimmer = identity(&usb.join("01 - Lights Burn Dimmer.flac")).unwrap();
+        assert_eq!(dimmer.album_artists, ["Fred again..", "Fred again.."]);
+        assert_eq!((dimmer.date.as_deref(), dimmer.release_id.as_deref()), (Some("2025-12-12"), Some("be7a")));
         assert_eq!(identity(&home.join("11 - Clara.flac")).unwrap(), before_clara, "strays keep their tags");
 
         assert_eq!(trash::contents(root, &batch), Vec::<String>::new(), "notes aren't files to put back");
         let listed = &trash::batches(root)[0];
-        assert_eq!(listed.changes.iter().filter(|c| c.kind == "retagged").count(), 5);
+        assert_eq!(listed.changes.iter().filter(|c| c.kind == "retagged").count(), 2);
         assert_eq!(listed.changes.iter().filter(|c| c.kind == "moved").count(), 1);
         undo(root, &batch).unwrap();
         assert!(!root.join(".delune-tags").exists());

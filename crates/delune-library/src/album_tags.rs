@@ -301,22 +301,15 @@ pub fn read(path: &Path) -> Result<Read, String> {
     })
 }
 
-/// Make the dates agree with each other: a date with no year gets its year, a year with no
-/// date becomes the date. So every format, ID3v2's yearless tags included, says the same.
+/// A year with no date becomes the date too, so every format says the year somewhere,
+/// ID3v2 (which has no year tag of its own) included.
 #[must_use]
 pub fn normalise(mut values: Values) -> Values {
     values.retain(|_, v| !v.is_empty());
-    let year_of = |date: &str| date.get(..4).filter(|y| y.chars().all(|c| c.is_ascii_digit())).map(str::to_owned);
-    match (values.get(&Field::Date).cloned(), values.get(&Field::Year).cloned()) {
-        (Some(date), None) => {
-            if let Some(year) = date.first().and_then(|d| year_of(d)) {
-                values.insert(Field::Year, vec![year]);
-            }
-        }
-        (None, Some(year)) => {
-            values.insert(Field::Date, year);
-        }
-        _ => {}
+    if !values.contains_key(&Field::Date)
+        && let Some(year) = values.get(&Field::Year).cloned()
+    {
+        values.insert(Field::Date, year);
     }
     values
 }
@@ -445,21 +438,27 @@ pub fn harmonise(root: &Path, files: &[PathBuf], target: &Values, batch: &str) -
         let read = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
         reads.push(read);
     }
+    let changing: Vec<bool> =
+        reads.iter().map(|r| for_tag(&r.values, r.tag_type) != for_tag(&target, r.tag_type)).collect();
     let befores: Vec<Before> = files
         .iter()
         .zip(&reads)
-        .map(|(f, r)| Before { file: relative(root, f), values: r.values.clone() })
+        .zip(&changing)
+        .filter(|(_, changes)| **changes)
+        .map(|((f, r), _)| Before { file: relative(root, f), values: r.values.clone() })
         .collect();
     // The backup is on disk before the first track changes.
-    keep(root, batch, &befores)?;
+    if !befores.is_empty() {
+        keep(root, batch, &befores)?;
+    }
 
     let mut done = Harmonised::default();
     let outcome = (|| {
-        for (file, read) in files.iter().zip(&reads) {
-            let wanted = for_tag(&target, read.tag_type);
-            if for_tag(&read.values, read.tag_type) == wanted {
+        for ((file, read), changes) in files.iter().zip(&reads).zip(&changing) {
+            if !changes {
                 continue;
             }
+            let wanted = for_tag(&target, read.tag_type);
             write(file, &wanted).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
             done.retagged += 1;
         }

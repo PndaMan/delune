@@ -41,17 +41,17 @@ fn tag_of(file: &mut lofty::file::TaggedFile) -> &mut Tag {
     file.primary_tag_mut().expect("a primary tag was just inserted")
 }
 
-/// Album tags to set on a file; `None` leaves a tag as it is.
+/// A track's own numbers to set; `None` leaves one as it is. Album-level tags are never
+/// written one at a time: see [`crate::album_tags::harmonise`], which writes them as a set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AlbumTags {
-    pub album: Option<String>,
-    pub album_artist: Option<String>,
-    pub year: Option<u16>,
     pub track: Option<u32>,
     pub disc: Option<u32>,
+    /// How many tracks the track's disc has.
+    pub track_total: Option<u32>,
 }
 
-/// Set album tags, so a track joins the album it was filed with.
+/// Set a track's numbers.
 ///
 /// # Errors
 ///
@@ -59,20 +59,14 @@ pub struct AlbumTags {
 pub fn write_album_tags(audio: &Path, tags: &AlbumTags) -> Result<(), String> {
     let mut file = lofty::read_from_path(audio).map_err(|e| e.to_string())?;
     let tag = tag_of(&mut file);
-    if let Some(album) = &tags.album {
-        tag.set_album(album.clone());
-    }
-    if let Some(album_artist) = &tags.album_artist {
-        tag.insert_text(ItemKey::AlbumArtist, album_artist.clone());
-    }
-    if let Some(year) = tags.year {
-        tag.insert_text(ItemKey::Year, year.to_string());
-    }
     if let Some(track) = tags.track {
         tag.set_track(track);
     }
     if let Some(disc) = tags.disc {
         tag.set_disk(disc);
+    }
+    if let Some(total) = tags.track_total {
+        tag.set_track_total(total);
     }
     file.save_to_path(audio, WriteOptions::default()).map_err(|e| e.to_string())
 }

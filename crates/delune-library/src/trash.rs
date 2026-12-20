@@ -277,6 +277,7 @@ fn changes(root: &Path, batch: &str) -> Vec<Change> {
         .filter_map(|v| v.get("file").and_then(|f| f.as_str()).map(str::to_owned))
         .collect();
     retagged.extend(crate::tidy::retitled(root, batch));
+    retagged.extend(crate::album_tags::backed_up(root, batch));
     retagged.sort();
     retagged.dedup();
     out.extend(retagged.into_iter().map(|path| Change { kind: "retagged".into(), path, to: None }));

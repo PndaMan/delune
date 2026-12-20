@@ -129,6 +129,18 @@ fn track_key(path: &Path) -> String {
     title_key(&crate::import::parse_file_name(path).1)
 }
 
+/// The disc a track is on, from its tags (1 when it doesn't say).
+fn disc_of(path: &Path) -> u32 {
+    crate::album_tags::read(path).ok().and_then(|r| r.disc).unwrap_or(1).max(1)
+}
+
+/// A track's place in an album for telling copies apart: its disc and its title. The
+/// same title on two discs (a box set's live disc) is two tracks.
+fn place_key(path: &Path) -> String {
+    let key = track_key(path);
+    if key.len() < 2 { String::new() } else { format!("{}:{key}", disc_of(path)) }
+}
+
 /// Album folders: `<artist>/<album>` directories holding audio, skipping hidden ones.
 fn album_dirs(root: &Path) -> Vec<(String, String, PathBuf)> {
     let mut out = Vec::new();
@@ -191,7 +203,7 @@ fn duplicates_in(dir: &Path) -> Vec<Vec<PathBuf>> {
     for file in audio_files(dir) {
         let key = exact_key(&file);
         if key.len() >= 2 {
-            by_key.entry(key).or_default().push(file);
+            by_key.entry(format!("{}:{key}", disc_of(&file))).or_default().push(file);
         }
     }
     by_key.into_values().filter(|copies| copies.len() > 1).collect()
@@ -242,7 +254,10 @@ pub fn scan(root: &Path) -> Scan {
     // aren't listed again as mixed.
     let mut splits: Vec<Vec<PathBuf>> = Vec::new();
     let mut held_twice: Vec<Vec<PathBuf>> = Vec::new();
-    for group in groups.into_values().filter(|g| g.len() > 1) {
+    // Folders that share a name are one album only when their tracks are the same
+    // edition: a 2011 remaster and a 50th anniversary set stay apart.
+    let groups: Vec<Vec<PathBuf>> = groups.into_values().filter(|g| g.len() > 1).flat_map(by_edition).collect();
+    for group in groups.into_iter().filter(|g| g.len() > 1) {
         match duplicate_order(&group) {
             Some(order) => held_twice.push(order),
             None => splits.push(group),
@@ -308,6 +323,26 @@ pub fn scan(root: &Path) -> Scan {
     result
 }
 
+/// Split folders that share a name into groups of one edition each. A folder whose
+/// tracks can't be read is only grouped by name when none of them can.
+fn by_edition(mut folders: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
+    folders.sort();
+    let editions: Vec<Option<crate::merge::Edition>> =
+        folders.iter().map(|d| crate::merge::Edition::of_folder(d)).collect();
+    if editions.iter().all(Option::is_none) {
+        return vec![folders];
+    }
+    let mut out: Vec<(crate::merge::Edition, Vec<PathBuf>)> = Vec::new();
+    for (dir, edition) in folders.into_iter().zip(editions) {
+        let Some(edition) = edition else { continue };
+        match out.iter_mut().find(|(e, _)| e.same(&edition)) {
+            Some((_, group)) => group.push(dir),
+            None => out.push((edition, vec![dir])),
+        }
+    }
+    out.into_iter().map(|(_, g)| g).collect()
+}
+
 /// The folder to keep first: the fullest, then the first by path.
 fn order_split(group: &mut [PathBuf]) {
     group.sort_by(|a, b| audio_files(b).len().cmp(&audio_files(a).len()).then_with(|| a.cmp(b)));
@@ -328,7 +363,7 @@ fn copy_of(dir: &Path) -> CopyFacts {
         .collect::<Option<Vec<_>>>()
         .and_then(|all| all.into_iter().min_by_key(delune_core::Quality::rank));
     CopyFacts {
-        keys: files.iter().map(|f| track_key(f)).filter(|k| k.len() >= 2).collect(),
+        keys: files.iter().map(|f| place_key(f)).filter(|k| !k.is_empty()).collect(),
         quality,
         bytes: files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum(),
     }
@@ -496,22 +531,21 @@ fn keep_best(root: &Path, dir: &Path, batch: &str) -> io::Result<usize> {
 fn merge_into(root: &Path, folders: &[PathBuf], batch: &str) -> io::Result<Fixed> {
     let target = &folders[0];
     let mut fixed = Fixed { batch: batch.to_owned(), ..Fixed::default() };
-    let album_tags = audio_files(target).first().and_then(|f| crate::inspect::inspect(f).ok()).map(|i| i.tags);
     for source in &folders[1..] {
         for file in audio_files(source) {
-            let key = track_key(&file);
-            let existing = audio_files(target).into_iter().find(|t| key.len() >= 2 && track_key(t) == key);
+            let key = place_key(&file);
+            let existing = audio_files(target).into_iter().find(|t| !key.is_empty() && place_key(t) == key);
             if let Some(existing) = existing {
                 let (worse, better) =
                     if rank(&file) > rank(&existing) { (existing, file.clone()) } else { (file.clone(), existing) };
                 trash::put(root, &relative(root, &worse), batch)?;
                 fixed.trashed += 1;
                 if better == file {
-                    move_in(root, &file, target, batch, album_tags.as_ref())?;
+                    move_in(root, &file, target, batch)?;
                     fixed.moved += 1;
                 }
             } else {
-                move_in(root, &file, target, batch, album_tags.as_ref())?;
+                move_in(root, &file, target, batch)?;
                 fixed.moved += 1;
             }
         }
@@ -534,14 +568,9 @@ fn merge_into(root: &Path, folders: &[PathBuf], batch: &str) -> io::Result<Fixed
 }
 
 /// Move `file` (and files sharing its name, like lyrics) into `target` without
-/// replacing anything, tagging it as the kept album's.
-pub(crate) fn move_in(
-    root: &Path,
-    file: &Path,
-    target: &Path,
-    batch: &str,
-    tags: Option<&crate::inspect::Tags>,
-) -> io::Result<()> {
+/// replacing anything. Its album tags are left to [`crate::tidy::tidy`], which writes the
+/// kept album's whole set to every track.
+pub(crate) fn move_in(root: &Path, file: &Path, target: &Path, batch: &str) -> io::Result<()> {
     let stem = file.file_stem().map(std::ffi::OsStr::to_os_string).unwrap_or_default();
     let parent = file.parent().unwrap_or(root);
     let mut companions: Vec<PathBuf> = fs::read_dir(parent)?
@@ -562,20 +591,6 @@ pub(crate) fn move_in(
         }
         fs::rename(&path, &destination)?;
         trash::record_move(root, batch, &relative(root, &path), &relative(root, &destination))?;
-        if is_audio(&destination)
-            && let Some(tags) = tags
-        {
-            let album = crate::extras::AlbumTags {
-                album: tags.album.clone(),
-                album_artist: tags.album_artist.clone().or_else(|| tags.artist.clone()),
-                ..Default::default()
-            };
-            if album.album.is_some()
-                && let Err(error) = crate::extras::write_album_tags(&destination, &album)
-            {
-                tracing::warn!(%error, path = %destination.display(), "couldn't tag a merged track");
-            }
-        }
     }
     Ok(())
 }

@@ -279,11 +279,77 @@ pub fn album_folders(root: &Path, album_artist: &str, album: &str) -> Vec<PathBu
     found.into_iter().map(|(_, dir)| dir).collect()
 }
 
+/// Which release an album is, for matching it to another: its MusicBrainz release id
+/// when both have one, otherwise its album artist, its whole name (edition notes such as
+/// "2011 Remaster", "[Explicit]" or "50" included) and its year when both know it. Never
+/// a loose name match: two editions of one album are two albums.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edition {
+    pub release_id: Option<String>,
+    pub artist: String,
+    pub album: String,
+    pub year: Option<String>,
+}
+
+/// An album name with case, accents and punctuation folded, and nothing else dropped.
+#[must_use]
+pub fn edition_key(album: &str) -> String {
+    loose(album.trim())
+}
+
+impl Edition {
+    #[must_use]
+    pub fn new(artist: &str, album: &str, year: Option<&str>, release_id: Option<&str>) -> Self {
+        let year = year.and_then(|y| y.get(..4)).filter(|y| y.chars().all(|c| c.is_ascii_digit())).map(str::to_owned);
+        Self {
+            release_id: release_id.map(str::trim).filter(|r| !r.is_empty()).map(str::to_lowercase),
+            artist: artist_key(artist),
+            album: edition_key(album),
+            year,
+        }
+    }
+
+    /// The edition album-level tags name; `None` without an album name.
+    #[must_use]
+    pub fn of(values: &crate::album_tags::Values, artist: Option<&str>) -> Option<Self> {
+        use crate::album_tags::Field;
+        let first = |f: Field| values.get(&f).and_then(|v| v.first()).map(String::as_str);
+        let album = first(Field::Album)?;
+        let artist = first(Field::AlbumArtist).or(artist).unwrap_or_default();
+        let year = first(Field::Year).or_else(|| first(Field::Date));
+        Some(Self::new(artist, album, year, first(Field::ReleaseId)))
+    }
+
+    /// The edition a folder's tracks make, from the track most of them agree with.
+    #[must_use]
+    pub fn of_folder(dir: &Path) -> Option<Self> {
+        let reads: Vec<crate::album_tags::Read> =
+            crate::album_tags::audio_in(dir).iter().filter_map(|f| crate::album_tags::read(f).ok()).collect();
+        let artist = reads.iter().find_map(|r| r.artist.clone());
+        Self::of(&crate::album_tags::reference(&reads), artist.as_deref())
+    }
+
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        if let (Some(a), Some(b)) = (&self.release_id, &other.release_id) {
+            return a == b;
+        }
+        !self.album.is_empty()
+            && self.artist == other.artist
+            && self.album == other.album
+            && match (&self.year, &other.year) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            }
+    }
+}
+
 /// Find the library's folder for an album.
 ///
 /// Tries where the naming template would put it, then every folder of the album under
 /// any spelling of the artist's folder (see [`album_folders`]), taking the fullest.
-/// `None` when nothing fits.
+/// With `wanted`, a folder only counts when its tracks are that very edition (see
+/// [`Edition::same`]). `None` when nothing fits.
 #[must_use]
 pub fn find_existing(
     root: &Path,
@@ -292,6 +358,7 @@ pub fn find_existing(
     album_artist: &str,
     album: &str,
     year: Option<u16>,
+    wanted: Option<&Edition>,
 ) -> Option<ExistingAlbum> {
     let fields = TrackFields {
         title: "x".into(),
@@ -305,9 +372,13 @@ pub fn find_existing(
         ..TrackFields::default()
     };
     let rendered = template.render(&fields, options);
-    let at_template =
-        rendered.rsplit_once('/').map(|(dir, _)| root.join(dir)).filter(|dir| dir.is_dir() && has_audio(dir));
-    let others = album_folders(root, album_artist, album);
+    let edition_fits = |dir: &PathBuf| wanted.is_none_or(|w| Edition::of_folder(dir).is_some_and(|e| e.same(w)));
+    let at_template = rendered
+        .rsplit_once('/')
+        .map(|(dir, _)| root.join(dir))
+        .filter(|dir| dir.is_dir() && has_audio(dir))
+        .filter(edition_fits);
+    let others: Vec<PathBuf> = album_folders(root, album_artist, album).into_iter().filter(edition_fits).collect();
     // The template's folder, unless another copy of the album is clearly the main one.
     let found = match (at_template, others.first()) {
         (Some(template_dir), Some(fullest)) if audio_count(fullest) > audio_count(&template_dir) => {
@@ -398,15 +469,15 @@ mod tests {
         let template = Template::parse("{album_artist}/[{year} - ]{album}/{track} - {title}").unwrap();
         let options = NamingOptions::default();
 
-        let found = find_existing(root.path(), &template, &options, "Fred again..", "USB", Some(2022)).unwrap();
+        let found = find_existing(root.path(), &template, &options, "Fred again..", "USB", Some(2022), None).unwrap();
         assert_eq!(found.folder, "Fred again../2022 - USB");
         assert_eq!(found.tracks[0].title, "Kyle");
         assert_eq!(found.tracks[0].track, Some(1));
 
         // A different year in Navidrome: found by name under the artist.
-        let found = find_existing(root.path(), &template, &options, "Fred again..", "USB", Some(2024)).unwrap();
+        let found = find_existing(root.path(), &template, &options, "Fred again..", "USB", Some(2024), None).unwrap();
         assert_eq!(found.folder, "Fred again../2022 - USB");
-        assert!(find_existing(root.path(), &template, &options, "Fred again..", "Actual Life", None).is_none());
+        assert!(find_existing(root.path(), &template, &options, "Fred again..", "Actual Life", None, None).is_none());
     }
 
     #[test]
@@ -437,7 +508,7 @@ mod tests {
         // the template's own folder gives way to a fuller copy.
         let template = Template::parse("{album_artist}/{album} ({year})/{track} - {title}").unwrap();
         let options = NamingOptions::default();
-        let found = find_existing(root.path(), &template, &options, "Fred again", "USB", Some(2026)).unwrap();
+        let found = find_existing(root.path(), &template, &options, "Fred again", "USB", Some(2026), None).unwrap();
         assert_eq!(found.folder, "Fred again._/USB (2025)");
         assert_eq!(found.tracks.len(), 5);
     }

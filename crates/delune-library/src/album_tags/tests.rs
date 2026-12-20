@@ -143,7 +143,7 @@ fn a_disagreeing_copy_becomes_one_album_and_can_go_back() {
     assert_eq!(done.retagged, 3);
     assert_eq!(albums_in(&dir).len(), 1);
     check_one_album(root, &dir).unwrap();
-    assert_eq!(backed_up(root, "7-0").len(), 5, "every track's old tags were kept");
+    assert_eq!(backed_up(root, "7-0").len(), 3, "every changed track's old tags were kept");
 
     undo(root, "7-0");
     let after: Vec<Values> = files.iter().map(|f| read(f).unwrap().values).collect();
