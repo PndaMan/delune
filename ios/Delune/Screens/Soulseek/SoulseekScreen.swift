@@ -25,7 +25,9 @@ struct SoulseekScreen: View {
             .padding(.bottom, Spacing.xs)
 
             switch model.section {
-            case .people: PeopleRows()
+            case .people:
+                PeopleRows()
+                if app.permissions?.search != false { BlockedRows() }
             case .messages: MessagesRows()
             case .rooms: RoomsRows()
             case .uploads: UploadsRows()
