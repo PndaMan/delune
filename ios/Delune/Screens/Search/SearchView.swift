@@ -199,7 +199,7 @@ struct SearchSuggestions: View {
             Button { submit(typed) } label: {
                 HStack(spacing: Spacing.s) {
                     Image(systemName: isLink ? "link" : "magnifyingglass")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.glyph(.headline, weight: .medium))
                         .foregroundStyle(isLink ? Color.brand : Color.inkSecondary)
                         .frame(width: CoverSize.small)
                     Text(typed)
@@ -208,7 +208,7 @@ struct SearchSuggestions: View {
                         .lineLimit(1)
                     Spacer(minLength: Spacing.xs)
                     Image(systemName: "arrow.up.left")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.glyph(.footnote, weight: .semibold))
                         .foregroundStyle(.inkTertiary)
                 }
                 .padding(.vertical, 12)

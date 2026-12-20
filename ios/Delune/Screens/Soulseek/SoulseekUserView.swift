@@ -230,13 +230,13 @@ struct SoulseekUserView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.glyph(.caption, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .opacity(node.isExpandable ? 1 : 0)
                     .frame(width: 14)
                 Image(systemName: expanded ? "folder.fill" : "folder")
-                    .font(.system(size: 15))
+                    .font(.glyph(.body))
                     .foregroundStyle(.inkSecondary)
                     .frame(width: 20)
                 Text(SoulseekPath.displayName(node.name))

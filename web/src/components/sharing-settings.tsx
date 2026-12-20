@@ -73,7 +73,7 @@ function useSharingLive(): Live | null {
 function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null
   return (
-    <p role="alert" className="text-sm text-destructive">
+    <p role="alert" className="type-detail text-destructive">
       {error}
     </p>
   )
@@ -178,7 +178,7 @@ function NumberRow({
 }) {
   return (
     <label className="flex items-center justify-between gap-4 border-b py-2.5">
-      <span className="text-[14.5px]">{label}</span>
+      <span className="type-detail">{label}</span>
       <span className="w-24">
         <CommitInput
           type="number"
@@ -208,7 +208,7 @@ function SwitchRow({
 }) {
   return (
     <label className={cn("flex items-center justify-between gap-4 border-b py-3", !disabled && "cursor-pointer")}>
-      <span className="text-[15px]">{label}</span>
+      <span className="type-body">{label}</span>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </label>
   )
@@ -281,7 +281,7 @@ export function SharingSettingsPanel() {
           onChange={(enabled) => set({ enabled })}
         />
         {settings.enabled && (
-          <div className="flex items-center gap-3 border-b py-3 text-[14.5px]">
+          <div className="flex items-center gap-3 border-b py-3 type-detail">
             {s.scanning ? (
               <span className="flex items-center gap-2 text-muted-foreground">
                 <LoaderCircle className="size-4 animate-spin" /> Indexing
@@ -342,8 +342,8 @@ export function SharingSettingsPanel() {
           />
           {s.port_locked ? (
             <div className="flex items-center justify-between gap-4 border-b py-2.5">
-              <span className="text-[14.5px]">Port</span>
-              <span className="text-[15px] tabular-nums text-muted-foreground">{s.listen_port ?? "Not listening"}</span>
+              <span className="type-detail">Port</span>
+              <span className="type-body tabular-nums text-muted-foreground">{s.listen_port ?? "Not listening"}</span>
             </div>
           ) : (
             <NumberRow
@@ -380,7 +380,7 @@ export function SharingSettingsPanel() {
   )
 }
 
-const input = "h-10 w-full rounded-xl border bg-background/50 px-3 text-[15px] outline-none focus:border-primary/50"
+const input = "h-10 w-full rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
 
 function Field({
   label,
@@ -395,8 +395,8 @@ function Field({
 }) {
   return (
     <label className={cn("block", wide && "sm:col-span-2")}>
-      <span className="text-[14px]">{label}</span>
-      {hint ? <span className="mt-0.5 mb-2 block text-[12.5px] text-muted-foreground">{hint}</span> : <span className="mb-2 block" />}
+      <span className="type-detail">{label}</span>
+      {hint ? <span className="mt-0.5 mb-2 block type-footnote text-muted-foreground">{hint}</span> : <span className="mb-2 block" />}
       {children}
     </label>
   )
@@ -444,13 +444,13 @@ function ScheduleFields({
           className="mt-0.5"
         />
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px]">
+          <span className="block type-detail">
             Different speeds at certain times
             {active && (
-              <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-[12px] text-primary">In force now</span>
+              <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 type-caption text-primary">In force now</span>
             )}
           </span>
-          {schedule && <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{schedule.time_zone}</span>}
+          {schedule && <span className="mt-0.5 block type-footnote text-muted-foreground">{schedule.time_zone}</span>}
         </span>
       </label>
       {schedule && (

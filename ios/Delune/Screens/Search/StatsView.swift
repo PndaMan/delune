@@ -189,7 +189,7 @@ private struct StatLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.plex(size: 17, weight: .medium, relativeTo: .body))
+                .font(.plex(.headline, weight: .medium))
                 .foregroundStyle(labelColor)
             Spacer()
             Text([value, detail].compactMap { $0 }.joined(separator: ", "))
@@ -211,12 +211,12 @@ private struct RankedLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             Text("\(rank)")
-                .font(.plex(size: 22, weight: .bold, relativeTo: .title3))
+                .font(.plex(.section, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
                 .frame(width: 30, alignment: .leading)
             Text(label)
-                .font(.plex(size: 17, weight: .medium, relativeTo: .body))
+                .font(.plex(.headline, weight: .medium))
                 .foregroundStyle(.ink)
                 .lineLimit(1)
             Spacer(minLength: Spacing.xs)
@@ -242,7 +242,7 @@ private struct ColumnChart: View {
             ForEach(shares, id: \.label) { share in
                 VStack(spacing: 4) {
                     Text(SearchFormat.count(share.count))
-                        .font(.plex(size: 11, weight: .regular, relativeTo: .caption2))
+                        .font(.plex(.caption, weight: .regular))
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
@@ -252,7 +252,7 @@ private struct ColumnChart: View {
                         .frame(maxWidth: 40)
                         .frame(height: max(4, 140 * CGFloat(share.count) / CGFloat(top)))
                     Text(label(share.label))
-                        .font(.plex(size: 11, weight: .regular, relativeTo: .caption2))
+                        .font(.plex(.caption, weight: .regular))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

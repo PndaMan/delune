@@ -37,7 +37,7 @@ export function Choice<T extends string>({
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} align="end">
         {options.map((option) => (
-          <SelectItem key={option.value} value={option.value} className="py-1.5 text-[14px]">
+          <SelectItem key={option.value} value={option.value} className="py-1.5 type-detail">
             {option.label}
           </SelectItem>
         ))}

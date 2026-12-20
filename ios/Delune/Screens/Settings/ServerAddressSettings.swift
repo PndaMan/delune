@@ -67,7 +67,7 @@ struct ServerAddressRows: View {
                             Text(field.title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                             if locked {
                                 Image(systemName: "lock.fill")
-                                    .font(.system(size: 12))
+                                    .font(.glyph(.caption))
                                     .foregroundStyle(.inkTertiary)
                                     .accessibilityLabel("Set on the server")
                             }
@@ -143,7 +143,7 @@ struct ServerAddressRows: View {
                     .accessibilityLabel("More days")
                 }
                 .buttonStyle(.borderless)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.glyph(.detail, weight: .semibold))
                 .foregroundStyle(.ink)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .disabled(saving)

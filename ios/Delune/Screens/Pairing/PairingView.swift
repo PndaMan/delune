@@ -71,7 +71,7 @@ struct PairingView: View {
                                 Group {
                                     if working { ProgressView().tint(.onBrand) } else { Image(systemName: "arrow.right") }
                                 }
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.glyph(.headline, weight: .semibold))
                                 .frame(width: 24, height: 24)
                             }
                             .buttonStyle(.glassProminent)
@@ -137,7 +137,8 @@ struct PairingView: View {
                 ScannerFrame().opacity(0.5)
                 VStack(spacing: Spacing.s) {
                     Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 56, weight: .light))
+                        .font(.glyph(.hero, weight: .light))
+                        .imageScale(.large)
                         .foregroundStyle(.inkTertiary)
                     if !DemoMode.isOn {
                         Text("No camera here")

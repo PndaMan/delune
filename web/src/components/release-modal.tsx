@@ -144,10 +144,10 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           alt={artwork.data ? `${artwork.data.album} cover` : ""}
           className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
         />
-        <Dialog.Title className="type-display mt-6 line-clamp-2 w-full text-[28px] text-balance break-words sm:text-[32px] lg:text-[clamp(26px,3.6vh,38px)]">
+        <Dialog.Title className="mt-6 line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
         </Dialog.Title>
-        <Dialog.Description className="mt-1 w-full truncate text-[17px] text-primary" render={<div />}>
+        <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-primary" render={<div />}>
           {artist ? (
             <Link
               to="/artist/$name"
@@ -295,15 +295,15 @@ function Tracklist({
               >
                 {on && <Check className="size-3" strokeWidth={3} />}
               </span>
-              <span className="text-right text-[13px] text-muted-foreground/70">{position ?? i + 1}</span>
-              <span className={cn("flex min-w-0 items-center gap-2 text-[14.5px]", have && "text-muted-foreground")}>
+              <span className="text-right type-footnote text-muted-foreground/70">{position ?? i + 1}</span>
+              <span className={cn("flex min-w-0 items-center gap-2 type-detail", have && "text-muted-foreground")}>
                 <span className="truncate">{title}</span>
                 {have && <CircleCheck className="size-3.5 shrink-0 text-q-lossless" aria-label="In your library" />}
                 {owned && !have && (
-                  <span className="shrink-0 text-[12px] font-medium text-q-hires">Missing</span>
+                  <span className="shrink-0 type-footnote font-medium text-q-hires">Missing</span>
                 )}
               </span>
-              <span className="flex items-center gap-3 text-[12.5px] text-muted-foreground">
+              <span className="flex items-center gap-3 type-footnote text-muted-foreground">
                 {mixed && !compact && (
                   <span className={cn("hidden sm:inline", TIER_TEXT[tierOf(file.quality)])}>
                     {file.quality_label ?? extension.toUpperCase()}
@@ -339,7 +339,7 @@ function Facts({ candidate: c, owned }: { candidate: Candidate; owned: Ownership
   const tier = tierOf(c.quality)
   const total = owned ? owned.owned + owned.missing.size : 0
   return (
-    <p className="mt-3 w-full text-[14px] text-muted-foreground">
+    <p className="mt-3 w-full type-detail text-muted-foreground">
       <span
         className={cn("font-semibold", TIER_TEXT[tier])}
         title={c.mixed_quality ? "Not every file is this quality; this is the lowest" : describeQuality(c.quality)}
@@ -426,7 +426,7 @@ function DownloadAction({
           ) : (
             <LoaderCircle className="size-4 animate-spin text-primary" />
           )}
-          <p className="min-w-0 flex-1 truncate text-[14px]">{describeJob(job)}</p>
+          <p className="min-w-0 flex-1 truncate type-detail">{describeJob(job)}</p>
           <Button
             variant="outline"
             size="sm"
@@ -466,8 +466,8 @@ function DownloadAction({
   if (confirming) {
     return (
       <div className="rounded-xl border border-q-hires/40 bg-q-hires/10 px-4 py-3">
-        <p className="truncate text-[15px] font-semibold">{title}</p>
-        <p className="text-[13.5px] text-muted-foreground">
+        <p className="truncate type-body font-semibold">{title}</p>
+        <p className="type-detail text-muted-foreground">
           {library?.quality_label ? `In library, ${library.quality_label}` : "In library"}
         </p>
         <div className="mt-3 flex gap-2">
@@ -494,7 +494,7 @@ function DownloadAction({
         <Button
           size="lg"
           variant={owned?.complete && !track && !picked ? "outline" : "default"}
-          className="h-12 min-w-0 flex-1 rounded-xl text-[15px] font-semibold"
+          className="h-12 min-w-0 flex-1 rounded-xl type-body font-semibold"
           disabled={start.isPending || picked?.length === 0}
           onClick={() => begin(trackFiles)}
         >
@@ -512,7 +512,7 @@ function DownloadAction({
         {menu}
       </div>
       {start.isError && (
-        <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
+        <p className="mt-2 text-center type-footnote text-destructive" role="alert">
           {errorText(start.error)}
         </p>
       )}
@@ -546,7 +546,7 @@ function RequestAction({
 
   if (!me.permissions.request) {
     return (
-      <p className="py-3 text-[14px] text-muted-foreground">
+      <p className="py-3 type-detail text-muted-foreground">
         Downloading isn't on for your account.
       </p>
     )
@@ -555,7 +555,7 @@ function RequestAction({
     return (
       <div className="flex items-center gap-3 py-1 text-left">
         <Check className="size-4 text-q-lossless" />
-        <p className="min-w-0 flex-1 text-[14px]">{REQUEST_STATUS[existing.status]}</p>
+        <p className="min-w-0 flex-1 type-detail">{REQUEST_STATUS[existing.status]}</p>
         <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/downloads" />}>
           Requests
         </Button>
@@ -593,19 +593,19 @@ function RequestAction({
         placeholder="Add a note (optional)"
         aria-label="Note"
         maxLength={500}
-        className="mb-2 h-11 w-full rounded-xl border bg-background/50 px-3.5 text-[14.5px] outline-none focus:border-primary/50"
+        className="mb-2 h-11 w-full rounded-xl border bg-background/50 px-3.5 type-detail outline-none focus:border-primary/50"
       />
       <Button
         type="submit"
         size="lg"
-        className="h-12 w-full rounded-xl text-[15px] font-semibold"
+        className="h-12 w-full rounded-xl type-body font-semibold"
         disabled={create.isPending || picked?.length === 0}
       >
         {create.isPending ? <LoaderCircle className="animate-spin" /> : <MessageSquarePlus />}
         {picked ? `Request ${plural(picked.length, "track")}` : "Request this album"}
       </Button>
       {create.isError && (
-        <p className="mt-2 text-center text-[13px] text-destructive" role="alert">
+        <p className="mt-2 text-center type-footnote text-destructive" role="alert">
           {errorText(create.error)}
         </p>
       )}
@@ -670,7 +670,7 @@ function ReleaseMenu({
         side="top"
         align="end"
         sideOffset={8}
-        className="w-72 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-[14px]"
+        className="w-72 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
       >
         {onPickAll && (
           <DropdownMenuItem onClick={onPickAll}>
@@ -711,7 +711,7 @@ function ReleaseMenu({
         >
           <UserRound />
           <span className="min-w-0 flex-1 truncate">{c.username}</span>
-          {speed && <span className="text-[13px] text-muted-foreground">{speed}</span>}
+          {speed && <span className="type-footnote text-muted-foreground">{speed}</span>}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => (isHidden ? unhide(c.username) : hide(c.username))}>
           {isHidden ? <Eye /> : <EyeOff />}
@@ -725,7 +725,7 @@ function ReleaseMenu({
                 <DropdownMenuItem key={f.path} disabled title={f.path}>
                   {/\.(jpe?g|png|webp|gif)$/i.test(f.name) ? <FileImage /> : <FileIcon />}
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  <span className="text-[13px] text-muted-foreground">{formatBytes(f.size)}</span>
+                  <span className="type-footnote text-muted-foreground">{formatBytes(f.size)}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

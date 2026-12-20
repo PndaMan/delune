@@ -69,7 +69,7 @@ export function ReviewPage() {
 
       {imported.length > 0 && (
         <section className="mt-14 pb-24">
-          <h2 className="text-sm text-muted-foreground">Recently imported</h2>
+          <h2 className="type-section">Recently imported</h2>
           <ul className="mt-2 divide-y divide-border/60">
             {imported.map((job) => (
               <ImportedRow key={job.id} job={job} />
@@ -96,10 +96,10 @@ function ImportedRow({ job }: { job: DownloadJob }) {
       >
         <Cover src={artwork.data?.thumb} alt="" className="size-10 rounded-lg" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px]">{artwork.data?.album ?? job.title}</p>
-          <p className="truncate text-[13px] text-muted-foreground">{artwork.data?.artist ?? job.parent}</p>
+          <p className="truncate type-body">{artwork.data?.album ?? job.title}</p>
+          <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? job.parent}</p>
         </div>
-        <span className="flex items-center gap-1.5 text-[13px] text-q-lossless">
+        <span className="flex items-center gap-1.5 type-footnote text-q-lossless">
           <Check className="size-4" /> <span className="hidden sm:inline">In your library</span>
         </span>
         <ChevronRight className="size-4 text-muted-foreground" />
@@ -152,7 +152,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
           <div className="flex items-start gap-4 p-5 pr-14 sm:gap-5 sm:p-6 sm:pr-14">
             <Cover src={artwork.data?.cover} alt="" className="size-20 shrink-0 rounded-xl shadow-lg sm:size-24" />
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="type-title line-clamp-2 text-[21px] leading-tight sm:text-[24px]">
+              <Dialog.Title className="line-clamp-2 type-section leading-tight">
                 {title}
               </Dialog.Title>
               <Dialog.Description className="mt-0.5 truncate text-muted-foreground" render={<div />}>
@@ -170,7 +170,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                 )}
                 {inLibrary?.year ? `, ${inLibrary.year}` : ""}
               </Dialog.Description>
-              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-q-lossless">
+              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 type-detail text-q-lossless">
                 <Check className="size-4" />
                 In your library
                 <span className="text-muted-foreground">
@@ -191,10 +191,10 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                     }
                     className="flex w-full items-center gap-4 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                   >
-                    <span className="w-7 shrink-0 text-right text-[13px] text-muted-foreground/70">{track.number}</span>
-                    <span className="min-w-0 flex-1 truncate text-[14.5px]">{track.title}</span>
+                    <span className="w-7 shrink-0 text-right type-footnote text-muted-foreground/70">{track.number}</span>
+                    <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
                     {track.durationSecs ? (
-                      <span className="shrink-0 text-[13px] text-muted-foreground">
+                      <span className="shrink-0 type-footnote text-muted-foreground">
                         {formatTrackTime(track.durationSecs)}
                       </span>
                     ) : null}
@@ -204,7 +204,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
             </ol>
           )}
 
-          <p className="border-t px-5 py-3 text-[13px] text-muted-foreground sm:px-6">
+          <p className="border-t px-5 py-3 type-footnote text-muted-foreground sm:px-6">
             {folder ? (
               <>
                 Filed under <span className="text-foreground">{folder}</span>
@@ -376,7 +376,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
           />
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="type-title line-clamp-2 text-[22px] sm:truncate sm:text-[24px]">
+          <h2 className="line-clamp-2 type-section sm:truncate">
             {album}
           </h2>
           <p className="truncate text-muted-foreground">
@@ -412,14 +412,14 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       )}
 
       {importRelease.isError && (
-        <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+        <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 type-detail">
           {errorText(importRelease.error)}
         </p>
       )}
 
       {report.isError && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
-          <p className="min-w-0 flex-1 text-[14px]">{errorText(report.error)}</p>
+          <p className="min-w-0 flex-1 type-detail">{errorText(report.error)}</p>
           <Button variant="outline" size="sm" onClick={() => void report.refetch()} disabled={report.isFetching}>
             Try again
           </Button>
@@ -427,7 +427,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       )}
       {report.data && <ReportBody report={report.data} jobId={job.id} />}
       {job.review !== "ready" && (
-        <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <p className="mt-4 flex items-center gap-2 type-detail text-muted-foreground">
           <AudioWaveform className="size-4 animate-pulse" />
           Checking every file
         </p>
@@ -450,7 +450,7 @@ function Verdict({ report }: { report: ReviewReport | null }) {
   const runtime = formatRuntime(report.tracks.reduce((sum, t) => sum + (t.duration_secs ?? 0), 0))
   return (
     <>
-      <p className="mt-2 flex items-center gap-2 text-[14px] tabular-nums">
+      <p className="mt-2 flex items-center gap-2 type-detail tabular-nums">
         {clean && <Check className="size-4 shrink-0 text-q-lossless" aria-label="Plays cleanly" />}
         {main && <span className={TIER_TEXT[main.tier]}>{main.label}</span>}
         <span className="text-muted-foreground">
@@ -458,11 +458,11 @@ function Verdict({ report }: { report: ReviewReport | null }) {
         </span>
       </p>
       {report.blocked_reason ? (
-        <p className="mt-1 flex items-center gap-2 text-[14px] text-destructive">
+        <p className="mt-1 flex items-center gap-2 type-detail text-destructive">
           <CircleAlert className="size-4 shrink-0" /> {report.blocked_reason}
         </p>
       ) : problems > 0 ? (
-        <p className="mt-1 flex items-center gap-2 text-[14px] text-q-hires">
+        <p className="mt-1 flex items-center gap-2 type-detail text-q-hires">
           <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} to look at
         </p>
       ) : null}
@@ -487,7 +487,7 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
   return (
     <div className="mt-4">
       {(report.faults.length > 0 || report.warnings.length > 0 || report.conflicts.length > 0) && (
-        <ul className="space-y-1.5 pb-2 text-[13.5px]">
+        <ul className="space-y-1.5 pb-2 type-detail">
           {report.faults.map((fault) => (
             <li key={fault} className="flex gap-2">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> {fault}
@@ -556,25 +556,25 @@ function TrackRow({
         <PlayButton track={playable} label={track.track} />
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-[14.5px]">{track.title}</span>
+        <span className="block truncate type-detail">{track.title}</span>
         {track.skipped ? (
-          <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
+          <span className="mt-0.5 block type-footnote text-muted-foreground">
             Already in your library
           </span>
         ) : track.replaces ? (
-          <span className="mt-0.5 block text-[12.5px] text-q-lossless">
+          <span className="mt-0.5 block type-footnote text-q-lossless">
             Replaces your {track.replaces}
           </span>
         ) : null}
         {track.problem && (
           <span
-            className={cn("mt-0.5 block text-[12.5px]", track.suspect_transcode ? "text-q-hires" : "text-destructive")}
+            className={cn("mt-0.5 block type-footnote", track.suspect_transcode ? "text-q-hires" : "text-destructive")}
           >
             {track.problem}
           </span>
         )}
       </span>
-      <span className="text-right text-[12.5px]">
+      <span className="text-right type-footnote">
         {track.quality_label && track.quality_label !== mainLabel && (
           <span className={cn("block", TIER_TEXT[tier])}>{track.quality_label}</span>
         )}

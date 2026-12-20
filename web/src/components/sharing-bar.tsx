@@ -25,7 +25,7 @@ function SharingControls() {
   return (
     <div className="mb-8 max-w-xl">
       <label className="flex items-center justify-between gap-4 border-b py-3">
-        <span className="text-[15px]">Sharing</span>
+        <span className="type-body">Sharing</span>
         <Switch
           checked={s.settings.enabled}
           disabled={!s.library_dir}
@@ -33,7 +33,7 @@ function SharingControls() {
         />
       </label>
       <div className="flex items-center justify-between gap-4 border-b py-2">
-        <span className="text-[15px]" id="upload-slots">
+        <span className="type-body" id="upload-slots">
           Upload slots
         </span>
         <div className="flex items-center gap-1" role="group" aria-labelledby="upload-slots">
@@ -46,7 +46,7 @@ function SharingControls() {
           >
             <Minus />
           </Button>
-          <span className="w-8 text-center text-[15px] tabular-nums" aria-live="polite">
+          <span className="w-8 text-center type-body tabular-nums" aria-live="polite">
             {slots}
           </span>
           <Button
@@ -60,7 +60,7 @@ function SharingControls() {
           </Button>
         </div>
       </div>
-      {change.error && <p className="mt-2 text-[13px] text-destructive">{errorText(change.error)}</p>}
+      {change.error && <p className="mt-2 type-footnote text-destructive">{errorText(change.error)}</p>}
     </div>
   )
 }
@@ -80,14 +80,14 @@ function Blocked() {
   const sorted = [...banned].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
   return (
     <section className="mt-12 max-w-xl">
-      <h2 className="type-title text-[19px]">Blocked</h2>
+      <h2 className="type-section">Blocked</h2>
       <ul className="mt-2">
         {sorted.map((username) => (
           <li key={username} className="flex items-center gap-3 border-b py-2.5 last:border-b-0">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">
               {initial(username)}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[15px]">{username}</span>
+            <span className="min-w-0 flex-1 truncate type-body">{username}</span>
             <Button
               variant="outline"
               size="sm"

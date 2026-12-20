@@ -123,10 +123,10 @@ struct OfflineBanner: View {
             Image(systemName: "wifi.slash")
             Text("Can't reach your server")
             Button("Retry") { app.connection.reconnect() }
-                .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
+                .font(.plex(.footnote, weight: .semibold))
                 .foregroundStyle(.brand)
         }
-        .font(.plex(size: 13, weight: .regular, relativeTo: .footnote))
+        .font(.plex(.footnote))
         .foregroundStyle(.ink)
         .padding(.horizontal, Spacing.m)
         .padding(.vertical, 10)

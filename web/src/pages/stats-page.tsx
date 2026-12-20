@@ -74,10 +74,10 @@ export function StatsPage() {
     >
       {/* One number leads; the rest of the totals are a single line of facts under it, as on an Apple Music album. */}
       <p className="mt-2 flex items-baseline gap-3">
-        <span className="type-title text-[64px] leading-none tabular-nums">{s.albums.toLocaleString()}</span>
-        <span className="text-[22px] text-muted-foreground">albums</span>
+        <span className="type-hero leading-none tabular-nums">{s.albums.toLocaleString()}</span>
+        <span className="type-section font-normal text-muted-foreground">albums</span>
       </p>
-      <p className="mt-3 text-[15px] text-muted-foreground tabular-nums">
+      <p className="mt-3 type-body text-muted-foreground tabular-nums">
         {[
           plural(s.artists, "artist"),
           plural(s.songs, "song"),
@@ -167,8 +167,8 @@ function Card({
   return (
     <section className={className}>
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="type-title text-[19px]">{title}</h2>
-        {note && <span className="text-[13.5px] text-muted-foreground">{note}</span>}
+        <h2 className="type-section">{title}</h2>
+        {note && <span className="type-detail text-muted-foreground">{note}</span>}
       </div>
       {children}
     </section>
@@ -180,8 +180,8 @@ function Line({ label, value, children }: { label: React.ReactNode; value: strin
   return (
     <li className="flex items-baseline gap-3 border-b border-border/60 py-3 last:border-b-0">
       {children}
-      <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
-      <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{value}</span>
+      <span className="min-w-0 flex-1 truncate type-body">{label}</span>
+      <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">{value}</span>
     </li>
   )
 }
@@ -220,7 +220,7 @@ function Ranked({
             label={label}
             value={`${plural(item.count, unit)}${showBytes && item.bytes > 0 ? `, ${formatBytes(item.bytes)}` : ""}`}
           >
-            <span className="w-7 shrink-0 text-[17px] font-bold text-muted-foreground tabular-nums">{i + 1}</span>
+            <span className="w-7 shrink-0 type-headline font-bold text-muted-foreground tabular-nums">{i + 1}</span>
           </Line>
         )
       })}
@@ -235,13 +235,13 @@ function Columns({ items }: { items: StatShare[] }) {
     <div className="flex h-44 items-end gap-1.5 sm:gap-2">
       {items.map((item) => (
         <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-          <span className="text-[11.5px] text-muted-foreground tabular-nums">{item.count}</span>
+          <span className="type-caption text-muted-foreground tabular-nums">{item.count}</span>
           <div
             className="w-full max-w-10 rounded-t-md bg-primary/75"
             style={{ height: `${Math.max((item.count / most) * 100, 3)}%` }}
             title={`${item.label}: ${item.count}`}
           />
-          <span className="w-full truncate text-center text-[11px] text-muted-foreground">{item.label}</span>
+          <span className="w-full truncate text-center type-caption text-muted-foreground">{item.label}</span>
         </div>
       ))}
     </div>

@@ -62,7 +62,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
         value={text}
         onChange={(e) => onText(e.target.value)}
         placeholder="Filter"
-        className="h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground/60"
+        className="h-full min-w-0 flex-1 bg-transparent type-detail outline-none placeholder:text-muted-foreground/60"
       />
       {text && (
         <button
@@ -81,7 +81,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
 function HiddenPeople({ people, onUnhide }: { people: string[]; onUnhide: (u: string) => void }) {
   if (!people.length) return null
   return (
-    <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-2 type-footnote text-muted-foreground">
       Hidden
       {people.map((u) => (
         <button
@@ -172,7 +172,7 @@ function Chip({ active, children, onClick }: { active: boolean; children: React.
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[14px] whitespace-nowrap transition-colors",
+        "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 type-detail whitespace-nowrap transition-colors",
         active ? "border-transparent bg-foreground text-background" : "bg-card/60 text-muted-foreground",
       )}
     >
@@ -198,7 +198,7 @@ function DesktopFilters(props: Props) {
           ))}
         </Segmented>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-muted-foreground select-none">
+        <label className="flex cursor-pointer items-center gap-2.5 type-detail text-muted-foreground select-none">
           <Switch checked={readyOnly} onCheckedChange={onReadyOnly} />
           Ready to send now
         </label>
@@ -252,7 +252,7 @@ function SegmentButton({
       type="button"
       aria-pressed={active}
       className={cn(
-        "flex h-8 items-center gap-2 rounded-lg px-3 text-[13.5px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40",
+        "flex h-8 items-center gap-2 rounded-lg px-3 type-detail whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40",
         active
           ? "bg-accent text-foreground shadow-[0_1px_0_0_rgb(255_255_255/0.05)_inset]"
           : "text-muted-foreground hover:text-foreground",

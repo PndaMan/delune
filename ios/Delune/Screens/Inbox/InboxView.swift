@@ -48,7 +48,7 @@ struct InboxView: View {
                         }
                     } header: {
                         Text(section.period.title)
-                            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                            .font(.plex(.headline))
                             .foregroundStyle(.ink)
                             .textCase(nil)
                             .padding(.top, section.id == model.sections.first?.id ? 0 : Spacing.m)
@@ -137,7 +137,7 @@ struct InboxRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     Text(InboxText.headline(item))
-                        .font(.plex(size: 15, weight: item.read ? .medium : .semibold, relativeTo: .body))
+                        .font(.plex(.body, weight: item.read ? .medium : .semibold))
                         .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
                         .lineLimit(2)
                     Spacer(minLength: 0)
@@ -148,7 +148,7 @@ struct InboxRow: View {
                 }
                 if let note = InboxText.note(item) {
                     Text(note)
-                        .font(.plex(.detail))
+                        .font(.plex(.footnote))
                         .foregroundStyle(InboxText.isProblem(item.kind) ? Color.danger : Color.inkSecondary)
                         .lineLimit(1)
                 }
@@ -182,7 +182,7 @@ struct InboxArtwork: View {
                 CoverArt.folder(artist: item.artist, album: album, size: size, cornerRadius: Radius.md)
             } else {
                 Image(systemName: InboxText.symbol(item.kind))
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.glyph(.headline, weight: .medium))
                     .foregroundStyle(InboxText.tint(item.kind))
                     .frame(width: size, height: size)
                     .background(.washMuted, in: Circle())
@@ -192,7 +192,7 @@ struct InboxArtwork: View {
             // Something went wrong: a small mark on the cover, so it reads at a glance.
             if InboxText.isProblem(item.kind), item.actor != nil || item.album != nil || item.cover != nil {
                 Image(systemName: "exclamationmark")
-                    .font(.system(size: 9, weight: .heavy))
+                    .font(.system(size: 9, weight: .heavy)) // type-scale: fixed
                     .foregroundStyle(.onBrand)
                     .frame(width: 18, height: 18)
                     .background(.danger, in: Circle())

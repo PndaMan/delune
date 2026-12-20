@@ -46,8 +46,8 @@ export function ShelfPage() {
           className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-80 w-full scale-125 object-cover opacity-30 blur-3xl [mask-image:linear-gradient(black,transparent)]"
         />
       )}
-      <h1 className="type-title mt-6 mb-5 text-[28px]">{title}</h1>
-      {pages.isError && !items.length && <p className="text-sm text-destructive">{errorText(pages.error)}</p>}
+      <h1 className="type-title mt-6 mb-5">{title}</h1>
+      {pages.isError && !items.length && <p className="type-detail text-destructive">{errorText(pages.error)}</p>}
       <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {items.map((item) => (
           <li key={item.id}>

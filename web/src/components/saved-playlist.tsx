@@ -105,13 +105,13 @@ export function TrackList({ playlist, songs = playlist.songs }: { playlist: Save
           <li key={`${i}-${song.title}`} className="flex items-center gap-4 py-2">
             <Cover src={album?.cover} alt="" className={cn("size-11 rounded-lg", state && "opacity-40")} />
             <span className={cn("min-w-0 flex-1", state && "opacity-50")}>
-              <span className="block truncate text-[15px] font-medium">{song.title}</span>
-              {song.artist && <span className="block truncate text-[13.5px] text-muted-foreground">{song.artist}</span>}
+              <span className="block truncate type-body font-medium">{song.title}</span>
+              {song.artist && <span className="block truncate type-detail text-muted-foreground">{song.artist}</span>}
             </span>
             {state && <StateIcon state={state} progress={album?.progress} />}
             <span
               className={cn(
-                "w-10 shrink-0 text-right text-[13px] text-muted-foreground tabular-nums",
+                "w-10 shrink-0 text-right type-footnote text-muted-foreground tabular-nums",
                 state && "opacity-50",
               )}
             >
@@ -148,7 +148,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
         return (
           <section key={group.id}>
             <div className="flex h-9 items-center justify-between gap-4">
-              <h2 className="text-[17px] font-semibold">{group.title}</h2>
+              <h2 className="type-headline font-semibold">{group.title}</h2>
               {group.id === "available" && getAll && (
                 // The page's one filled button; each row's Get is outlined.
                 <Button size="sm" className="rounded-full px-3.5" onClick={() => get.mutate([])}>
@@ -170,11 +170,11 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
                 <li key={`song-${i}`} className="flex items-center gap-4 py-2">
                   <Cover src={null} alt="" className="size-14 rounded-xl opacity-60" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15.5px] font-semibold">{song.title}</span>
+                    <span className="block truncate type-row-title font-semibold">{song.title}</span>
                     {song.artist && (
-                      <span className="block truncate text-[13.5px] text-muted-foreground">{song.artist}</span>
+                      <span className="block truncate type-detail text-muted-foreground">{song.artist}</span>
                     )}
-                    <span className="mt-0.5 block text-[13px] text-muted-foreground">Not found</span>
+                    <span className="mt-0.5 block type-footnote text-muted-foreground">Not found</span>
                   </span>
                 </li>
               ))}
@@ -207,8 +207,8 @@ function MissingAlbumRow({
       <div className="flex items-center gap-4 py-2">
         <Cover src={album.cover} alt="" className="size-14 rounded-xl" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15.5px] font-semibold">{album.album}</span>
-          <span className="block truncate text-[13.5px] text-muted-foreground">{album.artist}</span>
+          <span className="block truncate type-row-title font-semibold">{album.album}</span>
+          <span className="block truncate type-detail text-muted-foreground">{album.artist}</span>
           <StateLine album={album} />
         </span>
         {mayGet && getsAll(album) && (
@@ -270,7 +270,7 @@ function StateLine({ album }: { album: SavedAlbum }) {
       {state === "downloading" ? `${Math.round(album.progress ?? 0)}%` : STATE_TEXT[state]}
     </>
   )
-  const line = cn("mt-0.5 flex items-center gap-1.5 text-[13px] whitespace-nowrap tabular-nums", tone)
+  const line = cn("mt-0.5 flex items-center gap-1.5 type-footnote whitespace-nowrap tabular-nums", tone)
   if (state === "review") {
     return (
       <Link to="/review" className={cn(line, "w-fit underline-offset-4 hover:underline")}>
@@ -289,7 +289,7 @@ export function SavedPlaylistBody({ playlist }: { playlist: SavedPlaylist }) {
       <MissingSections playlist={playlist} />
       {owned.length > 0 && (
         <section>
-          <h2 className="flex h-9 items-center text-[17px] font-semibold">In your library</h2>
+          <h2 className="flex h-9 items-center type-headline font-semibold">In your library</h2>
           <TrackList playlist={playlist} songs={owned} />
         </section>
       )}

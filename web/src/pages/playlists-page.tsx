@@ -54,10 +54,10 @@ export function PlaylistsPage() {
               >
                 <Mosaic covers={p.covers} className="size-16" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[16px] font-semibold">{p.title}</span>
-                  <span className="block text-[13.5px] text-muted-foreground">{plural(p.songs, "song")}</span>
+                  <span className="block truncate type-row-title font-semibold">{p.title}</span>
+                  <span className="block type-detail text-muted-foreground">{plural(p.songs, "song")}</span>
                   {p.missing > 0 && (
-                    <span className="block text-[13.5px] font-medium text-primary">{p.missing} missing</span>
+                    <span className="block type-detail font-medium text-primary">{p.missing} missing</span>
                   )}
                 </span>
               </Link>
@@ -74,7 +74,7 @@ function Back({ to, params, label }: { to: "/playlists" | "/playlists/$id"; para
     <Link
       to={to}
       params={params as never}
-      className="-ml-1 inline-flex max-w-full items-center gap-0.5 rounded-md text-[15px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="-ml-1 inline-flex max-w-full items-center gap-0.5 rounded-md type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ChevronLeft className="size-4 shrink-0" />
       <span className="truncate">{label}</span>
@@ -145,13 +145,13 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
       <header className="relative mt-5 flex flex-col items-center gap-5 text-center sm:flex-row sm:items-end sm:text-left">
         <Mosaic covers={mosaicOf(playlist)} className="size-44 shadow-[0_24px_50px_-20px_rgb(0_0_0/0.9)] sm:size-36" />
         <div className="min-w-0 flex-1">
-          <h1 className="type-display text-[clamp(1.9rem,4vw,2.75rem)] text-balance break-words">{playlist.title}</h1>
-          <p className="mt-1 text-[15px] text-muted-foreground">{facts(playlist, me.username)}</p>
+          <h1 className="type-display text-balance break-words">{playlist.title}</h1>
+          <p className="mt-1 type-body text-muted-foreground">{facts(playlist, me.username)}</p>
           {playlist.missing > 0 && (
             <Link
               to="/playlists/$id/missing"
               params={{ id: playlist.id }}
-              className="mt-1 inline-flex items-center gap-0.5 rounded-md text-[15px] font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-1 inline-flex items-center gap-0.5 rounded-md type-body font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
               {playlist.missing} missing
               <ChevronRight className="size-4" />
@@ -167,7 +167,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-60 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-[14px]"
+            className="w-60 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
           >
             {playlist.navidrome_link && (
               <DropdownMenuItem onClick={() => window.open(playlist.navidrome_link ?? "", "_blank", "noreferrer")}>
@@ -208,7 +208,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
           }}
         >
           {playlist.navidrome_id && (
-            <label className="order-last flex basis-full items-center gap-2 text-[14px]">
+            <label className="order-last flex basis-full items-center gap-2 type-detail">
               <input
                 type="checkbox"
                 checked={fromNavidrome}
@@ -250,7 +250,7 @@ export function PlaylistMissingPage({ id }: { id: string }) {
     <Frame>
       <Back to="/playlists/$id" params={{ id }} label={p.title} />
       <div className="mt-3 mb-6 flex items-end justify-between gap-4">
-        <h1 className="type-display text-[44px]">Missing</h1>
+        <h1 className="type-display">Missing</h1>
         {p.missing > 0 && (
           <Button variant="outline" size="sm" className="mb-2 rounded-full px-3" onClick={copy}>
             <Copy /> Copy list

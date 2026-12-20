@@ -17,7 +17,7 @@ export function Toaster() {
           key={t.id}
           role={t.tone === "error" ? "alert" : "status"}
           className={cn(
-            "pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border px-4 py-3 text-[14px] shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl",
+            "pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border px-4 py-3 type-detail shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl",
             "animate-in fade-in slide-in-from-bottom-2",
             t.tone === "error" ? "border-destructive/30 bg-card/95" : "bg-card/95",
           )}

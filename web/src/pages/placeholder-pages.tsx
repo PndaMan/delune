@@ -20,7 +20,7 @@ export function PageFrame({
       )}
     >
       <div className="flex items-end justify-between gap-4 pt-10 pb-2 sm:pt-14">
-        <h1 className="type-display text-[44px]">{title}</h1>
+        <h1 className="type-display">{title}</h1>
         {action && <div className="shrink-0 pb-1.5">{action}</div>}
       </div>
       {children}

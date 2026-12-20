@@ -79,7 +79,7 @@ struct AlbumView: View {
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 .padding(.top, Spacing.s)
             Text(title)
-                .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
@@ -88,7 +88,7 @@ struct AlbumView: View {
             if !artist.isEmpty {
                 NavigationLink(value: SearchRoute.artist(artist)) {
                     Text(artist)
-                        .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                        .font(.plex(.headline, weight: .regular))
                         .foregroundStyle(.brand)
                         .lineLimit(1)
                 }
@@ -97,7 +97,7 @@ struct AlbumView: View {
             }
             if facts != nil || owned {
                 factsLine
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, Spacing.xs)
@@ -195,7 +195,7 @@ struct AlbumView: View {
             } else if owned {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
-                        .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                        .font(.plex(.bodyMedium))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)

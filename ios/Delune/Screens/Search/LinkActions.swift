@@ -88,7 +88,7 @@ struct BandcampOfferButton: View {
                     .foregroundStyle(.danger)
             }
         }
-        .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+        .font(.plex(.bodyMedium))
         .task(id: "\(artist)|\(album)") {
             let (artist, album) = (artist, album)
             let found = try? await app.api { try await $0.bandcampOffer(artist: artist, album: album) }
@@ -164,7 +164,7 @@ struct SoundcloudTrackActions: View {
                     .foregroundStyle(.danger)
             }
         }
-        .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+        .font(.plex(.bodyMedium))
         .task(id: url) {
             let url = url
             let found = try? await app.api { try await $0.soundcloudTrack(url: url) }
@@ -242,7 +242,7 @@ struct FetchWithCommandButton: View {
                     .foregroundStyle(.danger)
             }
         }
-        .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+        .font(.plex(.bodyMedium))
         .task {
             let found = try? await app.api { try await $0.externalSource() }
             withAnimation(.smooth) { source = found }

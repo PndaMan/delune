@@ -150,7 +150,7 @@ struct RoomsRows: View {
                     Button { openTyped() } label: {
                         HStack(spacing: Spacing.s) {
                             Image(systemName: "plus.bubble")
-                                .font(.system(size: 18))
+                                .font(.glyph(.headline))
                                 .foregroundStyle(.brand)
                                 .frame(width: 28)
                             Text("Open “\(needle)”")
@@ -200,7 +200,7 @@ struct RoomsRows: View {
                 Spacer(minLength: Spacing.xs)
                 if unread {
                     Text(room.unread > 99 ? "99+" : "\(room.unread)")
-                        .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
+                        .font(.plex(.caption, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.onBrand)
                         .padding(.horizontal, 7)

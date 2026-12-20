@@ -141,7 +141,7 @@ struct ReleaseQualityLine: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if trouble == nil {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.glyph(.caption, weight: .bold))
                             .foregroundStyle(.statusGood)
                             .accessibilityLabel("Plays cleanly")
                     }
@@ -402,7 +402,7 @@ private struct ImportedRow: View {
             JobArtwork(job: job, size: 44)
         } trailing: {
             Image(systemName: "checkmark")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.glyph(.detail, weight: .semibold))
                 .foregroundStyle(.statusGood)
                 .accessibilityLabel("In your library")
         }
@@ -539,7 +539,7 @@ private struct ReviewDetail: View {
                 .foregroundStyle(.ink)
                 .lineLimit(3)
             Text(artistLine)
-                .font(.plex(size: 17, weight: .regular, relativeTo: .title3))
+                .font(.plex(.headline, weight: .regular))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(2)
             if let check {
@@ -579,8 +579,8 @@ private struct ReviewDetail: View {
 
     private func issue(_ message: String, icon: String, color: Color, text: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-            Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color)
-            Text(message).font(.plex(.detail)).foregroundStyle(text)
+            Image(systemName: icon).font(.glyph(.footnote, weight: .semibold)).foregroundStyle(color)
+            Text(message).font(.plex(.body)).foregroundStyle(text)
         }
     }
 
@@ -620,7 +620,7 @@ private struct ReviewDetail: View {
                 }
                 Text(importTitle)
             }
-            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+            .font(.plex(.headline))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
         }
@@ -668,7 +668,7 @@ private struct ReviewTrackRow: View {
                     .frame(width: 26, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                        .font(.plex(.body))
                         .foregroundStyle(mine ? Color.brand : .ink)
                         .lineLimit(2)
                     if let note {
@@ -714,7 +714,7 @@ private struct ReviewTrackRow: View {
             ProgressView().controlSize(.mini).tint(.brand)
         } else if mine {
             Image(systemName: player.playing ? "waveform" : "pause.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.glyph(.footnote, weight: .semibold))
                 .foregroundStyle(Color.brand)
                 .symbolEffect(.variableColor.iterative, isActive: player.playing)
         } else {

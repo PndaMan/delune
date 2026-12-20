@@ -205,7 +205,7 @@ struct DevicesSettings: View {
     private func deviceRow(_ device: SessionDevice) -> some View {
         HStack(spacing: 14) {
             Image(systemName: symbol(device.device))
-                .font(.system(size: 17))
+                .font(.glyph(.headline))
                 .foregroundStyle(device.current ? Color.brand : .inkSecondary)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
@@ -429,7 +429,7 @@ struct AppearanceSettings: View {
                             Text(theme.label).font(.plex(.rowTitle)).foregroundStyle(.ink)
                             Spacer()
                             if choice.theme == theme {
-                                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.brand)
+                                Image(systemName: "checkmark").font(.glyph(.body, weight: .semibold)).foregroundStyle(.brand)
                             }
                         }
                         .padding(.vertical, 8)
@@ -581,7 +581,7 @@ struct PairPhoneSheet: View {
                             if let code, left > 0 {
                                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
                                     Text(code.code)
-                                        .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                                        .font(.mono(.title, weight: .semibold))
                                         .tracking(3)
                                         .foregroundStyle(.ink)
                                         .textSelection(.enabled)
@@ -660,7 +660,7 @@ struct PairPhoneSheet: View {
             if expired {
                 Button { make(server: code?.server) } label: {
                     Label("New code", systemImage: "arrow.clockwise")
-                        .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
+                        .font(.plex(.rowTitle, weight: .semibold))
                         .foregroundStyle(Color(hex: 0x0B0C10))
                 }
                 .buttonStyle(.plain)
@@ -744,7 +744,7 @@ struct SourcePreferences: View {
                     let lastOn = choice.enabled && sources.filter(\.enabled).count == 1
                     HStack(spacing: 14) {
                         Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.glyph(.body, weight: .medium))
                             .foregroundStyle(.inkTertiary)
                             .frame(width: 26)
                             .accessibilityHidden(true)

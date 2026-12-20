@@ -134,7 +134,7 @@ struct NamingSettingsView: View {
                         ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                             HStack(spacing: 6) {
                                 Image(systemName: index == parts.count - 1 ? "music.note" : "folder")
-                                    .font(.system(size: 11))
+                                    .font(.glyph(.caption))
                                     .foregroundStyle(index == parts.count - 1 ? Color.brand : .inkTertiary)
                                 Text(part)
                                     .lineLimit(1)
@@ -166,7 +166,7 @@ struct NamingSettingsView: View {
                 Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Spacer(minLength: Spacing.m)
                 Text(value).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkTertiary)
+                Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold)).foregroundStyle(.inkTertiary)
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())

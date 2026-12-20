@@ -24,7 +24,7 @@ struct LibraryDiaryRow: View {
                         } label: {
                             Label("Log", systemImage: "book")
                         }
-                        .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+                        .font(.plex(.detail, weight: .semibold))
                         .buttonStyle(.glass)
                         .disabled(logging)
                     }

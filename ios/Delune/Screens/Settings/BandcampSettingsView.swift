@@ -147,7 +147,7 @@ struct BandcampSettingsView: View {
         if let job, job.status == .downloading || job.status == .queued {
             Text("Downloading").font(.plex(.footnote)).foregroundStyle(.brand)
         } else if let job, job.status == .imported {
-            Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.statusGood)
+            Image(systemName: "checkmark").font(.glyph(.detail, weight: .semibold)).foregroundStyle(.statusGood)
                 .accessibilityLabel("In your library")
         } else if let job, job.status == .ready {
             Text("Ready to check").font(.plex(.footnote)).foregroundStyle(.qualityHiRes)

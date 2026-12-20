@@ -57,7 +57,7 @@ struct HealthSettings: View {
             : ("Everything's working", "checkmark.circle.fill", .statusGood)
         return HStack(spacing: Spacing.m) {
             Image(systemName: icon)
-                .font(.system(size: 24))
+                .font(.glyph(.section))
                 .foregroundStyle(color)
                 .frame(width: 52, height: 52)
                 .background(color.opacity(0.15), in: Circle())
@@ -89,7 +89,7 @@ struct HealthSettings: View {
         }
         let needsYou = check.state == .problem || check.state == .warning
         return HStack(alignment: .top, spacing: Spacing.s) {
-            Image(systemName: icon).font(.system(size: 17)).foregroundStyle(color).frame(width: 26).padding(.top, 2)
+            Image(systemName: icon).font(.glyph(.headline)).foregroundStyle(color).frame(width: 26).padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 Text(check.title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Text(check.summary).font(.plex(.detail)).foregroundStyle(.inkSecondary)
@@ -504,7 +504,7 @@ struct ConnectionSettings: View {
     private func connection(_ title: String, _ icon: String, _ value: String, ok: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 17))
+                .font(.glyph(.headline))
                 .foregroundStyle(.inkSecondary)
                 .frame(width: 26)
                 .overlay(alignment: .bottomTrailing) {

@@ -68,12 +68,12 @@ struct WidgetGallery: View {
                 ZStack {
                     Circle().fill(Color.brand)
                     Image(systemName: "waveform")
-                        .font(.system(size: 24, weight: .semibold))
+                        .font(.glyph(.section, weight: .semibold))
                         .foregroundStyle(.onBrand)
                 }
                 .frame(width: 48, height: 48)
                 Text("Identify")
-                    .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                    .font(.plex(.rowTitle, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer(minLength: 0)
             }

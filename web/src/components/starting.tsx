@@ -11,7 +11,7 @@ export function Starting({ children, className }: { children?: React.ReactNode; 
     <span
       role="status"
       aria-label={children ? undefined : "Starting"}
-      className={cn("inline-flex items-center gap-1.5 text-[13.5px] text-muted-foreground", className)}
+      className={cn("inline-flex items-center gap-1.5 type-detail text-muted-foreground", className)}
     >
       <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
       {children}
@@ -52,7 +52,7 @@ export function FailedLine({
   className?: string
 }) {
   return (
-    <div role="alert" className={cn("flex min-w-0 items-center gap-1 text-[13.5px]", className)}>
+    <div role="alert" className={cn("flex min-w-0 items-center gap-1 type-detail", className)}>
       <p className="min-w-0 flex-1 truncate text-destructive">
         {what && <span className="font-medium">{what}: </span>}
         {reason}

@@ -80,7 +80,7 @@ export function UploadsPage() {
   return (
     <div className="space-y-10 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
+        <p className="type-detail text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
         <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
           {PERIODS.map((p) => (
             <button
@@ -89,7 +89,7 @@ export function UploadsPage() {
               role="radio"
               aria-checked={period === p.id}
               onClick={() => setPeriod(p.id)}
-              className="h-8 rounded-full px-3.5 text-[13.5px] text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
+              className="h-8 rounded-full px-3.5 type-detail text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
             >
               {p.label}
             </button>
@@ -128,18 +128,18 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
     <section>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:gap-10">
         <div className="flex flex-col">
-          <p className="text-[13px] text-muted-foreground">Seed ratio</p>
+          <p className="type-footnote text-muted-foreground">Seed ratio</p>
           <p className="mt-1 flex items-baseline gap-2">
             <span
               className={cn(
-                "type-display text-[64px] leading-none tabular-nums",
+                "type-hero leading-none tabular-nums",
                 ratio !== null && ratio >= 1 ? "text-q-lossless" : ratio !== null && ratio < 0.5 ? "text-q-hires" : "",
               )}
             >
               {ratio === null ? "—" : ratio === Infinity ? "∞" : ratio.toFixed(2)}
             </span>
           </p>
-          <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-[15px] tabular-nums">
+          <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 type-body tabular-nums">
             <span className="flex items-center gap-1.5">
               <ArrowUp className="size-4 text-primary" aria-label="Sent" /> {formatBytes(up)}
             </span>
@@ -190,7 +190,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
 
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex min-h-5 items-baseline justify-between gap-3 text-[13px]">
+      <div className="flex min-h-5 items-baseline justify-between gap-3 type-footnote">
         <span className="text-muted-foreground">{shown?.label}</span>
         {shown ? (
           <span className="tabular-nums">
@@ -230,7 +230,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
           ))}
         </div>
       </div>
-      <div className="mt-2 flex justify-between text-[11.5px] text-muted-foreground/70">
+      <div className="mt-2 flex justify-between type-caption text-muted-foreground/70">
         <span>{series[0]?.label}</span>
         <span>Today</span>
       </div>
@@ -241,8 +241,8 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
 function SectionTitle({ title, count, action }: { title: string; count?: number; action?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3 pb-3">
-      <h2 className="type-title text-[19px]">{title}</h2>
-      {!!count && <span className="text-sm text-muted-foreground">{count.toLocaleString()}</span>}
+      <h2 className="type-section">{title}</h2>
+      {!!count && <span className="type-detail text-muted-foreground">{count.toLocaleString()}</span>}
       <div className="ml-auto">{action}</div>
     </div>
   )
@@ -265,7 +265,7 @@ function Live({
     <section>
       <SectionTitle title="Sending now" count={running.length} />
       {running.length === 0 ? (
-        <p className="text-[15px] text-muted-foreground">Nobody right now</p>
+        <p className="type-body text-muted-foreground">Nobody right now</p>
       ) : (
         <ul>
           {running.map((u) => (
@@ -279,7 +279,7 @@ function Live({
             type="button"
             onClick={() => setShowQueue((v) => !v)}
             aria-expanded={showQueue}
-            className="flex w-full items-center gap-2 rounded-xl px-1 py-2 text-left text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 rounded-xl px-1 py-2 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronDown className={cn("size-4 transition-transform", showQueue && "rotate-180")} />
             {plural(queued.length, "file")} waiting, for {plural(waitingPeople, "person", "people")}
@@ -326,8 +326,8 @@ function LiveRow({
     <li className="border-b py-3 last:border-b-0">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px]">{title}</p>
-          <p className="truncate text-[13px] text-muted-foreground">
+          <p className="truncate type-body">{title}</p>
+          <p className="truncate type-footnote text-muted-foreground">
             <Link
               to="/soulseek/users/$username"
               params={{ username: u.username }}
@@ -338,7 +338,7 @@ function LiveRow({
             {album && <span>, {album}</span>}
           </p>
         </div>
-        <span className="hidden shrink-0 text-[13px] text-muted-foreground tabular-nums sm:block">{detail}</span>
+        <span className="hidden shrink-0 type-footnote text-muted-foreground tabular-nums sm:block">{detail}</span>
         <BlockButton username={u.username} onBan={onBan} />
         <Button
           variant="ghost"
@@ -350,7 +350,7 @@ function LiveRow({
           <X />
         </Button>
       </div>
-      <p className="mt-1 text-[12.5px] text-muted-foreground tabular-nums sm:hidden">{detail}</p>
+      <p className="mt-1 type-footnote text-muted-foreground tabular-nums sm:hidden">{detail}</p>
       {u.status !== "queued" && (
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
           <div
@@ -409,12 +409,12 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
     <section>
       <SectionTitle title="Who downloads from you" />
       {people.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nobody in this period.</p>
+        <p className="type-detail text-muted-foreground">Nobody in this period.</p>
       ) : (
         <ul className="space-y-1">
           {people.map((p) => (
             <li key={p.username} className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/50">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[15px] font-semibold text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 type-body font-semibold text-primary">
                 {initial(p.username)}
               </span>
               <div className="min-w-0 flex-1">
@@ -422,13 +422,13 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
                   <Link
                     to="/soulseek/users/$username"
                     params={{ username: p.username }}
-                    className="truncate text-[15px] hover:underline"
+                    className="truncate type-body hover:underline"
                   >
                     {p.username}
                   </Link>
-                  <span className="ml-auto shrink-0 text-[13px] tabular-nums">{formatBytes(p.bytes)}</span>
+                  <span className="ml-auto shrink-0 type-footnote tabular-nums">{formatBytes(p.bytes)}</span>
                 </div>
-                <p className="text-[12.5px] text-muted-foreground">{plural(p.files, "file")}</p>
+                <p className="type-footnote text-muted-foreground">{plural(p.files, "file")}</p>
               </div>
               <BlockButton
                 username={p.username}
@@ -448,7 +448,7 @@ function Albums({ albums }: { albums: UploadAlbum[] }) {
     <section>
       <SectionTitle title="Most wanted from you" />
       {albums.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing in this period.</p>
+        <p className="type-detail text-muted-foreground">Nothing in this period.</p>
       ) : (
         <ul className="space-y-1">
           {albums.map((a) => (
@@ -467,12 +467,12 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
     <li className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/50">
       <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 rounded-lg" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px]">{artwork.data?.album ?? albumFromFolder(a.title)}</p>
-        <p className="truncate text-[13px] text-muted-foreground">{artwork.data?.artist ?? artist ?? "Unknown artist"}</p>
+        <p className="truncate type-body">{artwork.data?.album ?? albumFromFolder(a.title)}</p>
+        <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? artist ?? "Unknown artist"}</p>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-[13px] tabular-nums">{plural(a.people, "person", "people")}</p>
-        <p className="text-[12.5px] text-muted-foreground tabular-nums">{formatBytes(a.bytes)}</p>
+        <p className="type-footnote tabular-nums">{plural(a.people, "person", "people")}</p>
+        <p className="type-footnote text-muted-foreground tabular-nums">{formatBytes(a.bytes)}</p>
       </div>
     </li>
   )
@@ -502,8 +502,8 @@ function Recent({ records }: { records: UploadRecord[] }) {
                 {sent ? <Check className="size-3.5" /> : <X className="size-3.5" />}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14.5px]">{title}</p>
-                <p className="truncate text-[12.5px] text-muted-foreground">
+                <p className="truncate type-detail">{title}</p>
+                <p className="truncate type-footnote text-muted-foreground">
                   <Link
                     to="/soulseek/users/$username"
                     params={{ username: r.username }}
@@ -515,7 +515,7 @@ function Recent({ records }: { records: UploadRecord[] }) {
                   {!sent && <span>, {r.reason ?? (r.status === "failed" ? "failed" : "stopped")}</span>}
                 </p>
               </div>
-              <div className="shrink-0 text-right text-[12.5px] text-muted-foreground tabular-nums">
+              <div className="shrink-0 text-right type-footnote text-muted-foreground tabular-nums">
                 <p>{formatAgo(r.finished_at)}</p>
                 {sent && <p className="hidden sm:block">{formatBytes(r.size)}</p>}
               </div>

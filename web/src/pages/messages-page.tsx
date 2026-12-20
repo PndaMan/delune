@@ -59,7 +59,7 @@ function Conversations({ active }: { active?: string }) {
           autoCorrect="off"
           spellCheck={false}
           aria-label="Soulseek username to message"
-          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 text-[15px] outline-none focus:border-primary/50"
+          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
         />
         <Button type="submit" variant="outline" className="h-10 rounded-xl" disabled={!name.trim()} aria-label="Start conversation">
           <PenSquare />
@@ -67,7 +67,7 @@ function Conversations({ active }: { active?: string }) {
       </form>
       <ul className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
         {overview.data?.conversations.length === 0 && (
-          <li className="px-3 py-8 text-center text-sm text-muted-foreground">No messages yet</li>
+          <li className="px-3 py-8 text-center type-detail text-muted-foreground">No messages yet</li>
         )}
         {overview.data?.conversations.map((c) => (
           <li key={c.username}>
@@ -82,10 +82,10 @@ function Conversations({ active }: { active?: string }) {
               <Avatar name={c.username} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className={cn("truncate text-[15px]", c.unread > 0 && "font-semibold")}>{c.username}</span>
-                  {c.last && <span className="ml-auto shrink-0 text-[12px] text-muted-foreground">{chatTime(c.last.at)}</span>}
+                  <span className={cn("truncate type-body", c.unread > 0 && "font-semibold")}>{c.username}</span>
+                  {c.last && <span className="ml-auto shrink-0 type-caption text-muted-foreground">{chatTime(c.last.at)}</span>}
                 </span>
-                <span className={cn("block truncate text-[13.5px]", c.unread > 0 ? "text-foreground/85" : "text-muted-foreground")}>
+                <span className={cn("block truncate type-detail", c.unread > 0 ? "text-foreground/85" : "text-muted-foreground")}>
                   {c.last ? `${c.last.outgoing ? "You: " : ""}${c.last.text}` : "No messages yet"}
                 </span>
               </span>
@@ -139,7 +139,7 @@ function Conversation({ username }: { username: string }) {
           aria-label={`${username}, shares`}
         >
           <Avatar name={username} />
-          <span className="min-w-0 truncate text-[16px] font-semibold">{username}</span>
+          <span className="min-w-0 truncate type-row-title font-semibold">{username}</span>
         </Link>
         <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} aria-label="Delete conversation" className="text-muted-foreground">
           <Trash2 />

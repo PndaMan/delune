@@ -152,7 +152,7 @@ struct SectionSwitcher: View {
                 Text(section.title)
                 if count > 0 {
                     Text(count > 99 ? "99+" : "\(count)")
-                        .font(.plex(size: 11.5, weight: .semibold, relativeTo: .caption))
+                        .font(.plex(.caption, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.onBrand)
                         .padding(.horizontal, 6)
@@ -160,7 +160,7 @@ struct SectionSwitcher: View {
                         .background(Capsule().fill(.brand))
                 }
             }
-            .font(.plex(size: 14, weight: selected ? .semibold : .regular, relativeTo: .subheadline))
+            .font(.plex(.detail, weight: selected ? .semibold : .regular))
             .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
             .padding(.horizontal, 10)
             .frame(height: 36)

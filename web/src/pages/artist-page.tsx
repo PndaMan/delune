@@ -64,7 +64,7 @@ export function ArtistPage({ name }: { name: string }) {
           className="size-40 shrink-0 rounded-full shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] sm:size-52"
         />
         <div className="min-w-0 flex-1">
-          <h1 className="type-display text-[40px] leading-[1.05] text-balance break-words sm:text-[52px]">
+          <h1 className="type-display text-balance break-words">
             {info?.name ?? name}
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -141,7 +141,7 @@ function ArtistFrame({ children }: { children: React.ReactNode }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-10">
-      <h2 className="type-title mb-4 text-[21px]">{title}</h2>
+      <h2 className="mb-4 type-section">{title}</h2>
       {children}
     </section>
   )
@@ -201,8 +201,8 @@ function AlbumTile({
         alt=""
         className="aspect-square w-full rounded-xl transition-opacity group-hover:opacity-85"
       />
-      <p className={cn("mt-2 line-clamp-2 text-[14.5px]", owned && "text-q-lossless")}>{title}</p>
-      <p className="mt-0.5 flex items-center gap-1 text-[13px] text-muted-foreground">
+      <p className={cn("mt-2 line-clamp-2 type-detail", owned && "text-q-lossless")}>{title}</p>
+      <p className="mt-0.5 flex items-center gap-1 type-footnote text-muted-foreground">
         {year ?? ""}
         {owned && <CircleCheck className="size-3.5 text-q-lossless" aria-label="In library" />}
       </p>

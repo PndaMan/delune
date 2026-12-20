@@ -70,18 +70,18 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
 
   return (
     <section className="mt-10">
-      <h2 className="type-title mb-4 flex items-center gap-2 text-[21px]">
+      <h2 className="mb-4 flex items-center gap-2 type-section">
         <SoundcloudGlyph className="size-6" /> On SoundCloud
       </h2>
       <div className="overflow-hidden rounded-2xl border bg-card/50">
         <div className="flex flex-wrap items-center gap-4 px-5 py-4">
           <Cover src={a.avatar} alt="" className="size-14 shrink-0 rounded-full" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 truncate text-[16.5px] font-semibold">
+            <p className="flex items-center gap-1.5 truncate type-row-title font-semibold">
               {a.name}
               {a.verified && <BadgeCheck className="size-4 shrink-0" style={{ color: ORANGE }} aria-label="Verified" />}
             </p>
-            <p className="text-[13.5px] text-muted-foreground">
+            <p className="type-detail text-muted-foreground">
               {plural(a.tracks, "track")}
             </p>
           </div>
@@ -146,8 +146,8 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
       >
         <Cover src={track.artwork} alt="" className="size-11 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px]">{track.title}</span>
-          {meta && <span className="block text-[12.5px] text-muted-foreground">{meta}</span>}
+          <span className="block truncate type-body">{track.title}</span>
+          {meta && <span className="block type-footnote text-muted-foreground">{meta}</span>}
         </span>
         <ChevronDown
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
@@ -187,7 +187,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
         <Search /> Soulseek
       </Button>
       {detail.isPending ? (
-        <span className="flex items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
+        <span className="flex items-center gap-1.5 px-2 type-footnote text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin" /> Checking for a free download
         </span>
       ) : free ? (

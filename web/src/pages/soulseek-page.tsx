@@ -35,7 +35,7 @@ export function SoulseekLayout() {
       )}
     >
       <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-8 pb-5 sm:pt-12">
-        <h1 className="type-display text-[40px] sm:text-[44px]">Soulseek</h1>
+        <h1 className="type-display">Soulseek</h1>
         {me.permissions.soulseek && <Tabs />}
       </header>
       {!fill && <SharingBar />}
@@ -61,7 +61,7 @@ function Tabs() {
         : "people"
   const tab = (active: boolean) =>
     cn(
-      "relative flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-[14.5px] whitespace-nowrap transition-colors sm:flex-none sm:px-4",
+      "relative flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 type-detail whitespace-nowrap transition-colors sm:flex-none sm:px-4",
       active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
     )
   return (
@@ -103,7 +103,7 @@ function Tabs() {
 
 function Count({ n }: { n: number }) {
   return (
-    <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[11.5px] leading-5 font-semibold text-primary-foreground">
+    <span className="min-w-5 rounded-full bg-primary px-1.5 text-center type-caption leading-5 font-semibold text-primary-foreground">
       {n > 99 ? "99+" : n}
     </span>
   )
@@ -115,7 +115,7 @@ function Connection() {
   const { illumination, text, tone } = describeSoulseek(status.data, status.isError)
   const online = status.data?.state === "online"
   return (
-    <p className="mb-6 flex items-center gap-3 text-[16px]">
+    <p className="mb-6 flex items-center gap-3 type-row-title">
       <Moon illumination={illumination} size={26} glow={online} className={cn(tone === "wait" && "animate-pulse")} />
       <span className={cn("truncate", tone === "bad" ? "text-destructive" : online ? "font-medium" : "text-muted-foreground")}>
         {online ? status.data?.username : text}
@@ -143,8 +143,8 @@ function Stats() {
     <dl className="mt-12 max-w-xl">
       {items.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
-          <dt className="text-[15px] text-muted-foreground">{label}</dt>
-          <dd className="truncate text-[15px] tabular-nums">{value}</dd>
+          <dt className="type-body text-muted-foreground">{label}</dt>
+          <dd className="truncate type-body tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -180,8 +180,8 @@ function PersonRow({
         >
           {initial(username)}
         </span>
-        <span className="min-w-0 flex-1 truncate text-[15.5px]">{username}</span>
-        {detail && <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{detail}</span>}
+        <span className="min-w-0 flex-1 truncate type-row-title">{username}</span>
+        {detail && <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">{detail}</span>}
       </button>
       {trailing}
     </li>
@@ -195,7 +195,7 @@ function Favourites({ onOpen }: { onOpen: (username: string) => void }) {
   if (!list.length) return null
   return (
     <section className="mt-10 max-w-xl">
-      <h2 className="type-title text-[19px]">Favourites</h2>
+      <h2 className="type-section">Favourites</h2>
       <ul className="mt-2">
         {list.map((f) => (
           <PersonRow
@@ -248,7 +248,7 @@ export function PeopleTab() {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="h-12 w-full rounded-xl border bg-card/70 px-4 text-[16px] outline-none focus:border-primary/50"
+            className="h-12 w-full rounded-xl border bg-card/70 px-4 type-row-title outline-none focus:border-primary/50"
           />
         </label>
         <Button type="submit" size="lg" className="h-12 rounded-xl px-5" disabled={!name.trim()}>
@@ -260,7 +260,7 @@ export function PeopleTab() {
 
       {recent.length > 0 && (
         <section className="mt-10 max-w-xl">
-          <h2 className="type-title text-[19px]">Recently browsed</h2>
+          <h2 className="type-section">Recently browsed</h2>
           <ul className="mt-2">
             {recent.map((username) => (
               <PersonRow

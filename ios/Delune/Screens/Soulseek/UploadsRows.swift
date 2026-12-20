@@ -64,7 +64,7 @@ struct UploadsRows: View {
                         HStack(spacing: Spacing.s) {
                             let people = Set(queued.map(\.username)).count
                             Image(systemName: "hourglass")
-                                .font(.system(size: 16, weight: .medium))
+                                .font(.glyph(.rowTitle, weight: .medium))
                                 .frame(width: CoverSize.small)
                             Text("\(queued.count.formatted()) waiting")
                                 .font(.plex(.body))
@@ -74,7 +74,7 @@ struct UploadsRows: View {
                                 .font(.plex(.detail))
                                 .monospacedDigit()
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.glyph(.caption, weight: .semibold))
                                 .rotationEffect(.degrees(showQueue ? 180 : 0))
                         }
                         .foregroundStyle(.inkSecondary)
@@ -160,7 +160,7 @@ struct UploadsRows: View {
                 .contentTransition(.numericText())
         case .connecting:
             Image(systemName: "antenna.radiowaves.left.and.right")
-                .font(.system(size: 15))
+                .font(.glyph(.body))
                 .foregroundStyle(.inkTertiary)
                 .symbolEffect(.variableColor.iterative, isActive: true)
                 .accessibilityLabel("Connecting")
@@ -264,7 +264,7 @@ struct UploadsRows: View {
         if !sent { detail.append(record.reason ?? (record.status == .cancelled ? "stopped" : "failed")) }
         return HStack(spacing: Spacing.s) {
             Image(systemName: sent ? "checkmark.circle.fill" : "xmark.circle")
-                .font(.system(size: 22))
+                .font(.glyph(.section))
                 .foregroundStyle(sent ? Color.qualityLossless : Color.inkTertiary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
@@ -320,10 +320,10 @@ private struct Balance: View {
     private func figure(_ value: String, _ label: String, systemImage: String, tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .bold))
+                .font(.glyph(.detail, weight: .bold))
                 .foregroundStyle(tint)
             Text(value)
-                .font(.plex(size: 28, weight: .bold, relativeTo: .title))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.6)
                 .monospacedDigit()
                 .lineLimit(1)

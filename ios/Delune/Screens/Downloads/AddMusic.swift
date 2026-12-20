@@ -249,13 +249,13 @@ struct AddMusicRow: View {
             Spacer(minLength: Spacing.xs)
             if sending.failure != nil {
                 Button("Try again") { model.retry() }
-                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .semibold))
                     .buttonStyle(.glass)
                     .tint(.brand)
                     .controlSize(.small)
             } else {
                 Text("\(Int((sending.progress * 100).rounded()))%")
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .font(.plex(.bodyMedium))
                     .monospacedDigit()
                     .foregroundStyle(.ink)
             }

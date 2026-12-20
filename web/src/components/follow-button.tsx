@@ -90,8 +90,8 @@ export function FollowButton({
               iconOnly
                 ? "size-10 justify-center"
                 : size === "small"
-                  ? "h-8 px-3 text-[13px]"
-                  : "h-9 px-3.5 text-[14px]",
+                  ? "h-8 px-3 type-footnote"
+                  : "h-9 px-3.5 type-detail",
               following
                 ? "border-primary/40 bg-primary/15 text-primary hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                 : "border-border bg-card/60 text-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary",

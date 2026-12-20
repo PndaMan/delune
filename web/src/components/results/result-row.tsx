@@ -66,9 +66,9 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
           <SharerAvatar username={c.username} className="-right-1 -bottom-1" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-2 text-[15px] leading-snug font-medium">{title}</span>
-          <span className="block truncate text-[13px] text-muted-foreground">{artist ?? c.username}</span>
-          <span className="mt-1 flex items-center gap-2.5 text-[12.5px] whitespace-nowrap">
+          <span className="line-clamp-2 type-body leading-snug font-medium">{title}</span>
+          <span className="block truncate type-footnote text-muted-foreground">{artist ?? c.username}</span>
+          <span className="mt-1 flex items-center gap-2.5 type-footnote whitespace-nowrap">
             <span className={cn("font-semibold", TIER_TEXT[tier])}>{c.quality_label ?? "Unknown"}</span>
             <span className="text-muted-foreground">
               <MatchSummary match={linkMatch} fallback={plural(c.audio_files, "track")} />
@@ -94,39 +94,39 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
         </span>
         <span className="min-w-0">
           <span
-            className={cn("block truncate text-[14.5px] font-semibold", TIER_TEXT[tier])}
+            className={cn("block truncate type-detail font-semibold", TIER_TEXT[tier])}
             title={describeQuality(c.quality)}
           >
             {c.quality_label ?? "Unknown"}
           </span>
-          {c.mixed_quality && <span className="block truncate text-[12.5px] text-muted-foreground">Mixed</span>}
+          {c.mixed_quality && <span className="block truncate type-footnote text-muted-foreground">Mixed</span>}
         </span>
         <span className="min-w-0">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[15px] font-medium">{title}</span>
+            <span className="truncate type-body font-medium">{title}</span>
             {badge}
           </span>
-          <span className="block truncate text-[13px] text-muted-foreground" title={`Shared by ${c.username}`}>
+          <span className="block truncate type-footnote text-muted-foreground" title={`Shared by ${c.username}`}>
             {artist ?? c.username}
           </span>
         </span>
-        <span className="text-sm text-muted-foreground">
+        <span className="type-detail text-muted-foreground">
           <MatchSummary match={linkMatch} fallback={plural(c.audio_files, "track")} />
         </span>
-        <span className="text-sm text-muted-foreground">{formatRuntime(c.duration_secs) ?? "—"}</span>
-        <span className="text-sm text-muted-foreground">{formatBytes(c.total_bytes)}</span>
+        <span className="type-detail text-muted-foreground">{formatRuntime(c.duration_secs) ?? "—"}</span>
+        <span className="type-detail text-muted-foreground">{formatBytes(c.total_bytes)}</span>
         <span>
           {c.free_slot ? (
-            <span className="flex items-center gap-1.5 text-sm text-q-lossless">
+            <span className="flex items-center gap-1.5 type-detail text-q-lossless">
               <span className="size-1.5 rounded-full bg-q-lossless" aria-hidden />
               Ready
             </span>
           ) : (
-            <span className="text-sm text-muted-foreground">
+            <span className="type-detail text-muted-foreground">
               {c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
             </span>
           )}
-          {speed && <span className="block text-[12.5px] text-muted-foreground/70">{speed}</span>}
+          {speed && <span className="block type-footnote text-muted-foreground/70">{speed}</span>}
         </span>
       </span>
     </button>
@@ -156,7 +156,7 @@ function LibraryBadge({ owned }: { owned: Ownership | null }) {
     <span
       title={title}
       className={cn(
-        "shrink-0 text-[12.5px] font-medium whitespace-nowrap",
+        "shrink-0 type-footnote font-medium whitespace-nowrap",
         owned.complete ? "text-q-lossless" : "text-q-hires",
       )}
     >
@@ -188,7 +188,7 @@ function JobBadge({ exact, sameAlbum }: { exact?: DownloadJob; sameAlbum?: Downl
         ? "text-destructive"
         : "text-primary"
   return (
-    <span title={title} className={cn("shrink-0 text-[12.5px] font-medium whitespace-nowrap", tone)}>
+    <span title={title} className={cn("shrink-0 type-footnote font-medium whitespace-nowrap", tone)}>
       {exact && job.status !== "imported" && job.status !== "ready" && job.status !== "failed" ? (
         <span className="hidden md:inline">Downloading </span>
       ) : null}

@@ -29,7 +29,7 @@ export function ConfirmStrip({
       aria-label={question}
       className={cn("flex flex-wrap items-center gap-3 bg-destructive/8 px-4 py-3 sm:px-5", className)}
     >
-      <p className="min-w-0 flex-1 text-[14px]">{question}</p>
+      <p className="min-w-0 flex-1 type-detail">{question}</p>
       {children}
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {cancel}

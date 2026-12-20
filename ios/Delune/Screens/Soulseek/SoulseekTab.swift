@@ -149,7 +149,7 @@ struct BlockedRows: View {
                         PeerAvatar(username: name, size: 40)
                     } trailing: {
                         Button("Unblock") { Task { await live.unblock(app, name) } }
-                            .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                            .font(.plex(.detail, weight: .semibold))
                             .buttonStyle(.glass)
                             .controlSize(.small)
                     }

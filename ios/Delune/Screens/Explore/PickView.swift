@@ -90,7 +90,7 @@ struct PickView: View {
                 .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
                 .padding(.top, Spacing.xs)
             Text(pick.album)
-                .font(.plex(size: 26, weight: .bold, relativeTo: .title))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.4)
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
@@ -98,7 +98,7 @@ struct PickView: View {
                 .padding(.top, Spacing.l)
             NavigationLink(value: SearchRoute.artist(pick.artist)) {
                 Text(pick.artist)
-                    .font(.plex(size: 19, weight: .regular, relativeTo: .title3))
+                    .font(.plex(.headline, weight: .regular))
                     .foregroundStyle(.brand)
                     .lineLimit(1)
             }
@@ -147,7 +147,7 @@ struct PickView: View {
             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                 HStack(spacing: Spacing.s) {
                     Text("\(index + 1)")
-                        .font(.plex(size: 15, weight: .regular, relativeTo: .body))
+                        .font(.plex(.body))
                         .monospacedDigit()
                         .foregroundStyle(.inkTertiary)
                         .frame(width: 22, alignment: .leading)
@@ -176,14 +176,14 @@ struct PickView: View {
         HStack(spacing: Spacing.s) {
             CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, size: 40, cornerRadius: Radius.md)
             Text("Fewer like this")
-                .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                .font(.plex(.bodyMedium))
                 .foregroundStyle(.ink)
             Spacer(minLength: Spacing.xs)
             Button("Undo") {
                 leaving?.cancel()
                 Task { await model.undismiss(pick) }
             }
-            .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+            .font(.plex(.detail, weight: .semibold))
             .buttonStyle(.glass)
         }
         .padding(.leading, Spacing.s)

@@ -42,7 +42,7 @@ struct PeerAvatar: View {
         ZStack {
             shape.fill(tint.opacity(0.16))
             Text(initial)
-                .font(.plex(size: size * 0.4, weight: .semibold, relativeTo: .body))
+                .font(.plex(size: size * 0.4, weight: .semibold, relativeTo: .body)) // type-scale: fixed
                 .foregroundStyle(tint)
             if picture, let address = app.client?.soulseekPictureAddress(for: username) {
                 RemoteImage(address: address, maxPixels: size * 3, cornerRadius: 0)
@@ -87,7 +87,7 @@ struct FavouriteStar: View {
             toggle()
         } label: {
             Image(systemName: on ? "star.fill" : "star")
-                .font(.system(size: size * 0.42, weight: .semibold))
+                .font(.system(size: size * 0.42, weight: .semibold)) // type-scale: fixed
                 .foregroundStyle(on ? Color.star : Color.inkSecondary)
                 .symbolEffect(.bounce.up.byLayer, value: bursts)
                 .contentTransition(.symbolEffect(.replace))
@@ -152,7 +152,7 @@ struct SoulseekField: View {
         HStack(spacing: 10) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.glyph(.body, weight: .medium))
                     .foregroundStyle(.inkTertiary)
             }
             TextField(placeholder, text: $text)
@@ -180,7 +180,7 @@ struct FieldButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.glyph(.headline, weight: .semibold))
                 .rotationEffect(.degrees(spinning ? 360 : 0))
                 .animation(spinning ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: spinning)
                 .frame(width: 32, height: 32)

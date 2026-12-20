@@ -26,7 +26,7 @@ struct ReasonLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.glyph(.caption, weight: .semibold))
             Text(reason)
                 .lineLimit(1)
                 .truncationMode(.tail)

@@ -23,7 +23,7 @@ struct SignInView: View {
                         .padding(.top, Spacing.xl)
                         .padding(.bottom, Spacing.l)
                     Text("delune")
-                        .font(.plex(size: 40, weight: .bold, relativeTo: .largeTitle))
+                        .font(.plex(.display))
                         .tracking(-0.6)
                         .foregroundStyle(.ink)
                     Text(server.host() ?? server.absoluteString)
@@ -67,7 +67,7 @@ struct SignInView: View {
                             Group {
                                 if working { ProgressView().tint(.onBrand) } else { Text("Sign in") }
                             }
-                            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                            .font(.plex(.headline))
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                         }

@@ -119,7 +119,7 @@ struct ChatThread: View {
             if showsSenders, !line.mine, line.startsGroup {
                 Button { openUser(line.message.from) } label: {
                     Text(line.message.from)
-                        .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
+                        .font(.plex(.footnote, weight: .medium))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
@@ -250,7 +250,7 @@ struct ChatComposer: View {
                                     ProgressView().tint(.onBrand)
                                 } else {
                                     Image(systemName: "arrow.up")
-                                        .font(.system(size: 17, weight: .bold))
+                                        .font(.glyph(.headline, weight: .bold))
                                 }
                             }
                             .frame(width: 30, height: 30)

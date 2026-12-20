@@ -50,7 +50,7 @@ export function KindToggle({
             aria-selected={active}
             onClick={() => onKind(id)}
             className={cn(
-              "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[14px] font-medium outline-none transition-colors sm:px-3.5",
+              "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 type-detail font-medium outline-none transition-colors sm:px-3.5",
               "focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "border-transparent bg-foreground text-background"
@@ -86,7 +86,7 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
         alt=""
         className="size-14 shrink-0 rounded-full shadow-md"
       />
-      <span className="min-w-0 truncate text-[18px] font-semibold group-hover:underline">{artist.name}</span>
+      <span className="min-w-0 truncate type-headline font-semibold group-hover:underline">{artist.name}</span>
     </Link>
   )
 }
@@ -108,7 +108,7 @@ export function ArtistGrid({ artists }: { artists: ArtistHit[] }) {
               alt=""
               className="mx-auto aspect-square w-full rounded-full shadow-md transition-transform group-hover:scale-[1.03]"
             />
-            <span className="mt-2 block truncate text-[14px] font-medium">{artist.name}</span>
+            <span className="mt-2 block truncate type-detail font-medium">{artist.name}</span>
           </Link>
         </li>
       ))}
@@ -122,7 +122,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
   if (!albums.length) return null
   return (
     <section>
-      <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
+      <h2 className="mb-3 type-section">{title}</h2>
       <ul className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin] sm:-mx-8 sm:scroll-px-8 sm:px-8">
         {albums.map((album) => (
           <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
@@ -135,8 +135,8 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
                 <Cover src={album.cover ?? undefined} alt="" className="aspect-square w-full rounded-xl shadow-md" />
                 <CatalogueMark />
               </span>
-              <span className="mt-1.5 block truncate text-[13.5px] font-medium">{album.title}</span>
-              <span className="flex gap-1.5 text-[12px] text-muted-foreground">
+              <span className="mt-1.5 block truncate type-detail font-medium">{album.title}</span>
+              <span className="flex gap-1.5 type-footnote text-muted-foreground">
                 <span className="truncate">{album.artist}</span>
                 {album.year && <span className="shrink-0 text-muted-foreground/60">{album.year}</span>}
               </span>
@@ -200,17 +200,14 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
       >
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium">{hit.title}</span>
-          <span className="block truncate text-[12.5px] text-muted-foreground">
+          <span className="block truncate type-body font-medium">{hit.title}</span>
+          <span className="block truncate type-footnote text-muted-foreground" title={`Shared by ${album.username}`}>
             {where.filter(Boolean).join(", ")}
-          </span>
-          <span className="block truncate text-[12px] text-muted-foreground/80">
-            {album.username}
             {album.free_slot ? ", ready now" : album.queue_length ? `, ${album.queue_length} waiting` : ""}
             {speed ? `, ${speed}` : ""}
           </span>
         </span>
-        <span className="shrink-0 text-right text-[12.5px]">
+        <span className="shrink-0 text-right type-footnote">
           <span className={cn("block", TIER_TEXT[tier])}>{file.quality_label ?? "Unknown"}</span>
           <span className="block text-muted-foreground">{formatBytes(file.size)}</span>
         </span>

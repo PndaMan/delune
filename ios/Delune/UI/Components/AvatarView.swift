@@ -15,7 +15,7 @@ struct AvatarView: View {
         ZStack {
             Circle().fill(.brand.opacity(0.2))
             Text(username.prefix(1).uppercased())
-                .font(.plex(size: size * 0.42, weight: .semibold, relativeTo: .body))
+                .font(.plex(size: size * 0.42, weight: .semibold, relativeTo: .body)) // type-scale: fixed
                 .foregroundStyle(.brand)
             if let address = app.client?.avatarAddress(for: username, version: version) {
                 RemoteImage(address: address, maxPixels: size * 3, cornerRadius: size / 2)

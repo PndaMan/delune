@@ -87,7 +87,7 @@ private struct ListeningScreen: View {
             Spacer()
             Button(action: cancel) {
                 Text("Cancel")
-                    .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                    .font(.plex(.rowTitle, weight: .semibold))
                     .foregroundStyle(.ink)
                     .padding(.horizontal, Spacing.l)
                     .padding(.vertical, 4)
@@ -136,7 +136,7 @@ struct ListeningOrb: View {
                 }
             }
             Image(systemName: "waveform")
-                .font(.system(size: size * 0.41, weight: .semibold))
+                .font(.system(size: size * 0.41, weight: .semibold)) // type-scale: fixed
                 .foregroundStyle(.onBrand)
                 .symbolEffect(.variableColor.iterative.reversing, options: .repeating, isActive: !reduceMotion)
         }
@@ -163,7 +163,7 @@ private struct IdentifiedScreen: View {
                     .padding(.horizontal, Spacing.xxl)
                     .padding(.top, Spacing.s)
                 Text(song.title)
-                    .font(.plex(size: 28, weight: .bold, relativeTo: .largeTitle))
+                    .font(.plex(.title, weight: .bold))
                     .tracking(-0.7)
                     .foregroundStyle(.ink)
                     .multilineTextAlignment(.center)
@@ -229,7 +229,7 @@ private struct IdentifiedScreen: View {
     private var artistLink: some View {
         NavigationLink(value: SearchRoute.artist(song.artist)) {
             Text(song.artist)
-                .font(.plex(size: 18, weight: .regular, relativeTo: .title3))
+                .font(.plex(.headline, weight: .regular))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
         }
@@ -246,7 +246,7 @@ private struct IdentifiedScreen: View {
             } else if let hit, model.inLibrary {
                 NavigationLink(value: SearchRoute.album(hit)) {
                     Label("Open album", systemImage: "square.stack")
-                        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                        .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -257,7 +257,7 @@ private struct IdentifiedScreen: View {
             } else {
                 Button { Router.shared.search(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery) } label: {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
-                        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                        .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -283,7 +283,8 @@ private struct IdentifyStopped: View {
             ZStack {
                 Circle().fill(Color.washMuted)
                 Image(systemName: symbol)
-                    .font(.system(size: 54, weight: .semibold))
+                    .font(.glyph(.hero, weight: .semibold))
+                    .imageScale(.large)
                     .foregroundStyle(.inkTertiary)
             }
             .frame(width: 150, height: 150)

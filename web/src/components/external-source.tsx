@@ -35,8 +35,8 @@ export function ExternalSourcePanel() {
     <div className="space-y-4">
       <label className="flex cursor-pointer items-start gap-4 rounded-2xl border bg-card/50 px-5 py-4">
         <div className="min-w-0 flex-1">
-          <p className="text-[15px]">Fetch links with a program of my own</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="type-body">Fetch links with a program of my own</p>
+          <p className="mt-1 type-detail text-muted-foreground">
             delune doesn't get around any service's copy protection or terms, so it has no built-in downloader for
             streaming services. If you have one you trust, delune can run it for a link and review whatever it fetches.
             It runs as the delune server, so only turn this on for a program you'd run yourself.
@@ -48,8 +48,8 @@ export function ExternalSourcePanel() {
       {current.enabled && (
         <div className="grid gap-4 rounded-2xl border bg-card/50 px-5 py-5">
           <label className="block">
-            <span className="text-[14px]">Program</span>
-            <span className="mt-0.5 mb-2 block text-[12.5px] text-muted-foreground">
+            <span className="type-detail">Program</span>
+            <span className="mt-0.5 mb-2 block type-footnote text-muted-foreground">
               A command on the server's PATH, or a full path to it.
             </span>
             <input
@@ -57,12 +57,12 @@ export function ExternalSourcePanel() {
               onChange={(e) => edit({ program: e.target.value })}
               placeholder="yt-dlp"
               spellCheck={false}
-              className="h-10 w-full rounded-xl border bg-background/50 px-3 text-[15px] outline-none focus:border-primary/50"
+              className="h-10 w-full rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
             />
           </label>
           <label className="block">
-            <span className="text-[14px]">Arguments</span>
-            <span className="mt-0.5 mb-2 block text-[12.5px] text-muted-foreground">
+            <span className="type-detail">Arguments</span>
+            <span className="mt-0.5 mb-2 block type-footnote text-muted-foreground">
               One per line. {"{url}"} is the link and {"{output}"} the folder to write to; nothing else is substituted,
               and no shell is involved.
             </span>
@@ -71,7 +71,7 @@ export function ExternalSourcePanel() {
               value={current.arguments.join("\n")}
               onChange={(e) => edit({ arguments: e.target.value.split("\n") })}
               spellCheck={false}
-              className="w-full rounded-xl border bg-background/50 px-3 py-2 font-mono text-[13.5px] outline-none focus:border-primary/50"
+              className="w-full rounded-xl border bg-background/50 px-3 py-2 font-mono type-detail outline-none focus:border-primary/50"
             />
           </label>
           <Button
@@ -87,7 +87,7 @@ export function ExternalSourcePanel() {
 
       {(dirty || save.isError) && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm text-destructive">{save.isError ? errorText(save.error) : ""}</p>
+          <p className="min-w-0 flex-1 type-detail text-destructive">{save.isError ? errorText(save.error) : ""}</p>
           <Button variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>
             Discard
           </Button>

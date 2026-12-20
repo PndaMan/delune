@@ -32,14 +32,14 @@ private struct PasswordPicker: View {
                     .autocorrectionDisabled()
                     .privacySensitive()
                     .focused($focused)
-                    .font(.system(size: 19, weight: .medium, design: .monospaced))
+                    .font(.mono(.headline, weight: .medium))
                     .foregroundStyle(.ink)
                     .onAppear { focused = true }
                 Spacer(minLength: 0)
                 circle("textformat.abc", "Use words") { choice.typed = nil }
             } else {
                 Text(choice.words)
-                    .font(.system(size: 19, weight: .medium, design: .monospaced))
+                    .font(.mono(.headline, weight: .medium))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -95,7 +95,7 @@ private struct NewFace: View {
         ZStack {
             Circle().fill(.brand.opacity(0.22))
             Text(name.first.map { String($0).uppercased() } ?? "?")
-                .font(.plex(size: 38, weight: .semibold, relativeTo: .largeTitle))
+                .font(.plex(.display, weight: .semibold))
                 .foregroundStyle(.brand)
                 .contentTransition(.opacity)
         }
@@ -103,7 +103,7 @@ private struct NewFace: View {
         .overlay(alignment: .bottomTrailing) {
             if done {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 28))
+                    .font(.glyph(.title))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(Color.white, Color.statusGood)
                     .background(Circle().fill(.ground))
@@ -173,7 +173,7 @@ struct InviteSheet: View {
             NewFace(name: name)
                 .padding(.top, Spacing.s)
             TextField("Name", text: $name)
-                .font(.plex(size: 26, weight: .semibold, relativeTo: .title))
+                .font(.plex(.title))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.ink)
                 .textInputAutocapitalization(.words)
@@ -236,7 +236,7 @@ struct InviteSheet: View {
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
             }
-            .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+            .font(.plex(.headline))
             .controlSize(.large)
         }
         .padding(.horizontal, Spacing.page)
@@ -291,7 +291,7 @@ struct ResetPasswordSheet: View {
                     name: person.firstName, username: done.username, password: done.password,
                     addresses: cache.addresses, fallback: Handoff.fallback)
                 Text(done.password)
-                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                    .font(.mono(.section, weight: .semibold))
                     .foregroundStyle(.ink)
                     .textSelection(.enabled)
                     .privacySensitive()
@@ -310,7 +310,7 @@ struct ResetPasswordSheet: View {
                     .buttonStyle(.glassProminent)
                     .tint(.brand)
                 }
-                .font(.plex(size: 17, weight: .semibold, relativeTo: .headline))
+                .font(.plex(.headline))
                 .controlSize(.large)
             } else {
                 PasswordPicker(choice: $choice, disabled: working)

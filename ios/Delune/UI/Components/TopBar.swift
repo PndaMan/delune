@@ -99,7 +99,7 @@ struct BrandMark: View {
             HStack(spacing: Spacing.xs) {
                 MoonView.tonight(size: 22, minimum: 0.18)
                 Text("delune")
-                    .font(.plex(size: 18, weight: .semibold, relativeTo: .headline))
+                    .font(.plex(.headline))
                     .tracking(-0.2)
                     .foregroundStyle(.ink)
             }

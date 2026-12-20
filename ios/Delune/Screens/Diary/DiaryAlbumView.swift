@@ -74,7 +74,7 @@ struct DiaryAlbumView: View {
                 .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
                 .padding(.top, Spacing.xs)
             Text(album.album)
-                .font(.plex(size: 26, weight: .bold, relativeTo: .title))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.4)
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
@@ -82,14 +82,14 @@ struct DiaryAlbumView: View {
                 .padding(.top, Spacing.l)
             if let artist = album.artist {
                 Text(artist)
-                    .font(.plex(size: 19, weight: .regular, relativeTo: .title3))
+                    .font(.plex(.headline, weight: .regular))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .padding(.top, 4)
             }
             if let entry {
                 Text("Logged \(entry.loggedDate.formatted(.dateTime.day().month(.abbreviated)))")
-                    .font(.plex(size: 14, weight: .medium, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .medium))
                     .foregroundStyle(.inkTertiary)
                     .padding(.top, 4)
             }
@@ -106,7 +106,7 @@ struct DiaryAlbumView: View {
                 // Tap the note to change it; a new one starts from the ⋯ menu.
                 Button { editingNote = true } label: {
                     Text("\u{201C}\(note)\u{201D}")
-                        .font(.plex(size: 15, weight: .italic, relativeTo: .body))
+                        .font(.plex(.body, weight: .italic))
                         .foregroundStyle(.inkSecondary)
                         .multilineTextAlignment(.center)
                 }
@@ -121,7 +121,7 @@ struct DiaryAlbumView: View {
                 } label: {
                     Label("Log", systemImage: "book")
                 }
-                .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+                .font(.plex(.detail, weight: .semibold))
                 .buttonStyle(.glass)
                 .disabled(logging)
                 .padding(.top, Spacing.m)
@@ -139,12 +139,12 @@ struct DiaryAlbumView: View {
             ForEach(Array(album.songs.enumerated()), id: \.element.id) { index, song in
                 HStack(spacing: Spacing.s) {
                     Text("\(song.track ?? index + 1)")
-                        .font(.plex(size: 15, weight: .regular, relativeTo: .body))
+                        .font(.plex(.body))
                         .monospacedDigit()
                         .foregroundStyle(.inkTertiary)
                         .frame(width: 22, alignment: .trailing)
                     Text(song.title)
-                        .font(.plex(size: 15.5, weight: .regular, relativeTo: .body))
+                        .font(.plex(.rowTitle, weight: .regular))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                     Spacer(minLength: Spacing.xs)
@@ -221,7 +221,7 @@ struct AlbumStars: View {
             Stars(display, size: size, onRate: model.canRate ? rate : nil)
             if let keep = display.keep, model.canRate {
                 Button("Keep") { rate(keep) }
-                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.body, weight: .semibold))
                     .buttonStyle(.glassProminent)
                     .tint(.brand)
                     .accessibilityLabel("Keep \(keep == 1 ? "1 star" : "\(keep) stars")")

@@ -56,7 +56,7 @@ struct SharerDot: View {
     var body: some View {
         let initial = username.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "?"
         Text(initial)
-            .font(.plex(size: size * 0.5, weight: .semibold, relativeTo: .caption))
+            .font(.plex(size: size * 0.5, weight: .semibold, relativeTo: .caption)) // type-scale: fixed
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Color(hue: Self.hue(username), saturation: 0.45, brightness: 0.62), in: Circle())
@@ -105,7 +105,7 @@ struct StatusLine: View {
                 ProgressView().controlSize(.mini).tint(color)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
             } else if let systemImage {
-                Image(systemName: systemImage).font(.system(size: 12, weight: .semibold))
+                Image(systemName: systemImage).font(.glyph(.caption, weight: .semibold))
             }
             Text(text).lineLimit(lineLimit)
         }
@@ -182,7 +182,7 @@ struct FieldStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+            .font(.plex(.rowTitle, weight: .regular))
             .foregroundStyle(.ink)
             .tint(.brand)
             .padding(.horizontal, Spacing.m)

@@ -44,7 +44,7 @@ struct SectionHeader: View {
                     HStack(alignment: .center, spacing: 6) {
                         label
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.glyph(.body, weight: .bold))
                             .foregroundStyle(.inkTertiary)
                             .padding(.top, 2)
                         Spacer(minLength: 0)
