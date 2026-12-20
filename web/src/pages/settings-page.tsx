@@ -38,6 +38,7 @@ import { DiagnosticsPanel } from "@/components/diagnostics-panel"
 import { LibraryHealthPanel } from "@/components/library-health-panel"
 import { LibraryTagsPanel } from "@/components/library-tags-panel"
 import { ListenBrainzLink } from "@/components/listenbrainz-link"
+import { LastfmLink } from "@/components/lastfm-link"
 import { StoragePanel, StorageRow } from "@/components/storage-panel"
 import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
@@ -117,6 +118,7 @@ const GROUPS = [
         <Account />
         <PreferencesRows />
         <ListenBrainzLink />
+        <LastfmLink />
         <ConcertCityRow />
       </>
     ),
