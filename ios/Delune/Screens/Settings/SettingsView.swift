@@ -30,7 +30,7 @@ struct SettingsView: View {
 
     private var serverHost: String { DemoMode.isOn ? "music.example.com" : (Store.server?.host() ?? "") }
     private var canSignOut: Bool { app.me?.mode == .navidrome && !Store.pairedWithCode }
-    private var runsServer: Bool { app.canPeople || app.canSettings || app.canSoulseek || app.canDelete || app.canApprove }
+    private var runsServer: Bool { app.canPeople || app.canSettings || app.canDelete || app.canApprove }
     private var diary: DiaryModel { DiaryModel.shared }
 
     var body: some View {
@@ -105,9 +105,6 @@ struct SettingsView: View {
                             link(.libraryHub, "Library", "books.vertical.fill")
                         }
                         if app.canPeople { link(.people, "People", "person.2") }
-                        if app.canSoulseek {
-                            link(.soulseek, "Soulseek", "globe.europe.africa", value: app.soulseek?.state == .online ? "Online" : app.soulseek?.summary)
-                        }
                         if app.canSettings {
                             link(.health, "Health", "heart.text.square")
                             link(.transfers, "Downloads", "arrow.down.to.line")

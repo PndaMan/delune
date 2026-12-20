@@ -222,9 +222,9 @@ final class SoulseekModel {
 
     // MARK: Navigation
 
-    /// Soulseek sits in Profile's stack: what it opens is pushed there.
+    /// What Soulseek opens is pushed onto its tab's stack.
     func open(_ route: SoulseekRoute) {
-        SettingsNavigation.shared.path.append(route)
+        SoulseekNavigation.shared.path.append(route)
     }
 
     /// A deep link: that part, and the thread, room or person on top of it.

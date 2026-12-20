@@ -2,9 +2,9 @@ import Observation
 import SwiftUI
 
 /// The tabs, in order, then Search as the round button. Review lives in Downloads (Ready to
-/// check); settings and Soulseek live in Profile.
+/// check); Profile and settings open from the avatar in the top bar.
 enum AppTab: String, Hashable, Sendable, CaseIterable {
-    case explore, downloads, profile, search
+    case explore, downloads, soulseek, search
 }
 
 /// Sheets over whichever tab is showing.
@@ -12,8 +12,9 @@ enum AppSheet: String, Identifiable, Sendable {
     /// The bell in the top bar.
     case inbox
     case wishlist
-    /// From the avatar menu.
     case history
+    /// Profile and settings, from the avatar in the top bar.
+    case profile
     var id: String { rawValue }
 }
 
@@ -22,7 +23,7 @@ enum Destination: Equatable, Sendable {
     case tab(AppTab)
     /// Downloads, at Ready to check.
     case review
-    /// Profile, at its settings.
+    /// Profile (the avatar sheet), at its top.
     case settings
     case wishlist
     case inbox
@@ -44,7 +45,7 @@ enum Destination: Equatable, Sendable {
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
-    /// Explore, `soulseek` → Soulseek and `settings` → settings (both in Profile), `wishlist` → the
+    /// Explore, `soulseek` → the Soulseek tab, `settings` and `profile` → Profile, `wishlist` → the
     /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox,
     /// `diary` → the Diary and `diary/<album id>` that album, anything else → Search.
     static func from(link: String?) -> Destination {
@@ -225,9 +226,8 @@ final class Router {
             reviewAlbum = nil
             reviewFocus += 1
         case .settings:
-            sheet = nil
-            tab = .profile
             SettingsNavigation.shared.path = NavigationPath()
+            sheet = .profile
         case .wishlist:
             // The web opens it over Search.
             tab = .search
@@ -242,19 +242,18 @@ final class Router {
             pendingRadar = true
         case .soulseek(let link):
             sheet = nil
-            tab = .profile
+            tab = .soulseek
             pendingSoulseek = link
-            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.soulseek])
+            SoulseekNavigation.shared.path = NavigationPath()
         case .artist(let name):
             sheet = nil
             tab = .explore
             ExploreNavigation.shared.path = NavigationPath([SearchRoute.artist(name)])
         case .diary(let albumID):
-            sheet = nil
-            tab = .profile
             var path = NavigationPath([SettingsRoute.diary])
             if let albumID { path.append(SettingsRoute.diaryAlbum(albumID)) }
             SettingsNavigation.shared.path = path
+            sheet = .profile
         case .identify:
             sheet = nil
             identify = IdentifyRequest(start: .listen)
@@ -285,9 +284,8 @@ final class Router {
 
     /// A saved playlist, in Profile.
     func openPlaylist(_ id: String) {
-        sheet = nil
-        tab = .profile
         SettingsNavigation.shared.path = NavigationPath([SettingsRoute.playlists, SettingsRoute.playlist(id)])
+        sheet = .profile
     }
 
     func present(_ sheet: AppSheet) {

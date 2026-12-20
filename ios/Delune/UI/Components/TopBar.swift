@@ -19,6 +19,7 @@ private struct TopBarModifier<More: View>: ViewModifier {
     var title: String
     var more: More
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
 
     func body(content: Content) -> some View {
         content
@@ -49,6 +50,12 @@ private struct TopBarModifier<More: View>: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     InboxBell()
                 }
+                if router.sheet != .profile {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ProfileButton()
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
             }
     }
 }
@@ -64,6 +71,22 @@ struct MoreMenu<Content: View>: View {
             Image(systemName: "ellipsis")
         }
         .accessibilityLabel("More")
+    }
+}
+
+/// Your picture: opens Profile, with settings, People, Library, Diary and devices.
+struct ProfileButton: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if let me = app.me {
+            Button { router.go(.settings) } label: {
+                AvatarView(username: me.username, version: me.avatar, size: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile")
+        }
     }
 }
 

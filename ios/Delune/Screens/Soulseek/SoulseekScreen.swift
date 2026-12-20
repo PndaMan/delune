@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Soulseek, inside Profile for people with the soulseek permission (spec C8-C15): people and
-/// their shares, private messages, rooms, and what goes out to others. One big title, a glass
-/// switcher, flat rows on the night sky; conversations, rooms and people push onto Profile's stack.
+/// The Soulseek tab, for people with the soulseek permission (spec C8-C15): sharing on or off and
+/// upload slots, then people and their shares, private messages, rooms, and what goes out to
+/// others. One big title, a glass switcher, flat rows on the night sky; conversations, rooms and
+/// people push onto the tab's stack.
 struct SoulseekScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -16,6 +17,7 @@ struct SoulseekScreen: View {
         List {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 PageTitle("Soulseek")
+                SharingControls()
                 SectionSwitcher(selection: $model.section, badges: [.messages: model.unreadMessages, .rooms: model.unreadRooms])
             }
             .listRowSeparator(.hidden)
@@ -38,7 +40,7 @@ struct SoulseekScreen: View {
         .scrollDismissesKeyboard(.immediately)
         .nightSky()
         .refreshable { await refresh() }
-        .detailPage("Soulseek")
+        .deluneTopBar("Soulseek")
         .navigationDestination(for: SoulseekRoute.self) { route in
             Group {
                 switch route {

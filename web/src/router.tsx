@@ -133,6 +133,14 @@ const settingsRoute = createRoute({
   path: "/settings",
   component: lazyRouteComponent(() => import("@/pages/route-views"), "Settings"),
 })
+// Profile lives under the avatar; `/profile` links land on it.
+const profileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/profile",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings" })
+  },
+})
 const settingsSectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/$section",
@@ -211,6 +219,7 @@ const routeTree = rootRoute.addChildren([
   historyRoute,
   settingsRoute,
   settingsSectionRoute,
+  profileRoute,
 ])
 
 export const router = createRouter({ routeTree, defaultPreload: "intent", scrollRestoration: true })
