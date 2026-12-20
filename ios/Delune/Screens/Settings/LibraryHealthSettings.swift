@@ -209,23 +209,29 @@ struct TagsSettings: View {
 
     var body: some View {
         SettingsPage("Tags and covers") {
-            SettingsLoad(value: tags, error: error, retry: { Task { await load() } }) { tags in
+            SettingsLoad(value: tags, error: tags == nil ? error : nil, retry: { Task { await load() } }) { tags in
+                if let error {
+                    Label(error, systemImage: "exclamationmark.circle")
+                        .font(.plex(.footnote))
+                        .foregroundStyle(.danger)
+                        .titleRow()
+                }
                 if tags.findings.isEmpty {
                     EmptyState("Nothing to fix", illumination: 0.1).titleRow()
                 } else {
-                    HStack {
-                        Text(Format.plural(tags.findings.count, "album"))
-                            .font(.plex(.detail))
-                            .foregroundStyle(.inkSecondary)
-                        Spacer()
-                        Button("Fix all") { confirmingAll = true }
-                            .font(.plex(.bodyMedium))
-                            .buttonStyle(.glassProminent)
-                            .disabled(!busy.isEmpty)
-                    }
-                    .padding(.vertical, Spacing.xs)
-                    .titleRow()
                     ForEach(tags.findings) { finding in row(finding).flatListRow() }
+                }
+            }
+        }
+        .toolbar {
+            // One action for the screen: fix everything listed.
+            if let found = tags?.findings, found.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fix all") { confirmingAll = true }
+                        .font(.plex(.bodyMedium))
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
+                        .disabled(!busy.isEmpty)
                 }
             }
         }
@@ -239,15 +245,17 @@ struct TagsSettings: View {
 
     private func row(_ finding: TagFinding) -> some View {
         HStack(alignment: .top, spacing: Spacing.s) {
-            HStack(spacing: 4) {
+            ZStack(alignment: .bottomTrailing) {
+                CoverArt.album(finding.cover, artist: finding.artist, album: finding.album, size: 64)
                 if finding.coverProblem == .missing {
-                    Image(systemName: "photo")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.inkSecondary)
-                        .frame(width: 36, height: 52)
-                    Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkSecondary)
+                    // The cover it's getting, marked as new.
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 18))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.brand)
+                        .offset(x: 5, y: 5)
+                        .accessibilityLabel("New cover")
                 }
-                CoverArt.album(finding.cover, artist: finding.artist, album: finding.album, size: 52)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
@@ -257,14 +265,31 @@ struct TagsSettings: View {
                 }
                 ForEach(finding.changes) { change in changeLine(change) }
             }
+            .padding(.top, 2)
             Spacer(minLength: Spacing.xs)
-            Button(busy.contains(finding.id) ? "Fixing" : "Fix") { Task { await fix([finding]) } }
-                .font(.plex(.bodyMedium))
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(busy.contains(finding.id))
+            if busy.contains(finding.id) {
+                ProgressView().controlSize(.small).frame(width: 44, height: 44)
+            } else {
+                Menu {
+                    Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More for \(finding.album)")
+                .disabled(!busy.isEmpty)
+            }
         }
+        .opacity(busy.contains(finding.id) ? 0.6 : 1)
         .padding(.vertical, 10)
+        .swipeActions(edge: .trailing) {
+            Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
+                .tint(.brand)
+                .disabled(!busy.isEmpty)
+        }
     }
 
     private func changeLine(_ change: TagChange) -> some View {
@@ -291,6 +316,7 @@ struct TagsSettings: View {
     }
 
     private func fix(_ findings: [TagFinding]) async {
+        error = nil
         busy.formUnion(findings.map(\.id))
         defer { busy.subtract(findings.map(\.id)) }
         var failed: String?
