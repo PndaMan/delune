@@ -42,27 +42,28 @@ struct PeopleSettings: View {
                     .titleRow()
             } else {
                 SettingsLoad(value: cache.people, error: error, retry: { Task { await load() } }) { people in
-                    NavigationLink(value: SettingsRoute.memberDefaults) {
-                        SettingsLabel(title: "New members", systemImage: "person.badge.plus",
-                                      value: (people.defaults ?? .standard).role.label)
-                    }
-                    .flatListRow()
-                    if app.canSettings {
-                        SettingsToggle(
-                            title: "Imports need approval",
-                            isOn: Binding(get: { people.requireApproval }, set: { on in setApproval(on) })
-                        )
+                    // The people first; what someone new gets comes after.
+                    ForEach(people.people) { person in
+                        NavigationLink(value: SettingsRoute.person(person.username)) {
+                            PersonRow(person: person)
+                        }
                         .flatListRow()
                     }
                     Section {
-                        ForEach(people.people) { person in
-                            NavigationLink(value: SettingsRoute.person(person.username)) {
-                                PersonRow(person: person)
-                            }
+                        NavigationLink(value: SettingsRoute.memberDefaults) {
+                            SettingsLabel(title: "New members", systemImage: "person.badge.plus",
+                                          value: (people.defaults ?? .standard).role.label)
+                        }
+                        .flatListRow()
+                        if app.canSettings {
+                            SettingsToggle(
+                                title: "Imports need approval",
+                                isOn: Binding(get: { people.requireApproval }, set: { on in setApproval(on) })
+                            )
                             .flatListRow()
                         }
                     } header: {
-                        SettingsHeader(Format.plural(people.people.count, "person", "people"))
+                        SettingsHeader("Everyone")
                     }
                 }
             }
@@ -197,16 +198,17 @@ struct PersonSettings: View {
         let editable = PeopleRules.mayEdit(me, person)
         let adminControl = PeopleRules.mayChangeAdmin(me, person)
 
-        HStack(spacing: Spacing.m) {
-            AvatarView(username: person.username, version: person.avatar, size: 64)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(person.username).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                Text(person.lastLogin == 0 ? "Not signed in yet" : "Signed in \(When.short(person.lastLogin))")
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-            }
+        // Their photo first, as in Contacts.
+        VStack(spacing: 4) {
+            AvatarView(username: person.username, version: person.avatar, size: 104)
+                .padding(.bottom, Spacing.xs)
+            Text(person.username).plexStyle(.title).foregroundStyle(.ink).lineLimit(1)
+            Text(person.lastLogin == 0 ? "Not signed in yet" : "Signed in \(When.short(person.lastLogin))")
+                .font(.plex(.footnote))
+                .foregroundStyle(.inkSecondary)
         }
-        .padding(.vertical, Spacing.xs)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.s)
         .titleRow()
 
         RolePicker(
