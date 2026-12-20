@@ -57,6 +57,11 @@ const exploreRoute = createRoute({
     throw redirect({ to: "/" })
   },
 })
+const shelfRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shelf/$id",
+  component: lazyRouteComponent(() => import("@/pages/shelf-page"), "ShelfPage"),
+})
 const artistRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/artist/$name",
@@ -183,6 +188,7 @@ const routeTree = rootRoute.addChildren([
   statsRoute,
   radarRoute,
   exploreRoute,
+  shelfRoute,
   soulseekRoute.addChildren([
     peopleRoute,
     userRoute,

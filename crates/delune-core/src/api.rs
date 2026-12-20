@@ -1082,11 +1082,20 @@ pub struct Preferences {
     /// Where to look, in order. Each source the server knows appears once.
     #[serde(default = "SourceChoice::defaults")]
     pub sources: Vec<SourceChoice>,
+    /// Let others on this server see what they play: on Explore's Friends shelf, and
+    /// counted in what's most played here. Off until they turn it on.
+    #[serde(default)]
+    pub share_listening: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { auto_playlists: false, quality: MinQuality::default(), sources: SourceChoice::defaults() }
+        Self {
+            auto_playlists: false,
+            quality: MinQuality::default(),
+            sources: SourceChoice::defaults(),
+            share_listening: false,
+        }
     }
 }
 
@@ -1140,6 +1149,8 @@ pub struct PreferencesUpdate {
     pub quality: Option<MinQuality>,
     #[serde(default)]
     pub sources: Option<Vec<SourceChoice>>,
+    #[serde(default)]
+    pub share_listening: Option<bool>,
 }
 
 /// `GET /api/v1/session`: who is signed in.
@@ -3348,6 +3359,91 @@ pub struct Explore {
     /// The city this person set for concerts, when they did.
     #[serde(default)]
     pub concert_city: Option<String>,
+    /// More shelves, strongest first: similar artists, sound-alikes, genres, decades,
+    /// rediscoveries, friends and the server. Each opens a page that keeps going
+    /// (`GET /api/v1/explore/shelf/{id}`).
+    #[serde(default)]
+    pub shelves: Vec<Shelf>,
+}
+
+/// What a shelf on Explore is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum ShelfKind {
+    /// "Because you play {album}": the row's picks, then albums by artists like its artist.
+    Because,
+    /// "Similar to {artist}": albums by artists like one the person plays.
+    Similar,
+    /// "Sounds like {album}": library albums whose songs sound like it (Navidrome's
+    /// similar songs, from AudioMuse-AI when it's installed).
+    SoundsLike,
+    /// A genre the person plays, from Deezer's charts and new releases in it.
+    Genre,
+    /// A decade the person plays, from the library.
+    Decade,
+    /// Albums the person loved and hasn't played in months.
+    Rediscover,
+    /// What people who share their listening are playing.
+    Friends,
+    /// Most played on this server, counting only people who share their listening.
+    Popular,
+    /// Newest in the library.
+    JustAdded,
+    /// Deezer's album chart.
+    Chart,
+}
+
+/// An album on a shelf: one the library has (play it), or one it doesn't (get it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ShelfItem {
+    /// `deezer:302127` when the library doesn't have it (the pick routes take it), else
+    /// `library:{navidrome album id}`.
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+    pub year: Option<u16>,
+    /// Served by delune.
+    pub cover: Option<String>,
+    pub deezer_album: Option<u64>,
+    /// Navidrome's id for it, when the library has it.
+    pub library_album: Option<String>,
+    /// Where it plays in Navidrome, when the library has it and Navidrome's address is set.
+    pub navidrome_link: Option<String>,
+    /// On Friends: the first name of who is playing it.
+    #[serde(default)]
+    pub by: Option<String>,
+    pub state: Option<PickState>,
+}
+
+/// A shelf on Explore, with its first items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Shelf {
+    /// Like `similar:1234` or `decade:1990`.
+    pub id: String,
+    pub kind: ShelfKind,
+    /// Like "Similar to Burial" or "1990s".
+    pub title: String,
+    pub items: Vec<ShelfItem>,
+}
+
+/// `GET /api/v1/explore/shelf/{id}`: a page of a shelf. Pass `next` back as `cursor`
+/// for the page after; none means the shelf has run out. A shelf never shows the same
+/// album twice between a first page and the pages after it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ShelfPage {
+    pub id: String,
+    pub kind: ShelfKind,
+    pub title: String,
+    pub items: Vec<ShelfItem>,
+    pub next: Option<String>,
 }
 
 /// An upcoming concert by an artist someone plays, near the city they set.

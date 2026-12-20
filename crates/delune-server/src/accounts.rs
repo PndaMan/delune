@@ -566,6 +566,30 @@ impl Accounts {
         self.lock().users.values().filter(|u| u.admin || u.permissions.approve).map(|u| u.username.clone()).collect()
     }
 
+    /// Everyone who chose to share what they play, with the first name others see:
+    /// the first word of their name in Navidrome, else their username. Nobody is in
+    /// it until they turn sharing on, and nobody delune no longer knows.
+    #[must_use]
+    pub fn listening_sharers(&self) -> Vec<(String, String)> {
+        let state = self.lock();
+        state
+            .profiles
+            .iter()
+            .filter(|(_, p)| p.preferences.share_listening)
+            .filter_map(|(username, _)| {
+                let known = state.users.get(username);
+                if known.is_none() && self.mode() != AuthMode::Open {
+                    return None;
+                }
+                let first = known
+                    .and_then(|u| u.name.as_deref())
+                    .and_then(|n| n.split_whitespace().next())
+                    .map_or_else(|| username.clone(), str::to_owned);
+                Some((username.clone(), first))
+            })
+            .collect()
+    }
+
     /// The version of `username`'s picture, if they have one.
     #[must_use]
     pub fn avatar_version(&self, username: &str) -> Option<u64> {
@@ -908,6 +932,9 @@ fn change_preferences(app: &AppState, username: &str, update: &PreferencesUpdate
     }
     if let Some(sources) = sources {
         preferences.sources = sources;
+    }
+    if let Some(share) = update.share_listening {
+        preferences.share_listening = share;
     }
     let preferences = preferences.clone();
     accounts.save(&mut state);

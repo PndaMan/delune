@@ -198,6 +198,7 @@ use utoipa::OpenApi;
         crate::explore::undismiss,
         crate::explore::get,
         crate::explore::set_seed,
+        crate::explore::shelves::shelf,
         crate::watch::concerts::list,
         crate::watch::concerts::set_city,
         crate::watch::upgrades::list,

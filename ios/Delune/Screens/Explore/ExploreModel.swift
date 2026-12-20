@@ -44,13 +44,22 @@ final class ExploreModel {
     var newReleases: [Pick] { explore?.newReleases ?? [] }
     var concerts: [Concert] { explore?.concerts ?? [] }
     var concertCity: String? { explore?.concertCity }
-    var isEmpty: Bool { hero == nil && rows.isEmpty && newReleases.isEmpty && concerts.isEmpty }
+    /// More shelves, strongest first, without albums said no to here.
+    var shelves: [ExploreShelf] {
+        (explore?.shelves ?? []).compactMap { shelf in
+            var shelf = shelf
+            shelf.items.removeAll { dismissed.contains($0.id) }
+            return shelf.items.isEmpty ? nil : shelf
+        }
+    }
+    var isEmpty: Bool { hero == nil && rows.isEmpty && newReleases.isEmpty && concerts.isEmpty && shelves.isEmpty }
 
     /// A pick by id, wherever it shows.
     func pick(_ id: String) -> Pick? {
         if let hero = explore?.hero, hero.id == id { return hero }
         if let release = newReleases.first(where: { $0.id == id }) { return release }
-        return explore?.rows.lazy.flatMap(\.picks).first { $0.id == id }
+        if let found = explore?.rows.lazy.flatMap(\.picks).first(where: { $0.id == id }) { return found }
+        return explore?.shelves?.lazy.flatMap(\.items).first { $0.id == id && !$0.inLibrary }?.pick
     }
 
     func state(of pick: Pick) -> PickState? { states[pick.id] ?? pick.state }

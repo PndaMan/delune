@@ -455,6 +455,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/explore/picks/{id}/undismiss", post(explore::undismiss))
         .route("/api/v1/explore/picks/{id}/get", post(explore::get))
         .route("/api/v1/explore/seeds/{key}", put(explore::set_seed))
+        .route("/api/v1/explore/shelf/{id}", get(explore::shelves::shelf))
         .route("/api/v1/concerts", get(watch::concerts::list))
         .route("/api/v1/concerts/city", put(watch::concerts::set_city))
         .route("/api/v1/library/upgrades", get(watch::upgrades::list))

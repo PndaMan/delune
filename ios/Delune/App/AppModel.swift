@@ -193,6 +193,15 @@ final class AppModel {
         }
     }
 
+    /// Whether others here may see what you play. Off until turned on.
+    var shareListening: Bool { me?.preferences?.shareListening ?? false }
+
+    func setShareListening(_ on: Bool) async {
+        var preferences = me?.preferences ?? Preferences()
+        preferences.shareListening = on
+        try? await setPreferences(preferences)
+    }
+
     /// Shows `next` at once and saves it; on failure puts the saved ones back and throws the
     /// server's reason (such as every source being off).
     func setPreferences(_ next: Preferences) async throws {

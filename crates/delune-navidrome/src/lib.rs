@@ -246,6 +246,26 @@ impl Client {
         body.into_result().map(|(_, b)| b.album_list2.album)
     }
 
+    /// Songs that sound like song `id`, from the library (`getSimilarSongs2`). With a
+    /// sound-alike plugin (such as AudioMuse-AI) Navidrome answers from the audio itself.
+    pub async fn similar_songs(&self, id: &str, count: u32) -> Result<Vec<Song>, Error> {
+        #[derive(Deserialize, Default)]
+        struct Similar {
+            #[serde(default)]
+            song: Vec<Song>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SimilarBody {
+            #[serde(default)]
+            similar_songs2: Similar,
+        }
+        let count = count.clamp(1, 500).to_string();
+        let body: Envelope<SimilarBody> =
+            self.get("getSimilarSongs2", &[("id", id), ("count", count.as_str())]).await?;
+        body.into_result().map(|(_, b)| b.similar_songs2.song)
+    }
+
     /// One artist, with their MusicBrainz id when the library knows it (`getArtist`).
     pub async fn artist(&self, id: &str) -> Result<Artist, Error> {
         let body: Envelope<ArtistBody> = self.get("getArtist", &[("id", id)]).await?;
@@ -741,6 +761,9 @@ pub struct Album {
     /// When the signed-in user starred it.
     #[serde(default)]
     pub starred: Option<String>,
+    /// Its genre, as tagged.
+    #[serde(default)]
+    pub genre: Option<String>,
 }
 
 /// An artist (`getArtist`), without their albums.

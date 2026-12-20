@@ -34,6 +34,12 @@ extension DemoFixtures {
                 default: return Response(status: 202, data: Data())
                 }
             },
+            exploreRoute("GET", "/explore/shelf/:id") { request in
+                guard let page = shelfPage(request.segments[2], cursor: request.value("cursor")) else {
+                    return .failure(404, "no-such-shelf")
+                }
+                return .ok(page)
+            },
             exploreRoute("POST", "/explore/picks/:id/dismiss") { _ in .empty },
             exploreRoute("POST", "/explore/picks/:id/undismiss") { _ in .empty },
             exploreRoute("GET", "/explore/picks/:id") { request in
@@ -129,7 +135,78 @@ extension DemoFixtures {
     static func explorePick(_ id: String) -> Pick? {
         if explore.hero?.id == id { return explore.hero }
         if let release = newReleases.first(where: { $0.id == id }) { return release }
-        return explore.rows.flatMap(\.picks).first { $0.id == id }
+        if let found = explore.rows.flatMap(\.picks).first(where: { $0.id == id }) { return found }
+        let more = demoShelves.flatMap(\.items) + shelfMore.flatMap { $0 }
+        return more.first { $0.id == id && !$0.inLibrary }?.pick
+    }
+
+    // MARK: Shelves
+
+    private static func have(_ album: DemoAlbum, by: String? = nil) -> ShelfItem {
+        let id = "nd-\(album.title.lowercased().filter(\.isLetter))"
+        return ShelfItem(id: "library:\(id)", artist: album.artist, album: album.title, year: album.year,
+                         cover: album.cover, deezerAlbum: nil, libraryAlbum: id,
+                         navidromeLink: "https://music.example.com/app/#/album/\(id)/show", by: by, state: nil)
+    }
+
+    private static func want(_ id: Int64, _ artist: String, _ album: String, _ year: Int) -> ShelfItem {
+        ShelfItem(id: "deezer:\(id)", artist: artist, album: album, year: year,
+                  cover: DemoCovers.address(artist: artist, album: album), deezerAlbum: id, libraryAlbum: nil,
+                  navidromeLink: nil, state: nil)
+    }
+
+    static let demoShelves: [ExploreShelf] = [
+        ExploreShelf(id: "sounds-like:nd-untrue", kind: .soundsLike, title: "Sounds like Untrue", items: [
+            have(DemoCatalogue.musicHasTheRight), have(DemoCatalogue.rounds), have(DemoCatalogue.kidA),
+            have(DemoCatalogue.inRainbows), have(DemoCatalogue.sable),
+        ]),
+        ExploreShelf(id: "similar:399", kind: .similar, title: "Similar to Radiohead", items: [
+            want(103_501, "Talk Talk", "Laughing Stock", 1991), want(302_118, "Portishead", "Dummy", 1994),
+            want(301_996, "Massive Attack", "Mezzanine", 1998), want(115_902, "Sigur Rós", "Ágætis byrjun", 1999),
+            want(1_441_620, "Thom Yorke", "The Eraser", 2006), want(6_284_337, "Atoms for Peace", "Amok", 2013),
+        ]),
+        ExploreShelf(id: "friends", kind: .friends, title: "Friends are playing", items: [
+            have(DemoCatalogue.punisher, by: "Sam"), have(DemoCatalogue.desire, by: "Maya"),
+            have(DemoCatalogue.jubilee, by: "Sam"), have(DemoCatalogue.beTheCowboy, by: "Jo"),
+        ]),
+        ExploreShelf(id: "genre:106", kind: .genre, title: "Electronic", items: [
+            want(9_412_210, "Floating Points", "Crush", 2019), want(4_218_311, "Jon Hopkins", "Immunity", 2013),
+            want(13_772_640, "Fred again..", "Actual Life 3", 2022), want(1_131_812, "Caribou", "Swim", 2010),
+            want(7_726_100, "Bonobo", "The North Borders", 2013),
+        ]),
+        ExploreShelf(id: "rediscover", kind: .rediscover, title: "Rediscover", items: [
+            have(DemoCatalogue.okComputer), have(DemoCatalogue.dragon), have(DemoCatalogue.untrue),
+            have(DemoCatalogue.punisher),
+        ]),
+        ExploreShelf(id: "decade:1990", kind: .decade, title: "1990s", items: [
+            have(DemoCatalogue.okComputer), have(DemoCatalogue.musicHasTheRight),
+            want(112_877, "Aphex Twin", "Selected Ambient Works 85-92", 1992),
+            want(1_219_003, "DJ Shadow", "Endtroducing.....", 1996),
+        ]),
+    ]
+
+    /// Pages after the first, for any shelf.
+    private static let shelfMore: [[ShelfItem]] = [
+        [
+            want(1_017_411, "Burial", "Kindred", 2012), want(1_160_552, "Kode9", "Nothing", 2015),
+            want(117_884, "Zomby", "Dedication", 2011), want(9_007_301, "Four Tet", "New Energy", 2017),
+            want(8_812_334, "Moderat", "III", 2016), want(5_542_221, "Nicolas Jaar", "Space Is Only Noise", 2011),
+            want(301_112, "The Field", "From Here We Go Sublime", 2007), want(6_331_008, "Mount Kimbie", "Crooks & Lovers", 2010),
+        ],
+        [
+            want(1_200_045, "James Blake", "James Blake", 2011), want(81_177_102, "Overmono", "Good Lies", 2023),
+            want(219_066, "Massive Attack", "Blue Lines", 1991), want(113_340, "Tricky", "Maxinquaye", 1995),
+            want(445_120, "Air", "Moon Safari", 1998), want(2_215_009, "Darkside", "Psychic", 2013),
+        ],
+    ]
+
+    static func shelfPage(_ id: String, cursor: String?) -> ShelfPage? {
+        guard let shelf = demoShelves.first(where: { $0.id == id }) else { return nil }
+        let at = cursor.flatMap(Int.init) ?? 0
+        let pages = [shelf.items + shelfMore[0]] + shelfMore.dropFirst()
+        guard pages.indices.contains(at) else { return nil }
+        return ShelfPage(id: shelf.id, kind: shelf.kind, title: shelf.title, items: pages[at],
+                         next: at + 1 < pages.count ? String(at + 1) : nil)
     }
 
     private static let knownSongs: [String: [(String, Int)]] = [

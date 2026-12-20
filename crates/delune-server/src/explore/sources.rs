@@ -50,6 +50,11 @@ pub trait PlaySource: Send + Sync + fmt::Debug {
     }
     /// Everyone this source can see plays for, for the nightly rebuild.
     fn people(&self) -> Vec<String>;
+    /// A Navidrome client signed in as `username`, for what only they may ask (such as
+    /// songs like theirs). Its `Debug` hides the key.
+    fn client_for(&self, _username: &str) -> Option<delune_navidrome::Client> {
+        None
+    }
     /// `username`'s played, starred and rated albums.
     fn albums_for<'a>(&'a self, username: &'a str) -> Plays<'a>;
 }
@@ -80,6 +85,10 @@ impl PlaySource for NavidromeAccount {
 
     fn people(&self) -> Vec<String> {
         vec![self.username.clone()]
+    }
+
+    fn client_for(&self, username: &str) -> Option<delune_navidrome::Client> {
+        self.serves(username).then(|| self.client.clone())
     }
 
     fn albums_for<'a>(&'a self, username: &'a str) -> Plays<'a> {
@@ -139,6 +148,14 @@ impl PlaySource for NavidromePlays {
             people.push(account.username.clone());
         }
         people
+    }
+
+    fn client_for(&self, username: &str) -> Option<delune_navidrome::Client> {
+        if let Some(account) = self.account.as_ref().filter(|a| a.serves(username)) {
+            return account.client_for(username);
+        }
+        let key = self.keys.key(username)?;
+        delune_navidrome::Client::with_api_key(&self.url, username, &key).ok()
     }
 
     fn albums_for<'a>(&'a self, username: &'a str) -> Plays<'a> {
@@ -540,6 +557,29 @@ fn read_album_option(a: &Value, artist: &str) -> Option<AlbumOption> {
         record_type: text(a, "record_type").unwrap_or_else(|| "album".into()),
         fans: number(a, "fans"),
     })
+}
+
+/// How long a Deezer list (a chart, a genre's new releases) is kept: a day.
+const LIST_KEEP: u64 = 24 * 60 * 60;
+
+/// Albums on one of Deezer's lists, like `/chart/0/albums` or `/editorial/116/releases`,
+/// `limit` from `index`. Kept for a day.
+pub async fn deezer_album_list(
+    app: &AppState,
+    path: &str,
+    index: usize,
+    limit: usize,
+) -> Result<Vec<AlbumOption>, Unreachable> {
+    let key = format!("dz-list:{path}:{index}:{limit}");
+    if let Some(found) = app.db.looked_up::<Vec<AlbumOption>>(&key, LIST_KEEP) {
+        return Ok(found);
+    }
+    let (index, limit) = (index.to_string(), limit.to_string());
+    let found = deezer(app, path, &[("index", index.as_str()), ("limit", limit.as_str())]).await?;
+    let items = found.as_ref().and_then(|f| f.get("data")?.as_array().cloned()).unwrap_or_default();
+    let albums: Vec<AlbumOption> = items.iter().filter_map(|a| read_album_option(a, "")).collect();
+    app.db.remember_lookup(&key, &albums);
+    Ok(albums)
 }
 
 /// What Deezer says about one album: tracks, length and kind.

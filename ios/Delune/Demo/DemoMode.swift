@@ -52,7 +52,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profile, signIn = "sign-in", pairing
     case explore, exploreNeedsPlays = "explore-needs-plays", exploreNeedsSignIn = "explore-needs-sign-in",
          exploreLibrary = "explore-library", exploreEmpty = "explore-empty", exploreOutdated = "explore-outdated",
-         profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me"
+         profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me",
+         exploreShelf = "explore-shelf"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
     case addMusic = "add-music", addMusicFailed = "add-music-failed"
     case appearance
