@@ -26,12 +26,54 @@ use crate::explore::{Endpoints, Explore};
 
 type Asked = Arc<Mutex<Vec<Vec<(String, String)>>>>;
 
+const BURIAL: &str = "9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6";
+
+/// `2026-12-12` for Unix seconds.
+fn ymd(secs: u64) -> String {
+    jiff::Timestamp::from_second(i64::try_from(secs).unwrap()).unwrap().strftime("%Y-%m-%d").to_string()
+}
+
 /// Deezer and Ticketmaster stand-ins. Ticketmaster has a Burial concert, then (from the
 /// third question on) a second one too.
 async fn stand_in() -> (String, Asked) {
     let asked: Asked = Arc::default();
     let log = asked.clone();
     let router = axum::Router::new()
+        // Burial on Deezer: Antidawn, and its deluxe edition.
+        .route(
+            "/artist/{id}/albums",
+            get(|| async {
+                let day = ymd(super::now() - 86_400);
+                axum::Json(json!({ "data": [
+                    { "id": 302_127, "title": "Antidawn", "record_type": "ep", "release_date": day,
+                      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/x/1000x1000.jpg" },
+                    { "id": 302_128, "title": "Antidawn (Deluxe)", "record_type": "ep", "release_date": day },
+                ] }))
+            }),
+        )
+        // Burial on MusicBrainz: Antidawn, a remaster of Untrue, and a Bandcamp-only EP.
+        .route(
+            "/ws/2/artist",
+            get(|| async { axum::Json(json!({ "artists": [{ "id": BURIAL, "name": "Burial", "score": 100 }] })) }),
+        )
+        .route(
+            "/ws/2/release-group",
+            get(|Query(q): Query<Vec<(String, String)>>| async move {
+                assert!(q.iter().any(|(k, v)| k == "query" && v.starts_with(&format!("arid:{BURIAL} AND"))));
+                let day = ymd(super::now() - 86_400);
+                let credit = json!([{ "name": "Burial", "joinphrase": "", "artist": { "id": BURIAL, "name": "Burial" } }]);
+                axum::Json(json!({ "release-groups": [
+                    { "id": "0f0e0d0c-0000-4000-8000-000000000001", "title": "Antidawn", "primary-type": "EP",
+                      "first-release-date": day, "artist-credit": credit },
+                    { "id": "0f0e0d0c-0000-4000-8000-000000000002", "title": "Untrue (Remastered)", "primary-type": "Album",
+                      "first-release-date": day, "artist-credit": credit },
+                    { "id": "0f0e0d0c-0000-4000-8000-000000000003", "title": "Streetlands", "primary-type": "EP",
+                      "first-release-date": day, "artist-credit": credit },
+                    { "id": "0f0e0d0c-0000-4000-8000-000000000004", "title": "Best Of", "primary-type": "Album",
+                      "secondary-types": ["Compilation"], "first-release-date": day, "artist-credit": credit },
+                ] }))
+            }),
+        )
         .route(
             "/album/{id}/tracks",
             get(|| async { axum::Json(json!({ "data": [{ "title": "Strange Neighbour", "duration": 300 }] })) }),
@@ -127,7 +169,8 @@ impl World {
 
 fn antidawn() -> Release {
     Release {
-        deezer_id: 302_127,
+        deezer_id: Some(302_127),
+        mbid: None,
         artist: "Burial".into(),
         title: "Antidawn".into(),
         date: "2026-12-12".into(),
@@ -189,7 +232,7 @@ fn only_recent_albums_and_eps_count_and_only_the_newest_push() {
         ],
         today,
     );
-    let ids: Vec<u64> = found.iter().map(|r| r.deezer_id).collect();
+    let ids: Vec<u64> = found.iter().filter_map(|r| r.deezer_id).collect();
     assert_eq!(ids, [1, 2], "newest first; no singles, old, unreleased or compilations");
     assert!(releases::pushable(&found[0], today));
     assert!(!releases::pushable(&found[1], today), "two weeks old is shown, not pushed");
@@ -337,6 +380,7 @@ fn dummy() -> UpgradeAlbum {
         quality: "MP3 320".into(),
         lossy: true,
         target: MinQuality::Lossless,
+        better: None,
     }
 }
 
@@ -393,4 +437,236 @@ fn lossy_albums_are_upgraded_to_flac_and_cd_ones_only_when_hi_res_is_wanted() {
     assert_eq!(upgrades::assess(&[flac(24, 96_000)], true), None);
     assert_eq!(upgrades::assess(&[], true), None, "nothing known, nothing claimed");
     assert!(upgrades::song_quality(Some("m4a"), Some(256), None, None).is_some_and(|q| !q.codec.is_lossless()));
+}
+
+fn release(mbid: Option<&str>, deezer: Option<u64>, artist: &str, title: &str, date: &str) -> Release {
+    Release {
+        deezer_id: deezer,
+        mbid: mbid.map(str::to_owned),
+        artist: artist.into(),
+        title: title.into(),
+        date: date.into(),
+        cover: deezer.map(|id| format!("https://cdn-images.dzcdn.net/images/cover/{id}/1000x1000.jpg")),
+    }
+}
+
+#[test]
+fn musicbrainz_and_deezer_merge_by_release_but_never_across_editions() {
+    use super::merge::{editions, merge, same_release};
+    let mb =
+        |title: &str, date: &str| release(Some("0f0e0d0c-0000-4000-8000-00000000000a"), None, "Burial", title, date);
+    let dz = |title: &str, date: &str| release(None, Some(7), "Burial", title, date);
+
+    assert!(same_release(&mb("Untrue", "2026-12-12"), &dz("Untrue", "2026-12-12")));
+    assert!(same_release(&mb("Untrue", "2026-12-12"), &dz("UNTRUE!", "2026-12-20")), "case, punctuation, a week apart");
+    assert!(
+        same_release(&mb("Untrue (Deluxe)", "2026-12"), &dz("Untrue (Deluxe Edition)", "2026-12-12")),
+        "same edition"
+    );
+    assert!(same_release(&mb("Untrue", "2026-12-12"), &release(None, Some(7), "The Burial", "Untrue", "2026-12-12")));
+
+    assert!(!same_release(&mb("Untrue (Remastered)", "2026-12-12"), &dz("Untrue", "2026-12-12")), "remaster");
+    assert!(!same_release(&mb("Untrue", "2026-12-12"), &dz("Untrue (Deluxe Edition)", "2026-12-12")), "deluxe");
+    assert!(!same_release(&mb("Untrue (2026 Remaster)", "2026-12-12"), &dz("Untrue (Deluxe)", "2026-12-12")));
+    assert!(!same_release(&mb("Untrue", "2026-12-12"), &dz("Untrue (Live)", "2026-12-12")), "live");
+    assert!(!same_release(&mb("Untrue", "2026-01-12"), &dz("Untrue", "2026-12-12")), "a year apart");
+    assert!(!same_release(&mb("Untrue", "2026-12"), &dz("Untrue", "2027-01-02")), "outside the month");
+    assert!(!same_release(&mb("Untrue", "2026-12-12"), &release(None, Some(7), "Burial Hex", "Untrue", "2026-12-12")));
+    assert!(editions("Untrue (Remastered 2026)").contains("remaster"));
+    assert!(
+        editions("Untrue (Deluxe Edition)") == editions("Untrue - Expanded"),
+        "deluxe and expanded are one edition"
+    );
+
+    let merged = merge(
+        vec![
+            release(Some("0f0e0d0c-0000-4000-8000-000000000001"), None, "Burial", "Antidawn", "2026-12-12"),
+            release(Some("0f0e0d0c-0000-4000-8000-000000000002"), None, "Burial", "Untrue (Remastered)", "2026-12-10"),
+            release(Some("0f0e0d0c-0000-4000-8000-000000000003"), None, "Burial", "Streetlands", "2026-12"),
+        ],
+        vec![
+            release(None, Some(1), "Burial", "Antidawn", "2026-12-13"),
+            release(None, Some(2), "Burial", "Untrue", "2026-12-10"),
+            release(None, Some(3), "Burial", "Antidawn (Deluxe)", "2026-12-13"),
+        ],
+    );
+    let ids: Vec<(Option<&str>, Option<u64>)> =
+        merged.iter().map(|r| (r.mbid.as_deref().map(|m| &m[34..]), r.deezer_id)).collect();
+    assert_eq!(merged.len(), 5, "{ids:?}");
+    let antidawn = merged.iter().find(|r| r.title == "Antidawn").unwrap();
+    assert_eq!(antidawn.deezer_id, Some(1), "one release, both ids");
+    assert!(antidawn.cover.is_some(), "with Deezer's cover");
+    assert!(
+        merged.iter().any(|r| r.deezer_id == Some(2) && r.mbid.is_none()),
+        "the original stays apart from the remaster"
+    );
+    assert!(merged.iter().any(|r| r.deezer_id == Some(3) && r.mbid.is_none()), "and the deluxe from the plain one");
+    assert!(merged.iter().any(|r| r.title == "Streetlands" && r.deezer_id.is_none()), "MusicBrainz alone");
+    assert_eq!(merged[0].date, "2026-12-13", "newest first");
+}
+
+#[test]
+fn musicbrainz_answers_keep_new_albums_and_eps_by_the_artist_only() {
+    use super::musicbrainz::{is_mbid, query, read};
+    assert!(is_mbid(BURIAL));
+    assert!(!is_mbid("9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6 OR x"));
+    assert!(!is_mbid("9ddce51c_2b75_4b3e_ac8c_1db09e7c89c6"));
+    assert_eq!(
+        query(BURIAL, "2026-11-20"),
+        format!("arid:{BURIAL} AND firstreleasedate:[2026-11-20 TO *] AND (primarytype:album OR primarytype:ep)")
+    );
+    let credit =
+        |id: &str| json!([{ "name": "Burial", "joinphrase": " & ", "artist": { "id": id } }, { "name": "Four Tet" }]);
+    let found = json!({ "release-groups": [
+        { "id": "0f0e0d0c-0000-4000-8000-000000000001", "title": " Antidawn ", "primary-type": "EP", "first-release-date": "2026-12-12", "artist-credit": credit(BURIAL) },
+        { "id": "0f0e0d0c-0000-4000-8000-000000000002", "title": "Single", "primary-type": "Single", "first-release-date": "2026-12-12", "artist-credit": credit(BURIAL) },
+        { "id": "0f0e0d0c-0000-4000-8000-000000000003", "title": "Hits", "primary-type": "Album", "secondary-types": ["Compilation"], "first-release-date": "2026-12-12", "artist-credit": credit(BURIAL) },
+        { "id": "0f0e0d0c-0000-4000-8000-000000000004", "title": "Someone else's", "primary-type": "Album", "first-release-date": "2026-12-12", "artist-credit": credit("0f0e0d0c-0000-4000-8000-0000000000ff") },
+        { "id": "not an id", "title": "Bad", "primary-type": "Album", "first-release-date": "2026-12-12", "artist-credit": credit(BURIAL) },
+        { "id": "0f0e0d0c-0000-4000-8000-000000000005", "title": "Live at Home", "primary-type": "Album", "secondary-types": ["Live"], "first-release-date": "2026-12", "artist-credit": credit(BURIAL) },
+    ] });
+    let read = read(&found, "Burial", BURIAL);
+    let titles: Vec<&str> = read.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(titles, ["Antidawn", "Live at Home"]);
+    assert_eq!(read[0].artist, "Burial & Four Tet");
+    let today = crate::automation::release_timestamp("2026-12-17").unwrap();
+    assert!(releases::pushable(&read[0], today));
+    assert!(!releases::pushable(&read[1], today), "a month alone isn't pushed: it could be weeks old");
+    assert!(releases::in_window("2026-12", today) && !releases::in_window("2026-10-01", today));
+    assert!(!releases::in_window("2027-01-02", today), "not out yet");
+    assert_eq!(releases::window_start(today), "2026-11-17");
+}
+
+#[test]
+fn the_musicbrainz_limiter_spaces_requests_and_stops_at_the_days_allowance() {
+    use std::time::{Duration, Instant};
+
+    use super::musicbrainz::{Limiter, Spent};
+    let limiter = Limiter::new(Duration::from_secs(1), 3);
+    let start = Instant::now();
+    let day = 20_000 * 86_400;
+    assert_eq!(limiter.book(day, start), Ok(Duration::ZERO));
+    assert_eq!(limiter.book(day, start), Ok(Duration::from_secs(1)), "a second after the first");
+    assert_eq!(limiter.book(day, start + Duration::from_millis(500)), Ok(Duration::from_millis(1500)), "in line");
+    assert_eq!(limiter.book(day + 60, start + Duration::from_secs(10)), Err(Spent), "three a day");
+    assert_eq!(
+        limiter.book(day + 86_400, start + Duration::from_secs(20)),
+        Ok(Duration::ZERO),
+        "a new day, a new allowance"
+    );
+}
+
+#[tokio::test]
+async fn out_now_merges_musicbrainz_with_deezer_and_gets_a_musicbrainz_only_release() {
+    let w = world(false).await;
+    w.app.automation.follow_for_tests("Burial", "ada");
+    releases::check(&w.app, "ada").await;
+
+    let ada = w.explore(&w.ada).await;
+    let mut got: Vec<(String, String)> = ada.new_releases.iter().map(|p| (p.id.clone(), p.album.clone())).collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("release:302127".to_owned(), "Antidawn".to_owned()),
+            ("release:302128".to_owned(), "Antidawn (Deluxe)".to_owned()),
+            ("release:mb:0f0e0d0c-0000-4000-8000-000000000002".to_owned(), "Untrue (Remastered)".to_owned()),
+            ("release:mb:0f0e0d0c-0000-4000-8000-000000000003".to_owned(), "Streetlands".to_owned()),
+        ],
+        "Antidawn once, its deluxe apart, MusicBrainz's own, no compilation"
+    );
+    assert!(ada.new_releases.iter().all(|p| p.cover.as_deref().is_some_and(|c| c.starts_with("/api/"))));
+    let pushed: Vec<String> = w.app.notifications.inbox("ada").items.iter().filter_map(|n| n.pick.clone()).collect();
+    assert_eq!(pushed.len(), 4, "each told about once: {pushed:?}");
+
+    // A second look tells nothing again.
+    releases::check(&w.app, "ada").await;
+    assert_eq!(w.app.notifications.inbox("ada").items.len(), 4);
+
+    // Not sam's, and Get works for one only MusicBrainz knows.
+    let uri = "/api/v1/explore/picks/release:mb:0f0e0d0c-0000-4000-8000-000000000003/get";
+    assert_eq!(w.call("POST", uri, &w.sam, None).await.0, StatusCode::NOT_FOUND);
+    let (status, body) = w.call("POST", uri, &w.ada, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let hunt: Hunt = serde_json::from_value(body["hunt"].clone()).unwrap();
+    assert_eq!((hunt.artist.as_str(), hunt.album.as_str(), hunt.deezer_id), ("Burial", "Streetlands", None));
+}
+
+#[test]
+fn a_release_answers_to_its_musicbrainz_id_once_deezer_has_it_too() {
+    let app = AppState::default();
+    releases::add_for_tests(
+        &app,
+        "ada",
+        release(Some("0f0e0d0c-0000-4000-8000-000000000001"), Some(302_127), "Burial", "Antidawn", "2026-12-12"),
+    );
+    for id in ["release:302127", "release:mb:0f0e0d0c-0000-4000-8000-000000000001"] {
+        assert_eq!(releases::pick(&app, "ada", id).map(|p| p.id), Some("release:302127".into()), "{id}");
+    }
+    assert!(releases::pick(&app, "sam", "release:302127").is_none());
+    assert!(releases::pick(&app, "ada", "release:mb:0f0e0d0c-0000-4000-8000-000000000009").is_none());
+}
+
+fn upgrade(id: &str, lossy: bool, better: Option<&str>) -> UpgradeAlbum {
+    UpgradeAlbum { id: id.into(), title: id.into(), lossy, better: better.map(str::to_owned), ..dummy() }
+}
+
+#[test]
+fn looking_ahead_for_upgrades_is_bounded() {
+    use std::collections::BTreeMap;
+
+    use super::ahead::{AGAIN_AFTER, Ahead, FOUND_AGAIN_AFTER, PER_DAY, ROUND, due};
+    let albums: BTreeMap<String, UpgradeAlbum> = (0..100)
+        .map(|i| upgrade(&format!("al-{i:03}"), i % 2 == 0, None))
+        .chain([upgrade("al-hunted", true, None)])
+        .map(|a| (a.id.clone(), a))
+        .collect();
+    let mut ahead = Ahead::default();
+    let day = 20_000 * 86_400;
+    let hunting = |a: &UpgradeAlbum| a.id == "al-hunted";
+
+    let first = due(&albums, &mut ahead, day, hunting);
+    assert_eq!(first.len(), ROUND, "a few at a time");
+    assert!(first.iter().all(|a| a.lossy), "lossy ones first");
+
+    let mut looked: Vec<String> = first.iter().map(|a| a.id.clone()).collect();
+    for round in 1..100 {
+        let next = due(&albums, &mut ahead, day + round * 60, hunting);
+        assert!(next.iter().all(|a| !looked.contains(&a.id)), "nothing twice in a day");
+        looked.extend(next.into_iter().map(|a| a.id));
+    }
+    assert_eq!(looked.len(), PER_DAY as usize, "the day's allowance, and no more");
+    assert!(!looked.contains(&"al-hunted".to_owned()), "an album being hunted is left alone");
+
+    // The next day carries on with ones never looked at, before any looked at again.
+    let tomorrow = due(&albums, &mut ahead, day + 86_400, hunting);
+    assert_eq!(tomorrow.len(), ROUND);
+    assert!(tomorrow.iter().all(|a| !looked.contains(&a.id)));
+
+    // An album is looked at again after a week, or three days once a copy was found.
+    let few: BTreeMap<String, UpgradeAlbum> =
+        [upgrade("al-a", true, None), upgrade("al-b", true, Some("FLAC 16/44.1"))]
+            .into_iter()
+            .map(|a| (a.id.clone(), a))
+            .collect();
+    let mut ahead = Ahead::default();
+    assert_eq!(due(&few, &mut ahead, day, |_| false).len(), 2);
+    assert!(due(&few, &mut ahead, day + 86_400, |_| false).is_empty());
+    let again: Vec<String> =
+        due(&few, &mut ahead, day + FOUND_AGAIN_AFTER, |_| false).into_iter().map(|a| a.id).collect();
+    assert_eq!(again, ["al-b"]);
+    let again: Vec<String> = due(&few, &mut ahead, day + AGAIN_AFTER, |_| false).into_iter().map(|a| a.id).collect();
+    assert_eq!(again, ["al-a"]);
+}
+
+#[tokio::test]
+async fn upgrades_with_a_better_copy_found_come_first() {
+    let w = world(false).await;
+    upgrades::add_for_tests(&w.app, upgrade("al-a", true, None));
+    upgrades::add_for_tests(&w.app, upgrade("al-b", false, Some("FLAC 24/96")));
+    let (status, body) = w.call("GET", "/api/v1/library/upgrades", &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let list: Upgrades = serde_json::from_value(body).unwrap();
+    let order: Vec<(&str, Option<&str>)> = list.albums.iter().map(|a| (a.id.as_str(), a.better.as_deref())).collect();
+    assert_eq!(order, [("al-b", Some("FLAC 24/96")), ("al-a", None)]);
 }

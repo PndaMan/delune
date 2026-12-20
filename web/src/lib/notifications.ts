@@ -18,6 +18,7 @@ export type NotificationKind =
   | "free-flac"
   | "concert"
   | "diary-added"
+  | "upgrade-found"
 
 export type Notification = {
   id: string

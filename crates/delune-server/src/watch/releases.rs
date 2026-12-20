@@ -1,8 +1,11 @@
 //! New releases: once a day, each person's watched artists (the ones they follow, and the
-//! ones they play most) are looked up on Deezer. Albums and EPs out in the last month
-//! that the library doesn't have lead their Explore as "Out now"; one out in the last few
-//! days is pushed too ("New from Burial", "Antidawn") with Get best copy, which runs the
-//! usual hunt through the pick routes. Each album is told about once.
+//! ones they play most) are looked up on MusicBrainz and Deezer, and the two answers are
+//! merged release by release ([`super::merge`]): MusicBrainz finds indie and
+//! Bandcamp-only records, Deezer adds covers and catches what MusicBrainz is late on.
+//! Albums and EPs out in the last month that the library doesn't have lead their Explore
+//! as "Out now"; one out in the last few days is pushed too ("New from Burial",
+//! "Antidawn") with Get best copy, which runs the usual hunt through the pick routes.
+//! Each album is told about once.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -30,13 +33,20 @@ const MAX_ARTISTS: usize = 60;
 const SHOWN: usize = 12;
 /// An artist's albums are asked for again after this, whoever's asking.
 const ALBUMS_KEEP: u64 = 12 * 60 * 60;
-/// Pick ids for releases start with this, then the Deezer album id.
+/// Pick ids for releases start with this, then the Deezer album id, or `mb:` and the
+/// MusicBrainz release group id for one Deezer doesn't have.
 pub(crate) const PICK_PREFIX: &str = "release:";
+const MB_PICK: &str = "mb:";
 
 /// One release someone was told about or shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Release {
-    pub deezer_id: u64,
+    /// The album on Deezer, when Deezer has it.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
+    /// The release group on MusicBrainz, when MusicBrainz has it.
+    #[serde(default)]
+    pub mbid: Option<String>,
     pub artist: String,
     pub title: String,
     /// `2026-12-12`.
@@ -46,14 +56,48 @@ pub(crate) struct Release {
 }
 
 impl Release {
+    /// Its pick id: by Deezer's album id when there is one, so ids stay as they were.
+    pub(crate) fn pick_id(&self) -> String {
+        match (&self.deezer_id, &self.mbid) {
+            (Some(id), _) => format!("{PICK_PREFIX}{id}"),
+            (None, Some(mbid)) => format!("{PICK_PREFIX}{MB_PICK}{mbid}"),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// Whether `id` is this release's pick id, either one: a release first found on
+    /// MusicBrainz keeps answering to that id once Deezer has it too.
+    fn answers_to(&self, id: &str) -> bool {
+        let Some(rest) = id.strip_prefix(PICK_PREFIX) else { return false };
+        match rest.strip_prefix(MB_PICK) {
+            Some(mbid) => self.mbid.as_deref() == Some(mbid),
+            None => rest.parse::<u64>().ok().is_some_and(|d| self.deezer_id == Some(d)),
+        }
+    }
+
+    /// Whether `other` shares an id with this one.
+    pub(crate) fn same_ids(&self, other: &Self) -> bool {
+        (self.deezer_id.is_some() && self.deezer_id == other.deezer_id)
+            || (self.mbid.is_some() && self.mbid == other.mbid)
+    }
+
+    /// Its cover, through delune: Deezer's, or looked up by name when it's only on
+    /// MusicBrainz.
+    fn served_cover(&self) -> String {
+        match &self.cover {
+            Some(cover) => crate::artwork::proxy(cover),
+            None => crate::artwork::album_address(Some(&self.artist), &self.title),
+        }
+    }
+
     fn pick(&self) -> Pick {
         Pick {
-            id: format!("{PICK_PREFIX}{}", self.deezer_id),
+            id: self.pick_id(),
             artist: self.artist.clone(),
             album: self.title.clone(),
             year: self.date.get(..4).and_then(|y| y.parse().ok()),
-            cover: self.cover.as_deref().map(crate::artwork::proxy),
-            deezer_album: Some(self.deezer_id),
+            cover: Some(self.served_cover()),
+            deezer_album: self.deezer_id,
             because: Vec::new(),
             tracks: None,
             duration_secs: None,
@@ -69,6 +113,9 @@ struct Person {
     /// Deezer album ids already told about or shown, so nothing is told twice.
     #[serde(default)]
     seen: BTreeSet<u64>,
+    /// MusicBrainz release group ids, likewise.
+    #[serde(default)]
+    seen_mb: BTreeSet<String>,
     /// What's out lately and not in the library, newest first.
     #[serde(default)]
     out: Vec<Release>,
@@ -89,8 +136,28 @@ fn day_of(date: &str) -> Option<u64> {
     crate::automation::release_timestamp(date.get(..10)?)
 }
 
-/// Which of an artist's Deezer albums count: albums and EPs out within [`OUT_DAYS`] of
-/// `today`, and not ahead of it. Newest first.
+/// Whether a release out on `date` counts on `today`: out within [`OUT_DAYS`], and not
+/// ahead of it.
+pub(crate) fn in_window(date: &str, today: u64) -> bool {
+    let full = match date.len() {
+        4 => format!("{date}-01-01"),
+        7 => format!("{date}-01"),
+        _ => date.to_owned(),
+    };
+    day_of(&full).is_some_and(|day| day <= today && today.saturating_sub(day) <= OUT_DAYS * 86_400)
+}
+
+/// The first day [`in_window`] counts on `today`, as `2026-11-20`.
+pub(crate) fn window_start(today: u64) -> String {
+    let start = today.saturating_sub(OUT_DAYS * 86_400);
+    i64::try_from(start)
+        .ok()
+        .and_then(|s| jiff::Timestamp::from_second(s).ok())
+        .map(|t| t.strftime("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| "1970-01-01".to_owned())
+}
+
+/// Which of an artist's Deezer albums count: albums and EPs [`in_window`]. Newest first.
 pub(crate) fn recent(artist: &str, albums: &[Value], today: u64) -> Vec<Release> {
     let mut found: Vec<Release> = albums
         .iter()
@@ -100,12 +167,12 @@ pub(crate) fn recent(artist: &str, albums: &[Value], today: u64) -> Vec<Release>
                 return None;
             }
             let date = a.get("release_date").and_then(Value::as_str)?.get(..10)?.to_owned();
-            let day = day_of(&date)?;
-            if day > today || today.saturating_sub(day) > OUT_DAYS * 86_400 {
+            if !in_window(&date, today) {
                 return None;
             }
             Some(Release {
-                deezer_id: a.get("id").and_then(Value::as_u64)?,
+                deezer_id: Some(a.get("id").and_then(Value::as_u64)?),
+                mbid: None,
                 artist: a.pointer("/artist/name").and_then(Value::as_str).unwrap_or(artist).to_owned(),
                 title: a.get("title").and_then(Value::as_str)?.trim().to_owned(),
                 date,
@@ -118,9 +185,10 @@ pub(crate) fn recent(artist: &str, albums: &[Value], today: u64) -> Vec<Release>
     found
 }
 
-/// Whether a release is new enough to push on `today`.
+/// Whether a release is new enough to push on `today`. Only whole dates: a release
+/// MusicBrainz knows only by its month could be weeks old.
 pub(crate) fn pushable(release: &Release, today: u64) -> bool {
-    day_of(&release.date).is_some_and(|day| today.saturating_sub(day) <= PUSH_DAYS * 86_400)
+    release.date.len() >= 10 && day_of(&release.date).is_some_and(|day| today.saturating_sub(day) <= PUSH_DAYS * 86_400)
 }
 
 /// The artists `username` watches: everyone they follow (with their Deezer ids), then
@@ -168,28 +236,41 @@ pub(super) async fn check_everyone(app: &AppState) {
     }
 }
 
+/// An artist's recent albums on Deezer, by its id or, failing that, its name.
+async fn on_deezer(app: &AppState, artist: &str, id: Option<u64>, today: u64) -> Vec<Release> {
+    let id = match id {
+        Some(id) => id,
+        None => match crate::explore::sources::deezer_artist(app, artist).await {
+            Ok(Some((id, _))) => id,
+            _ => return Vec::new(),
+        },
+    };
+    albums(app, id).await.map(|albums| recent(artist, &albums, today)).unwrap_or_default()
+}
+
+/// Whether `person` was told about or shown `release` before, by either id.
+fn seen_before(person: &Person, release: &Release) -> bool {
+    release.deezer_id.is_some_and(|id| person.seen.contains(&id))
+        || release.mbid.as_ref().is_some_and(|id| person.seen_mb.contains(id))
+}
+
 /// Look at `username`'s artists now: show what's out, push what's new.
 pub(crate) async fn check(app: &AppState, username: &str) {
     let today = now();
     let mut found: Vec<Release> = Vec::new();
     for (artist, id) in watched(app, username) {
-        let id = match id {
-            Some(id) => id,
-            None => match crate::explore::sources::deezer_artist(app, &artist).await {
-                Ok(Some((id, _))) => id,
-                _ => continue,
-            },
-        };
-        let Some(albums) = albums(app, id).await else { continue };
-        for release in recent(&artist, &albums, today) {
-            if !found.iter().any(|f| f.deezer_id == release.deezer_id) {
+        // MusicBrainz and Deezer have their own paces, so they're asked side by side.
+        let (musicbrainz, deezer) =
+            tokio::join!(super::musicbrainz::recent(app, &artist, today), on_deezer(app, &artist, id, today));
+        for release in super::merge::merge(musicbrainz.unwrap_or_default(), deezer) {
+            if !found.iter().any(|f| f.same_ids(&release)) {
                 found.push(release);
             }
         }
     }
     found.sort_by(|a, b| b.date.cmp(&a.date));
 
-    let seen = lock(&app.watch.releases).people.get(username).map(|p| p.seen.clone()).unwrap_or_default();
+    let before = lock(&app.watch.releases).people.get(username).cloned().unwrap_or_default();
     let mut out = Vec::new();
     let mut fresh = Vec::new();
     for release in found {
@@ -198,7 +279,7 @@ pub(crate) async fn check(app: &AppState, username: &str) {
         if held.state == LibraryState::InLibrary {
             continue;
         }
-        if !seen.contains(&release.deezer_id) && pushable(&release, today) {
+        if !seen_before(&before, &release) && pushable(&release, today) {
             fresh.push(release.clone());
         }
         if out.len() < SHOWN {
@@ -209,15 +290,18 @@ pub(crate) async fn check(app: &AppState, username: &str) {
         let mut stored = lock(&app.watch.releases);
         let person = stored.people.entry(username.to_owned()).or_default();
         person.checked_at = today;
-        person.seen.extend(out.iter().chain(fresh.iter()).map(|r| r.deezer_id));
+        for release in out.iter().chain(fresh.iter()) {
+            person.seen.extend(release.deezer_id);
+            person.seen_mb.extend(release.mbid.clone());
+        }
         person.out = out;
         app.watch.save(KEY, &*stored);
     }
     for release in fresh {
         tracing::info!(artist = %release.artist, album = %release.title, "new release for someone");
         let about = crate::notifications::About::album(Some(&release.artist), &release.title)
-            .cover(release.cover.as_deref().map(crate::artwork::proxy).as_deref())
-            .pick(&format!("{PICK_PREFIX}{}", release.deezer_id));
+            .cover(Some(&release.served_cover()))
+            .pick(&release.pick_id());
         tell(
             app,
             username,
@@ -242,8 +326,7 @@ pub(crate) fn picks(app: &AppState, username: &str) -> Vec<Pick> {
 
 /// One of `username`'s new releases as a pick, by pick id. Nobody else's.
 pub(crate) fn pick(app: &AppState, username: &str, id: &str) -> Option<Pick> {
-    let deezer_id: u64 = id.strip_prefix(PICK_PREFIX)?.parse().ok()?;
-    lock(&app.watch.releases).people.get(username)?.out.iter().find(|r| r.deezer_id == deezer_id).map(Release::pick)
+    lock(&app.watch.releases).people.get(username)?.out.iter().find(|r| r.answers_to(id)).map(Release::pick)
 }
 
 /// Remember `release` for `username`, for tests.

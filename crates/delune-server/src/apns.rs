@@ -60,6 +60,7 @@ pub fn worth_pushing(kind: Option<NotificationKind>) -> bool {
                 | NotificationKind::NewRelease
                 | NotificationKind::Concert
                 | NotificationKind::DiaryAdded
+                | NotificationKind::UpgradeFound
         ),
     }
 }

@@ -484,7 +484,12 @@ fn from_the_artist(hunt: &Hunt, candidate: &Candidate) -> bool {
 ///
 /// Searches go from exact to broad ([`hunt_queries`]) until one turns up a complete
 /// copy; what each finds is kept, so the closest copies can still be offered.
-async fn search(app: &AppState, client: &delune_soulseek::Client, hunt: &Hunt, wishlist: bool) -> Vec<Candidate> {
+pub(crate) async fn search(
+    app: &AppState,
+    client: &delune_soulseek::Client,
+    hunt: &Hunt,
+    wishlist: bool,
+) -> Vec<Candidate> {
     let mut queries = hunt_queries(hunt, |q| client.excluded_phrase(q));
     if wishlist {
         queries.truncate(1);

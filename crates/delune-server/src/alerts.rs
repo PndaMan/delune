@@ -4,6 +4,11 @@
 //! Each person chooses their own channels and which kinds of notification stay in
 //! delune only. Everything [`crate::notifications`] records is handed here and sent on
 //! in the background, so a slow webhook never holds anything up.
+//!
+//! A new release or a better copy comes with Get: an ntfy button and a Discord link that
+//! open the page offering it (in the app, or the web UI), where it's one tap while signed
+//! in. Messages never carry anything that acts by itself: no tokens, nothing a
+//! forwarded or leaked message could use.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -201,6 +206,31 @@ fn app_link(link: Option<&str>) -> String {
     format!("delune://open{link}")
 }
 
+/// Where Get goes from a message: the page offering it, a web-UI path. A new release
+/// opens its pick (`/explore?pick=release:302127`), a better copy the upgrades. `None`
+/// for anything else.
+fn get_link(alert: &Alert) -> Option<String> {
+    // Pick ids are letters, digits, `:` and `-`, so they're safe in a query and in
+    // ntfy's comma- and semicolon-separated actions.
+    if let Some(pick) = alert.pick.as_deref().filter(|p| crate::apns::valid_pick(p)) {
+        return Some(format!("/explore?pick={pick}"));
+    }
+    (alert.kind == Some(NotificationKind::UpgradeFound)).then(|| crate::watch::upgrades::LINK.to_owned())
+}
+
+/// Text Discord shows as it is: names from MusicBrainz are anyone's to edit, so none of
+/// them may turn into a link or formatting.
+fn discord_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '*' | '_' | '~' | '`' | '|' | '>' | '[' | ']' | '(' | ')' | '<' | '#' | '-' | '@') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn absolute(origin: Option<&str>, link: Option<&str>) -> Option<String> {
     let origin = origin?;
     let link = link.unwrap_or("/");
@@ -228,6 +258,8 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
     )
     .await;
     let url = absolute(channels.origin.as_deref(), alert.link.as_deref());
+    let get = get_link(alert);
+    let web_get = get.as_deref().and_then(|g| absolute(channels.origin.as_deref(), Some(g)));
 
     if !channels.devices.is_empty()
         && let Some(vapid) = app.alerts.vapid()
@@ -277,15 +309,27 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
         } else if let Some(url) = &url {
             request = request.header("Click", url.clone());
         }
+        let get_here = if channels.app_links { get.as_deref().map(|g| app_link(Some(g))) } else { web_get.clone() };
+        if let Some(get_here) = get_here {
+            request = request.header("Actions", format!("view, Get, {get_here}"));
+        }
         results.push(outcome("ntfy", request.send().await));
     }
 
     if let Some(webhook) = &channels.discord {
+        let mut description = alert.detail.as_deref().map(discord_text).unwrap_or_default();
+        if let Some(get) = &web_get {
+            if !description.is_empty() {
+                description.push_str("\n\n");
+            }
+            description.push_str(&format!("[Get]({get})"));
+        }
         let body = serde_json::json!({
             "username": "delune",
+            "allowed_mentions": { "parse": [] },
             "embeds": [{
                 "title": alert.title,
-                "description": alert.detail,
+                "description": (!description.is_empty()).then_some(description),
                 "url": url,
                 "color": 0x00ab_9dff,
             }],
@@ -575,5 +619,142 @@ mod tests {
             tokio::time::timeout(Duration::from_millis(300), seen.recv()).await.is_err(),
             "the muted kind wasn't sent"
         );
+    }
+
+    /// A stand-in for ntfy and Discord: every request it gets, headers and body.
+    async fn listener() -> (u16, mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (seen_tx, seen) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else { break };
+                let mut got = Vec::new();
+                let mut buf = vec![0u8; 8192];
+                loop {
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    got.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&got).to_lowercase();
+                    let Some(end) = text.find("\r\n\r\n") else { if n == 0 { break } else { continue } };
+                    let length = text
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if n == 0 || got.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                let _ = seen_tx.send(String::from_utf8_lossy(&got).into_owned());
+                let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n").await;
+            }
+        });
+        (port, seen)
+    }
+
+    async fn next(seen: &mut mpsc::UnboundedReceiver<String>) -> String {
+        tokio::time::timeout(Duration::from_secs(5), seen.recv()).await.unwrap().unwrap()
+    }
+
+    fn release_note(pick: Option<&str>) -> Notification {
+        Notification {
+            id: "n".into(),
+            kind: NotificationKind::NewRelease,
+            at: 0,
+            title: "New from Burial".into(),
+            detail: Some("[Antidawn](https://evil.example) @everyone".into()),
+            link: Some("/explore".into()),
+            read: false,
+            artist: Some("Burial".into()),
+            album: Some("Antidawn".into()),
+            cover: None,
+            actor: None,
+            actor_avatar: None,
+            hunt: None,
+            pick: pick.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn new_releases_and_better_copies_offer_get_as_a_link_never_a_token() {
+        let (port, mut seen) = listener().await;
+        let app = AppState::default();
+        let (token, _) = app.accounts.signed_in("sam", false);
+        app.alerts.lock().insert(
+            "sam".into(),
+            Channels {
+                ntfy: Some(format!("http://127.0.0.1:{port}/delune")),
+                discord: Some(format!("http://127.0.0.1:{port}/api/webhooks/1/x")),
+                origin: Some("https://delune.example.com".into()),
+                ..Channels::default()
+            },
+        );
+        app.alerts.lock().insert(
+            "ada".into(),
+            Channels { ntfy: Some(format!("http://127.0.0.1:{port}/ada")), app_links: true, ..Channels::default() },
+        );
+        start(&app);
+
+        app.alerts.send("sam", &release_note(Some("release:mb:0f0e0d0c-0000-4000-8000-000000000003")));
+        let ntfy = next(&mut seen).await;
+        let lower = ntfy.to_lowercase();
+        assert!(ntfy.starts_with("POST /delune"), "{ntfy}");
+        assert!(
+            lower.contains("actions: view, get, https://delune.example.com/explore?pick=release:mb:0f0e0d0c-0000-4000-8000-000000000003"),
+            "{ntfy}"
+        );
+        let discord = next(&mut seen).await;
+        assert!(discord.starts_with("POST /api/webhooks/1/x"), "{discord}");
+        let body: serde_json::Value = serde_json::from_str(discord.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        let description = body.pointer("/embeds/0/description").and_then(serde_json::Value::as_str).unwrap();
+        assert!(
+            description.ends_with(
+                "[Get](https://delune.example.com/explore?pick=release:mb:0f0e0d0c-0000-4000-8000-000000000003)"
+            ),
+            "{description}"
+        );
+        assert!(
+            description.starts_with("\\[Antidawn\\]\\(https://evil.example\\) \\@everyone"),
+            "names can't link: {description}"
+        );
+        assert_eq!(body["allowed_mentions"], serde_json::json!({ "parse": [] }));
+        for request in [&ntfy, &discord] {
+            assert!(!request.contains(&token), "no sign-in in a message");
+            assert!(!request.to_lowercase().contains("token="), "no token in a link");
+        }
+
+        // A pick id that isn't one gets no button.
+        app.alerts.send("sam", &release_note(Some("release:1, view, x, https://evil.example")));
+        assert!(!next(&mut seen).await.to_lowercase().contains("actions:"));
+        let discord = next(&mut seen).await;
+        assert!(!discord.contains("[Get]"), "{discord}");
+
+        // In the app: the same page, opened there.
+        app.alerts.send("ada", &release_note(Some("release:302127")));
+        let ntfy = next(&mut seen).await;
+        assert!(
+            ntfy.to_lowercase().contains("actions: view, get, delune://open/explore?pick=release:302127"),
+            "{ntfy}"
+        );
+
+        // A better copy opens the upgrades, where Get is.
+        let mut found = release_note(None);
+        found.kind = NotificationKind::UpgradeFound;
+        app.alerts.send("sam", &found);
+        assert!(
+            next(&mut seen)
+                .await
+                .to_lowercase()
+                .contains("actions: view, get, https://delune.example.com/settings/library")
+        );
+        assert!(next(&mut seen).await.contains("[Get](https://delune.example.com/settings/library)"));
+
+        // Anything else gets no Get.
+        let mut other = release_note(None);
+        other.kind = NotificationKind::ReviewReady;
+        app.alerts.send("sam", &other);
+        assert!(!next(&mut seen).await.to_lowercase().contains("actions:"));
+        assert!(!next(&mut seen).await.contains("[Get]"));
     }
 }
