@@ -1185,7 +1185,7 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let (template, options) = app.naming.current();
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
-    joining_existing(app, &mut context, &library).await;
+    joining_existing(app, &mut context, &library, &staging).await;
     let joining = context.existing.is_some();
     // What the library already has of the album counts towards it being whole.
     let had: Vec<album_check::OfferedTrack> = context
@@ -1235,7 +1235,25 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
 
 /// When the library already has this album, find its folder and current tracklist so
 /// the new tracks join it instead of starting a second copy.
-async fn joining_existing(app: &AppState, context: &mut ReleaseContext, library: &LibrarySettings) {
+/// The edition the staged tracks name, from the track most of them agree with.
+fn staged_edition(staging: &std::path::Path) -> Option<delune_library::merge::Edition> {
+    use delune_library::album_tags;
+    let mut dirs = vec![staging.to_path_buf()];
+    let mut reads = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        reads.extend(album_tags::audio_in(&dir).iter().filter_map(|f| album_tags::read(f).ok()));
+        dirs.extend(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+    }
+    let artist = reads.iter().find_map(|r| r.artist.clone());
+    delune_library::merge::Edition::of(&album_tags::reference(&reads), artist.as_deref())
+}
+
+async fn joining_existing(
+    app: &AppState,
+    context: &mut ReleaseContext,
+    library: &LibrarySettings,
+    staging: &std::path::Path,
+) {
     let Some(root) = library.library_dir.clone() else { return };
     // Navidrome gives the album's own spelling when it knows it; the folders on disk
     // are checked either way, since Navidrome may not have scanned a recent import.
@@ -1244,8 +1262,14 @@ async fn joining_existing(app: &AppState, context: &mut ReleaseContext, library:
     let Some(artist) = found.artist.clone().filter(|_| known).or_else(|| context.artist.clone()) else { return };
     let album = found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone());
     let (template, options, year) = (library.template.clone(), library.options.clone(), found.year.filter(|_| known));
+    // Only the same edition: a 2011 remaster never joins the 2025 anniversary release.
+    let (staging, named) = (staging.to_path_buf(), context.album.clone());
+    let named_artist = context.artist.clone().unwrap_or_else(|| artist.clone());
     let existing = tokio::task::spawn_blocking(move || {
-        delune_library::merge::find_existing(&root, &template, &options, &artist, &album, year)
+        let wanted = staged_edition(&staging).unwrap_or_else(|| {
+            delune_library::merge::Edition::new(&named_artist, &named, year.map(|y| y.to_string()).as_deref(), None)
+        });
+        delune_library::merge::find_existing(&root, &template, &options, &artist, &album, year, Some(&wanted))
     })
     .await
     .ok()

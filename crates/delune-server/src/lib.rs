@@ -13,6 +13,7 @@ pub mod apns;
 pub mod artwork;
 mod audit;
 pub mod automation;
+pub mod background;
 pub mod bandcamp;
 pub mod chat;
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub mod setup;
 pub mod sharing;
 pub mod soundcloud;
 pub mod speed;
+pub mod split_albums;
 pub mod stats;
 pub mod storage;
 pub mod store;
@@ -532,10 +534,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/album", get(library::album))
         .route("/api/v1/library/recent", get(stats::recent))
         .route("/api/v1/library/health", get(library_health::check))
+        .route("/api/v1/library/health/check", post(library_health::recheck))
+        .route("/api/v1/library/splits", get(split_albums::check))
+        .route("/api/v1/library/splits/check", post(split_albums::recheck))
+        .route("/api/v1/library/splits/fix", post(split_albums::fix))
         .route("/api/v1/library/health/fix", post(library_health::fix))
         .route("/api/v1/library/health/ignore", post(library_health::ignore).delete(library_health::unignore))
         .route("/api/v1/library/trash/{id}/restore", post(library_health::restore))
         .route("/api/v1/library/tags", get(tag_fixer::check))
+        .route("/api/v1/library/tags/check", post(tag_fixer::recheck))
         .route("/api/v1/library/tags/fix", post(tag_fixer::fix))
         .route("/api/v1/library/storage", get(storage::storage))
         .route("/api/v1/library/cover/{id}", get(stats::cover))

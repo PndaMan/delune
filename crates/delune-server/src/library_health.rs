@@ -17,6 +17,7 @@ use delune_library::health;
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
+use crate::background::{self, Background};
 
 /// How long replaced and removed files wait in the trash, from `days` in the server
 /// settings.
@@ -25,19 +26,26 @@ pub fn trash_age(days: u32) -> Duration {
     Duration::from_secs(u64::from(days) * 24 * 60 * 60)
 }
 
-/// The last checks, so a fix acts on exactly what someone was shown.
+/// The last checks, so a fix acts on exactly what someone was shown. Each runs in the
+/// background: see [`crate::background`].
 #[derive(Debug, Default)]
 pub struct LastScan {
-    scan: std::sync::Mutex<Option<health::Scan>>,
+    pub(crate) health: Background<health::Scan>,
     /// The last tags and covers check: each album and the fix it was shown.
-    pub(crate) tags: std::sync::Mutex<Vec<crate::tag_fixer::Proposal>>,
+    pub(crate) tags: Background<crate::tag_fixer::TagsCheck>,
+    pub(crate) splits: Background<delune_library::splits::Scan>,
     /// The last storage measure, kept a while: it reads the size of every file.
     pub(crate) storage: std::sync::Mutex<Option<crate::storage::Measured>>,
+    #[cfg(test)]
+    pub(crate) test_counter: Background<u32>,
 }
 
 impl LastScan {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<health::Scan>> {
-        self.scan.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// The library changed: each check runs again when next asked for.
+    pub(crate) fn changed(&self) {
+        self.health.changed();
+        self.tags.changed();
+        self.splits.changed();
     }
 }
 
@@ -103,7 +111,44 @@ fn trash(root: &std::path::Path) -> Vec<TrashBatch> {
         .collect()
 }
 
-/// `GET /api/v1/library/health`: look the library over.
+fn pick(app: &AppState) -> &Background<health::Scan> {
+    &app.library_health.health
+}
+
+async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "check the library") {
+        return denied;
+    }
+    let Some(root) = app.library.library_dir.clone() else {
+        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    };
+    let scanned = {
+        let root = root.clone();
+        background::answer(app, pick, force, move |_| {
+            let root = root.clone();
+            async move { tokio::task::spawn_blocking(move || health::scan(&root)).await.ok() }
+        })
+        .await
+    };
+    let trash = tokio::task::spawn_blocking(move || trash(&root)).await.unwrap_or_default();
+    let scan = scanned.value.unwrap_or_default();
+    let skip = ignored(app);
+    let shown: Vec<HealthFinding> = scan.findings.iter().filter(|f| !skip.contains(&f.key)).map(finding).collect();
+    Json(LibraryHealth {
+        albums: count(scan.albums),
+        tracks: count(scan.tracks),
+        ignored: count(scan.findings.len() - shown.len()),
+        findings: shown,
+        trash,
+        trash_days: app.server_settings.trash_days(),
+        checking: scanned.checking,
+        checked_at: scanned.at,
+    })
+    .into_response()
+}
+
+/// `GET /api/v1/library/health`: the last look over the library, checking again in the
+/// background when it's old.
 #[utoipa::path(
     get,
     operation_id = "library_health",
@@ -116,33 +161,23 @@ fn trash(root: &std::path::Path) -> Vec<TrashBatch> {
     ),
 )]
 pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
-    if let Some(denied) = user.refuse_unless(|p| p.delete, "check the library") {
-        return denied;
-    }
-    let Some(root) = app.library.library_dir.clone() else {
-        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
-    };
-    let scanned = tokio::task::spawn_blocking(move || {
-        let scan = health::scan(&root);
-        let trash = trash(&root);
-        (scan, trash)
-    })
-    .await;
-    let Ok((scan, trash)) = scanned else {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "check-failed", "The check stopped unexpectedly.");
-    };
-    let skip = ignored(&app);
-    let shown: Vec<HealthFinding> = scan.findings.iter().filter(|f| !skip.contains(&f.key)).map(finding).collect();
-    let report = LibraryHealth {
-        albums: count(scan.albums),
-        tracks: count(scan.tracks),
-        ignored: count(scan.findings.len() - shown.len()),
-        findings: shown,
-        trash,
-        trash_days: app.server_settings.trash_days(),
-    };
-    *app.library_health.lock() = Some(scan);
-    Json(report).into_response()
+    report(&app, &user, false).await
+}
+
+/// `POST /api/v1/library/health/check`: look the library over again now.
+#[utoipa::path(
+    post,
+    operation_id = "library_health_recheck",
+    path = "/api/v1/library/health/check",
+    tag = "library",
+    responses(
+        (status = 200, description = "The last result, with a new check running", body = LibraryHealth),
+        (status = 409, description = "No library folder", body = ApiError),
+        (status = 403, description = "Not allowed", body = ApiError),
+    ),
+)]
+pub async fn recheck(State(app): State<AppState>, user: CurrentUser) -> Response {
+    report(&app, &user, true).await
 }
 
 /// `POST /api/v1/library/health/fix`: fix one finding from the last check. Files that
@@ -166,8 +201,7 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let found =
-        app.library_health.lock().as_ref().and_then(|scan| scan.findings.iter().find(|f| f.id == request.id).cloned());
+    let found = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
     let Some(found) = found else {
         return error(StatusCode::CONFLICT, "changed", "That's not in the latest check. Check again first.");
     };
@@ -182,9 +216,7 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
         Ok(Err(e)) => return error(StatusCode::CONFLICT, "changed", &e.to_string()),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
     };
-    if let Some(scan) = app.library_health.lock().as_mut() {
-        scan.findings.retain(|f| f.id != request.id);
-    }
+    pick(&app).update(|scan| scan.findings.retain(|f| f.id != request.id));
     tracing::info!(by = %user.username, moved = fixed.moved, trashed = fixed.trashed, batch = %fixed.batch, "tidied the library");
     // The album that's left gets artwork, whichever copy had it.
     let app2 = app.clone();
@@ -270,7 +302,7 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     let result = tokio::task::spawn_blocking(move || delune_library::tidy::undo(&root, &id)).await;
     match result {
         Ok(Ok(left)) => {
-            *app.library_health.lock() = None;
+            pick(&app).forget();
             after_change(&app);
             Json(TrashRestored { left }).into_response()
         }
@@ -281,6 +313,7 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
 
 pub(crate) fn after_change(app: &AppState) {
     app.library_cache.clear();
+    app.library_health.changed();
     crate::sharing::refresh(app);
     let app = app.clone();
     tokio::spawn(async move { crate::finishing::rescan(&app).await });
