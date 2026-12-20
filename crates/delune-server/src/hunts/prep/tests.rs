@@ -122,6 +122,7 @@ async fn a_batch_answers_before_its_albums_are_looked_up() {
     // What the library is known to have settles without waiting on Navidrome.
     let untrue = w.looked_up("Untrue").await;
     assert_eq!((untrue.status, untrue.message.as_deref()), (HuntStatus::Done, Some(IN_LIBRARY)));
+    assert_eq!(crate::quotas::usage(&w.app, "sam").albums_today, 2, "an album the library had doesn't count");
     for name in ["Kindred", "Rival Dealer"] {
         let hunt = w.hunt(name);
         assert!(hunt.looking_up && hunt.status == HuntStatus::Searching, "{name} is still being looked up");
@@ -137,19 +138,27 @@ async fn a_batch_answers_before_its_albums_are_looked_up() {
 }
 
 #[tokio::test]
-async fn one_hunt_starts_at_once_and_says_when_the_library_has_it() {
+async fn one_hunt_says_at_once_when_the_library_has_it_and_otherwise_starts() {
     let w = world().await;
+    // An owned album is "already in your library", so it can be got anyway, even at the limit.
+    w.app.accounts.set_person_quota("sam", delune_core::api::Quota { albums_per_day: Some(0), at_once: None });
+    let (status, body) = w.call("POST", "/api/v1/hunts", &w.sam, album("Untrue", "Archangel")).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")));
+    let (status, body) = w.call("POST", "/api/v1/hunts", &w.sam, album("Kindred", "Kindred")).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("quota")), "anything else needs room");
+    w.app.accounts.set_person_quota("sam", delune_core::api::Quota { albums_per_day: None, at_once: None });
+
+    // The library is slow to say: it starts anyway, and is looked up after.
     let (status, body) = w.call("POST", "/api/v1/hunts", &w.sam, album("Kindred", "Kindred")).await;
     assert_eq!((status, body["looking_up"].as_bool()), (StatusCode::CREATED, Some(true)));
     let (status, again) = w.call("POST", "/api/v1/hunts", &w.sam, album("Kindred", "Kindred")).await;
     assert_eq!((status, &again["id"]), (StatusCode::OK, &body["id"]), "already going");
-
-    // Once a 409; now it starts, and says why it stopped.
-    let (status, _) = w.call("POST", "/api/v1/hunts", &w.sam, album("Untrue", "Archangel")).await;
-    assert_eq!(status, StatusCode::CREATED);
-    let untrue = w.looked_up("Untrue").await;
-    assert_eq!((untrue.status, untrue.message.as_deref()), (HuntStatus::Done, Some(IN_LIBRARY)));
-    assert_eq!(crate::quotas::usage(&w.app, "sam").albums_today, 1, "an album the library had doesn't count");
+    let mut anyway = album("Untrue", "Archangel");
+    anyway["again"] = true.into();
+    let (status, _) = w.call("POST", "/api/v1/hunts", &w.sam, anyway).await;
+    assert_eq!(status, StatusCode::CREATED, "unless asked to get it anyway");
+    assert!(w.hunt("Kindred").looking_up, "still waiting on the library");
+    assert_eq!(crate::quotas::usage(&w.app, "sam").albums_today, 2);
 
     w.open.send(true).unwrap();
     assert_eq!(w.looked_up("Kindred").await.status, HuntStatus::Watching);

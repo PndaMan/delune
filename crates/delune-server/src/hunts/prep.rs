@@ -22,6 +22,10 @@ const AT_ONCE: usize = 4;
 /// the search fills in the tracklist instead.
 const LOOKUP_FOR: Duration = Duration::from_secs(45);
 
+/// How long one album asked for by hand waits on the library before it starts anyway
+/// (and the library is asked again in the background).
+pub(crate) const ASK_LIBRARY_FOR: Duration = Duration::from_secs(2);
+
 /// Why a hunt stopped before it was searched for.
 pub(crate) const NOT_ALLOWED: &str = "You can't download any more. Ask an admin.";
 /// What a hunt says when the library turned out to have the album already.

@@ -1183,7 +1183,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hu
         (status = 200, description = "Already going", body = delune_core::api::Hunt),
         (status = 400, description = "Bad request", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
-        (status = 409, description = "Too many going", body = delune_core::api::ApiError),
+        (status = 409, description = "Too many going, or already in the library", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -1191,7 +1191,13 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request
     if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
         return denied;
     }
-    // Started now; the tracklist and the library are looked at in the background.
+    // One album asked for by hand: "already in your library" is the answer straight
+    // away (before any quota), so the client can offer to get it anyway. A library
+    // that's slow to say is asked again in the background, like the tracklist.
+    let have = tokio::time::timeout(prep::ASK_LIBRARY_FOR, in_library(&app, &request)).await.unwrap_or(false);
+    if have {
+        return error(StatusCode::CONFLICT, "in-library", "That album's already in your library.");
+    }
     match prep::insert(&app, &user.username, &request) {
         Ok((true, hunt)) => {
             prep::look_up(&app, &user.username, vec![(hunt.id.clone(), request)], None);
@@ -2125,8 +2131,7 @@ mod tests {
         assert!(!done(&settled(id_of("Kindred")).await), "part-had albums are got whole");
         assert!(!done(&settled(id_of("Rival Dealer")).await));
         let (status, body) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], false)).await;
-        assert_eq!(status, StatusCode::CREATED);
-        assert!(done(&settled(body["id"].as_str().unwrap().to_owned()).await));
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("in-library")), "one album asks");
         let (status, body) = call("/api/v1/hunts", request("Untrue", &["Archangel", "Near Dark"], true)).await;
         assert_eq!(status, StatusCode::CREATED);
         assert!(!done(&settled(body["id"].as_str().unwrap().to_owned()).await), "unless asked to get it again");
@@ -2150,10 +2155,9 @@ mod tests {
         for (album, min, had) in
             [("Street Halo", "lossless", false), ("Antidawn", "hi-res", false), ("Tunes", "lossless", true)]
         {
-            let (status, body) = call("/api/v1/hunts", wanting(album, min)).await;
-            assert_eq!(status, StatusCode::CREATED);
-            let hunt = settled(body["id"].as_str().unwrap().to_owned()).await;
-            assert_eq!(done(&hunt), had, "{album} at {min}");
+            let (status, _) = call("/api/v1/hunts", wanting(album, min)).await;
+            let expected = if had { StatusCode::CONFLICT } else { StatusCode::CREATED };
+            assert_eq!(status, expected, "{album} at {min}");
         }
     }
 
