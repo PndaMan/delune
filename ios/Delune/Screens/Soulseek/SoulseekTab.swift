@@ -51,9 +51,10 @@ final class SharingLive {
 
     /// Shows the change at once and puts it back if the server says no.
     func save(_ app: AppModel, _ change: [String: JSONValue]) async {
-        guard var settings = document?.settings else { return }
+        guard var merged = document?.settings else { return }
         let before = document
-        settings.merge(change) { _, new in new }
+        merged.merge(change) { _, new in new }
+        let settings = merged
         document?.settings = settings
         saving = true
         defer { saving = false }
