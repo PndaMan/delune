@@ -1,8 +1,6 @@
 use super::*;
 
-use lofty::flac::FlacFile;
 use lofty::mpeg::MpegFile;
-use lofty::ogg::tag::VorbisComments;
 
 pub(crate) use crate::testing::flac;
 

@@ -108,7 +108,7 @@ fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
-fn first<'a>(values: &'a Values, field: Field) -> Option<&'a str> {
+fn first(values: &Values, field: Field) -> Option<&str> {
     values.get(&field).and_then(|v| v.first()).map(String::as_str)
 }
 
@@ -172,7 +172,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     for (path, read) in tracks {
         let now = album_tags::for_tag(&read.values, read.tag_type);
         let wanted = album_tags::for_tag(&target, read.tag_type);
-        let changed: Vec<TagChange> = Field::ALL
+        let differing: Vec<TagChange> = Field::ALL
             .iter()
             .filter(|f| now.get(f) != wanted.get(f))
             .map(|f| TagChange {
@@ -181,9 +181,9 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
                 to: wanted.get(f).cloned().unwrap_or_default(),
             })
             .collect();
-        differs.extend(changed.iter().map(|c| c.field));
-        if !changed.is_empty() {
-            changes.push(FileChange { file: relative(root, path), changes: changed });
+        differs.extend(differing.iter().map(|c| c.field));
+        if !differing.is_empty() {
+            changes.push(FileChange { file: relative(root, path), changes: differing });
         }
     }
     let names: BTreeSet<String> =

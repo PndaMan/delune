@@ -197,10 +197,10 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
         .unwrap_or_default();
     tags.entry(Field::Album).or_insert_with(|| vec![album.clone()]);
-    if !tags.contains_key(&Field::AlbumArtist) {
+    if let std::collections::btree_map::Entry::Vacant(slot) = tags.entry(Field::AlbumArtist) {
         let artists: Vec<String> = members.iter().filter_map(|(_, id)| album_artist(id)).collect();
         if let Some(artist) = most_common(artists.iter().map(String::as_str)) {
-            tags.insert(Field::AlbumArtist, vec![artist]);
+            slot.insert(vec![artist]);
         }
     }
     let first = |f: Field| tags.get(&f).and_then(|v| v.first()).cloned();

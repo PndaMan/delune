@@ -38,7 +38,7 @@ pub enum Field {
     /// `RELEASEDATE` / `TDRL`.
     ReleaseDate,
     OriginalDate,
-    /// `YEAR` (Vorbis, APE). ID3v2 has no year of its own: the date carries it.
+    /// `YEAR` (Vorbis, APE). `ID3v2` has no year of its own: the date carries it.
     Year,
     /// MusicBrainz release (album) id.
     ReleaseId,
@@ -302,7 +302,7 @@ pub fn read(path: &Path) -> Result<Read, String> {
 }
 
 /// A year with no date becomes the date too, so every format says the year somewhere,
-/// ID3v2 (which has no year tag of its own) included.
+/// `ID3v2` (which has no year tag of its own) included.
 #[must_use]
 pub fn normalise(mut values: Values) -> Values {
     values.retain(|_, v| !v.is_empty());

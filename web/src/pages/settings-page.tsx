@@ -37,6 +37,7 @@ import { ConfirmStrip } from "@/components/confirm-strip"
 import { DiagnosticsPanel } from "@/components/diagnostics-panel"
 import { LibraryHealthPanel } from "@/components/library-health-panel"
 import { LibraryTagsPanel } from "@/components/library-tags-panel"
+import { SplitAlbumsPanel } from "@/components/split-albums-panel"
 import { ListenBrainzLink } from "@/components/listenbrainz-link"
 import { LastfmLink } from "@/components/lastfm-link"
 import { StoragePanel, StorageRow } from "@/components/storage-panel"
@@ -387,6 +388,11 @@ function LibraryGroup() {
       {me.permissions.delete && (
         <Part title="Tags and covers">
           <LibraryTagsPanel />
+        </Part>
+      )}
+      {me.permissions.delete && (
+        <Part title="Split albums">
+          <SplitAlbumsPanel />
         </Part>
       )}
       {me.permissions.approve && (

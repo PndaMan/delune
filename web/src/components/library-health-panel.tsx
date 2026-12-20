@@ -59,7 +59,13 @@ export function LibraryHealthPanel() {
   const client = useQueryClient()
   const refresh = () => void client.invalidateQueries({ queryKey: ["library", "health"] })
 
-  if (health.isPending) {
+  const recheck = useMutation({
+    mutationFn: () => send<LibraryHealth>("/library/health/check"),
+    onSuccess: (data) => client.setQueryData(["library", "health"], data),
+    onError: (e) => toast(errorText(e), "error"),
+  })
+
+  if (health.isPending || (health.data && health.data.checked_at === null && health.data.checking)) {
     return (
       <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" /> Looking through your library
@@ -91,11 +97,11 @@ export function LibraryHealthPanel() {
         <Button
           variant="ghost"
           size="icon"
-          onClick={() => void health.refetch()}
-          disabled={health.isFetching}
+          onClick={() => recheck.mutate()}
+          disabled={health.isFetching || recheck.isPending || data.checking}
           aria-label="Check again"
         >
-          <RefreshCw className={cn(health.isFetching && "animate-spin")} />
+          <RefreshCw className={cn((health.isFetching || recheck.isPending || data.checking) && "animate-spin")} />
         </Button>
       </div>
 
