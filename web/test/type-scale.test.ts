@@ -10,7 +10,6 @@ import { join, relative } from "node:path"
  * had. Counts may only go down; when a file reaches zero, delete its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Diary/DiaryConflictsView.swift": 1,
   "ios/Delune/Screens/Diary/DiaryView.swift": 2,
   "ios/Delune/Screens/Downloads/DownloadsView.swift": 3,
   "ios/Delune/Screens/Downloads/HuntViews.swift": 4,
@@ -32,7 +31,7 @@ const BASELINE: Record<string, number> = {
   "web/src/components/requests-section.tsx": 6,
   "web/src/components/storage-panel.tsx": 12,
   "web/src/components/watch-rows.tsx": 18,
-  "web/src/pages/diary-page.tsx": 16,
+  "web/src/pages/diary-page.tsx": 12,
   "web/src/pages/downloads-page.tsx": 8,
   "web/src/pages/radar-page.tsx": 4,
   "web/src/pages/settings-page.tsx": 64,
