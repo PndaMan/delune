@@ -644,3 +644,38 @@ async fn shelves_build_behind_the_picks_and_open_as_pages() {
     let (status, _) = w.call("GET", &format!("/api/v1/explore/shelf/because:{}", row.key), &w.sam, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+fn a_pick(album: &str) -> delune_core::api::Pick {
+    delune_core::api::Pick {
+        id: format!("deezer:{album}"),
+        artist: "Bruckner".into(),
+        album: album.into(),
+        year: None,
+        cover: None,
+        deezer_album: None,
+        because: Vec::new(),
+        tracks: None,
+        duration_secs: None,
+        state: None,
+    }
+}
+
+/// An album got since Explore was built leaves it: the next pick becomes the big one,
+/// and a row with nothing left goes.
+#[test]
+fn picks_you_got_give_way_to_the_next() {
+    use delune_core::api::ExploreRow;
+    let row = |albums: &[&str]| ExploreRow {
+        kind: ExploreRowKind::Because,
+        seed: None,
+        picks: albums.iter().map(|a| a_pick(a)).collect(),
+    };
+    let mut hero = Some(a_pick("Hier"));
+    let mut rows = vec![row(&["Zerrissen"]), row(&["Lieder", "Hier"])];
+    let mut new_releases = vec![a_pick("Zerrissen"), a_pick("Neu")];
+    let got = |p: &delune_core::api::Pick| p.album == "Hier" || p.album == "Zerrissen";
+    super::drop_got(&mut hero, &mut rows, &mut new_releases, got);
+    assert_eq!(hero.map(|p| p.album).as_deref(), Some("Lieder"), "the next pick moves up");
+    assert!(rows.is_empty(), "rows left empty go");
+    assert_eq!(new_releases.iter().map(|p| p.album.as_str()).collect::<Vec<_>>(), ["Neu"]);
+}

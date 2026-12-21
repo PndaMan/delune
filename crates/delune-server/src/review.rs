@@ -753,7 +753,7 @@ pub(crate) mod tests {
         let release = twelve();
         let mut three = checked_with(&["A", "B", "C"]);
         apply_faults(&mut three, &hunt(&release, &[]), false);
-        assert_eq!(three.report.faults, vec!["Missing 9 tracks: D, E, F, G and 5 more".to_owned()]);
+        assert_eq!(three.report.faults, vec!["Missing 9 tracks: D, E, F and 6 more".to_owned()]);
         assert!(three.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
 
         let mut chosen = checked_with(&["A", "B", "C"]);

@@ -67,8 +67,8 @@ const MIN_TRACKS: u32 = 5;
 const LIBRARY_PAGES: u32 = 400;
 /// Albums of each library list (starred, best rated, newest) looked at for seeds.
 const LIBRARY_SEEDS: u32 = 100;
-/// A library-built Explore is built again after this, when someone looks.
-const LIBRARY_STALE: u64 = 24 * 60 * 60;
+/// An Explore is built again after this, when someone looks, so it changes through the day.
+const STALE_AFTER: u64 = 4 * 60 * 60;
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -713,10 +713,10 @@ fn view(app: &AppState, username: &str) -> ExploreView {
     let serves = app.explore.serves(username);
     let saved = app.explore.get(username);
     let mut building = app.explore.is_building(username);
-    // Built before delune could see their plays (or since it lost them), or a day-old
-    // library build: build again, but not more often than a refresh may.
-    let stale = saved.status.is_some()
-        && (saved.served != serves || (saved.from_library && now().saturating_sub(saved.generated_at) > LIBRARY_STALE));
+    // Built before delune could see their plays (or since it lost them), or a few hours
+    // old: build again, but not more often than a refresh may.
+    let stale =
+        saved.status.is_some() && (saved.served != serves || now().saturating_sub(saved.generated_at) > STALE_AFTER);
     let due = saved.status.is_none() || (stale && app.explore.may_refresh(username));
     if due && !building {
         rebuild(app, username);
@@ -751,6 +751,8 @@ fn view(app: &AppState, username: &str) -> ExploreView {
         concert_city: None,
         shelves: shelves::shown(app, username),
     };
+    let got = got_albums(app);
+    drop_got(&mut out.hero, &mut out.rows, &mut out.new_releases, |p| got.has(p));
     rotate_hero(&mut out, username, now() / (24 * 60 * 60));
     (out.concert_city, out.concerts) = crate::watch::concerts::of(app, username);
     let mut picks: Vec<&mut Pick> = out
@@ -762,6 +764,49 @@ fn view(app: &AppState, username: &str) -> ExploreView {
     mark(app, username, &mut picks);
     shelves::mark(app, username, &mut out.shelves);
     out
+}
+
+/// Albums got since Explore was built, by [`album_key`]: hunts that finished, and what the
+/// library listing kept for the shelves holds (when one is at hand; it's never waited for).
+fn got_albums(app: &AppState) -> Got {
+    let done = app
+        .hunts
+        .snapshot()
+        .into_iter()
+        .filter(|h| h.status == HuntStatus::Done)
+        .map(|h| album_key(&h.artist, &h.album))
+        .collect();
+    Got { done, library: shelves::kept_library(app) }
+}
+
+struct Got {
+    done: HashSet<String>,
+    library: Option<Arc<shelves::LibraryIndex>>,
+}
+
+impl Got {
+    fn has(&self, pick: &Pick) -> bool {
+        self.done.contains(&album_key(&pick.artist, &pick.album))
+            || self.library.as_ref().is_some_and(|l| l.has(&pick.artist, &pick.album))
+    }
+}
+
+/// Picks you've got since the build give way: the next pick moves up into the big
+/// one's place, and a row left empty goes.
+fn drop_got(
+    hero: &mut Option<Pick>,
+    rows: &mut Vec<ExploreRow>,
+    new_releases: &mut Vec<Pick>,
+    got: impl Fn(&Pick) -> bool,
+) {
+    for row in rows.iter_mut() {
+        row.picks.retain(|p| !got(p));
+    }
+    new_releases.retain(|p| !got(p));
+    if hero.as_ref().is_some_and(&got) {
+        *hero = rows.iter_mut().find(|r| !r.picks.is_empty()).map(|r| r.picks.remove(0));
+    }
+    rows.retain(|r| !r.picks.is_empty());
 }
 
 /// A different big pick each day: the hero, or the first pick of one of the "because"
