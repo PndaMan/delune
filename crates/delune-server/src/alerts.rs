@@ -257,6 +257,59 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
         },
     )
     .await;
+    results.extend(deliver_to(app, http, alert, &channels).await);
+    results
+}
+
+/// Which of someone's own channels a service test sends to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Channel {
+    Ntfy,
+    Discord,
+}
+
+/// Whether `username` has set up `channel`.
+pub(crate) fn has_channel(app: &AppState, username: &str, channel: Channel) -> bool {
+    app.alerts.lock().get(username).is_some_and(|c| match channel {
+        Channel::Ntfy => c.ntfy.is_some(),
+        Channel::Discord => c.discord.is_some(),
+    })
+}
+
+/// Send a test message to one of `username`'s channels only. `None` when it isn't set up.
+pub(crate) async fn test_channel(app: &AppState, username: &str, channel: Channel) -> Option<AlertTestResult> {
+    let mut channels = app.alerts.lock().get(username).cloned()?;
+    channels.devices.clear();
+    match channel {
+        Channel::Ntfy => channels.discord = None,
+        Channel::Discord => channels.ntfy = None,
+    }
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent(concat!("delune/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .unwrap_or_default();
+    let alert = Alert {
+        username: username.to_owned(),
+        id: None,
+        kind: None,
+        title: "delune can reach you".into(),
+        detail: None,
+        link: Some("/".into()),
+        pick: None,
+    };
+    deliver_to(app, &http, &alert, &channels).await.into_iter().next()
+}
+
+/// Send `alert` to browsers, ntfy and Discord as `channels` say, noting how ntfy and
+/// Discord went for the services page.
+async fn deliver_to(
+    app: &AppState,
+    http: &reqwest::Client,
+    alert: &Alert,
+    channels: &Channels,
+) -> Vec<AlertTestResult> {
+    let mut results = Vec::new();
     let url = absolute(channels.origin.as_deref(), alert.link.as_deref());
     let get = get_link(alert);
     let web_get = get.as_deref().and_then(|g| absolute(channels.origin.as_deref(), Some(g)));
@@ -313,7 +366,9 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
         if let Some(get_here) = get_here {
             request = request.header("Actions", format!("view, Get, {get_here}"));
         }
-        results.push(outcome("ntfy", request.send().await));
+        let sent = outcome("ntfy", request.send().await);
+        app.service_status.delivered(&alert.username, "ntfy", &sent);
+        results.push(sent);
     }
 
     if let Some(webhook) = &channels.discord {
@@ -336,7 +391,9 @@ async fn deliver(app: &AppState, http: &reqwest::Client, alert: &Alert) -> Vec<A
                 "color": 0x00ab_9dff,
             }],
         });
-        results.push(outcome("Discord", http.post(webhook).json(&body).send().await));
+        let sent = outcome("Discord", http.post(webhook).json(&body).send().await);
+        app.service_status.delivered(&alert.username, "discord", &sent);
+        results.push(sent);
     }
     results
 }
@@ -347,7 +404,8 @@ fn outcome(channel: &str, response: Result<reqwest::Response, reqwest::Error>) -
         Ok(r) => (false, format!("It answered {}", r.status())),
         Err(e) if e.is_timeout() => (false, "It didn't answer in time".to_owned()),
         Err(e) if e.is_connect() => (false, "Couldn't reach it".to_owned()),
-        Err(e) => (false, e.to_string()),
+        // Without the address: a Discord webhook's or ntfy topic's is the secret.
+        Err(e) => (false, e.without_url().to_string()),
     };
     AlertTestResult { channel: channel.to_owned(), ok, message }
 }

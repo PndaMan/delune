@@ -326,6 +326,15 @@ impl Services {
         Err(Unreachable)
     }
 
+    /// Whether ListenBrainz answers at all, for the services page. Any answer short of a
+    /// server error counts: no token is sent, so it may well say no.
+    pub(crate) async fn listenbrainz_answers(&self) -> Result<(), Unreachable> {
+        self.listenbrainz_pace.turn().await;
+        let url = format!("{}/1/validate-token", self.endpoints.listenbrainz);
+        let response = self.listenbrainz.get(url).send().await.map_err(|_| Unreachable)?;
+        if response.status().is_server_error() { Err(Unreachable) } else { Ok(()) }
+    }
+
     /// Whose ListenBrainz account `token` is: `Ok(None)` when ListenBrainz says the
     /// token isn't valid. The token goes in a header and nowhere else.
     pub(crate) async fn listenbrainz_owner(&self, token: &str) -> Result<Option<String>, Unreachable> {

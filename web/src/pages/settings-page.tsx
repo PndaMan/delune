@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
+  Activity,
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
@@ -36,6 +37,7 @@ import { AlertsPanel } from "@/components/alerts-panel"
 import { Choice } from "@/components/choice"
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { DiagnosticsPanel } from "@/components/diagnostics-panel"
+import { ServicesPanel } from "@/components/services-panel"
 import { LibraryHealthPanel } from "@/components/library-health-panel"
 import { LibraryTagsPanel } from "@/components/library-tags-panel"
 import { SplitAlbumsPanel } from "@/components/split-albums-panel"
@@ -226,6 +228,14 @@ const GROUPS = [
     icon: Globe,
     needs: (p: Permissions) => p.settings,
     panel: () => <OtherSourcesGroup />,
+  },
+  {
+    id: "services",
+    section: "server",
+    title: "Services",
+    icon: Activity,
+    needs: (p: Permissions) => p.settings,
+    panel: () => <ServicesPanel />,
   },
   {
     id: "health",

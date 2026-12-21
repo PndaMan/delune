@@ -72,6 +72,8 @@ use utoipa::OpenApi;
         crate::sharing::uploads,
         crate::sharing::history,
         crate::diagnostics::diagnostics,
+        crate::services::services,
+        crate::services::test,
         crate::alerts::settings,
         crate::uploads::create,
         crate::uploads::start,

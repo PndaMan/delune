@@ -379,6 +379,9 @@ final class Router {
             go(.tab(.search))
             go(.identify)
         case .searchIdentified, .widgets: go(.tab(.search))
+        case .services:
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.services])
         }
     }
 }

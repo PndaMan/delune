@@ -86,6 +86,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          statsForbidden = "stats-forbidden", radarEmpty = "radar-empty", artistFailed = "artist-failed"
     // A song's words, everyone hidden from results, and pasted Bandcamp and SoundCloud links.
     case song, hiddenPeople = "hidden-people", linkBandcamp = "link-bandcamp", linkSoundcloud = "link-soundcloud"
+    // Settings › Server › Services (DemoFixtures+Services.swift).
+    case services
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

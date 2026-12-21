@@ -96,6 +96,20 @@ impl SoundCloud {
         Self { store, client, follows: Mutex::new(follows), lookups: Mutex::default() }
     }
 
+    /// Whether anyone follows a SoundCloud artist.
+    pub(crate) fn anyone_follows(&self) -> bool {
+        !self.follows().is_empty()
+    }
+
+    /// Whether SoundCloud answers for a profile, for the services page.
+    pub(crate) async fn reachable(&self) -> Result<(), String> {
+        match self.client.profile("soundcloud").await {
+            Ok(_) | Err(SoundcloudError::NotFound) => Ok(()),
+            Err(SoundcloudError::Http(e)) => Err(crate::services::http_reason(&e)),
+            Err(SoundcloudError::Unreadable) => Err("SoundCloud's answer wasn't what delune expected".into()),
+        }
+    }
+
     fn follows(&self) -> std::sync::MutexGuard<'_, Vec<SoundcloudFollow>> {
         self.follows.lock().unwrap_or_else(PoisonError::into_inner)
     }

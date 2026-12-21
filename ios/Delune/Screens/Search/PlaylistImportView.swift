@@ -186,7 +186,7 @@ struct PlaylistImportView: View {
                     StartingMark(size: 20)
                 } else if started != nil, on, Starts.shared.reason(huntID) != nil {
                     Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 22))
+                        .font(.glyph(.section))
                         .foregroundStyle(.danger)
                 } else if selectable || (started != nil && on) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")

@@ -53,6 +53,7 @@ pub mod review;
 pub mod saved;
 pub mod search;
 pub mod server_settings;
+pub mod services;
 #[cfg(test)]
 mod settings_rules;
 pub mod setup;
@@ -202,6 +203,8 @@ pub struct AppState {
     pub diaries: Arc<diary::Diaries>,
     /// Each person's Last.fm link, and scrobbling to it.
     pub lastfm: Arc<lastfm::Lastfm>,
+    /// What the last check of each outside service found.
+    pub service_status: Arc<services::ServiceStatuses>,
 }
 
 impl Default for AppState {
@@ -255,6 +258,7 @@ impl Default for AppState {
             watch: Arc::default(),
             diaries: Arc::default(),
             lastfm: Arc::default(),
+            service_status: Arc::default(),
         }
     }
 }
@@ -395,6 +399,7 @@ impl AppState {
         watch::start(&state);
         diary::start(&state);
         lastfm::start(&state);
+        services::start(&state);
         Ok(state)
     }
 }
@@ -575,6 +580,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/external", get(external::settings).put(external::update))
         .route("/api/v1/external/fetch", post(external::fetch))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))
+        .route("/api/v1/services", get(services::services))
+        .route("/api/v1/services/{id}/test", post(services::test))
         .route("/api/v1/setup", get(setup::status).put(setup::update))
         .route("/api/v1/setup/check", post(setup::check))
         .route("/api/v1/naming", get(naming::get).put(naming::update))

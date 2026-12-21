@@ -26,6 +26,11 @@ fn all(app: &AppState) -> BTreeMap<String, String> {
     app.db.load(STORE_KEY).unwrap_or_default()
 }
 
+/// Whether anyone has linked a ListenBrainz account.
+pub(crate) fn anyone_linked(app: &AppState) -> bool {
+    !all(app).is_empty()
+}
+
 /// The ListenBrainz account `username` linked, if any.
 #[must_use]
 pub fn linked(app: &AppState, username: &str) -> Option<String> {

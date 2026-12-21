@@ -418,6 +418,18 @@ impl Lastfm {
         self
     }
 
+    /// Whether Last.fm takes the server's key, for the services page: asks for a sign-in
+    /// token, which changes nothing.
+    pub(crate) async fn check(&self) -> Result<(), String> {
+        let Some(api) = &self.api else { return Err("Not set up".into()) };
+        match api.token().await {
+            Ok(_) => Ok(()),
+            Err(Failure::Api(10 | 26)) => Err("Last.fm refused the server's key".into()),
+            Err(Failure::Api(code)) => Err(format!("Last.fm said no (error {code})")),
+            Err(Failure::Unreachable) => Err("Last.fm didn't answer".into()),
+        }
+    }
+
     /// Whether the server scrobbles to Last.fm at all.
     #[must_use]
     pub fn enabled(&self) -> bool {

@@ -855,3 +855,74 @@ async fn settings_changes_are_logged_with_who_but_not_secrets() {
     assert!(text.contains("description") && !text.contains("my secret profile"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ---- Services -------------------------------------------------------------------------
+
+#[tokio::test]
+async fn services_are_for_people_who_run_delune_and_never_show_a_secret() {
+    let w = world().await;
+
+    // Members are refused, whatever they ask for.
+    assert_eq!(w.call("GET", "/api/v1/services", Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(w.call("POST", "/api/v1/services/navidrome/test", Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(w.call("POST", "/api/v1/services/nope/test", Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(w.call("GET", "/api/v1/services", None, None).await.0, StatusCode::UNAUTHORIZED);
+
+    // An unknown service isn't there.
+    assert_eq!(w.call("POST", "/api/v1/services/nope/test", Some(&w.ada), None).await.0, StatusCode::NOT_FOUND);
+
+    // A stand-in ntfy, and a Discord webhook (never called), both with secret addresses.
+    let got = Arc::new(Mutex::new(0));
+    let ntfy = axum::Router::new()
+        .route(
+            "/{topic}",
+            post(|State(got): State<Arc<Mutex<u32>>>| async move {
+                *got.lock().unwrap() += 1;
+                "{}"
+            }),
+        )
+        .with_state(got.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ntfy_url = format!("http://{}/topic-sekrit-123", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, ntfy).await.unwrap() });
+    let discord = "https://discord.com/api/webhooks/1/sekrit-webhook-token";
+    let channels = json!({ "ntfy": ntfy_url, "discord": discord, "muted": [] });
+    assert_eq!(w.status("PUT", "/api/v1/notifications/settings", &w.ada, channels).await, StatusCode::OK);
+
+    let (status, text) = w.call("GET", "/api/v1/services", Some(&w.ada), None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let listed: Value = serde_json::from_str(&text).unwrap();
+    let ids: Vec<&str> = listed.as_array().unwrap().iter().filter_map(|s| s["id"].as_str()).collect();
+    assert_eq!(ids, ["navidrome", "soulseek", "musicbrainz", "deezer", "ntfy", "discord"]);
+    let state = |id: &str| listed.as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["state"].clone();
+    assert_eq!(state("soulseek"), "not-set-up");
+    assert_eq!(state("navidrome"), "connected");
+
+    // Testing asks for real.
+    let (status, navidrome) = w.call("POST", "/api/v1/services/navidrome/test", Some(&w.ada), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let navidrome: Value = serde_json::from_str(&navidrome).unwrap();
+    assert_eq!(navidrome["state"], "connected");
+    assert!(navidrome["checked_at"].as_u64().is_some());
+    let (_, sent) = w.call("POST", "/api/v1/services/ntfy/test", Some(&w.ada), None).await;
+    assert_eq!(serde_json::from_str::<Value>(&sent).unwrap()["state"], "connected", "{sent}");
+    assert_eq!(*got.lock().unwrap(), 1, "one test message, to ntfy only");
+    let (_, soulseek) = w.call("POST", "/api/v1/services/soulseek/test", Some(&w.ada), None).await;
+    assert_eq!(serde_json::from_str::<Value>(&soulseek).unwrap()["state"], "not-set-up");
+
+    // Someone else's channels are theirs: Max manages delune but set none up.
+    let max = w.me(&w.max).await;
+    if max.permissions.settings {
+        let (_, theirs) = w.call("GET", "/api/v1/services", Some(&w.max), None).await;
+        assert!(!theirs.contains("ntfy") && !theirs.contains("discord"), "{theirs}");
+    }
+
+    // Nothing anyone gets back carries an address, a key or a token.
+    let (_, after) = w.call("GET", "/api/v1/services", Some(&w.ada), None).await;
+    let navidrome_url = w.app.navidrome_account.as_ref().unwrap().0.clone();
+    for text in [&text, &after, &sent, &soulseek, &navidrome.to_string()] {
+        assert!(!text.contains("sekrit"), "leaks a secret address: {text}");
+        assert!(!text.contains("127.0.0.1") && !text.contains(&navidrome_url), "leaks an address: {text}");
+        assert!(!text.contains("http"), "carries an address: {text}");
+    }
+}
