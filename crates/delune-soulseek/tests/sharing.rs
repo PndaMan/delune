@@ -242,14 +242,9 @@ async fn joins_the_distributed_network_answers_and_relays_searches() {
         let mut r = Reader::new(body);
         match message_code {
             code::HAVE_NO_PARENT => placed |= !r.bool().unwrap(),
-            code::BRANCH_LEVEL => {
-                assert_eq!(r.u32().unwrap(), 2);
-                level_seen = true;
-            }
-            code::BRANCH_ROOT => {
-                assert_eq!(r.string().unwrap(), "the-root");
-                root_seen = true;
-            }
+            // Level 0 and our own name come first, from the greeting, before we had a parent.
+            code::BRANCH_LEVEL => level_seen |= r.u32().unwrap() == 2,
+            code::BRANCH_ROOT => root_seen |= r.string().unwrap() == "the-root",
             code::GET_PEER_ADDRESS => {
                 let username = r.string().unwrap();
                 assert_eq!(username, "far-away");

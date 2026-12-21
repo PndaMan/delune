@@ -170,6 +170,10 @@ pub enum ServerRequest {
     UnwatchUser {
         username: String,
     },
+    /// A user's stats, once: upload speed, uploads, files and folders.
+    GetUserStats {
+        username: String,
+    },
     /// A private message to another user.
     MessageUser {
         username: String,
@@ -265,6 +269,10 @@ impl ServerRequest {
             Self::UnwatchUser { username } => {
                 w.string(username);
                 code::UNWATCH_USER
+            }
+            Self::GetUserStats { username } => {
+                w.string(username);
+                code::GET_USER_STATS
             }
             Self::MessageUser { username, message } => {
                 w.string(username).string(message);

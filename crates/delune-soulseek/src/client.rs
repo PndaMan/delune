@@ -856,6 +856,8 @@ async fn run_session(
         },
         ServerRequest::SetStatus(status(shared.away.load(std::sync::atomic::Ordering::Relaxed))),
         ServerRequest::RoomList,
+        // Our own stats: the server's measure of our upload speed goes in search results.
+        ServerRequest::GetUserStats { username: shared.own_username.clone() },
     ];
     // A new session starts the distributed network afresh.
     crate::distributed::reset(shared);
@@ -939,6 +941,9 @@ fn on_server_event(event: ServerEvent, shared: &Arc<Shared>) -> Option<SessionEn
         ServerEvent::WatchedUser(presence) => {
             let username = presence.username.clone();
             shared.presences.deliver(&username, presence);
+        }
+        ServerEvent::UserStats { username, avg_speed, .. } if username == shared.own_username => {
+            shared.uploads.set_avg_speed(avg_speed);
         }
         ServerEvent::PrivateMessage { id, timestamp, username, message, .. } => {
             // Acknowledge, or the server keeps resending it.

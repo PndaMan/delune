@@ -26,6 +26,12 @@ they can't, some peers can't send to you at all.
 Settings → Connections says *reachable* once someone on the internet has connected to
 that port.
 
+To check people can find your shares, search for one of your albums from a Soulseek
+client on **another network** (a phone on mobile data, say), with another account. From
+the same network the answer has to loop back through your router to your own public
+address, which most home routers don't allow, so nothing shows even when everything
+works.
+
 ## Sharing
 
 Soulseek works on give and take, and many people only upload to those who share.
@@ -38,7 +44,8 @@ Settings → Sharing:
 - **Only share with people who share**, and a **blocked** list.
 - **Pass searches on to others** — take part in the distributed search network.
 
-The share list is rebuilt after imports and every six hours.
+The share list is rebuilt after imports and every six hours. Searches match words in
+folder and file names alike, ignoring case and accents.
 
 ## Searching well
 

@@ -219,7 +219,8 @@ impl Transfers {
             | PeerMessage::PlaceInQueueRequest { .. }
             | PeerMessage::SharedFileListRequest
             | PeerMessage::UserInfoRequest
-            | PeerMessage::FolderContentsRequest { .. } => {}
+            | PeerMessage::FolderContentsRequest { .. }
+            | PeerMessage::FileSearchRequest { .. } => {}
         }
     }
 

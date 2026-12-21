@@ -113,10 +113,21 @@ fn taking_children(shared: &Shared, branch: &Branch) -> bool {
 }
 
 /// Tell the server whether we need a parent, and whether we take children.
+///
+/// Without a parent we are the root of our own branch, at level 0, and say so as
+/// Nicotine+ and Soulseek.NET do. The server then either suggests parents or sends
+/// searches to us directly, embedded in its own messages. Saying only "no parent"
+/// leaves us out of the tree until a parent works out, and searches never reach us.
 pub(crate) fn greeting(shared: &Shared) -> Vec<ServerRequest> {
     let has_parent = shared.distributed_parent.load(Ordering::Relaxed);
     let accept = taking_children(shared, &shared.branch());
-    vec![ServerRequest::HaveNoParent(!has_parent), ServerRequest::AcceptChildren(accept)]
+    let mut requests = vec![ServerRequest::HaveNoParent(!has_parent)];
+    if !has_parent {
+        requests.push(ServerRequest::BranchRoot(shared.own_username.clone()));
+        requests.push(ServerRequest::BranchLevel(0));
+    }
+    requests.push(ServerRequest::AcceptChildren(accept));
+    requests
 }
 
 /// Frame a distributed message payload (code byte and body) for sending.
@@ -458,6 +469,22 @@ mod tests {
         let mut embedded = vec![code::EMBEDDED];
         embedded.extend_from_slice(&search);
         assert!(matches!(DistributedMessage::decode(&embedded).unwrap(), DistributedMessage::Search { token: 77, .. }));
+    }
+
+    #[test]
+    fn without_a_parent_we_are_our_own_branch_root() {
+        let shared = Shared::new("me".into(), 8, 1);
+        assert_eq!(
+            greeting(&shared),
+            vec![
+                ServerRequest::HaveNoParent(true),
+                ServerRequest::BranchRoot("me".into()),
+                ServerRequest::BranchLevel(0),
+                ServerRequest::AcceptChildren(false),
+            ]
+        );
+        shared.distributed_parent.store(true, Ordering::Relaxed);
+        assert_eq!(greeting(&shared), vec![ServerRequest::HaveNoParent(false), ServerRequest::AcceptChildren(false)]);
     }
 
     #[test]
