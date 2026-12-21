@@ -43,6 +43,8 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
         // The server's text for these carries the Soulseek library's own error after a colon.
         case "soulseek-unavailable", "soulseek-offline": return "Soulseek isn't connected."
         case "soulseek-not-configured": return "Soulseek isn't set up."
+        // A bare 404 or 405 is a route this server doesn't have yet: an older build.
+        case "http" where status == 404 || status == 405: return "Update your server to use this."
         case "http": break
         default:
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
