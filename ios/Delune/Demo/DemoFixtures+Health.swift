@@ -25,6 +25,9 @@ extension DemoFixtures {
                 .json(#"{"retagged":2,"batch":"1765900000-2","backup":".delune-trash/1765900000-2/.delune-album-tags"}"#)
             },
             healthRoute("GET", "/library/storage") { _ in .json(storageJSON) },
+            healthRoute("GET", "/library/unplayed") { _ in .json(unplayedJSON) },
+            healthRoute("DELETE", "/library/unplayed/:id") { _ in .json(#"{"batch":"1765900000-2"}"#) },
+            healthRoute("POST", "/library/unplayed/undo/:batch") { _ in .json(#"{"left":[]}"#) },
             healthRoute("GET", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
             healthRoute("PUT", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
             healthRoute("DELETE", "/session/listenbrainz") { _ in .json(#"{"username":null}"#) },
@@ -96,5 +99,17 @@ extension DemoFixtures {
                 #"{"folder":"\#(album.artist)/\#(album.title)","artist":"\#(album.artist)","album":"\#(album.title)","bytes":\#(bytes)}"#
             }
         return #"{"library_bytes":\#(1_800 * gb),"disk_bytes":\#(4_000 * gb),"disk_free_bytes":\#(2_200 * gb),"people":[\#(rows.joined(separator: ","))],"biggest":[\#(biggest.joined(separator: ","))],"measured_at":1765900000}"#
+    }
+
+    static var unplayedJSON: String {
+        let rows = [
+            (DemoCatalogue.sable, "maya", 1_480_000_000, 1_752_000_000),
+            (DemoCatalogue.desire, "jonah", 1_120_000_000, 1_748_000_000),
+            (DemoCatalogue.jubilee, "aidan", 690_000_000, 1_741_000_000),
+            (DemoCatalogue.beTheCowboy, "priya", 410_000_000, 1_730_000_000),
+        ].map { album, owner, bytes, added in
+            #"{"id":"nd-\#(album.title.lowercased().replacingOccurrences(of: " ", with: "-"))","folder":"\#(album.artist)/\#(album.title)","artist":"\#(album.artist)","album":"\#(album.title)","bytes":\#(bytes),"added_at":\#(added),"cover":"\#(album.cover)","owner":"\#(owner)"}"#
+        }
+        return #"{"albums":[\#(rows.joined(separator: ","))],"measured_at":1765900000}"#
     }
 }

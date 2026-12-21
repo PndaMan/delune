@@ -1,18 +1,8 @@
-import { type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { ApiError } from "@/lib/api"
 
-/**
- * Every delete works the same way: the row goes at once, comes back if the server says no (the
- * mutation cache's toast says why), and the list is fetched again either way. A 404 means it was
- * already gone, which is what was wanted.
- */
-export function useRemoval<V, T = unknown>({
-  queryKey,
-  remove,
-  drop,
-  alsoRefresh = [],
-}: {
+export type Removal<V, T> = {
   /** The list the item is in. */
   queryKey: QueryKey
   remove: (vars: V) => Promise<unknown>
@@ -20,9 +10,14 @@ export function useRemoval<V, T = unknown>({
   drop: (data: T, vars: V) => T
   /** Other lists that change with it. */
   alsoRefresh?: QueryKey[]
-}) {
-  const client = useQueryClient()
-  return useMutation({
+}
+
+/** `useRemoval`'s mutation, for a `MutationObserver` outside React (tests). */
+export function removalOptions<V, T = unknown>(
+  client: QueryClient,
+  { queryKey, remove, drop, alsoRefresh = [] }: Removal<V, T>,
+) {
+  return {
     mutationFn: async (vars: V) => {
       try {
         await remove(vars)
@@ -36,13 +31,23 @@ export function useRemoval<V, T = unknown>({
       if (before !== undefined) client.setQueryData<T>(queryKey, drop(before, vars))
       return { before }
     },
-    onError: (_error, _vars, context) => {
+    onError: (_error: unknown, _vars: V, context: { before: T | undefined } | undefined) => {
       if (context?.before !== undefined) client.setQueryData(queryKey, context.before)
     },
     onSettled: () => {
       for (const key of [queryKey, ...alsoRefresh]) void client.invalidateQueries({ queryKey: key })
     },
-  })
+  }
+}
+
+/**
+ * Every delete works the same way: the row goes at once, comes back if the server says no (the
+ * mutation cache's toast says why), and the list is fetched again either way. A 404 means it was
+ * already gone, which is what was wanted.
+ */
+export function useRemoval<V, T = unknown>(removal: Removal<V, T>) {
+  const client = useQueryClient()
+  return useMutation(removalOptions(client, removal))
 }
 
 /** A list without the item that has this id. */

@@ -27,6 +27,7 @@ struct LibraryHubSettings: View {
             if app.canPeople || app.canSettings {
                 link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))
             }
+            link(.unplayed, "Never played", "moon.zzz", value: nil)
         }
         .task {
             if app.canPeople || app.canSettings {
@@ -377,14 +378,34 @@ struct StorageSettings: View {
                     }
                     .padding(.vertical, Spacing.xs)
                     .titleRow()
+                    if let disk = storage.diskBytes, let free = storage.diskFreeBytes {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            StorageBar(whole: disk, parts: [
+                                (total, .brand),
+                                (max(0, disk - free - total), .inkSecondary.opacity(0.45)),
+                            ])
+                            Text("\(Format.bytes(free)) free")
+                                .font(.plex(.detail))
+                                .monospacedDigit()
+                                .foregroundStyle(.inkSecondary)
+                        }
+                        .padding(.bottom, Spacing.s)
+                        .titleRow()
+                    }
                 }
+                let library = storage.libraryBytes ?? storage.people.map(\.bytes).max() ?? 0
                 ForEach(storage.people) { row in
                     let person = people?.people.first { $0.username == row.username }
                     HStack(spacing: Spacing.s) {
                         AvatarView(username: row.username, version: person?.avatar, size: 30)
-                        Text(person?.firstName ?? row.username.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                        Spacer()
-                        Text(Format.bytes(row.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                        VStack(spacing: 6) {
+                            HStack {
+                                Text(person?.firstName ?? row.username.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                                Spacer()
+                                Text(Format.bytes(row.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                            }
+                            StorageBar(whole: library, parts: [(row.bytes, .brand)])
+                        }
                     }
                     .padding(.vertical, 8)
                     .flatListRow()
@@ -422,6 +443,34 @@ struct StorageSettings: View {
             self.error = APIError.message(error)
         }
         if app.canPeople { people = try? await app.api { try await $0.people() } }
+    }
+}
+
+/// A plain bar: `parts` side by side, out of `whole`.
+struct StorageBar: View {
+    let whole: Int64
+    let parts: [(bytes: Int64, color: Color)]
+
+    var body: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                ForEach(parts.indices, id: \.self) { index in
+                    Rectangle()
+                        .fill(parts[index].color)
+                        .frame(width: geometry.size.width * Self.fraction(parts[index].bytes, of: whole))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(height: 6)
+        .background(Color.inkTertiary.opacity(0.25))
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+
+    static func fraction(_ part: Int64, of whole: Int64) -> CGFloat {
+        guard whole > 0 else { return 0 }
+        return CGFloat(min(1, max(0, Double(part) / Double(whole))))
     }
 }
 

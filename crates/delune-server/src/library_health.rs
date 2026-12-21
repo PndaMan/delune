@@ -38,11 +38,26 @@ pub struct LastScan {
     pub(crate) storage: std::sync::Mutex<Option<crate::storage::Measured>>,
     #[cfg(test)]
     pub(crate) test_counter: Background<u32>,
+    /// Held while the library is measured, so one measure serves everyone waiting.
+    pub(crate) measuring: tokio::sync::Mutex<()>,
+    /// The last look for albums nobody plays.
+    pub(crate) unplayed: std::sync::Mutex<Option<crate::unplayed::Found>>,
+    /// Held while that look runs.
+    pub(crate) finding: tokio::sync::Mutex<()>,
+    /// Counts changes to the library, so a measure or look that started before one
+    /// isn't kept as current.
+    pub(crate) changes: std::sync::atomic::AtomicU64,
 }
 
 impl LastScan {
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The library changed: each check runs again when next asked for.
     pub(crate) fn changed(&self) {
+        crate::storage::changed(self);
+        crate::unplayed::changed(self);
         self.health.changed();
         self.tags.changed();
         self.splits.changed();

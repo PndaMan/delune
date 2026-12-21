@@ -18,6 +18,7 @@ import {
   LogOut,
   Mic2,
   Minus,
+  MoonStar,
   Palette,
   Plug,
   Plus,
@@ -41,6 +42,7 @@ import { SplitAlbumsPanel } from "@/components/split-albums-panel"
 import { ListenBrainzLink } from "@/components/listenbrainz-link"
 import { LastfmLink } from "@/components/lastfm-link"
 import { StoragePanel, StorageRow } from "@/components/storage-panel"
+import { UnplayedPanel } from "@/components/unplayed-panel"
 import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
@@ -148,6 +150,15 @@ const GROUPS = [
     icon: BandcampGlyph,
     needs: anyone,
     panel: () => <BandcampGroup />,
+  },
+  {
+    id: "unplayed",
+    section: "you",
+    title: "Never played",
+    icon: MoonStar,
+    // Everyone else has it under Library and imports.
+    needs: (p: Permissions) => !(p.settings || p.delete || p.people || p.approve),
+    panel: () => <UnplayedPanel />,
   },
   {
     id: "sharing",
@@ -380,6 +391,9 @@ function LibraryGroup() {
           <StoragePanel />
         </Part>
       )}
+      <Part title="Never played">
+        <UnplayedPanel />
+      </Part>
       {me.permissions.delete && (
         <Part title="Library check">
           <LibraryHealthPanel />

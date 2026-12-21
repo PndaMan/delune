@@ -69,7 +69,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case huntFree = "hunt-free"
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryTags = "library-tags",
-         libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split"
+         libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
+         libraryUnplayed = "library-unplayed"
     // The album diary (DemoFixtures+Diary.swift).
     case diary, diaryAlbum = "diary-album"
     // Round 3: what the iPhone used to send to the web (DemoFixtures+Round3.swift).

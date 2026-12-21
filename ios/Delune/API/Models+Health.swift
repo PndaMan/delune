@@ -250,6 +250,27 @@ struct LibraryStorage: Decodable, Sendable, Equatable {
     var measuredAt: Int64
 }
 
+/// An album nobody has played (`GET /library/unplayed`).
+struct UnplayedAlbum: Decodable, Sendable, Equatable, Identifiable {
+    var id: String
+    var folder: String
+    var artist: String
+    var album: String
+    var bytes: Int64
+    var addedAt: Int64?
+    var cover: String?
+    var owner: String?
+}
+
+struct UnplayedAlbums: Decodable, Sendable, Equatable {
+    var albums: [UnplayedAlbum]
+    var measuredAt: Int64
+}
+
+struct UnplayedRemoved: Decodable, Sendable, Equatable {
+    var batch: String
+}
+
 struct ListenBrainzAccount: Decodable, Sendable, Equatable {
     var username: String?
 }
@@ -293,6 +314,21 @@ extension DeluneAPI {
     }
 
     func libraryStorage() async throws -> LibraryStorage { try await get("/library/storage") }
+
+    func unplayedAlbums() async throws -> UnplayedAlbums { try await get("/library/unplayed") }
+
+    /// Moves the album to the library's trash; the batch puts it back.
+    func removeUnplayed(_ id: String) async throws -> UnplayedRemoved {
+        try await send("DELETE", "/library/unplayed/\(Self.pathPart(id))")
+    }
+
+    func undoUnplayed(_ batch: String) async throws -> TrashRestored {
+        try await send("POST", "/library/unplayed/undo/\(Self.pathPart(batch))")
+    }
+
+    private static func pathPart(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+    }
 
     func listenBrainz() async throws -> ListenBrainzAccount { try await get("/session/listenbrainz") }
 

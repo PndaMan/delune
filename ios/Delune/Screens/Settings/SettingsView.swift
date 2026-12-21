@@ -73,6 +73,10 @@ struct SettingsView: View {
                         link(.concerts, "Concerts", "ticket", value: concerts?.city ?? "Off")
                     }
                     if app.me?.permissions.search ?? false { link(.follows, "Artists you follow", "person.wave.2") }
+                    // Everyone else finds it under Library.
+                    if !(app.canDelete || app.canPeople || app.canSettings || app.canApprove) {
+                        link(.unplayed, "Never played", "moon.zzz")
+                    }
                 }
 
                 // Settings for you, on every device you use.
@@ -236,6 +240,7 @@ struct SettingsView: View {
         case .splitAlbums: SplitAlbumsView()
         case .splitAlbum(let id): SplitAlbumView(id: id)
         case .storage: StorageSettings()
+        case .unplayed: UnplayedSettings()
         case .concerts: ConcertSettings()
         case .upgrades: UpgradesView()
         case .diary: DiaryView()
