@@ -11,6 +11,8 @@ import { type MusicRequest, REQUEST_STATUS, useDecideRequest, useRemoveRequest, 
 import { personName, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
 /** Albums people asked for: theirs, or everyone's for people who approve. */
 export function RequestsSection() {
   const requests = useRequests()
@@ -54,28 +56,34 @@ function RequestRow({ request }: { request: MusicRequest }) {
           className="size-14 rounded-xl sm:size-16"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[16px] font-semibold">{request.title}</p>
-          <p className="truncate text-sm text-muted-foreground">
+          <p className="truncate type-row-title font-medium">{request.title}</p>
+          {/* The artist, then where it's got to in its colour; the Approve button already says it's waiting. */}
+          <p className="truncate type-detail text-muted-foreground">
             {request.artist ?? "Unknown artist"}
-            {!mine && <span className="text-muted-foreground/70">, for {personName(request.requested_by)}</span>}
-          </p>
-          {/* The Approve button already says it's waiting. */}
-          {!canDecide && (
-          <p
-            className={cn(
-              "mt-1.5 text-[13.5px]",
-              request.status === "available" && "text-q-lossless",
-              (request.status === "declined" || request.status === "failed") && "text-destructive",
-              request.status === "pending" && "text-q-hires",
+            {!mine && `, for ${personName(request.requested_by)}`}
+            {!canDecide && (
+              <>
+                ,{" "}
+                <span
+                  className={cn(
+                    request.status === "available" && "text-q-lossless",
+                    (request.status === "declined" || request.status === "failed") && "text-destructive",
+                    request.status === "pending" && "text-q-hires",
+                  )}
+                >
+                  {request.status === "declined" && request.decided_by
+                    ? `declined by ${personName(request.decided_by)}`
+                    : lowerFirst(REQUEST_STATUS[request.status])}
+                </span>
+              </>
             )}
-          >
-            {request.status === "declined" && request.decided_by
-              ? `Declined by ${personName(request.decided_by)}`
-              : REQUEST_STATUS[request.status]}
           </p>
+          {/* Their note, or why not: words a person wrote for the other to read. */}
+          {(request.reason || request.note) && (
+            <p className="line-clamp-2 type-detail text-muted-foreground/80">
+              {request.reason ?? `“${request.note}”`}
+            </p>
           )}
-          {request.note && <p className="mt-1 truncate text-[13.5px] text-muted-foreground">“{request.note}”</p>}
-          {request.reason && <p className="mt-1 text-[13.5px] text-muted-foreground">{request.reason}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {canDecide && !declining && (
@@ -122,7 +130,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
             onChange={(e) => setReason(e.target.value)}
             placeholder="Why not? They'll see it"
             maxLength={500}
-            className="h-9 min-w-0 flex-1 rounded-lg border bg-background/60 px-3 text-[14px] outline-none focus:border-primary/50"
+            className="h-9 min-w-0 flex-1 rounded-lg border bg-background/60 px-3 type-row-title outline-none focus:border-primary/50"
           />
           <Button type="button" variant="ghost" size="sm" onClick={() => setDeclining(false)}>
             Keep it

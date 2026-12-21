@@ -98,6 +98,8 @@ struct StatusLine: View {
     var color: Color = .inkSecondary
     var spinning = false
     var lineLimit = 2
+    /// Footnote under a row's lines; a sheet's header sets its own.
+    var role: TypeRole = .footnote
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -109,7 +111,7 @@ struct StatusLine: View {
             }
             Text(text).lineLimit(lineLimit)
         }
-        .font(.plex(.footnote))
+        .font(.plex(role))
         .foregroundStyle(color)
     }
 }

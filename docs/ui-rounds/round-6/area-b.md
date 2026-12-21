@@ -63,3 +63,49 @@ left main's check red; this PR lowers `hunts-section` (10→8), `requests-sectio
 ## Worst left
 
 Downloads, the busiest screen in the area, still mixes three-line rows and raw sizes (#114).
+
+## Leftovers (after #114, 2026-12-21)
+
+The screens #114 held. Same rules and method: code first (loading, empty, error, partial), then web Playwright shots
+(phone 390×844, desktop 1440, mocked API, 150 ms) and the CI `ios-screenshots` artifact. Overall mean over the 7
+screens **6.71 → 7.86**.
+
+| Screen | Sizes | Type | Hier. | Consist. | Overall | What changed |
+|---|---|---|---|---|---|---|
+| Web Downloads | 6 → 3 | 5→8 | 7→8 | 6→8 | 6→8 | rows two lines: the album, then "Radiohead, track 7 of 10 from vinylghost" with the state in its colour; covers 56/64 like every list; on phones the figure leads the detail line ("72%, track 7…"), on desktop it has its own column over the size; Ready to check rows drop "Ready for review" (the section and the Review button say it); files 14 throughout; the loading skeleton is rows, not 112 px boxes |
+| Web Requests | 4 → 3 | 6→8 | 7→8 | 7→8 | 7→8 | "Four Tet, for Sam, downloading" on one line; the note or the decline reason is the one extra line, same 14; the decline field 16 |
+| Web Best copies | 5 → 3 | 5→8 | 6→7 | 6→8 | 6→7 | "Caroline Polachek, pick a copy" on one line; the server's note 14 not 13; copies to pick, tried copies and their problems all 14 |
+| iOS Downloads | 5 → 3 | 5→8 | 7→8 | 7→8 | 7→8 | download, best-copy and Add music rows two lines with 56 covers (were 64 and three lines); % and speed 14 in one column; Ready to check rows 16 over 14, the big cover stays; the hunt's note moved to its sheet |
+| iOS Download sheet | 4 → 3 | 6→8 | 7→8 | 7→8 | 7→8 | title 28 like Release (was 18); artist and state 15, the size of the files; bytes 13 |
+| iOS Best copy sheet | 4 → 3 | 6→8 | 7→8 | 7→8 | 7→8 | title 28; copies and tried copies 15 over 13 problems, as a tracklist |
+| iOS Wishlist | 3 → 2 | 7→8 | 7→8 | 7→8 | 7→8 | title 28 like the web's sheet (was 34); rows two lines, "Burial, downloading"; titles one line (were two) |
+
+All six files are off the type-scale baseline: every raw size became a role or `.glyph`.
+
+### Decisions taken
+
+- Download states follow the artist after a comma, lower-cased, except errors and lines that start with a Soulseek
+  name: names are case-sensitive.
+- A failed download's reason may take two lines, like a decline reason on Requests: it says what to do next.
+- Ready to check rows on web don't repeat "Ready for review"; they still say "checking the files" while a check runs.
+- Web phones: the progress figure moves into the detail line, so the row keeps one control column (pause, ⋯).
+- iOS hunt rows drop the server's note (it's on the hunt's sheet) and show a spinner on the right while busy; the web,
+  with no sheet, keeps the note as the row's one extra line.
+- iOS Ready to check rows keep their 92 pt cover and verdict line, but the title is 16 not 18, so Downloads has one
+  row size. `StatusLine` got a `role:` (default footnote) so these rows and sheets can set theirs.
+- Sheet detail lines are 15 (the tracklist's size), not 14, so a sheet uses 22, 15 and 13 only.
+- The iOS Wishlist sets its 28 title locally rather than adding a role to the shared `PageTitle`: a shared file
+  would reshoot every iOS screen.
+
+| Before | After |
+|---|---|
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/downloads-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/downloads-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/downloads-desktop-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/downloads-desktop-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-downloads-before.png?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-downloads-after.png?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-wishlist-before.png?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-wishlist-after.png?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-download-sheet-before.png?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-6-type-b2/ios-download-sheet-after.png?raw=true) |
+
+### Worst left
+
+Web Best copies (7): a copy to pick wraps to three lines on phones beside "Get this one". Playlist import is still
+blocked by #123.

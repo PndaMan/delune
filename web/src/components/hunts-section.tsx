@@ -24,8 +24,11 @@ import { useShownHunts } from "@/lib/hunt-view"
 import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
 import { canRemove } from "@/lib/roles"
-import { requesterLabel, useMe } from "@/lib/session"
+import { personName, requesterLabel, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+
+/** "Pick a copy" after a comma reads "Mitski, pick a copy"; "No FLAC" keeps its capitals. */
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 /** Albums delune is getting the best copy of, and where each has got to. */
 export function HuntsSection() {
@@ -87,25 +90,26 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         />
         {/* Phones: cover and words on one line, the buttons under them. */}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[16px] font-semibold">{hunt.album}</p>
-          <p className="truncate text-sm text-muted-foreground">
+          <p className="truncate type-row-title font-medium">{hunt.album}</p>
+          {/* The artist, then where the hunt is, in its colour: one line, as on the wishlist. */}
+          <p className="truncate type-detail text-muted-foreground">
             {hunt.artist}
-            {requester && <span className="text-muted-foreground/70">, for {requester}</span>}
+            {requester && `, for ${personName(requester)}`},{" "}
+            <span
+              className={cn(
+                hunt.status === "review" || offer
+                  ? "text-q-lossless"
+                  : hunt.status === "needs-pick"
+                    ? "text-q-hires"
+                    : undefined,
+              )}
+            >
+              {busy && !offer && <LoaderCircle className="mr-1 inline size-3.5 animate-spin align-[-2px]" />}
+              {lowerFirst(offer ? freeLabel(offer) : huntLabel(hunt))}
+            </span>
           </p>
-          <p
-            className={cn(
-              "mt-1.5 flex items-center gap-2 text-[13.5px]",
-              hunt.status === "review" || offer
-                ? "text-q-lossless"
-                : hunt.status === "needs-pick"
-                  ? "text-q-hires"
-                  : "text-muted-foreground",
-            )}
-          >
-            {busy && <LoaderCircle className="size-3.5 animate-spin" />}
-            {offer ? freeLabel(offer) : huntLabel(hunt)}
-          </p>
-          {hunt.message && !offer && <p className="mt-0.5 text-[13px] text-muted-foreground">{hunt.message}</p>}
+          {/* A sentence from the server (why it's waiting): yours to read, so it may take two lines. */}
+          {hunt.message && !offer && <p className="line-clamp-2 type-detail text-muted-foreground/80">{hunt.message}</p>}
         </div>
         {!placeholder && canRemove(me, hunt.requested_by) && (
           <Button
@@ -181,7 +185,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="flex w-full items-center gap-2 py-2.5 text-left text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 py-2.5 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {plural(tried.length, "copy", "copies")} didn't work out
             <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />
@@ -201,7 +205,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
 
 function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
   return (
-    <li className="flex items-start gap-3 text-[13.5px]">
+    <li className="flex items-start gap-3 type-detail">
       <span className="relative mt-0.5 size-5 shrink-0">
         <SharerAvatar username={attempt.username || "?"} className="inset-0 ring-0" />
       </span>
@@ -225,14 +229,14 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
         <SharerAvatar username={c.username} className="inset-0 ring-0" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[14.5px] sm:truncate">
+        <p className="type-detail sm:truncate">
           <span className={cn("font-semibold", TIER_TEXT[tierOf(c.quality)])}>{c.quality_label ?? "Unknown"}</span>
           <span className="text-muted-foreground">
             , {option.matched} of {option.expected} tracks, from {c.username}
           </span>
         </p>
         {option.problems.length > 0 && (
-          <p className="text-[13px] text-muted-foreground">{option.problems.join(". ")}</p>
+          <p className="type-detail text-muted-foreground/80">{option.problems.join(". ")}</p>
         )}
         {failure.reason && <FailedLine reason={failure.reason} onRetry={() => pick.mutate(vars)} />}
       </div>

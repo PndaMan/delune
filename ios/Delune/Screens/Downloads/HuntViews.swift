@@ -18,7 +18,8 @@ extension Hunt {
     var stoppingDeletesFiles: Bool { status == .downloading }
 }
 
-/// One album delune is getting the best copy of, in the Downloads list.
+/// One album delune is getting the best copy of, in the Downloads list: the album, then its artist and
+/// where the hunt is in its colour, like a download. The server's note is on the hunt's sheet.
 struct HuntRow: View {
     let hunt: Hunt
     @Environment(AppModel.self) private var app
@@ -27,49 +28,43 @@ struct HuntRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            HuntArtwork(hunt: hunt, size: 64, progress: job?.isRunning == true ? job?.progress : nil)
+            HuntArtwork(hunt: hunt, size: CoverSize.row, progress: job?.isRunning == true ? job?.progress : nil)
             VStack(alignment: .leading, spacing: 3) {
                 Text(hunt.album)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(detail)
+                detailLine
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                StatusLine(
-                    text: hunt.freeOffer?.label ?? hunt.label,
-                    systemImage: hunt.status == .needsPick && hunt.freeOffer == nil ? "hand.point.up.left" : nil,
-                    color: hunt.tone, spinning: hunt.isBusy)
-                    .padding(.top, 2)
                 if let reason = hunt.reason {
                     ReasonLine(reason: reason)
-                } else if let message = hunt.message, hunt.freeOffer == nil {
-                    Text(message)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkTertiary)
-                        .lineLimit(2)
                 }
             }
             Spacer(minLength: Spacing.xs)
             if hunt.status == .needsPick, !hunt.options.isEmpty, hunt.freeOffer == nil {
                 Text("\(hunt.options.count)")
-                    .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
+                    .font(.plex(.caption, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.onBrand)
                     .frame(minWidth: 22, minHeight: 22)
                     .background(Color.qualityHiRes, in: Circle())
                     .accessibilityLabel("\(hunt.options.count) copies to pick from")
+            } else if hunt.isBusy, hunt.freeOffer == nil {
+                ProgressView().controlSize(.small).tint(.inkSecondary)
             }
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
     }
 
-    private var detail: String {
-        var parts = [hunt.artist]
-        if hunt.requestedBy != app.me?.username { parts.append("for \(hunt.requestedBy.firstName)") }
-        return parts.joined(separator: ", ")
+    /// "Caroline Polachek, for Maya, pick a copy", the state in its colour.
+    private var detailLine: Text {
+        var who = hunt.artist
+        if hunt.requestedBy != app.me?.username { who += ", for \(hunt.requestedBy.firstName)" }
+        let state = (hunt.freeOffer?.label ?? hunt.label).lowercasedFirst
+        return Text("\(who), \(Text(state).foregroundStyle(hunt.tone))")
     }
 }
 
@@ -92,13 +87,13 @@ struct FreeGetButton: View {
                     onGot()
                 } label: {
                     Text("Get")
-                        .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                        .font(.plex(.body, weight: .semibold))
                 }
                 .buttonStyle(.glass)
                 .tint(.brand)
             } else if let url = URL(string: offer.url) {
                 Link("Open", destination: url)
-                    .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.body, weight: .semibold))
                     .buttonStyle(.glass)
             }
         }
@@ -225,7 +220,7 @@ struct HuntDetailView: View {
                                 Image(systemName: "chevron.down")
                                     .rotationEffect(.degrees(triedOpen ? 180 : 0))
                             }
-                            .font(.plex(.detail))
+                            .font(.plex(.body))
                             .foregroundStyle(.inkSecondary)
                             .padding(.vertical, 12)
                             .contentShape(Rectangle())
@@ -318,19 +313,20 @@ struct HuntDetailView: View {
             HuntArtwork(hunt: hunt, size: 112, progress: job?.isRunning == true ? job?.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
             VStack(alignment: .leading, spacing: 4) {
+                // A sheet's title is 28, as on Release; the lines under it at the tracklist's size.
                 Text(hunt.album)
-                    .plexStyle(.headline)
+                    .plexStyle(.title)
                     .foregroundStyle(.ink)
                     .lineLimit(3)
                 Text([hunt.artist, hunt.year.map(String.init)].compactMap { $0 }.joined(separator: ", "))
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                StatusLine(text: hunt.freeOffer?.label ?? hunt.label, color: hunt.tone, spinning: hunt.isBusy)
-                    .padding(.top, 4)
+                StatusLine(text: hunt.freeOffer?.label ?? hunt.label, color: hunt.tone, spinning: hunt.isBusy, role: .body)
                 if hunt.status == .downloading, let job, job.isRunning {
                     Text(JobDescription.describe(job))
                         .font(.plex(.footnote))
+                        .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
@@ -341,7 +337,7 @@ struct HuntDetailView: View {
                 } else if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
                         .font(.plex(.footnote))
-                        .foregroundStyle(.inkTertiary)
+                        .foregroundStyle(.inkSecondary)
                         .lineLimit(3)
                 }
             }
@@ -399,7 +395,8 @@ struct HuntDetailView: View {
                 (Text(candidate.qualityText).foregroundStyle(candidate.tier.color).fontWeight(.semibold)
                     + Text(", \(option.matched) of \(Format.plural(option.expected, "track")), from \(candidate.username)")
                     .foregroundStyle(.inkSecondary))
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
+                    .monospacedDigit()
                     .lineLimit(2)
                 if !option.problems.isEmpty {
                     Text(option.problems.joined(separator: ". "))
@@ -413,7 +410,7 @@ struct HuntDetailView: View {
                 pick(option)
             } label: {
                 Text("Get this one")
-                    .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .semibold))
             }
             .buttonStyle(.glass)
             .tint(.brand)
@@ -452,7 +449,7 @@ private struct AttemptRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 (Text(attempt.username.isEmpty ? "Nobody" : attempt.username).fontWeight(.medium).foregroundStyle(.ink)
                     + Text(attempt.qualityLabel.map { ", \($0)" } ?? "").foregroundStyle(.inkSecondary))
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                 Text(attempt.reason ?? attempt.outcome.label)
                     .font(.plex(.footnote))
                     .foregroundStyle(.inkSecondary)

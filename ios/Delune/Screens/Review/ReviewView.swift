@@ -135,7 +135,7 @@ struct ReleaseQualityLine: View {
     var body: some View {
         let trouble = check.trouble
         if let trouble, !details {
-            StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color)
+            StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color, role: .detail)
         } else {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -158,7 +158,8 @@ struct ReleaseQualityLine: View {
                     StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color, lineLimit: 3)
                 }
             }
-            .font(.plex(.footnote))
+            // A row's line is the detail size, like every download row's; the sheet's facts are footnotes.
+            .font(.plex(details ? .footnote : .detail))
         }
     }
 
@@ -356,21 +357,22 @@ private struct ReviewRow: View {
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .modifier(ZoomSource(id: job.id, zoom: zoom))
             VStack(alignment: .leading, spacing: 3) {
+                // Row title and detail sizes, as every row in Downloads: the big cover is what stands out.
                 Text(check?.report.album ?? Format.albumName(job.title))
-                    .plexStyle(.headline)
+                    .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
-                    .lineLimit(2)
+                    .lineLimit(1)
                 Text(artistLine)
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                 Group {
                     if importing {
-                        StatusLine(text: "Importing", color: .inkSecondary, spinning: true)
+                        StatusLine(text: "Importing", color: .inkSecondary, spinning: true, role: .detail)
                     } else if let check {
                         ReleaseQualityLine(check: check, details: false)
                     } else {
-                        StatusLine(text: "Checking", systemImage: "waveform", color: .inkSecondary)
+                        StatusLine(text: "Checking", systemImage: "waveform", color: .inkSecondary, role: .detail)
                             .symbolEffect(.pulse)
                     }
                 }
