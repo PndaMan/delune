@@ -10,7 +10,7 @@ iOS simulator shots from CI.
 Columns, 1–10: **Contr.** contrast of the weakest text that carries meaning; **Accent** how strictly the
 purple means "act here" or "selected"; **States** whether ready, downloading, warning, failed and quality
 look the same as on every other screen; **Overall** the full rubric (Verbosity, Hierarchy, Visual polish,
-Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.54 → 7.83**.
+Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.54 → 7.92**.
 
 | Screen | Contr. | Accent | States | Overall | What changed |
 |---|---|---|---|---|---|
@@ -21,11 +21,11 @@ Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.54
 | Web Review | 6→9 | 8→8 | 5→8 | 8→8 | warnings and suspect transcodes were hi-res gold next to the FLAC label, now orange; a skipped track faded to 55%, now tertiary ink; track numbers solid |
 | Web notifications | 8→9 | 8→8 | 8→8 | 7→7 | no layout change; unread dots keep the accent (Mail), icons neutral, failures red |
 | iOS Release sheet | 5→9 | 5→8 | 6→8 | 8→8.5 | tertiary ink is solid (was 0.6 opacity); artist link neutral; the progress ring is ink, then a green tick when done; "Missing" orange; "+3 tracks" green |
-| iOS Album | 5→9 | 6→6 | 7→7 | 8→8 | tertiary ink and the missing-cover disc only; the purple artist link stays until #136 lands (it edits `AlbumView.swift`) |
+| iOS Album | 5→9 | 6→9 | 7→8 | 8→8.5 | the artist link is neutral (Nautiline); tertiary ink solid; missing-cover disc on the ornament token |
 | iOS Artist | 5→9 | 8→8 | 6→6 | 7→7.5 | tertiary ink only; green titles stay until #133 lands (it edits `ArtistView.swift`) |
-| iOS Review detail | 5→9 | 8→8 | 5→6 | 8→8 | tertiary ink only; `statusWait` is now orange, but `ReviewView.swift` still names hi-res gold for warnings (#130 edits it) |
-| iOS Search results | 5→9 | 4→7 | 5→7 | 8→8.5 | the sharer marks were rainbow hues, now one neutral monogram; artist and "See all" neutral; the downloading percentage is secondary ink; the purple wash under the cover's ring stays until #136 lands (`CoverState.swift`) |
-| iOS Inbox | 5→9 | 5→5 | 6→6 | 7→7 | tertiary ink only; #136 rewrites `InboxView.swift`, so its icon tints and a smoked sheet behind the rows wait for it |
+| iOS Review detail | 5→9 | 8→8 | 5→8 | 8→8 | "to look at", warnings and suspect transcodes are orange, apart from the FLAC label |
+| iOS Search results | 5→9 | 4→8 | 5→8 | 8→8.5 | the sharer marks were rainbow hues, now one neutral monogram; artist and "See all" neutral; the downloading percentage and Search home's "Downloading" are secondary ink; no purple wash under a downloading cover's ring; a partial cover is orange |
+| iOS Inbox | 5→9 | 5→8 | 6→8 | 7→8 | icons are secondary ink unless they mean something (red failed, green ready, orange "pick a copy"); the half-height sheet sits on a smoked surface so Explore's bright covers don't show through the rows (HIG Materials) |
 
 Patterns, and where they come from: neutral artist links under a title (Nautiline, Helmarr); a tick on
 the cover rather than coloured titles for what you own (Apple Music); one neutral monogram for people
@@ -52,21 +52,16 @@ rows); one accent, the rest from artwork (Apple Music, Spotify).
 ## Left for later (files open PRs touch)
 
 Web: `search-page.tsx` (the search subtitle `/85`; #127), `settings-page.tsx` (#125, #106),
-`profile-menu.tsx` (Profile is another session's; its "wait" dot is still gold). iOS: `ReviewView.swift`,
-`InboxView.swift`, `AlbumView.swift`, `BestCopyButton.swift`, `SearchHome.swift`, `CoverState.swift`
-(#136), `ArtistView.swift`, `LibraryHealthSettings.swift`, `SplitAlbumsView.swift`, `LibraryCheck.swift`
+`profile-menu.tsx` (Profile is another session's; its "wait" dot is still gold). iOS: `ArtistView.swift`, `LibraryHealthSettings.swift`, `SplitAlbumsView.swift`, `LibraryCheck.swift`
 (#133), `PlaylistImportView.swift`, `AdminSettings.swift` (#127, #125), and `Diary/Stars.swift` (faded
 stars, area C). #130's files (Downloads, hunts, Requests, `LibraryKit`) merged during this round and are
-swapped here. Counts are in `web/test/colour-tokens.test.ts`.
+swapped here, as are #136's (Search home, Inbox, Album, the best-copy button, cover states), on top of
+what #136 added. Counts are in `web/test/colour-tokens.test.ts`.
 
 ## Worst left
 
-1. iOS keeps some old state colours until #133 and #136 merge: the `.qualityHiRes` warnings in
-   `ReviewView.swift`, `BestCopyButton.swift` and `CoverState.swift` become `.warning`; the green titles in
-   `ArtistView.swift` go; Album's artist link, the downloading word on Search home and Inbox's icon tints
-   go neutral; the purple wash under a downloading cover goes; Inbox's half-height sheet gets a smoked
-   surface (`.presentationBackground(Color.surface.opacity(0.86))`) so bright Explore covers don't show
-   through its rows.
+1. iOS Artist keeps green titles until #133 lands (`ArtistView.swift`): drop them, the tick on the cover
+   says it.
 2. Field and input borders at night are 9–14% white, under 3:1 for a control's edge. Areas B and C, or
    round 8, should give fields a solid `input` border.
 3. Release and Review could tint from the artwork (Plexamp UltraBlur, Apple Music), contrast-checked

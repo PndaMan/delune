@@ -290,7 +290,7 @@ struct RadarCard: View {
             Label("In your library", systemImage: "checkmark.circle")
                 .foregroundStyle(.qualityLossless)
         } else if release.downloading {
-            Text("Downloading").foregroundStyle(.brand)
+            Text("Downloading").foregroundStyle(.statusBusy)
         } else if let reason = Starts.shared.reason(wishID) {
             ReasonLine(reason: reason, retry: wish)
         } else if release.wished || wished {
@@ -379,7 +379,7 @@ enum StatsTier {
         case "hires": .qualityHiRes
         case "lossless": .qualityLossless
         case "lossy": .qualityLossy
-        default: .brand.opacity(0.75)
+        default: .qualityUnknown
         }
     }
 }
