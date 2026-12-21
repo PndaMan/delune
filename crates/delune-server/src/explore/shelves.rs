@@ -116,6 +116,17 @@ impl LibraryIndex {
     fn named(&self, artist: &str, album: &str) -> Option<&LibraryAlbum> {
         self.by_key.get(&album_key(artist, album)).map(|&i| &self.albums[i])
     }
+
+    /// The library has an album by this name and artist.
+    pub(crate) fn has(&self, artist: &str, album: &str) -> bool {
+        self.named(artist, album).is_some()
+    }
+}
+
+/// The library listing kept for the shelves, if one is at hand right now: never waits
+/// for it or lists the library afresh.
+pub(crate) fn kept_library(app: &AppState) -> Option<Arc<LibraryIndex>> {
+    app.explore.shelves.library.try_lock().ok()?.as_ref().map(|(_, index)| index.clone())
 }
 
 /// Everyone's shelves.

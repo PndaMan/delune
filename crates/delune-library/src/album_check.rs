@@ -104,7 +104,7 @@ impl Assessment {
         }
         if !self.wrong_length.is_empty() {
             out.push(format!(
-                "{} the wrong length for this release: {}",
+                "{} the wrong length: {}",
                 if self.wrong_length.len() == 1 {
                     "1 track is".to_owned()
                 } else {
@@ -124,9 +124,9 @@ fn count(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
 
-/// Up to four titles, then how many more.
+/// Up to three titles, then how many more: a line, not a wall.
 fn list(titles: &[String]) -> String {
-    let shown: Vec<&str> = titles.iter().take(4).map(String::as_str).collect();
+    let shown: Vec<&str> = titles.iter().take(3).map(String::as_str).collect();
     let more = titles.len().saturating_sub(shown.len());
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
 }
@@ -746,7 +746,7 @@ mod tests {
         let three = [tagged("A", 1), tagged("B", 2), tagged("C", 3)];
         assert!(album_faults(&twelve(), &three, 0, false).is_empty(), "a few songs, for a manual download");
         let faults = album_faults(&twelve(), &three, 0, true);
-        assert_eq!(faults, vec!["Missing 9 tracks: D, E, F, G and 5 more".to_owned()]);
+        assert_eq!(faults, vec!["Missing 9 tracks: D, E, F and 6 more".to_owned()]);
         assert_eq!(album_faults(&[], &three, 0, true).len(), 1, "an unknown tracklist can't pass as whole");
         assert!(album_faults(&[], &three, 0, false).is_empty());
     }

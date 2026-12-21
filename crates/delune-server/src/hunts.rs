@@ -546,6 +546,9 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         changed(app);
         return;
     };
+    if resume_download(app, &hunt) {
+        return;
+    }
     let hunt = fill_tracklist(app, &hunt).await;
 
     let candidates = if let Some(candidates) = app.hunts.recent(id).filter(|_| !wishlist) {
@@ -589,6 +592,10 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         }
     }
 
+    // A copy started while this searched (a pick, a free copy): that one carries on.
+    if app.hunts.get(id).is_some_and(|h| resume_download(app, &h)) {
+        return;
+    }
     let preferred = app.automation.preferred_quality();
     let choice = choose(&hunt, &expected(&hunt), &candidates, &tried(&hunt), preferred);
     if let Some(best) = choice.best {
@@ -603,16 +610,13 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         h.last_searched = Some(now());
         h.options = options;
         h.status = if has_options { HuntStatus::NeedsPick } else { HuntStatus::Watching };
+        // Nothing is downloading for it now (see `resume_download`): no copy id left behind
+        // to refuse a pick with.
+        h.download_id = None;
         h.no_flac = no_flac;
-        h.message = (!no_flac).then(|| {
-            if nobody {
-                "Nobody is sharing it right now. delune keeps looking.".into()
-            } else if has_options {
-                "Nobody has every track at one quality. Pick the closest, or wait: delune keeps looking.".into()
-            } else {
-                "Nothing found is this album. delune keeps looking.".into()
-            }
-        });
+        // A few words; the status ("Pick a copy", "Waiting") says the rest.
+        h.message = (!no_flac && !has_options)
+            .then(|| if nobody { "Nobody is sharing it yet".into() } else { "No complete copy yet".into() });
     });
     tracing::info!(%id, options = hunt.as_ref().map_or(0, |h| h.options.len()), "hunt found no complete copy");
     changed(app);
@@ -621,6 +625,31 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     }
     let (app, id) = (app.clone(), id.to_owned());
     tokio::spawn(async move { look_for_free(&app, &id).await });
+}
+
+/// The hunt's copy that's still on its way, if any: its download is queued or downloading.
+fn running_download(app: &AppState, hunt: &Hunt) -> Option<String> {
+    let id = hunt.download_id.as_deref()?;
+    let job = app.downloads.get(id)?;
+    matches!(job.status, JobStatus::Queued | JobStatus::Downloading).then(|| id.to_owned())
+}
+
+/// A hunt about to search while its copy is still downloading (a restart, or a search
+/// that came round again): it stays Downloading and watches that copy, so it never
+/// shows "Pick a copy" and a download at once. True when it did.
+fn resume_download(app: &AppState, hunt: &Hunt) -> bool {
+    let Some(job) = running_download(app, hunt) else { return false };
+    // Already Downloading means its watcher is running; a second would give up twice.
+    if hunt.status != HuntStatus::Downloading {
+        app.hunts.update(&hunt.id, |h| {
+            h.status = HuntStatus::Downloading;
+            h.options.clear();
+            h.message = None;
+        });
+        changed(app);
+        watch_download(app, &hunt.id, &job);
+    }
+    true
 }
 
 /// The hunt's current download is from a free source.
@@ -833,9 +862,7 @@ fn next_source(app: &AppState, id: &str) {
             h.status = HuntStatus::Watching;
             h.download_id = None;
             h.last_searched = Some(now());
-            h.message = Some(format!(
-                "{MAX_SOURCES} copies didn't work out. delune keeps looking and tries again when someone new shares it."
-            ));
+            h.message = Some(format!("{MAX_SOURCES} copies didn't work out"));
         });
         changed(app);
         if let Some(hunt) = hunt {
@@ -928,6 +955,10 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         }
     });
     changed(app);
+    if status == HuntStatus::Done {
+        // Explore stops offering it, and a newer pick takes its place.
+        crate::explore::changed(app);
+    }
 }
 
 /// The wishlist's turn went to a waiting hunt: search again with its allowance.
@@ -1294,7 +1325,8 @@ pub async fn pick(
         Ok(hunt) => hunt,
         Err(response) => return *response,
     };
-    if hunt.download_id.is_some() {
+    // Only a copy that's really on its way stops a pick; an id left from one that ended doesn't.
+    if running_download(&app, &hunt).is_some() {
         return error(StatusCode::CONFLICT, "already-downloading", "A copy of this is already downloading.");
     }
     let Some(option) = hunt.options.iter().find(|o| o.candidate.id == pick.candidate_id) else {
@@ -2052,6 +2084,35 @@ mod tests {
             r#"{"artist":" ","album":"x","year":null,"cover":null,"deezer_id":null,"tracks":[],"min_quality":"any","playlist":null}"#,
         );
         assert_eq!(empty.await.status(), StatusCode::BAD_REQUEST);
+    }
+
+    /// A copy id left on a hunt from a download that's gone doesn't stop a pick: only a copy
+    /// still on its way does.
+    #[tokio::test]
+    async fn a_pick_is_refused_only_while_a_copy_is_really_downloading() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let app = AppState { accounts, ..AppState::default() };
+        let mut seeded = hunt(&[("Dogs", 1023)]);
+        seeded.requested_by = "sam".into();
+        seeded.status = HuntStatus::NeedsPick;
+        seeded.download_id = Some("gone".into());
+        app.hunts.lock().push(seeded);
+        assert_eq!(running_download(&app, &app.hunts.get("h1").unwrap()), None);
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v1/hunts/h1/pick")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {sams}"))
+            .body(Body::from(r#"{"candidate_id":"x"}"#))
+            .unwrap();
+        let response = crate::router(app.clone()).oneshot(request).await.unwrap();
+        // Not 409 already-downloading: it got as far as looking for the copy picked.
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
