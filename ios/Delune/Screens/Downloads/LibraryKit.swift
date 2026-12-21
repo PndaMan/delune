@@ -41,25 +41,19 @@ enum When {
     }
 }
 
-/// A Soulseek user who isn't a delune person: their initial on a colour from their name
-/// (web: SharerAvatar, hue = hash mod 360).
+/// A Soulseek user who isn't a delune person: their initial on the tertiary ink, like a monogram in
+/// Messages (web: SharerAvatar, iOS: SharerMark).
 struct SharerDot: View {
     var username: String
     var size: CGFloat = 22
-
-    static func hue(_ username: String) -> Double {
-        var hash: UInt32 = 0
-        for scalar in username.unicodeScalars { hash = hash &* 31 &+ scalar.value }
-        return Double(hash % 360) / 360
-    }
 
     var body: some View {
         let initial = username.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "?"
         Text(initial)
             .font(.plex(size: size * 0.5, weight: .semibold, relativeTo: .caption)) // type-scale: fixed
-            .foregroundStyle(.white)
+            .foregroundStyle(.ground)
             .frame(width: size, height: size)
-            .background(Color(hue: Self.hue(username), saturation: 0.45, brightness: 0.62), in: Circle())
+            .background(Color.inkTertiary, in: Circle())
             .accessibilityHidden(true)
     }
 }

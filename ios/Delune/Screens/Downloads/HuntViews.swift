@@ -6,7 +6,7 @@ extension Hunt {
         if freeOffer != nil { return .statusGood }
         return switch status {
         case .review: .statusGood
-        case .needsPick: .qualityHiRes
+        case .needsPick: .warning
         default: .inkSecondary
         }
     }
@@ -49,7 +49,7 @@ struct HuntRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.onBrand)
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(Color.qualityHiRes, in: Circle())
+                    .background(Color.warning, in: Circle())
                     .accessibilityLabel("\(hunt.options.count) copies to pick from")
             } else if hunt.isBusy, hunt.freeOffer == nil {
                 ProgressView().controlSize(.small).tint(.inkSecondary)

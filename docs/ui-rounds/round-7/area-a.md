@@ -10,7 +10,7 @@ iOS simulator shots from CI.
 Columns, 1–10: **Contr.** contrast of the weakest text that carries meaning; **Accent** how strictly the
 purple means "act here" or "selected"; **States** whether ready, downloading, warning, failed and quality
 look the same as on every other screen; **Overall** the full rubric (Verbosity, Hierarchy, Visual polish,
-Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.58 → 8.0**.
+Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.54 → 7.83**.
 
 | Screen | Contr. | Accent | States | Overall | What changed |
 |---|---|---|---|---|---|
@@ -21,11 +21,11 @@ Controls, States, Consistency, Speed). Overall mean over these 12 screens **7.58
 | Web Review | 6→9 | 8→8 | 5→8 | 8→8 | warnings and suspect transcodes were hi-res gold next to the FLAC label, now orange; a skipped track faded to 55%, now tertiary ink; track numbers solid |
 | Web notifications | 8→9 | 8→8 | 8→8 | 7→7 | no layout change; unread dots keep the accent (Mail), icons neutral, failures red |
 | iOS Release sheet | 5→9 | 5→8 | 6→8 | 8→8.5 | tertiary ink is solid (was 0.6 opacity); artist link neutral; the progress ring is ink, then a green tick when done; "Missing" orange; "+3 tracks" green |
-| iOS Album | 5→9 | 6→9 | 7→8 | 8→8.5 | the same artist and ink changes; missing-cover disc on the ornament token |
+| iOS Album | 5→9 | 6→6 | 7→7 | 8→8 | tertiary ink and the missing-cover disc only; the purple artist link stays until #136 lands (it edits `AlbumView.swift`) |
 | iOS Artist | 5→9 | 8→8 | 6→6 | 7→7.5 | tertiary ink only; green titles stay until #133 lands (it edits `ArtistView.swift`) |
 | iOS Review detail | 5→9 | 8→8 | 5→6 | 8→8 | tertiary ink only; `statusWait` is now orange, but `ReviewView.swift` still names hi-res gold for warnings (#130 edits it) |
-| iOS Search results | 5→9 | 4→8 | 5→8 | 8→8.5 | the sharer marks were rainbow hues, now one neutral monogram; artist and "See all" neutral; the downloading percentage is secondary ink; the cover's download ring no longer has a purple wash |
-| iOS Inbox | 5→9 | 5→8 | 6→8 | 7→8 | icons are secondary ink unless they mean something: red for failures, green for ready, orange for "pick a copy" |
+| iOS Search results | 5→9 | 4→7 | 5→7 | 8→8.5 | the sharer marks were rainbow hues, now one neutral monogram; artist and "See all" neutral; the downloading percentage is secondary ink; the purple wash under the cover's ring stays until #136 lands (`CoverState.swift`) |
+| iOS Inbox | 5→9 | 5→5 | 6→6 | 7→7 | tertiary ink only; #136 rewrites `InboxView.swift`, so its icon tints and a smoked sheet behind the rows wait for it |
 
 Patterns, and where they come from: neutral artist links under a title (Nautiline, Helmarr); a tick on
 the cover rather than coloured titles for what you own (Apple Music); one neutral monogram for people
@@ -52,16 +52,21 @@ rows); one accent, the rest from artwork (Apple Music, Spotify).
 ## Left for later (files open PRs touch)
 
 Web: `search-page.tsx` (the search subtitle `/85`; #127), `settings-page.tsx` (#125, #106),
-`downloads-page.tsx`, `hunts-section.tsx`, `requests-section.tsx` (#130), `profile-menu.tsx` (Profile is
-another session's; its "wait" dot is still gold). iOS: `ReviewView.swift`, `HuntViews.swift`,
-`LibraryKit.swift` (#130), `ArtistView.swift`, `LibraryHealthSettings.swift`, `SplitAlbumsView.swift`,
-`LibraryCheck.swift` (#133), `PlaylistImportView.swift`, `AdminSettings.swift` (#127, #125), and
-`Diary/Stars.swift` (faded stars, area C). Counts are in `web/test/colour-tokens.test.ts`.
+`profile-menu.tsx` (Profile is another session's; its "wait" dot is still gold). iOS: `ReviewView.swift`,
+`InboxView.swift`, `AlbumView.swift`, `BestCopyButton.swift`, `SearchHome.swift`, `CoverState.swift`
+(#136), `ArtistView.swift`, `LibraryHealthSettings.swift`, `SplitAlbumsView.swift`, `LibraryCheck.swift`
+(#133), `PlaylistImportView.swift`, `AdminSettings.swift` (#127, #125), and `Diary/Stars.swift` (faded
+stars, area C). #130's files (Downloads, hunts, Requests, `LibraryKit`) merged during this round and are
+swapped here. Counts are in `web/test/colour-tokens.test.ts`.
 
 ## Worst left
 
-1. iOS Review and Artist keep their old state colours until #130 and #133 merge: then swap the
-   `.qualityHiRes` warnings in `ReviewView.swift` for `.warning` and drop the green titles in `ArtistView.swift`.
+1. iOS keeps some old state colours until #133 and #136 merge: the `.qualityHiRes` warnings in
+   `ReviewView.swift`, `BestCopyButton.swift` and `CoverState.swift` become `.warning`; the green titles in
+   `ArtistView.swift` go; Album's artist link, the downloading word on Search home and Inbox's icon tints
+   go neutral; the purple wash under a downloading cover goes; Inbox's half-height sheet gets a smoked
+   surface (`.presentationBackground(Color.surface.opacity(0.86))`) so bright Explore covers don't show
+   through its rows.
 2. Field and input borders at night are 9–14% white, under 3:1 for a control's edge. Areas B and C, or
    round 8, should give fields a solid `input` border.
 3. Release and Review could tint from the artwork (Plexamp UltraBlur, Apple Music), contrast-checked
@@ -85,7 +90,5 @@ another session's; its "wait" dot is still gold). iOS: `ReviewView.swift`, `Hunt
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-release-sheet-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-release-sheet-light-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-light-after.jpg?raw=true) |
-| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-after.jpg?raw=true) |
-| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-light-after.jpg?raw=true) |
 
 Every shot, light and dark, phone 390 and desktop 1440: [pr-assets/ui/round-7-colour-a](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-a).

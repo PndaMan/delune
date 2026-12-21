@@ -90,7 +90,7 @@ struct AlbumView: View {
                 NavigationLink(value: SearchRoute.artist(artist)) {
                     Text(artist)
                         .font(.plex(.headline, weight: .regular))
-                        .foregroundStyle(.inkSecondary)
+                        .foregroundStyle(.brand)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)

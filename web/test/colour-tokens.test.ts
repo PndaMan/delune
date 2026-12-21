@@ -14,12 +14,8 @@ import { join, relative } from "node:path"
  */
 const BASELINE: Record<string, number> = {
   "ios/Delune/Screens/Diary/Stars.swift": 1,
-  "ios/Delune/Screens/Downloads/LibraryKit.swift": 1,
   "ios/Delune/Screens/Search/PlaylistImportView.swift": 2,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 2,
-  "web/src/components/hunts-section.tsx": 1,
-  "web/src/components/requests-section.tsx": 1,
-  "web/src/pages/downloads-page.tsx": 1,
   "web/src/pages/search-page.tsx": 1,
   "web/src/pages/settings-page.tsx": 3,
 }

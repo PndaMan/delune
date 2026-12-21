@@ -65,8 +65,8 @@ struct CoverStateOverlay: View {
             case .inLibrary:
                 tick(side: side, colour: .qualityLossless, wash: AnyShapeStyle(Color.qualityLossless.opacity(0.30)))
             case .partial:
-                tick(side: side, colour: .warning, wash: AnyShapeStyle(
-                    LinearGradient(colors: [.warning.opacity(0.55), .clear], startPoint: .bottomTrailing, endPoint: .center)))
+                tick(side: side, colour: .qualityHiRes, wash: AnyShapeStyle(
+                    LinearGradient(colors: [.qualityHiRes.opacity(0.55), .clear], startPoint: .bottomTrailing, endPoint: .center)))
             }
         }
         .allowsHitTesting(false)
@@ -87,6 +87,7 @@ struct CoverStateOverlay: View {
         let line = max(2.5, side * 0.06)
         return ZStack {
             Rectangle().fill(.black.opacity(0.35))
+            Rectangle().fill(Color.brand.opacity(0.25))
             Circle()
                 .stroke(.white.opacity(0.25), lineWidth: line)
                 .padding(side * 0.21)
