@@ -85,5 +85,8 @@ what #136 added. Counts are in `web/test/colour-tokens.test.ts`.
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-release-sheet-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-release-sheet-light-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-search-results-light-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-light-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-inbox-light-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-review-detail-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-review-detail-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-album-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-album-after.jpg?raw=true) |
 
 Every shot, light and dark, phone 390 and desktop 1440: [pr-assets/ui/round-7-colour-a](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-a).
