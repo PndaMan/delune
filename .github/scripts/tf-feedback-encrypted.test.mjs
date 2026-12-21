@@ -36,11 +36,11 @@ test("makeJwt signs an ES256 token for App Store Connect", () => {
 
 test("shape keeps only the listed fields", () => {
   const m = shape("screenshot", { id: "a/b", attributes: { createdDate: "2026-12-01T10:00:00Z", comment: "hi",
-    email: "t@example.com", testerName: "T", screenWidthInPoints: 390, screenHeightInPoints: 844 } }, "42");
+    email: "secret-mail-marker", testerName: "T", screenWidthInPoints: 390, screenHeightInPoints: 844 } }, "42");
   assert.equal(m.build, "42");
   assert.equal(m.screen, "390x844");
   assert.equal(m.folder, "2026-12-01T10-00-00_screenshot_a-b");
-  assert.ok(!JSON.stringify(m).includes("example.com"));
+  assert.ok(!JSON.stringify(m).includes("secret-mail-marker"));
   assert.ok(!("testerName" in m) && !("email" in m));
 });
 
