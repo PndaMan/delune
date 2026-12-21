@@ -11,7 +11,7 @@ struct HistoryScreen: View {
         var id: String { rawValue }
     }
 
-    enum Tone { case good, bad, plain }
+    enum Tone { case good, bad, warn, plain }
 
     struct Entry: Identifiable {
         var id: String
@@ -74,7 +74,7 @@ struct HistoryScreen: View {
                 case .everything: true
                 case .added: entry.what.hasPrefix("Added")
                 case .requests: entry.isRequest
-                case .problems: entry.tone == .bad
+                case .problems: entry.tone == .bad || entry.tone == .warn || entry.what == "Stopped"
                 }
             }
             .filter { entry in
@@ -199,6 +199,7 @@ struct HistoryScreen: View {
         switch tone {
         case .good: .statusGood
         case .bad: .danger
+        case .warn: .warning
         case .plain: .inkSecondary
         }
     }
@@ -208,7 +209,7 @@ struct HistoryScreen: View {
         case .imported:
             return ("Added", .good)
         case .failed: return ("Failed", .bad)
-        case .cancelled: return ("Stopped", .bad)
+        case .cancelled: return ("Stopped", .plain)
         case .ready: return ("In review", .plain)
         default: return ("Downloading", .plain)
         }
@@ -218,7 +219,9 @@ struct HistoryScreen: View {
         let reason = request.reason.map { ", \($0)" } ?? ""
         let tone: Tone = switch request.status {
         case .available: .good
-        case .declined, .failed: .bad
+        // Declined needs a new plan (orange); only a failure is red, as on the web.
+        case .declined: .warn
+        case .failed: .bad
         default: .plain
         }
         return ("\(request.statusLabel)\(reason)", tone)

@@ -57,7 +57,7 @@ export function PlaylistsPage() {
                   <span className="block truncate type-row-title font-medium">{p.title}</span>
                   <span className="block truncate type-detail text-muted-foreground">
                     {plural(p.songs, "song")}
-                    {p.missing > 0 && <span className="text-primary">, {p.missing} missing</span>}
+                    {p.missing > 0 && <span className="text-warning">, {p.missing} missing</span>}
                   </span>
                 </span>
               </Link>
@@ -151,7 +151,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
             <Link
               to="/playlists/$id/missing"
               params={{ id: playlist.id }}
-              className="mt-1 inline-flex items-center gap-0.5 rounded-md type-body font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-1 inline-flex items-center gap-0.5 rounded-md type-body font-medium text-warning outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
               {playlist.missing} missing
               <ChevronRight className="size-4" />

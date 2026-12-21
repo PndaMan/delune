@@ -103,6 +103,12 @@ import UIKit
         }
     }
 
+    /// Swipe actions draw white labels: the quiet one's ground keeps them readable, light and dark.
+    @Test func quietSwipeActionsAreReadable() {
+        #expect(contrast(0xFFFFFF, Tone.swipeNeutral.light) >= 4.5)
+        #expect(contrast(0xFFFFFF, Tone.swipeNeutral.dark) >= 4.5)
+    }
+
     private func hex(_ color: UIColor) -> UInt32 {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)

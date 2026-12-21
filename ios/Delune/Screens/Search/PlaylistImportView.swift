@@ -128,7 +128,7 @@ struct PlaylistImportView: View {
             Text(facts)
                 .font(.plex(size: 17, weight: .regular, relativeTo: .body))
                 .monospacedDigit()
-                .foregroundStyle(Color.ink.opacity(0.85))
+                .foregroundStyle(.inkSecondary)
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
@@ -165,19 +165,20 @@ struct PlaylistImportView: View {
                 CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 64,
                                state: app.coverState(artist: album.artist, album: album.album, inLibrary: album.inLibrary))
                 VStack(alignment: .leading, spacing: 2) {
+                    // Owned or left out: tertiary ink, still readable, rather than a faded row.
                     Text(album.album)
                         .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
-                        .foregroundStyle(.ink)
+                        .foregroundStyle(on ? Color.ink : .inkTertiary)
                         .lineLimit(1)
                     HStack(spacing: 6) {
                         Text(album.artist).lineLimit(1)
                         if let year = album.year { Text(String(year)).foregroundStyle(.inkTertiary) }
                     }
                     .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
+                    .foregroundStyle(on ? Color.inkSecondary : .inkTertiary)
                     Text(songsLine(album))
                         .font(.plex(.footnote))
-                        .foregroundStyle(album.inLibrary ? Color.qualityLossless : Color.inkSecondary.opacity(0.85))
+                        .foregroundStyle(album.inLibrary ? Color.qualityLossless : on ? .inkSecondary : .inkTertiary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.xs)
@@ -197,7 +198,6 @@ struct PlaylistImportView: View {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
-            .opacity(album.inLibrary ? 0.55 : (on ? 1 : 0.5))
         }
         .buttonStyle(.plain)
         .disabled(!selectable)

@@ -21,7 +21,7 @@ type Entry = {
   title: string
   artist: string | null
   what: string
-  tone: "good" | "bad" | "plain"
+  tone: "good" | "bad" | "warn" | "plain"
   link: "/downloads" | "/review"
   /** The cover the server sent, when it did (requests do). */
   cover?: string | null
@@ -52,7 +52,7 @@ function fromJob(job: DownloadJob): Entry {
           : job.status === "ready"
             ? "In review"
             : "Downloading",
-    tone: imported ? "good" : job.status === "failed" || job.status === "cancelled" ? "bad" : "plain",
+    tone: imported ? "good" : job.status === "failed" ? "bad" : "plain",
     link: job.status === "ready" || imported ? "/review" : "/downloads",
   }
 }
@@ -68,9 +68,11 @@ function fromRequest(request: MusicRequest): Entry {
     tone:
       request.status === "available"
         ? "good"
-        : request.status === "declined" || request.status === "failed"
+        : request.status === "failed"
           ? "bad"
-          : "plain",
+          : request.status === "declined"
+            ? "warn"
+            : "plain",
     link: "/downloads",
     cover: request.cover,
   }
@@ -90,7 +92,7 @@ export function HistoryPage() {
     ...(requests.data ?? []).map(fromRequest).filter(() => filter === "all" || filter === "requests"),
   ]
     .filter((e) => filter !== "imported" || e.what.startsWith("Added"))
-    .filter((e) => filter !== "problems" || e.tone === "bad")
+    .filter((e) => filter !== "problems" || e.tone === "bad" || e.tone === "warn" || e.what === "Stopped")
     .filter((e) => person === "everyone" || e.who === person)
     .sort((a, b) => b.at - a.at)
 
@@ -201,7 +203,9 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
             <p className="truncate type-detail text-muted-foreground">
               {artwork.data?.artist ?? entry.artist ?? "Unknown artist"},{" "}
               <span
-                className={cn(entry.tone === "good" ? "text-q-lossless" : entry.tone === "bad" && "text-destructive")}
+                className={cn(
+                  entry.tone === "good" ? "text-q-lossless" : entry.tone === "bad" ? "text-destructive" : entry.tone === "warn" && "text-warning",
+                )}
               >
                 {entry.what.charAt(0).toLowerCase() + entry.what.slice(1)}
               </span>

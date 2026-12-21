@@ -50,7 +50,7 @@ struct WishlistView: View {
                                 } label: {
                                     Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
                                 }
-                                .tint(.statusWait)
+                                .tint(.swipeNeutral)
                             }
                             .contextMenu {
                                 Button { Router.shared.search(item.query) } label: {
@@ -133,9 +133,10 @@ private struct WishlistRow: View {
             CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.row)
                 .saturation(item.paused ? 0 : 1)
             VStack(alignment: .leading, spacing: 3) {
+                // Paused reads in tertiary ink, not a faded row.
                 Text(item.track ?? shown.title)
                     .font(.plex(.rowTitle))
-                    .foregroundStyle(.ink)
+                    .foregroundStyle(item.paused ? Color.inkTertiary : .ink)
                     .lineLimit(1)
                 // Two lines, as on the web: the artist, then where the hunt is, in its colour.
                 // Just added: the moon while it goes, why not (with Try again) if it didn't.
@@ -145,7 +146,7 @@ private struct WishlistRow: View {
                 } else {
                     detailLine(under)
                         .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
+                        .foregroundStyle(item.paused ? Color.inkTertiary : .inkSecondary)
                         .lineLimit(1)
                 }
             }
@@ -156,13 +157,12 @@ private struct WishlistRow: View {
             }
         }
         .padding(.vertical, 8)
-        .opacity(item.paused ? 0.55 : 1)
     }
 
-    /// "Burial, downloading", the state in its colour.
+    /// "Burial, downloading": busy is ink, as on Downloads; green is for ready.
     private func detailLine(_ under: String?) -> Text {
         let state = Text(under == nil ? status : status.lowercasedFirst)
-            .foregroundStyle(item.downloadId != nil ? Color.statusGood : .inkSecondary)
+            .foregroundStyle(item.downloadId != nil ? Color.ink : item.paused ? .inkTertiary : .inkSecondary)
         guard let under else { return state }
         return Text("\(under), \(state)")
     }

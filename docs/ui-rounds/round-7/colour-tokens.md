@@ -39,6 +39,7 @@ Before this round, `muted-foreground/70` was 2.85 (blue hour) and 3.90 (night), 
 | `brand-listenbrainz` | `.listenBrainz` | `#bf5520` | white 4.63 | same | | the ListenBrainz chip |
 | `ornament` | `ornament` | `#abaec5` | decoration | `#4d5173` | decoration | the disc on a missing cover, empty-state art; never text or a control |
 | `scrim` | `.scrim` | `rgb(5 6 15 / 0.7)` | | same | | behind dialogs and sheets |
+| – | `swipeNeutral` | `#5c6184` | white 5.98 | `#4d5173` | white 7.68 | a quiet swipe action (Pause, Try someone else), never the wash |
 
 ## Rules
 
@@ -55,7 +56,7 @@ Before this round, `muted-foreground/70` was 2.85 (blue hour) and 3.90 (night), 
   |---|---|---|---|
   | ready, in library, imported | `q-lossless` | `statusGood` | a tick or the word |
   | downloading, queued, waiting | `muted-foreground` | `statusBusy` | a spinner, ring or percentage |
-  | needs you, partial, missing, suspect | `warning` | `warning` (`statusWait`) | a triangle, hand or the word |
+  | needs you, partial, missing, suspect, declined | `warning` | `warning` (`statusWait`) | a triangle, hand or the word |
   | failed, damaged, destructive | `destructive` | `danger` (`statusBad`) | an alert glyph or the word |
   | quality | `q-hires`, `q-lossless`, `q-lossy`, `q-unknown` | `quality*` | the label ("FLAC 24/96") |
 

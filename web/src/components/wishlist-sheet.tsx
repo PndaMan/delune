@@ -316,15 +316,15 @@ function WishRow({ item }: { item: WishlistItem }) {
           className={cn("size-14 rounded-lg transition-[filter]", item.paused && "grayscale")}
         />
       </button>
-      <div className={cn("min-w-0 flex-1", item.paused && "opacity-60")}>
-        <p className="truncate type-row-title font-medium">{item.track ?? shown.title}</p>
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate type-row-title font-medium", item.paused && "text-tertiary-foreground")}>{item.track ?? shown.title}</p>
         {/* Two lines, as on Apple Music: the artist, then where the hunt is, in its colour. */}
         {starting ? (
           <Starting className="max-w-full truncate">{under ? `${under}, adding` : "Adding"}</Starting>
         ) : (
-          <p className="truncate type-detail text-muted-foreground">
+          <p className={cn("truncate type-detail", item.paused ? "text-tertiary-foreground" : "text-muted-foreground")}>
             {under && `${under}, `}
-            <span className={cn(item.download_id && "text-q-lossless")}>
+            <span className={cn(item.download_id && "text-foreground")}>
               {under ? lowerFirst(wishStatus(item)) : wishStatus(item)}
             </span>
           </p>

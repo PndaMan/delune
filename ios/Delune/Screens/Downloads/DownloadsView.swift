@@ -364,7 +364,8 @@ struct JobActions: ViewModifier {
                     } label: {
                         Label("Pause", systemImage: "pause.fill")
                     }
-                    .tint(.statusWait)
+                    // Pausing isn't a warning: a quiet ground, not orange.
+                    .tint(.swipeNeutral)
                 } else if job.isStopped, !fetched {
                     Button {
                         Haptics.light()
@@ -383,7 +384,7 @@ struct JobActions: ViewModifier {
                     Button { model.anotherSource(job) } label: {
                         Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                     }
-                    .tint(.wash)
+                    .tint(.swipeNeutral)
                 }
             }
             .contextMenu { JobMenu(job: job, confirmRemove: confirmRemove) }
