@@ -10,6 +10,8 @@ struct DeluneApp: App {
 
     init() {
         Typography.applyToUIKit()
+        // The Identify control, the Action button and Siri run their intent here, in the app.
+        IdentifyLaunch.attach { Router.shared.open(link: DeluneLink.identify.absoluteString) }
     }
 
     var body: some Scene {
