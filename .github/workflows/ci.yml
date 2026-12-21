@@ -145,6 +145,14 @@ jobs:
         env:
           SHELL_UNDER_TEST: dash
 
+  tf-feedback:
+    name: TestFlight feedback tool
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node --test .github/scripts/tf-feedback-encrypted.test.mjs
+      - run: shellcheck scripts/tf-feedback-fetch.sh
+
   macos:
     name: macOS
     runs-on: macos-15

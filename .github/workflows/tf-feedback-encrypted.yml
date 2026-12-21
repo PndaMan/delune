@@ -1,0 +1,75 @@
+name: TestFlight feedback (encrypted)
+
+# Fetches the last 30 days of delune's TestFlight tester feedback (screenshot and crash submissions) and uploads it
+# encrypted with age to the repo variable TF_FEED_AGE_RECIPIENT (a public key; the private key lives only on the
+# owner's machine). This repo is public, so nothing from the feedback reaches the log or a plaintext artifact:
+# the log shows totals only, the JWT is masked, and only the .age file is uploaded. Tester names and emails are
+# never requested. Read it on orca with scripts/tf-feedback-fetch.sh.
+#
+# Secrets: ASC_API_KEY_P8, ASC_API_KEY_ID, ASC_API_ISSUER_ID (the same App Store Connect key ios-signed.yml uses).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tf-feedback-encrypted
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    name: Fetch and encrypt
+    if: github.repository == 'PndaMan/delune'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGE_VERSION: v1.4.0
+      AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install age
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/age.tgz" "https://github.com/FiloSottile/age/releases/download/$AGE_VERSION/age-$AGE_VERSION-linux-amd64.tar.gz"
+          echo "$AGE_SHA256  $RUNNER_TEMP/age.tgz" | sha256sum -c --quiet
+          tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+      - name: Check the recipient
+        env:
+          RECIPIENT: ${{ vars.TF_FEED_AGE_RECIPIENT }}
+        run: |
+          if [ -z "$RECIPIENT" ]; then echo "::error::The repo variable TF_FEED_AGE_RECIPIENT is not set"; exit 1; fi
+      - name: Fetch
+        env:
+          P8: ${{ secrets.ASC_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_API_ISSUER_ID }}
+          OUT: ${{ runner.temp }}/tf-feedback
+          BUNDLE: com.pndaman.delune
+          SINCE_DAYS: "30"
+        run: |
+          umask 077
+          node .github/scripts/tf-feedback-encrypted.mjs fetch
+      - name: Encrypt
+        env:
+          RECIPIENT: ${{ vars.TF_FEED_AGE_RECIPIENT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/upload"
+          tar -C "$RUNNER_TEMP" -czf - tf-feedback | age -r "$RECIPIENT" -o "$RUNNER_TEMP/upload/tf-feedback.tar.gz.age"
+          rm -rf "$RUNNER_TEMP/tf-feedback"
+          ls -l "$RUNNER_TEMP/upload"
+      - name: Remove plaintext
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/tf-feedback"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tf-feedback-encrypted
+          path: ${{ runner.temp }}/upload/tf-feedback.tar.gz.age
+          retention-days: 7
+          if-no-files-found: error
