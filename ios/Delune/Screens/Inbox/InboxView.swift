@@ -16,6 +16,9 @@ struct InboxView: View {
                 .toolbar { toolbar }
         }
         .task { await model.refresh() }
+        // Half-height glass over Explore's bright covers let them show through the rows; a smoked
+        // surface keeps the text at its contrast (HIG Materials: dim clear glass over bright art).
+        .presentationBackground(Color.surface.opacity(0.86))
     }
 
     @ViewBuilder
