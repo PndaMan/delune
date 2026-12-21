@@ -50,7 +50,7 @@ struct Tone: Sendable, Equatable {
 struct Palette: Sendable, Equatable {
     var ground, skyGlow, surface, surfaceHigh, wash, washMuted: Tone
     var ink, inkSecondary, inkTertiary, hairline, fieldBorder: Tone
-    var brand, onBrand, danger, moonSurface, moonGlow: Tone
+    var brand, onBrand, danger, warning, moonSurface, moonGlow: Tone
     var qualityHiRes, qualityLossless, qualityLossy, qualityUnknown: Tone
 
     /// The palette in use. Reading it inside a view's body redraws that view when the look changes.
@@ -73,6 +73,7 @@ struct Palette: Sendable, Equatable {
         fieldBorder = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.16, darkOpacity: 0.14)
         onBrand = Tone(light: 0xF7F8FB, dark: 0x0F1226)
         danger = Tone(light: 0xB3303F, dark: 0xFF8A8A)
+        warning = Tone(light: 0x9A4700, dark: 0xFFA463)
         moonSurface = Tone(light: 0x2C3060, dark: 0xEFE9D6)
         moonGlow = Tone(light: 0x5646D0, dark: 0xEFE9D6, lightOpacity: 0.18, darkOpacity: 0.14)
         qualityHiRes = Tone(light: 0x825805, dark: 0xF2CF7E)
@@ -163,6 +164,8 @@ extension ShapeStyle where Self == Color {
     /// Text and glyphs on `brand`.
     static var onBrand: Color { Palette.current.onBrand.color }
     static var danger: Color { Palette.current.danger.color }
+    /// Something to look at: a missing track, a partial copy, no FLAC yet. Never the hi-res gold.
+    static var warning: Color { Palette.current.warning.color }
 
     /// The moon's lit surface and its glow.
     static var moonSurface: Color { Palette.current.moonSurface.color }
@@ -187,7 +190,7 @@ extension ShapeStyle where Self == Color {
     // MARK: Status (the avatar dot, job states)
 
     static var statusGood: Color { qualityLossless }
-    static var statusWait: Color { qualityHiRes }
+    static var statusWait: Color { warning }
     static var statusBad: Color { danger }
     /// A downloading or waiting job: neutral, not the accent (the accent is for the primary action).
     static var statusBusy: Color { inkSecondary }

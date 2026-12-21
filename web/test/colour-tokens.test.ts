@@ -70,7 +70,52 @@ function misses(): Record<string, number> {
   return found
 }
 
+/** The custom properties set in one `selector { … }` block of index.css. */
+function block(css: string, selector: string): Record<string, string> {
+  const start = css.indexOf(`\n${selector} {`)
+  if (start < 0) throw new Error(`no ${selector} block in index.css`)
+  const body = css.slice(start, css.indexOf("}", start))
+  return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]))
+}
+
+/** WCAG 2 contrast ratio of two `#rrggbb` colours. */
+function contrast(a: string, b: string) {
+  const lum = (hex: string) => {
+    const n = parseInt(hex.slice(1), 16)
+    const [r, g, bl] = [16, 8, 0].map((s) => {
+      const c = ((n >> s) & 255) / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+  }
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
+  return (x + 0.05) / (y + 0.05)
+}
+
+const TEXT = ["foreground", "muted-foreground", "tertiary-foreground", "destructive", "warning", "q-hires", "q-lossless", "q-lossy", "q-unknown"]
+const SURFACES = ["background", "card", "popover", "muted", "secondary"]
+
 describe("colour tokens", () => {
+  test("every text and state colour is solid and 4.5:1 on every surface, light and dark", () => {
+    const css = readFileSync(join(repo, "web/src/index.css"), "utf8")
+    const light = block(css, ":root")
+    const dark = { ...light, ...block(css, ".dark") }
+    const themes = { "blue hour": light, night: dark, midnight: { ...dark, ...block(css, ".dark.midnight") }, forest: { ...dark, ...block(css, ".dark.forest") } }
+    const low: string[] = []
+    for (const [theme, tokens] of Object.entries(themes)) {
+      for (const ink of TEXT) {
+        if (!/^#[0-9a-f]{6}$/i.test(tokens[ink])) low.push(`${theme} ${ink} is ${tokens[ink]}, not a solid #rrggbb`)
+        for (const under of SURFACES) {
+          const ratio = contrast(tokens[ink], tokens[under])
+          if (ratio < 4.5) low.push(`${theme} ${ink} on ${under}: ${ratio.toFixed(2)}`)
+        }
+      }
+      const ratio = contrast(tokens["primary-foreground"], tokens.primary)
+      if (ratio < 4.5) low.push(`${theme} primary-foreground on primary: ${ratio.toFixed(2)}`)
+    }
+    expect(low).toEqual([])
+  })
+
   test("no opacity text or raw colours on web or iOS", () => {
     const over = Object.entries(misses())
       .filter(([path, n]) => n > (BASELINE[path] ?? 0))
