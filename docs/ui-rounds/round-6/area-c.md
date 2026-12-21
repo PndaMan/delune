@@ -4,8 +4,8 @@ Pillar 2 rules, on the scale round 6 A built ([type-scale.md](type-scale.md)): a
 the page title, body 15 or more, nothing under 12 px or 11 pt, Dynamic Type, tabular figures, one-line
 row titles. Graded from code first, then web Playwright shots (phone 390×844, desktop 1440, narrow
 360×780, mocked API, 150 ms). "Sizes" counts text sizes under the page title, buttons and count badges
-aside. "Type" grades the pillar; "Overall" is the rubric mean, rounded. Mean overall over these 26
-screens **7.04 → 7.19**; mean type grade **5.73 → 7.54**.
+aside. "Type" grades the pillar; "Overall" is the rubric mean, rounded. Mean overall over these 27
+screens **7.04 → 7.19**; mean type grade **5.74 → 7.63**.
 
 The pattern for every settings page, web and iPhone, is Apple Settings': a heading, rows, and one quiet
 size for everything secondary. On the web that is headline 18 for a group's headings, body 15 for rows
@@ -28,22 +28,22 @@ and the preview at the row size, the time one step down.
 | Web Uploads | 6 → 4 | 5→7 | 7 | the chart's dates 13 (were 12), rows 15, counts 13 |
 | Web Stats | 6 → 3 | 6→8 | 8 | ranks at row size (were 18 bold), notes and chart labels 13 (were 14 and 12); the facts line wraps at 360 px instead of running off the edge |
 | Web Explore home | 5 → 4 | 6→7 | 7 | the Soulseek warning row 14 like the tiles (was 16) |
-| Web Diary | 5 | 6 | 7 | not changed: #93 owns `diary-page.tsx` |
+| Web Diary | 5 → 3 | 6→8 | 7 | on the scale once #93 merged: rows 15 over 13 (artist was 13.5); the album's artist 18 regular and tracks 14 as on Release, "Logged" 13 |
 | iOS Stats | 5 → 3 | 6→8 | 7→8 | rows 16 (were 18 medium), ranks 16 semibold (were 22 bold), values 13; the facts line at row size |
 | iOS Soulseek People | 6 → 4 | 5→7 | 7 | our name 16 semibold (was 18), status rows and the slot count 16 like the rows above them (were 15 and 14) |
 | iOS Messages, Rooms | 5 → 3 | 6→8 | 7 | an unread name is semibold, not a bigger size (16 jumped to 18); previews 15; times 13 (were 12) |
 | iOS Soulseek user | 5 → 3 | 6→8 | 7→8 | status, facts and bio 16 (were 16, 14 and 15); the artist under a folder 13 |
 | iOS Uploads | 6 → 4 | 5→7 | 7 | waiting and recent rows 16, every trailing figure 13, chart dates 13 (were 12) |
-| iOS People, Person | 4 | 7 | 7 | limit rows stack at accessibility sizes; the rest needs `SettingsKit` (#93) |
+| iOS People, Person | 4 | 7 | 7 | limit rows stack at accessibility sizes; the rest needs `SettingsKit` (#106, #125) |
 | iOS settings pages (Account, Appearance, Bandcamp, Library check, Split albums) | 5 → 4 | 6→7 | 7 | errors and notes 13 (were 14), accent names 13 (were 12), Library check's icon scales |
 | iOS Explore pick | 5 → 3 | 6→8 | 8 | facts 15 and tracks 15 as on Album and Release, times 13 |
 | iOS Diary album | 5 → 3 | 6→8 | 7 | tracks 15, "Logged" 13 |
+| iOS Diary | 4 → 3 | 6→8 | 7 | month headings on the scale, the weekday under a day 13 (was 11.5) |
 | iOS Explore root and shelves | 6 → 4 | 5→7 | 7 | on the scale once #114 merged (nine raw sizes, Plex 14.5 and 12.5 among them); icons scale; no layout change |
 | Web Radar | 4 → 3 | 6→8 | 7 | section headings 22 like Stats (were 20), tiles 14 over 13 like every shelf |
 
-Blocked, graded as is: iOS Concerts and Upgrades (`WatchViews.swift`, #123); iOS Diary list and
-conflicts, Profile root and the settings rows themselves (`SettingsKit.swift`, `SettingsView.swift`, #93);
-web Diary (#93); web Concerts and Upgrades rows (`watch-rows.tsx`, #123); Storage and Unplayed (#106);
+Blocked, graded as is: iOS Concerts and Upgrades (`WatchViews.swift`, #123); iOS Profile root and the
+settings rows themselves (`SettingsKit.swift`, `SettingsView.swift`: #93 merged, but #106 and #125 now hold them); web Concerts and Upgrades rows (`watch-rows.tsx`, #123); Storage and Unplayed (#106);
 iOS Health and the web's own-downloader panel (`AdminSettings.swift`, `external-source.tsx`, #127).
 
 ## Dynamic Type at AX5 and the web at 360 px
@@ -54,7 +54,7 @@ iOS Health and the web's own-downloader panel (`AdminSettings.swift`, `external-
   value under the name from AX1 up (Apple Settings does this): Stats lines and ranked lines, the
   Soulseek status rows, and People's limit rows (name above the stepper).
 - iOS shots at AX5 need a launch argument in `ios.yml` (`-UIPreferredContentSizeCategoryName
-  UICTContentSizeCategoryAccessibilityXXXL`), which #93 owns. Left for when it merges.
+  UICTContentSizeCategoryAccessibilityXXXL`), which #106 and #125 are editing. Left for when they merge.
 - Web at 360 px: every area C page was shot at 360×780 and checked for anything running past the
   right edge. One did: Stats' facts line, whose commas sat inside unbreakable spans. Fixed.
 
@@ -66,7 +66,7 @@ iOS Health and the web's own-downloader panel (`AdminSettings.swift`, `external-
 - Web Person follows the iPhone and an Apple Account page: photo leading, name 22 beside it. The page title
   stays "People", so the phone back link is unchanged.
 - Shelf and grid tiles keep 14 medium over 13: Search and Artist use the same tiles (area A).
-- iOS settings values stay 14 and the section headers 15 because `SettingsKit.swift` sets them (#93).
+- iOS settings values stay 14 and the section headers 15 because `SettingsKit.swift` sets them (#106, #125).
   Next: values at row size in the secondary colour, headers 13 semibold.
 - Main's type-scale check went red when #114 merged (it shrank three baseline files and added one raw size
   to `PlaylistImportView.swift`, area B's). The baseline here matches main: those three go down, and
@@ -86,4 +86,4 @@ iOS Health and the web's own-downloader panel (`AdminSettings.swift`, `external-
 ## Worst left
 
 Web Library and imports still has five sizes because Storage sits on raw sizes (#106). iOS settings rows
-mix 16, 15 and 14 until `SettingsKit.swift` is free (#93).
+mix 16, 15 and 14 until `SettingsKit.swift` is free (#106, #125).
