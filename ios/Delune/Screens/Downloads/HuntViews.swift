@@ -184,6 +184,18 @@ struct HuntDetailView: View {
                     }
                 }
 
+                if hunt.status == .watching, hunt.freeOffer == nil, !hunt.offersLossy {
+                    // Nothing to pick yet: look by hand, or leave it to keep looking.
+                    Button(action: findByHand) {
+                        Label("Find on Soulseek", systemImage: "magnifyingglass")
+                            .font(.plex(.bodyMedium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .titleRow()
+                }
+
                 if hunt.offersLossy {
                     if gettingAnyway {
                         Section {
@@ -420,9 +432,19 @@ struct HuntDetailView: View {
         .padding(.vertical, 10)
     }
 
-    /// The hunt shows as downloading at once; a refusal puts it back with the reason.
+    /// The sheet closes and the hunt shows as downloading at once; a refusal puts it back
+    /// with the reason on its row.
     private func pick(_ option: HuntOption) {
+        Haptics.light()
         act { try await app.hunts.pick(option, for: $0) }
+        dismiss()
+    }
+
+    /// Search by hand for it, from Search.
+    private func findByHand() {
+        let query = "\(hunt.artist) \(hunt.album)"
+        dismiss()
+        Router.shared.search(query)
     }
 
     /// Looking again at once; a refusal puts it back with the reason.

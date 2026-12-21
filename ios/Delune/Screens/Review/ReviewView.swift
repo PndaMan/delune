@@ -400,14 +400,24 @@ private struct ImportedRow: View {
     let job: DownloadJob
 
     var body: some View {
-        FlatRow(Format.albumName(job.title), detail: importedLine) {
-            JobArtwork(job: job, size: 44)
-        } trailing: {
-            Image(systemName: "checkmark")
-                .font(.glyph(.detail, weight: .semibold))
-                .foregroundStyle(.statusGood)
-                .accessibilityLabel("In your library")
+        // Like every album in the app, it opens the album.
+        Button(action: open) {
+            FlatRow(Format.albumName(job.title), detail: importedLine) {
+                JobArtwork(job: job, size: 44)
+            } trailing: {
+                Image(systemName: "checkmark")
+                    .font(.glyph(.detail, weight: .semibold))
+                    .foregroundStyle(.statusGood)
+                    .accessibilityLabel("In your library")
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+    }
+
+    private func open() {
+        Haptics.light()
+        Router.shared.go(.album(AlbumHit(title: Format.albumName(job.title), artist: job.parent ?? "")))
     }
 
     private var importedLine: String {
@@ -634,21 +644,13 @@ private struct ReviewDetail: View {
         .padding(.bottom, Spacing.xs)
     }
 
+    /// Back to the list at once; the import carries on there. Its row says Importing, and if it
+    /// doesn't go, the list says why.
     private func importRelease() {
         importing = true
         problem = nil
-        Task {
-            let error = await reports.importRelease(job, refreshing: false)
-            importing = false
-            if let error {
-                withAnimation(.smooth) { problem = error }
-            } else {
-                // Back to the list while the row is still there, then it moves to Imported.
-                dismiss()
-                try? await Task.sleep(for: Removals.afterTransition)
-                await app.downloads.refresh()
-            }
-        }
+        ReviewActions.shared.importNow(job)
+        dismiss()
     }
 }
 
