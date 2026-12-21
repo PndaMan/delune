@@ -64,6 +64,8 @@ struct ArtistView: View {
             }
         }
         .task { await load() }
+        // The ⋯ menu's Follow shows whether you already do.
+        .task { await FollowsModel.shared.refreshIfStale() }
     }
 
     private func load() async {
@@ -124,6 +126,12 @@ struct ArtistView: View {
                     Text(missingProblem)
                         .font(.plex(.footnote))
                         .foregroundStyle(.danger)
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.top, Spacing.xs)
+                }
+                // Following didn't go: the ⋯ switch went back, and this says why.
+                if let reason = FollowsModel.shared.reason(.artist(info?.name ?? name)) {
+                    ReasonLine(reason: reason)
                         .padding(.horizontal, Spacing.page)
                         .padding(.top, Spacing.xs)
                 }

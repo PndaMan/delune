@@ -70,6 +70,8 @@ struct LibraryCheckSettings: View {
             error = nil
         } catch {
             checking = false
+            // A request the screen gave up on isn't a failure to show.
+            if APIError.from(error).isCancelled { return }
             self.error = APIError.message(error)
         }
     }

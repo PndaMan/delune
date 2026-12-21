@@ -27,6 +27,24 @@ export type Follow = {
   seen: number[]
 }
 
+/**
+ * An artist's name as follows compare it: Deezer's spelling ("Beyoncé", "AC/DC") counts as
+ * the one asked for ("beyonce", "ACDC").
+ */
+export function artistKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+}
+
+/** The follow of `artist` in `follows`, by name. */
+export function followOf(follows: Follow[] | undefined, artist: string): Follow | undefined {
+  const key = artistKey(artist)
+  return key ? (follows ?? []).find((f) => artistKey(f.artist) === key) : undefined
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method,
@@ -71,11 +89,10 @@ export function useFollow() {
         last_checked: null,
         seen: [],
       })
-      return (list: Follow[] = []) =>
-        list.some((f) => f.artist.toLowerCase() === artist.toLowerCase()) ? list : [placeholder, ...list]
+      return (list: Follow[] = []) => (followOf(list, artist) ? list : [placeholder, ...list])
     },
     label: (artist) => artist,
-    key: (artist) => artist.toLowerCase(),
+    key: (artist) => artistKey(artist),
   })
 }
 

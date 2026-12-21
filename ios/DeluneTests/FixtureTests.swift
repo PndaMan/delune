@@ -1,0 +1,66 @@
+import Foundation
+import Testing
+
+@testable import Delune
+
+/// What the server sends the library screens, written by the server's own test
+/// (`the_library_screens_answers_match_the_iphone_fixtures`, which fails when the shape moves),
+/// decoded with the app's models. A shape the app can't read fails here, not on someone's phone.
+@Suite struct FixtureTests {
+    private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
+
+    private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+        let data = try Data(contentsOf: Self.folder.appending(path: name))
+        return try APIClient.decoder.decode(T.self, from: data)
+    }
+
+    @Test func duplicatesAndTheLibraryCheckRead() throws {
+        let health = try decode(LibraryHealthReport.self, "library-health.json")
+        #expect(health.checkedAt != nil)
+        #expect(!health.firstCheckRunning)
+        let kidA = try #require(health.duplicates.first)
+        #expect(kidA.title == "Kid A")
+        #expect(kidA.copies.count == 2)
+        #expect(kidA.copies.allSatisfy { $0.tracks == 2 })
+
+        let check = try decode(LibraryCheckReport.self, "library-health.json")
+        #expect(check.findings.count == health.findings.count)
+    }
+
+    @Test func tagsAndCoversRead() throws {
+        let tags = try decode(LibraryTags.self, "library-tags.json")
+        #expect(tags.checkedAt != nil)
+        #expect(tags.albums > 0)
+    }
+
+    @Test func splitAlbumsRead() throws {
+        let splits = try decode(LibrarySplits.self, "library-splits.json")
+        let found = try #require(splits.findings.first)
+        #expect(found.album == "Wish You Were Here 50 [Explicit]")
+        #expect(found.pieces == 3)
+        #expect(found.differs.contains(.releaseId))
+        #expect(!found.changes.isEmpty)
+    }
+
+    @Test func storageReads() throws {
+        let storage = try decode(LibraryStorage.self, "library-storage.json")
+        #expect(!storage.people.isEmpty)
+        #expect(storage.libraryBytes != nil, "an admin sees the totals")
+    }
+
+    /// One finding a newer server shapes differently leaves that finding out, not the screen.
+    @Test func oneUnreadableFindingDoesntSinkTheList() throws {
+        let json = """
+        {"albums": 2, "tracks": 3, "findings": [
+          {"id": "a", "key": "k", "kind": "duplicate-album", "folders": ["A/B"], "files": 2,
+           "copies": [{"folder": "A/B", "quality": null, "quality_label": null, "tracks": 2, "bytes": 10}]},
+          {"id": "b", "kind": "something-new"}
+        ], "trash_days": 30, "checking": false, "checked_at": 1}
+        """
+        let health = try APIClient.decoder.decode(LibraryHealthReport.self, from: Data(json.utf8))
+        #expect(health.findings.map(\.id) == ["a"])
+
+        let noList = try APIClient.decoder.decode(LibraryTags.self, from: Data(#"{"albums": 0, "unmatched": 0}"#.utf8))
+        #expect(noList.findings.isEmpty)
+    }
+}
