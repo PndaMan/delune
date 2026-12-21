@@ -593,12 +593,11 @@ pub(crate) async fn schedule(shared: Arc<Shared>) {
                 let id = info.id;
                 let outcome = run(&shared, &info, &disk_path, cancel).await;
                 tracing::info!(username = %info.username, file = %info.filename, ?outcome, "upload attempt ended");
-                let (message, finished) = match outcome {
-                    Some(outcome) => shared.uploads.finish(id, outcome),
-                    None => {
-                        shared.uploads.set_state(id, UploadState::Cancelled, None);
-                        (None, true)
-                    }
+                let (message, finished) = if let Some(outcome) = outcome {
+                    shared.uploads.finish(id, outcome)
+                } else {
+                    shared.uploads.set_state(id, UploadState::Cancelled, None);
+                    (None, true)
                 };
                 if let Some(message) = message
                     && let Ok(Ok(peer)) =
