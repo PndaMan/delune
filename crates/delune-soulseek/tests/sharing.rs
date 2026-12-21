@@ -308,3 +308,59 @@ async fn joins_the_distributed_network_answers_and_relays_searches() {
     assert!(closed.is_ok(), "child wasn't disconnected");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Possible parents are often behind a firewall. We ask the server to have them
+/// connect to us as well as dialling them, and take a parent that reaches us that way.
+#[tokio::test]
+async fn takes_a_firewalled_parent_that_connects_back_through_the_server() {
+    let (client, mut server, listen_port) = online_client().await;
+    let dir = temp_dir("firewalled-parent");
+    client.set_share_index(shared_file(&dir, b"flac"));
+
+    // A port nobody listens on: the direct attempt fails.
+    let closed_port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let mut w = Writer::new();
+    w.u32(1).string("walled-parent").ip(Ipv4Addr::LOCALHOST).u32(u32::from(closed_port));
+    server.send(w.finish(code::POSSIBLE_PARENTS)).await.unwrap();
+
+    let token = loop {
+        let body = expect_code(&mut server, code::CONNECT_TO_PEER).await;
+        let mut r = Reader::new(&body);
+        let token = r.u32().unwrap();
+        if (r.string().unwrap(), r.string().unwrap()) == ("walled-parent".into(), "D".into()) {
+            break token;
+        }
+    };
+
+    // The parent pierces through to us, says where it sits and relays a search.
+    let mut parent = framed(TcpStream::connect(("127.0.0.1", listen_port)).await.unwrap());
+    parent.send(PeerInit::PierceFirewall { token }.encode()).await.unwrap();
+    let distributed = |message_code: u8, body: Writer| {
+        let body = body.into_body();
+        let mut frame = bytes::BytesMut::new();
+        frame.extend_from_slice(&u32::try_from(body.len() + 1).unwrap().to_le_bytes());
+        frame.extend_from_slice(&[message_code]);
+        frame.extend_from_slice(&body);
+        frame
+    };
+    let mut level = Writer::new();
+    level.u32(0);
+    parent.send(distributed(4, level)).await.unwrap();
+    let mut search = Writer::new();
+    search.u32(49).string("far-away").u32(9100).string("rainbow");
+    parent.send(distributed(3, search)).await.unwrap();
+
+    let (mut placed, mut root_seen) = (false, false);
+    while !(placed && root_seen) {
+        let frame = next_frame(&mut server).await;
+        let (message_code, body) = split_code(&frame).unwrap();
+        let mut r = Reader::new(body);
+        match message_code {
+            code::HAVE_NO_PARENT => placed |= !r.bool().unwrap(),
+            code::BRANCH_ROOT => root_seen |= r.string().unwrap() == "walled-parent",
+            _ => {}
+        }
+    }
+    assert!(client.has_search_parent());
+    std::fs::remove_dir_all(dir).unwrap();
+}

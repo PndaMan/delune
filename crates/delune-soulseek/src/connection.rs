@@ -102,6 +102,9 @@ pub(crate) struct Shared {
     peer_waiters: Mutex<HashMap<String, Vec<oneshot::Sender<PeerSender>>>>,
     /// Tokens we sent in `ConnectToPeer`, awaiting a `PierceFirewall` from that user.
     pending_indirect: Mutex<HashMap<u32, String>>,
+    /// Tokens we sent possible distributed parents through the server, awaiting
+    /// their `PierceFirewall`.
+    pub(crate) parent_pierces: Mutex<HashMap<u32, oneshot::Sender<PeerStream>>>,
     address_waiters: Mutex<HashMap<String, Vec<oneshot::Sender<SocketAddr>>>>,
     pub share_lists: Waiters<String, Arc<SharedFileList>>,
     pub user_infos: Waiters<String, UserInfo>,
@@ -182,6 +185,7 @@ impl Shared {
             peers: Mutex::default(),
             peer_waiters: Mutex::default(),
             pending_indirect: Mutex::default(),
+            parent_pierces: Mutex::default(),
             address_waiters: Mutex::default(),
             share_lists: Waiters::default(),
             user_infos: Waiters::default(),
@@ -353,10 +357,14 @@ async fn handle_incoming(stream: TcpStream, addr: SocketAddr, shared: Arc<Shared
         }
         Ok(PeerInit::PierceFirewall { token }) => {
             let username = lock(&shared.pending_indirect).remove(&token);
+            let parent = if username.is_none() { lock(&shared.parent_pierces).remove(&token) } else { None };
             if let Some(username) = username {
                 let Ok(permit) = shared.permits.clone().try_acquire_owned() else { return };
                 tracing::trace!(%addr, %username, "peer answered our indirect request");
                 run_peer(username, conn, shared, permit).await;
+            } else if let Some(parent) = parent {
+                tracing::trace!(%addr, token, "possible parent reached us through the server");
+                let _ = parent.send(conn);
             } else {
                 let parts = conn.into_parts();
                 if !upload::on_pierced_file_connection(&shared, token, parts.io, parts.read_buf) {

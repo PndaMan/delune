@@ -16,21 +16,21 @@
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{sleep, timeout};
 use tokio_util::codec::Framed;
 
 use crate::connection::Shared;
 use crate::frame::{FrameCodec, MAX_PEER_FRAME};
 use crate::peer::PeerInit;
-use crate::server::ServerRequest;
+use crate::server::{ConnectionType, ServerRequest};
 use crate::upload;
 use crate::wire::{DecodeError, Reader};
 
@@ -283,16 +283,63 @@ pub(crate) fn on_possible_parents(shared: &Arc<Shared>, candidates: Vec<(String,
     });
 }
 
+/// Connect to a candidate, directly and through the server at once as Nicotine+
+/// and Soulseek.NET do, and keep whichever connection works first. Candidates are
+/// often behind a firewall: dialling only directly left most of them unreachable,
+/// and without a parent almost no searches reach us.
+async fn connect_parent(
+    shared: &Arc<Shared>,
+    username: &str,
+    addr: SocketAddr,
+) -> Option<Framed<TcpStream, FrameCodec>> {
+    let token = shared.next_token();
+    let (pierced_tx, pierced_rx) = oneshot::channel();
+    shared.parent_pierces.lock().unwrap_or_else(PoisonError::into_inner).insert(token, pierced_tx);
+    if let Some(server) = shared.server() {
+        let request =
+            ServerRequest::ConnectToPeer { token, username: username.to_owned(), kind: ConnectionType::Distributed };
+        let _ = server.send(request).await;
+    }
+    let own = shared.own_username.clone();
+    let direct = async move {
+        let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await.ok()?.ok()?;
+        let mut conn = Framed::new(stream, FrameCodec::new(MAX_PEER_FRAME));
+        let init = PeerInit::PeerInit { username: own, kind: "D".into(), token: 0 };
+        conn.send(init.encode()).await.ok()?;
+        Some(conn)
+    };
+    let indirect = async move { pierced_rx.await.ok() };
+    let conn = timeout(CONNECT_TIMEOUT * 3, async {
+        tokio::pin!(direct, indirect);
+        let (mut direct_done, mut indirect_done) = (false, false);
+        while !(direct_done && indirect_done) {
+            tokio::select! {
+                conn = &mut direct, if !direct_done => match conn {
+                    Some(conn) => return Some(conn),
+                    None => direct_done = true,
+                },
+                conn = &mut indirect, if !indirect_done => match conn {
+                    Some(conn) => return Some(conn),
+                    None => indirect_done = true,
+                },
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten();
+    shared.parent_pierces.lock().unwrap_or_else(PoisonError::into_inner).remove(&token);
+    conn
+}
+
 /// Connect to a candidate and wait for branch details and a first search.
 async fn try_parent(
     shared: &Arc<Shared>,
     username: String,
     addr: SocketAddr,
 ) -> Option<(String, i32, String, Framed<TcpStream, FrameCodec>)> {
-    let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await.ok()?.ok()?;
-    let mut conn = Framed::new(stream, FrameCodec::new(MAX_PEER_FRAME));
-    let init = PeerInit::PeerInit { username: shared.own_username.clone(), kind: "D".into(), token: 0 };
-    conn.send(init.encode()).await.ok()?;
+    let mut conn = connect_parent(shared, &username, addr).await?;
 
     let (mut level, mut root) = (None, None);
     let wait = async {
