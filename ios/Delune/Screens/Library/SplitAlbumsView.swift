@@ -94,7 +94,7 @@ struct SplitAlbumRow: View {
                 if let reason = starts.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(1)
                 } else {
-                    Text(finding.differsText).font(.plex(.footnote)).foregroundStyle(.warning).lineLimit(1)
+                    Text(finding.differsText).font(.plex(.footnote)).foregroundStyle(.qualityHiRes).lineLimit(1)
                 }
             }
             Spacer(minLength: Spacing.xs)
