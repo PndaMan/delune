@@ -72,13 +72,15 @@ extension DemoFixtures {
         return watched
     }()
 
-    private static func upgrade(_ album: DemoAlbum, _ quality: String, lossy: Bool, target: MinQuality = .lossless) -> UpgradeAlbum {
+    private static func upgrade(_ album: DemoAlbum, _ quality: String, lossy: Bool, target: MinQuality = .lossless,
+                                better: String? = nil) -> UpgradeAlbum {
         UpgradeAlbum(id: "nd-\(album.title.lowercased().filter(\.isLetter))", artist: album.artist, title: album.title,
-                     year: album.year, cover: album.cover, quality: quality, lossy: lossy, target: target)
+                     year: album.year, cover: album.cover, quality: quality, lossy: lossy, target: target, better: better)
     }
 
+    /// A copy found ahead sorts first, as the server lists it.
     static let demoUpgrades: [UpgradeAlbum] = [
-        upgrade(DemoCatalogue.punisher, "MP3 320", lossy: true),
+        upgrade(DemoCatalogue.punisher, "MP3 320", lossy: true, better: "FLAC 24/96"),
         upgrade(DemoCatalogue.jubilee, "MP3 V0", lossy: true),
         upgrade(DemoCatalogue.desire, "AAC 256", lossy: true),
         upgrade(DemoCatalogue.sable, "FLAC 16/44.1", lossy: false, target: .hiRes),

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, ArrowUpCircle, Gem, LoaderCircle, Ticket } from "lucide-react"
+import { ArrowDownToLine, ArrowRight, ArrowUpCircle, Gem, LoaderCircle, Ticket } from "lucide-react"
 import { useState } from "react"
 
 import { Choice } from "@/components/choice"
@@ -14,6 +14,7 @@ import { huntLabel } from "@/lib/hunts"
 import { useShownHuntFor } from "@/lib/hunt-view"
 import { startKey, useStartOf } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
+import { upgradeTo } from "@/lib/upgrades"
 import {
   type Concert,
   concertWhen,
@@ -164,8 +165,6 @@ export function ConcertCityRow() {
 
 type Filter = "all" | "lossy" | "cd"
 
-const TARGET_LABEL = { any: "FLAC", lossless: "FLAC", "hi-res": "Hi-res FLAC" } as const
-
 /** Library albums a better copy could replace: Upgrade one, or the next twenty. */
 export function UpgradesPanel() {
   const me = useMe()
@@ -226,6 +225,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
   const hunt = useShownHuntFor(album.artist, album.title)
   const upgrade = useUpgrade()
   const failure = useStartOf(["hunts"], startKey(album.id))
+  const to = upgradeTo(album)
   return (
     <li className="flex items-center gap-3 py-3">
       <Cover src={album.cover ?? undefined} alt="" className="size-12 shrink-0 rounded-lg" />
@@ -235,9 +235,8 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
         <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px]">
           <span className={album.lossy ? "text-muted-foreground" : "text-q-lossless"}>{album.quality}</span>
           <ArrowRight className="size-3 text-muted-foreground" />
-          <span className={album.target === "hi-res" ? "text-q-hires" : "text-q-lossless"}>
-            {TARGET_LABEL[album.target]}
-          </span>
+          <span className={to.tier === "hires" ? "text-q-hires" : "text-q-lossless"}>{to.label}</span>
+          {to.found && <span className="text-muted-foreground">found</span>}
         </span>
         {failure.reason && <FailedLine className="mt-1" reason={failure.reason} onDismiss={failure.dismiss} />}
       </span>
@@ -254,7 +253,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
       ) : (
         canHunt && (
           <Button variant="outline" size="sm" onClick={() => upgrade.mutate(album.id)}>
-            <ArrowUpCircle /> Upgrade
+            {to.found ? <ArrowDownToLine /> : <ArrowUpCircle />} {to.found ? "Get" : "Upgrade"}
           </Button>
         )
       )}

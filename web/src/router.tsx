@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/components/app-shell"
+import { pickParam } from "@/lib/explore-links"
 import { SearchPage } from "@/pages/search-page"
 
 // Search is the front page, so it ships with the app; every other page loads when
@@ -50,12 +51,18 @@ const radarRoute = createRoute({
   component: lazyRouteComponent(() => import("@/pages/radar-page"), "RadarPage"),
 })
 // Notifications link to Explore; on the web its new releases and concerts are on the home screen.
+// `/explore?pick=<id>` (a new-release alert's Get) opens that album, where Get is.
 const exploreRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/explore",
-  beforeLoad: () => {
-    throw redirect({ to: "/" })
+  validateSearch: (search: Record<string, unknown>): { pick?: string } => {
+    const pick = pickParam(search.pick)
+    return pick ? { pick } : {}
   },
+  beforeLoad: ({ search }) => {
+    if (!search.pick) throw redirect({ to: "/" })
+  },
+  component: lazyRouteComponent(() => import("@/pages/route-views"), "ExplorePick"),
 })
 const shelfRoute = createRoute({
   getParentRoute: () => rootRoute,

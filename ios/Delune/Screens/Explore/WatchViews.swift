@@ -331,7 +331,10 @@ struct UpgradesView: View {
                 HStack(spacing: 4) {
                     Text(album.quality).foregroundStyle(album.lossy ? Color.inkSecondary : Color.qualityLossless)
                     Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.inkTertiary)
-                    Text(album.targetLabel).foregroundStyle(album.target == .hiRes ? Color.qualityHiRes : Color.qualityLossless)
+                    Text(album.toLabel).foregroundStyle(album.toIsHiRes ? Color.qualityHiRes : Color.qualityLossless)
+                    if album.found != nil {
+                        Text("found").foregroundStyle(.inkSecondary)
+                    }
                 }
                 .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
                 .lineLimit(1)
@@ -368,7 +371,7 @@ struct UpgradesView: View {
             Button {
                 _ = app.hunts.upgrade(album)
             } label: {
-                Text("Upgrade")
+                Text(album.found == nil ? "Upgrade" : "Get")
                     .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
             }
             .buttonStyle(.glass)
