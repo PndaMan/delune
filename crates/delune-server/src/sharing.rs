@@ -33,8 +33,13 @@ use crate::store::Database;
 
 const SCHEDULE_CHECK_EVERY: Duration = Duration::from_secs(30);
 const RESCAN_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-/// Non-audio files worth sharing alongside the music.
-const EXTRAS: &[&str] = &["jpg", "jpeg", "png", "webp", "cue", "log", "m3u", "m3u8", "txt", "nfo", "pdf"];
+/// Other files worth sharing alongside the music: audio delune doesn't play itself
+/// but people search for (APE, Wavpack, DSD and the like), artwork, rip logs and
+/// cue sheets.
+const EXTRAS: &[&str] = &[
+    "ape", "wv", "tak", "dsf", "dff", "wma", "mpc", "aifc", "m4b", "jpg", "jpeg", "png", "webp", "cue", "log", "m3u",
+    "m3u8", "txt", "nfo", "pdf",
+];
 
 #[derive(Debug, Default)]
 pub struct Sharing {
@@ -251,10 +256,13 @@ pub fn refresh(app: &AppState) {
     tokio::spawn(async move {
         loop {
             let cache_path = sharing.cache_path.clone();
-            let (share_name, root) = (settings.share_name.clone(), library.clone());
+            // Settings as they are now: a rescan asked for mid-scan may be for a new name.
+            let (share_name, root) = (sharing.settings().share_name, library.clone());
             let scanned = tokio::task::spawn_blocking(move || scan(&root, &share_name, cache_path.as_deref())).await;
             let mut inner = sharing.lock();
             match scanned {
+                // Sharing was turned off while this scan ran: don't share it after all.
+                Ok(Ok(_)) if !inner.settings.enabled => {}
                 Ok(Ok(files)) => {
                     let index = ShareIndex::new(files);
                     inner.files = u32::try_from(index.file_count()).unwrap_or(u32::MAX);

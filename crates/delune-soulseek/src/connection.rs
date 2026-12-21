@@ -94,6 +94,7 @@ pub(crate) struct Shared {
     pub registry: Registry,
     pub transfers: Transfers,
     permits: Arc<Semaphore>,
+    max_peer_connections: usize,
     tokens: AtomicU32,
     /// Outbox of the current server session, when there is one.
     server: Mutex<Option<mpsc::Sender<ServerRequest>>>,
@@ -175,6 +176,7 @@ impl Shared {
             registry: Registry::default(),
             transfers: Transfers::default(),
             permits: Arc::new(Semaphore::new(max_peer_connections)),
+            max_peer_connections,
             tokens: AtomicU32::new(first_token),
             server: Mutex::default(),
             peers: Mutex::default(),
@@ -260,6 +262,17 @@ impl Shared {
 
     fn peer(&self, username: &str) -> Option<PeerSender> {
         lock(&self.peers).get(username).filter(|tx| !tx.is_closed()).cloned()
+    }
+
+    /// Whether we're connected to `username` already.
+    pub(crate) fn has_peer(&self, username: &str) -> bool {
+        self.peer(username).is_some()
+    }
+
+    /// Whether a new peer connection for something optional, like answering a
+    /// search, leaves enough for downloads, uploads and browsing.
+    pub(crate) fn can_spare_peer_connection(&self) -> bool {
+        self.permits.available_permits() > self.max_peer_connections / 4
     }
 
     fn register_peer(&self, username: &str, tx: &PeerSender) {
@@ -510,6 +523,10 @@ async fn run_peer(username: String, conn: PeerStream, shared: Arc<Shared>, _perm
                 continue;
             }
             match PeerMessage::decode(message_code, body) {
+                Ok(Some(PeerMessage::FileSearchRequest { token, query })) => {
+                    // Answered over this same connection, which is registered for them.
+                    upload::answer_search(&shared, username.clone(), token, &query);
+                }
                 Ok(Some(message)) => {
                     tracing::debug!(%username, ?message, "peer message");
                     answer_browse_request(&shared, &message, &tx);
@@ -578,6 +595,16 @@ fn answer_browse_request(shared: &Shared, message: &PeerMessage, reply: &PeerSen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searches_are_answered_only_while_connections_are_left_for_transfers() {
+        let shared = Shared::new("me".into(), 8, 1);
+        assert!(shared.can_spare_peer_connection());
+        let held: Vec<_> = (0..6).map(|_| shared.permits.clone().try_acquire_owned().unwrap()).collect();
+        assert!(!shared.can_spare_peer_connection(), "the last quarter is kept for downloads and uploads");
+        drop(held);
+        assert!(shared.can_spare_peer_connection());
+    }
 
     #[test]
     fn tells_internet_peers_from_local_ones() {

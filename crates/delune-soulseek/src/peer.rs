@@ -26,6 +26,8 @@ pub mod code {
     pub const PEER_INIT: u8 = 1;
     pub const SHARED_FILE_LIST_REQUEST: u32 = 4;
     pub const SHARED_FILE_LIST_RESPONSE: u32 = 5;
+    /// A search sent straight to us by another user, rather than through the server.
+    pub const FILE_SEARCH_REQUEST: u32 = 8;
     pub const SEARCH_RESPONSE: u32 = 9;
     pub const USER_INFO_REQUEST: u32 = 15;
     pub const USER_INFO_RESPONSE: u32 = 16;
@@ -55,6 +57,11 @@ pub enum PeerMessage {
     SharedFileListRequest,
     /// Ask for the peer's profile: description, picture, slots.
     UserInfoRequest,
+    /// Search the peer's shares directly; matches come back as a search response.
+    FileSearchRequest {
+        token: u32,
+        query: String,
+    },
     /// Ask for one folder and its subfolders.
     FolderContentsRequest {
         token: u32,
@@ -105,6 +112,7 @@ impl PeerMessage {
         Ok(Some(match message_code {
             code::SHARED_FILE_LIST_REQUEST => Self::SharedFileListRequest,
             code::USER_INFO_REQUEST => Self::UserInfoRequest,
+            code::FILE_SEARCH_REQUEST => Self::FileSearchRequest { token: r.u32()?, query: r.string()? },
             code::FOLDER_CONTENTS_REQUEST => Self::FolderContentsRequest { token: r.u32()?, folder: r.string()? },
             code::QUEUE_UPLOAD => Self::QueueUpload { filename: r.string()? },
             code::TRANSFER_REQUEST => {
@@ -134,6 +142,10 @@ impl PeerMessage {
         let message_code = match self {
             Self::SharedFileListRequest => code::SHARED_FILE_LIST_REQUEST,
             Self::UserInfoRequest => code::USER_INFO_REQUEST,
+            Self::FileSearchRequest { token, query } => {
+                w.u32(*token).string(query);
+                code::FILE_SEARCH_REQUEST
+            }
             Self::FolderContentsRequest { token, folder } => {
                 w.u32(*token).string(folder);
                 code::FOLDER_CONTENTS_REQUEST
@@ -521,6 +533,7 @@ mod tests {
             PeerMessage::SharedFileListRequest,
             PeerMessage::UserInfoRequest,
             PeerMessage::FolderContentsRequest { token: 3, folder: r"@@moon\Album".into() },
+            PeerMessage::FileSearchRequest { token: 5, query: "moon album".into() },
             PeerMessage::QueueUpload { filename: r"@@moon\Album\01.flac".into() },
             PeerMessage::TransferRequest {
                 direction: direction::UPLOAD,

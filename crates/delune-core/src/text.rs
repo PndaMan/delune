@@ -15,6 +15,9 @@ pub fn fold(s: &str) -> String {
         match c {
             '&' | '+' => out.push_str(" and "),
             '\'' | '’' | '‘' | '`' | '´' => {}
+            // Accents written as separate marks (decomposed, as macOS names files)
+            // go the same way as precomposed ones.
+            c if is_combining_mark(c) => {}
             c if c.is_alphanumeric() => {
                 for lower in c.to_lowercase() {
                     push_folded(&mut out, lower);
@@ -24,6 +27,11 @@ pub fn fold(s: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A combining diacritical mark: the accent of a decomposed letter like "o\u{308}".
+const fn is_combining_mark(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
 fn push_folded(out: &mut String, c: char) {
@@ -223,6 +231,7 @@ mod tests {
     #[test]
     fn folds_case_accents_and_punctuation() {
         assert_eq!(fold("Björk"), "bjork");
+        assert_eq!(fold("Bjo\u{308}rk"), "bjork", "decomposed accents too");
         assert_eq!(fold("Sigur Rós – Ágætis byrjun"), "sigur ros agaetis byrjun");
         assert_eq!(fold("Simon & Garfunkel"), "simon and garfunkel");
         assert_eq!(fold("Guns N' Roses"), "guns n roses");

@@ -124,6 +124,9 @@ struct Inner {
     file_connections: HashMap<u32, oneshot::Sender<(TcpStream, BytesMut)>>,
     /// Saved uploads waiting for the share index, which they're checked against.
     restore: Vec<WaitingUpload>,
+    /// Our upload speed in bytes per second, as the server measured it and as our
+    /// own uploads since went. Search results carry it: people pick fast sources.
+    avg_speed: u32,
 }
 
 /// Every upload, queued, running or recently finished.
@@ -226,6 +229,27 @@ impl Uploads {
 
     pub fn limits(&self) -> UploadLimits {
         self.lock().limits
+    }
+
+    /// Our average upload speed, bytes per second; 0 until we know.
+    pub fn avg_speed(&self) -> u32 {
+        self.lock().avg_speed
+    }
+
+    /// The server's figure for our upload speed.
+    pub fn set_avg_speed(&self, speed: u32) {
+        if speed > 0 {
+            self.lock().avg_speed = speed;
+        }
+    }
+
+    /// An upload finished at `speed`: fold it into the average.
+    fn record_speed(&self, speed: u32) {
+        let mut inner = self.lock();
+        inner.avg_speed = match inner.avg_speed {
+            0 => speed,
+            avg => u32::try_from((u64::from(avg) * 3 + u64::from(speed)) / 4).unwrap_or(u32::MAX),
+        };
     }
 
     pub fn set_limits(&self, limits: UploadLimits) {
@@ -436,13 +460,20 @@ pub(crate) fn answer_search(shared: &Arc<Shared>, username: String, token: u32, 
     if files.is_empty() {
         return;
     }
+    // Answering takes a peer connection, held until it goes quiet. Busy searches
+    // match often, and would otherwise take every connection, leaving none for the
+    // people who then ask to download.
+    if !shared.has_peer(&username) && !shared.can_spare_peer_connection() {
+        tracing::trace!(%username, "too busy to answer a search");
+        return;
+    }
     let (free_slot, queue_length) = shared.uploads.availability();
     let response = SearchResponse {
         username: shared.own_username.clone(),
         token,
         files,
         free_slot,
-        avg_speed: 0,
+        avg_speed: shared.uploads.avg_speed(),
         queue_length,
         private_files: vec![],
     };
@@ -660,6 +691,7 @@ async fn send_file(
     let _ = timeout(Duration::from_secs(30), stream.read(&mut rest)).await;
 
     let speed = ((sent - offset) as f64 / elapsed) as u32;
+    shared.uploads.record_speed(speed);
     if let Some(server) = shared.server() {
         let _ = server.try_send(ServerRequest::SendUploadSpeed { speed });
     }

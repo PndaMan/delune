@@ -7,12 +7,21 @@
 //! library for each one.
 //!
 //! Matching follows what Soulseek clients do: every query word must appear as a word
-//! in the file's path, words starting with `-` exclude files, and a leading `*`
-//! matches the end of a word ("*phones" finds "headphones").
+//! in the file's path, folders included, words starting with `-` exclude files, and
+//! a leading `*` matches the end of a word ("*phones" finds "headphones"). Words are
+//! compared folded ([`delune_core::text::fold`]): case, accents and apostrophes
+//! don't matter, so "bjork" finds "Björk" whether the name on disk is composed or
+//! decomposed (as macOS writes it).
+//!
+//! Uploads look files up by the exact path we advertised. A request that differs
+//! only in separators, case or Unicode form still finds the file, as long as that
+//! points at exactly one file.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use delune_core::text::{fold, words};
 
 use crate::peer::SharedFile;
 use crate::shares::{SharedDirectory, SharedFileList};
@@ -35,11 +44,15 @@ pub struct ShareIndex {
     list: Arc<SharedFileList>,
     files: Vec<IndexedFile>,
     by_path: HashMap<String, usize>,
+    /// [`loose_key`] to file, or `None` when two files share one.
+    by_loose_path: HashMap<String, Option<usize>>,
     words: HashMap<String, Vec<u32>>,
 }
 
-fn words(path: &str) -> impl Iterator<Item = String> + '_ {
-    path.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase)
+/// A virtual path with separators, case, accents and punctuation evened out, for
+/// requests that don't repeat our path byte for byte.
+fn loose_key(path: &str) -> String {
+    path.split(['\\', '/']).map(fold).collect::<Vec<_>>().join("\\")
 }
 
 impl ShareIndex {
@@ -48,13 +61,15 @@ impl ShareIndex {
     pub fn new(mut files: Vec<IndexedFile>) -> Self {
         files.sort_by(|a, b| a.file.path.cmp(&b.file.path));
         let mut by_path = HashMap::with_capacity(files.len());
+        let mut by_loose_path: HashMap<String, Option<usize>> = HashMap::with_capacity(files.len());
         let mut index: HashMap<String, Vec<u32>> = HashMap::new();
         let mut directories: Vec<SharedDirectory> = Vec::new();
 
         for (i, entry) in files.iter().enumerate() {
             let id = u32::try_from(i).unwrap_or(u32::MAX);
             by_path.insert(entry.file.path.clone(), i);
-            let unique: HashSet<String> = words(&entry.file.path).collect();
+            by_loose_path.entry(loose_key(&entry.file.path)).and_modify(|seen| *seen = None).or_insert(Some(i));
+            let unique: HashSet<String> = words(&entry.file.path).into_iter().collect();
             for word in unique {
                 index.entry(word).or_default().push(id);
             }
@@ -65,7 +80,7 @@ impl ShareIndex {
             }
         }
         let list = Arc::new(SharedFileList { directories, private_directories: vec![] });
-        Self { list, files, by_path, words: index }
+        Self { list, files, by_path, by_loose_path, words: index }
     }
 
     /// Everything, as sent to people browsing us.
@@ -84,10 +99,14 @@ impl ShareIndex {
         self.list.directories.len()
     }
 
-    /// The indexed file behind a virtual path, if we share it.
+    /// The indexed file behind a virtual path, if we share it: the path exactly as
+    /// advertised, or one that differs only in separators, case or Unicode form
+    /// and matches no other file.
     #[must_use]
     pub fn lookup(&self, virtual_path: &str) -> Option<&IndexedFile> {
-        self.by_path.get(virtual_path).map(|&i| &self.files[i])
+        let exact = self.by_path.get(virtual_path).copied();
+        let i = exact.or_else(|| self.by_loose_path.get(&loose_key(virtual_path)).copied().flatten())?;
+        Some(&self.files[i])
     }
 
     /// Files matching a Soulseek query, best effort, at most [`MAX_RESULTS`].
@@ -131,7 +150,7 @@ impl ShareIndex {
         }
 
         let matches = |entry: &IndexedFile| {
-            let path_words: Vec<String> = words(&entry.file.path).collect();
+            let path_words = words(&entry.file.path);
             suffixes.iter().all(|s| path_words.iter().any(|w| w.ends_with(s.as_str())))
                 && !exclude.iter().any(|e| path_words.contains(e))
         };
@@ -200,6 +219,51 @@ mod tests {
         let index = index();
         assert_eq!(found(&index, "boards -twoism"), ["03 Music Is Math.flac"]);
         assert_eq!(found(&index, "*phones"), ["01 Intro.flac"]);
+    }
+
+    #[test]
+    fn accents_case_and_apostrophes_do_not_matter() {
+        let index = ShareIndex::new(vec![
+            // Decomposed, as a folder copied from a Mac is named on disk.
+            entry("Music\\Bjo\u{308}rk\\Homogenic\\01 Hunter.flac"),
+            entry(r"Music\Sigur Rós\Ágætis byrjun\02 Svefn-g-englar.flac"),
+            entry(r"Music\Queen\Jazz\12 Don't Stop Me Now.flac"),
+        ]);
+        assert_eq!(found(&index, "björk hunter"), ["01 Hunter.flac"], "composed query, decomposed path");
+        assert_eq!(found(&index, "bjork homogenic"), ["01 Hunter.flac"]);
+        assert_eq!(found(&index, "SIGUR ROS agaetis"), ["02 Svefn-g-englar.flac"]);
+        assert_eq!(found(&index, "Sigur Ro\u{301}s"), ["02 Svefn-g-englar.flac"], "decomposed query");
+        assert_eq!(found(&index, "queen don't stop"), ["12 Don't Stop Me Now.flac"]);
+        assert_eq!(found(&index, "dont stop"), ["12 Don't Stop Me Now.flac"]);
+        assert!(found(&index, "bjork -homogenic").is_empty());
+    }
+
+    #[test]
+    fn folder_names_match_as_well_as_file_names() {
+        let index = index();
+        // Neither word is in a file name: the album and artist folders carry them.
+        assert_eq!(found(&index, "radiohead computer").len(), 1);
+        assert_eq!(found(&index, "geogaddi").len(), 1);
+    }
+
+    #[test]
+    fn uploads_find_a_file_asked_for_with_other_separators_case_or_unicode_form() {
+        let index = ShareIndex::new(vec![
+            entry("Music\\Bjo\u{308}rk\\Homogenic\\01 Hunter.flac"),
+            entry(r"Music\Radiohead\OK Computer\02 Paranoid Android.flac"),
+            entry(r"Music\Twins\a.flac"),
+            entry(r"Music\Twins\A.flac"),
+        ]);
+        let disk = |path: &str| index.lookup(path).map(|f| f.disk_path.clone());
+        let android = Some(PathBuf::from("/music/Music/Radiohead/OK Computer/02 Paranoid Android.flac"));
+        assert_eq!(disk(r"Music\Radiohead\OK Computer\02 Paranoid Android.flac"), android);
+        assert_eq!(disk("Music/Radiohead/OK Computer/02 Paranoid Android.flac"), android, "forward slashes");
+        assert_eq!(disk(r"music\radiohead\ok computer\02 paranoid android.FLAC"), android, "case");
+        assert!(disk(r"Music\Björk\Homogenic\01 Hunter.flac").is_some(), "composed form of a decomposed name");
+        // Exact paths always work; a loose one that fits two files fits neither.
+        assert!(disk(r"Music\Twins\a.flac").is_some() && disk(r"Music\Twins\A.flac").is_some());
+        assert!(disk(r"music\twins\A.FLAC").is_none());
+        assert!(disk(r"Music\Radiohead\OK Computer\..\..\..\etc\passwd").is_none());
     }
 
     #[test]
