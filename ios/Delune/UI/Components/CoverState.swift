@@ -15,7 +15,8 @@ enum CoverState: Equatable, Sendable {
 
 extension AppModel {
     /// A cover's state from what's live here: hunts and downloads (which update on their events)
-    /// win over what the library holds, as on the web (lib/library.ts `coverStatus`).
+    /// win over what the library holds, as on the web (lib/library.ts `coverStatus`). A hunt that
+    /// finished means the library has it, so a page loaded before then doesn't offer it again.
     func coverState(artist: String?, album: String, inLibrary: Bool = false) -> CoverState? {
         let a = Self.coverKey(artist ?? "")
         let t = Self.coverKey(album)
@@ -29,7 +30,7 @@ extension AppModel {
             }
             if hunt.isBusy { return .getting }
         }
-        if inLibrary || job?.status == .imported { return .inLibrary }
+        if inLibrary || job?.status == .imported || hunts.finished(artist: artist ?? "", album: album) { return .inLibrary }
         return nil
     }
 

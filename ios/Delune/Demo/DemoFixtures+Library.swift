@@ -223,7 +223,7 @@ extension DemoFixtures {
         let free = Hunt(
             id: "hunt-free", artist: rounds.artist, album: rounds.title, year: rounds.year, cover: rounds.cover,
             tracks: [], requestedBy: "maya", createdAt: ago(minutes: 60 * 40), status: .watching, minQuality: .lossless,
-            attempts: [], options: [], message: "Nobody is sharing it right now. delune keeps looking.",
+            attempts: [], options: [], message: "Nobody is sharing it yet",
             lastSearched: ago(minutes: 60), noFlac: false,
             freeOffer: FreeOffer(source: "internet-archive", url: "https://archive.org/details/demo-rounds", foundAt: ago(minutes: 2)))
         return [free] + hunts + [watching]

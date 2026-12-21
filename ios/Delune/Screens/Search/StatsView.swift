@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The library at a glance, in type rather than tiles: one big number with a line of facts under
-/// it, then ranked lists and two small column charts (spec C6).
+/// it, then labelled bars (quality, artists, genres) and two small column charts (spec C6). Each
+/// line carries a bar for its share, so the biggest reads first without reading the numbers.
 struct StatsView: View {
     @Environment(AppModel.self) private var app
     @State private var stats: LibraryStats?
@@ -90,14 +91,17 @@ struct StatsView: View {
             ForEach(stats.qualities, id: \.label) { share in
                 StatLine(label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "song" : "songs")",
                          detail: "\(Int((Double(share.count) / Double(qualityTotal) * 100).rounded()))%",
-                         labelColor: StatsTier.color(share.tier))
+                         labelColor: StatsTier.color(share.tier),
+                         share: StatsView.share(share.count, of: qualityTotal))
             }
         }
         if !stats.topArtists.isEmpty {
+            let top = stats.topArtists.prefix(8).map(\.count).max() ?? 1
             StatSection("Most albums") {
                 ForEach(Array(stats.topArtists.prefix(8).enumerated()), id: \.element.label) { i, share in
                     NavigationLink(value: SearchRoute.artist(share.label)) {
-                        RankedLine(rank: i + 1, label: share.label, value: Format.plural(share.count, "album"))
+                        RankedLine(rank: i + 1, label: share.label, value: Format.plural(share.count, "album"),
+                                   share: StatsView.share(share.count, of: top))
                     }
                     .buttonStyle(.plain)
                 }
@@ -109,9 +113,11 @@ struct StatsView: View {
             }
         }
         if !stats.genres.isEmpty {
+            let top = stats.genres.prefix(8).map(\.count).max() ?? 1
             StatSection("Genres") {
                 ForEach(Array(stats.genres.prefix(8).enumerated()), id: \.element.label) { i, share in
-                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "song" : "songs")")
+                    RankedLine(rank: i + 1, label: share.label, value: "\(SearchFormat.count(share.count)) \(share.count == 1 ? "song" : "songs")",
+                               share: StatsView.share(share.count, of: top))
                 }
             }
         }
@@ -135,6 +141,12 @@ struct StatsView: View {
                 }
             }
         }
+    }
+
+    /// How long a line's bar is: its count against the biggest (or the total), 0...1.
+    nonisolated static func share(_ count: Int, of whole: Int) -> Double {
+        guard whole > 0 else { return 0 }
+        return min(1, max(0, Double(count) / Double(whole)))
     }
 
     /// "2026-09" → "Sep".
@@ -179,35 +191,58 @@ private struct StatSection<Content: View>: View {
     }
 }
 
-/// "Lossless   11,480 songs, 72%": the label in its colour.
+/// "Lossless   11,480 songs, 72%": the label in its colour, its share as a bar under it.
 private struct StatLine: View {
     let label: String
     let value: String
     var detail: String?
     var labelColor: Color = .ink
+    var share: Double?
 
     var body: some View {
-        AdaptiveRow {
-            Text(label)
-                .font(.plex(.rowTitle))
-                .foregroundStyle(labelColor)
-                .lineLimit(1)
-            Spacer(minLength: Spacing.xs)
-            Text([value, detail].compactMap { $0 }.joined(separator: ", "))
-                .font(.plex(.footnote))
-                .monospacedDigit()
-                .foregroundStyle(.inkSecondary)
+        VStack(alignment: .leading, spacing: 6) {
+            AdaptiveRow {
+                Text(label)
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(labelColor)
+                    .lineLimit(1)
+                Spacer(minLength: Spacing.xs)
+                Text([value, detail].compactMap { $0 }.joined(separator: ", "))
+                    .font(.plex(.footnote))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+            }
+            if let share { ShareBar(share: share, colour: labelColor == .ink ? .brand : labelColor) }
         }
         .padding(.vertical, 9)
-        .overlay(alignment: .bottom) { Rectangle().fill(.hairline).frame(height: 1) }
     }
 }
 
-/// A ranked line: a big quiet number, the name, the count.
+/// A thin bar for a line's share, on a faint track the full width of the line.
+private struct ShareBar: View {
+    let share: Double
+    var colour: Color = .brand
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.ink.opacity(0.08))
+                Capsule()
+                    .fill(colour)
+                    .frame(width: max(4, proxy.size.width * share))
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A ranked line: a big quiet number, the name, the count, and a bar against the first.
 private struct RankedLine: View {
     let rank: Int
     let label: String
     let value: String
+    var share: Double?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
@@ -216,20 +251,22 @@ private struct RankedLine: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
                 .frame(minWidth: 24, alignment: .leading)
-            AdaptiveRow {
-                Text(label)
-                    .font(.plex(.rowTitle))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                Spacer(minLength: Spacing.xs)
-                Text(value)
-                    .font(.plex(.footnote))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkSecondary)
+            VStack(alignment: .leading, spacing: 6) {
+                AdaptiveRow {
+                    Text(label)
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: Spacing.xs)
+                    Text(value)
+                        .font(.plex(.footnote))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                }
+                if let share { ShareBar(share: share, colour: .brand.opacity(rank == 1 ? 0.95 : 0.6)) }
             }
         }
         .padding(.vertical, 9)
-        .overlay(alignment: .bottom) { Rectangle().fill(.hairline).frame(height: 1) }
         .contentShape(Rectangle())
     }
 }

@@ -19,8 +19,8 @@ final class ExploreNavigation {
     var path = NavigationPath()
 }
 
-/// Explore: one big pick, then a row for each album you play most ("Because you play Untrue"),
-/// then more from artists you play. Every card has one button. Pull down for a fresh set.
+/// Explore: one big pick, then Out now, then a row for each album you play most ("Because you
+/// play Untrue"), then more from artists you play. Every card has one button. Pull down for a fresh set.
 struct ExploreView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -109,16 +109,17 @@ struct ExploreView: View {
                     .padding(.top, Spacing.xs)
                     .padding(.bottom, Spacing.s)
             }
+            // The big pick leads; Out now and concerts come after it.
+            if let hero = model.hero {
+                HeroPick(pick: hero)
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, Spacing.xs)
+            }
             if !model.newReleases.isEmpty {
                 OutNowSection(picks: model.newReleases)
             }
             if let city = model.concertCity, !model.concerts.isEmpty {
                 ConcertsSection(city: city, concerts: model.concerts)
-            }
-            if let hero = model.hero {
-                HeroPick(pick: hero)
-                    .padding(.horizontal, Spacing.page)
-                    .padding(.top, Spacing.xs)
             }
             // The picks' rows and the shelves, taking turns, strongest first.
             ForEach(feed, id: \.id) { entry in
@@ -259,8 +260,10 @@ private struct HeroPick: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
+                // The album's name keeps its width; the button or its status is what gives.
+                .layoutPriority(1)
                 Spacer(minLength: Spacing.xs)
-                PickButton(pick: pick).fixedSize()
+                PickButton(pick: pick, short: true).fixedSize()
             }
             .padding(.top, Spacing.m)
 
@@ -333,6 +336,8 @@ struct PickButton: View {
     let pick: Pick
     /// Card size: fills the card's width, short words.
     var compact = false
+    /// Short words at full size (the big pick), so a status never squeezes the album's name.
+    var short = false
 
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -344,8 +349,14 @@ struct PickButton: View {
         VStack(alignment: .leading, spacing: 4) {
             Group {
                 if let hunt {
-                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact ? hunt.shortLabel : hunt.label,
+                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel : hunt.label,
                            color: hunt.labelColor) { router.go(hunt.status == .review ? .review : .tab(.downloads)) }
+                } else if app.coverState(artist: pick.artist, album: pick.album) == .inLibrary {
+                    // Got since Explore was built: say so, not Get again.
+                    status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
+                           text: compact || short ? "In library" : "In your library", color: .qualityLossless) {
+                        router.go(.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
+                    }
                 } else if model.state(of: pick) == .getting {
                     status(icon: AnyView(ProgressView().controlSize(.small).tint(.brand)), text: "Getting", color: .ink) {
                         router.go(.tab(.downloads))

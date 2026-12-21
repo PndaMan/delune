@@ -207,6 +207,13 @@ import Testing
         #expect(LibraryFacts.month(Date(timeIntervalSince1970: 1_796_000_000)).count == 7)
     }
 
+    @Test func statsBarsAreSharesOfTheBiggest() {
+        #expect(StatsView.share(5, of: 10) == 0.5)
+        #expect(StatsView.share(10, of: 10) == 1)
+        #expect(StatsView.share(12, of: 10) == 1)
+        #expect(StatsView.share(3, of: 0) == 0)
+    }
+
     @Test func soulseekShowsOnSearchOnlyWhenDown() {
         #expect(SearchHome.isDown(.stopped))
         #expect(SearchHome.isDown(.notConfigured))

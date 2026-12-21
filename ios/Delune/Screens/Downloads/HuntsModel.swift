@@ -99,6 +99,16 @@ final class HuntsModel {
         return hunts.first { $0.isActive && key($0.artist) == a && key($0.album) == t }
     }
 
+    /// A hunt for this album that ended with it in the library.
+    func finished(artist: String, album: String) -> Bool {
+        Self.finished(in: hunts, artist: artist, album: album)
+    }
+
+    nonisolated static func finished(in hunts: [Hunt], artist: String, album: String) -> Bool {
+        let (a, t) = (key(artist), key(album))
+        return hunts.contains { $0.status == .done && key($0.artist) == a && key($0.album) == t }
+    }
+
     nonisolated private static func key(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
