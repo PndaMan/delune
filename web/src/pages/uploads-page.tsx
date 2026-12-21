@@ -210,8 +210,8 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
             const dim = picked !== null && picked !== d.key
             return (
               <g key={d.key} opacity={dim ? 0.35 : 1}>
-                {upH > 0 && <rect x={x} y={60 - upH} width={w} height={upH} rx="0.4" className="fill-primary" />}
-                {downH > 0 && <rect x={x} y={60.8} width={w} height={downH} rx="0.4" className="fill-foreground/25" />}
+                {upH > 0 && <rect x={x} y={60 - upH} width={w} height={upH} rx="0.4" className="fill-foreground" />}
+                {downH > 0 && <rect x={x} y={60.8} width={w} height={downH} rx="0.4" className="fill-tertiary-foreground" />}
               </g>
             )
           })}
