@@ -27,7 +27,7 @@ export function Stars({
       <Star
         style={{ width: size, height: size }}
         strokeWidth={1.8}
-        className={cn(n <= value ? "fill-current text-yellow-400" : "text-muted-foreground/40")}
+        className={cn(n <= value ? "fill-current text-star" : "text-tertiary-foreground")}
       />
     )
     if (!onRate) return <span key={n}>{icon}</span>

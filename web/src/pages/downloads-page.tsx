@@ -383,7 +383,7 @@ function FileRow({ file }: { file: JobFile }) {
   const pct = file.size ? Math.round((file.bytes / file.size) * 100) : 0
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-4 rounded-lg px-2 py-2 type-detail sm:grid-cols-[28px_minmax(0,1fr)_110px_80px]">
-      <span className="text-right text-muted-foreground/70">{position ?? ""}</span>
+      <span className="text-right text-tertiary-foreground">{position ?? ""}</span>
       <span className="min-w-0">
         <span className="block truncate">{title}</span>
         {file.error && <span className="block truncate text-destructive">{file.error}</span>}

@@ -175,7 +175,7 @@ function PersonRow({
         <span
           className={cn(
             "flex size-10 shrink-0 items-center justify-center rounded-full font-semibold",
-            tint === "star" ? "bg-yellow-400/15 text-yellow-400" : "bg-primary/15 text-primary",
+            tint === "star" ? "bg-star/15 text-star" : "bg-primary/15 text-primary",
           )}
         >
           {initial(username)}
@@ -272,7 +272,7 @@ export function PeopleTab() {
                     type="button"
                     onClick={() => forget(username)}
                     aria-label={`Forget ${username}`}
-                    className="flex size-10 items-center justify-center rounded-md text-muted-foreground/60 hover:text-foreground"
+                    className="flex size-10 items-center justify-center rounded-md text-tertiary-foreground hover:text-foreground"
                   >
                     <X className="size-4" />
                   </button>

@@ -33,7 +33,7 @@ export function Cover({ src, alt, className, pending = false, status, preview, e
       {!ready && (
         <span
           className={cn(
-            "absolute inset-0 flex items-center justify-center bg-gradient-to-br from-accent to-muted text-muted-foreground/35",
+            "absolute inset-0 flex items-center justify-center bg-gradient-to-br from-accent to-muted text-ornament",
             pending && "animate-pulse",
           )}
           aria-hidden
@@ -60,7 +60,7 @@ export function Cover({ src, alt, className, pending = false, status, preview, e
         />
       )}
       {status?.kind === "downloading" && (
-        <span className="absolute inset-0 flex items-center justify-center bg-primary/25" aria-hidden>
+        <span className="absolute inset-0 flex items-center justify-center bg-black/35" aria-hidden>
           <svg viewBox="0 0 36 36" className="size-[58%] -rotate-90 drop-shadow-[0_1px_3px_rgb(0_0_0/0.6)]">
             <circle cx="18" cy="18" r="15" fill="none" strokeWidth="3.5" className="stroke-white/25" />
             <circle
@@ -81,14 +81,14 @@ export function Cover({ src, alt, className, pending = false, status, preview, e
         <span
           className={cn(
             "absolute inset-0 flex items-end justify-end p-[7%]",
-            status.partial ? "bg-gradient-to-tl from-q-hires/55 via-transparent" : "bg-q-lossless/30",
+            status.partial ? "bg-gradient-to-tl from-warning/55 via-transparent" : "bg-q-lossless/30",
           )}
           aria-hidden
         >
           <span
             className={cn(
               "flex size-[38%] max-h-6 max-w-6 min-h-4 min-w-4 items-center justify-center rounded-full text-background shadow-[0_1px_4px_rgb(0_0_0/0.5)]",
-              status.partial ? "bg-q-hires" : "bg-q-lossless",
+              status.partial ? "bg-warning" : "bg-q-lossless",
             )}
           >
             <Check className="size-[65%]" strokeWidth={3} />

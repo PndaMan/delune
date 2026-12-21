@@ -162,7 +162,7 @@ struct RequestRow: View {
 
     private var statusColor: Color {
         switch request.status {
-        case .pending: .qualityHiRes
+        case .pending: .warning
         case .declined, .failed: .danger
         case .available: .statusGood
         default: .ink

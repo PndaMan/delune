@@ -65,7 +65,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-[min(88dvh,820px)] sm:w-[min(94vw,680px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
             <div className="flex items-center gap-3">
@@ -446,7 +446,7 @@ function SoundcloudFollowRow({ follow, onClose }: { follow: SoundcloudFollow; on
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <p className="flex items-center gap-1.5 truncate type-row-title font-medium underline-offset-4 hover:underline">
-          {follow.name} <SoundcloudGlyph className="size-3.5 shrink-0 text-[#ff5500]" />
+          {follow.name} <SoundcloudGlyph className="size-3.5 shrink-0 text-brand-soundcloud" />
         </p>
       </Link>
       <Button

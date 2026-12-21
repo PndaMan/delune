@@ -280,7 +280,7 @@ function Preview({ examples, dimmed }: { examples: { label: string; path: string
               {parts.map((folder, i) => (
                 <span key={`${i}-${folder}`} className="text-muted-foreground">
                   {folder}
-                  <span className="px-0.5 text-muted-foreground/50">/</span>
+                  <span className="px-0.5 text-tertiary-foreground">/</span>
                 </span>
               ))}
               <span className="text-foreground">{file}</span>

@@ -60,7 +60,7 @@ export function KindToggle({
             <Icon className="size-4 max-sm:hidden" />
             {label}
             {count !== undefined && id !== "all" && (
-              <span className={cn("tabular-nums", active ? "opacity-80" : "opacity-60")}>{count}</span>
+              <span className={cn("font-normal tabular-nums", !active && "text-tertiary-foreground")}>{count}</span>
             )}
           </button>
         )
@@ -138,7 +138,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
               <span className="mt-1.5 block truncate type-detail font-medium">{album.title}</span>
               <span className="flex gap-1.5 type-footnote text-muted-foreground">
                 <span className="truncate">{album.artist}</span>
-                {album.year && <span className="shrink-0 text-muted-foreground/60">{album.year}</span>}
+                {album.year && <span className="shrink-0 text-tertiary-foreground">{album.year}</span>}
               </span>
             </button>
           </li>

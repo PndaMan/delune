@@ -91,7 +91,7 @@ struct ReleaseView: View {
                 NavigationLink(value: SearchRoute.artist(artistName)) {
                     Text(artistName)
                         .font(.plex(.headline, weight: .regular))
-                        .foregroundStyle(.brand)
+                        .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -126,7 +126,7 @@ struct ReleaseView: View {
                 Text("+\(fillsIn)")
                     .font(.plex(.body, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.qualityHiRes)
+                    .foregroundStyle(.statusGood)
                     .accessibilityLabel("Fills in \(Format.plural(fillsIn, "missing track"))")
             }
         }
@@ -174,7 +174,7 @@ struct ReleaseView: View {
                             } else if owned {
                                 Text("Missing")
                                     .font(.plex(.footnote, weight: .medium))
-                                    .foregroundStyle(.qualityHiRes)
+                                    .foregroundStyle(.warning)
                             }
                         }
                     }
@@ -438,11 +438,11 @@ struct JobProgressCard: View {
                 Circle().stroke(Color.ink.opacity(0.15), lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: job.status == .imported || job.status == .ready ? 1 : max(0.02, job.progress))
-                    .stroke(job.status == .failed ? Color.danger : Color.brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(job.status == .failed ? Color.danger : job.status == .imported || job.status == .ready ? Color.statusGood : Color.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.smooth, value: job.progress)
                 if job.status == .imported || job.status == .ready {
-                    Image(systemName: "checkmark").font(.glyph(.caption, weight: .bold)).foregroundStyle(.brand)
+                    Image(systemName: "checkmark").font(.glyph(.caption, weight: .bold)).foregroundStyle(.statusGood)
                 }
             }
             .frame(width: 26, height: 26)

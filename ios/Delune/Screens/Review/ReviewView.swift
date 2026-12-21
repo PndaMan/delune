@@ -104,7 +104,7 @@ extension ReviewCheck {
         }
         let problems = problemTracks
         if problems > 0 {
-            return ("\(Format.plural(problems, "track")) to look at", "exclamationmark.triangle", .qualityHiRes)
+            return ("\(Format.plural(problems, "track")) to look at", "exclamationmark.triangle", .warning)
         }
         return nil
     }
@@ -580,7 +580,7 @@ private struct ReviewDetail: View {
                 issue(fault, icon: "exclamationmark.circle", color: .danger, text: .ink)
             }
             ForEach(check.report.warnings, id: \.self) { warning in
-                issue(warning, icon: "exclamationmark.triangle", color: .qualityHiRes, text: .inkSecondary)
+                issue(warning, icon: "exclamationmark.triangle", color: .warning, text: .inkSecondary)
             }
             ForEach(check.report.conflicts.prefix(3), id: \.self) { conflict in
                 issue("Already in your library: \(conflict)", icon: "exclamationmark.circle", color: .danger, text: .danger)
@@ -637,7 +637,7 @@ private struct ReviewDetail: View {
             .padding(.vertical, 6)
         }
         .buttonStyle(.glassProminent)
-        .tint(check?.faulty == true ? Color.qualityHiRes : .brand)
+        .tint(check?.faulty == true ? Color.warning : .brand)
         .controlSize(.large)
         .disabled(!importEnabled)
         .padding(.horizontal, Spacing.page)
@@ -736,7 +736,7 @@ private struct ReviewTrackRow: View {
         guard let problem = track.problem else { return nil }
         if track.suspectTranscode {
             let cutoff = track.cutoffHz.map { ", stops at \(Int((Double($0) / 1000).rounded())) kHz" } ?? ""
-            return (problem + cutoff, "waveform.badge.exclamationmark", .qualityHiRes)
+            return (problem + cutoff, "waveform.badge.exclamationmark", .warning)
         }
         return (problem, "exclamationmark.triangle", .danger)
     }

@@ -91,7 +91,7 @@ export function LibraryHealthPanel() {
         {tidy ? (
           <CircleCheck className="size-5 shrink-0 text-q-lossless" />
         ) : (
-          <TriangleAlert className="size-5 shrink-0 text-q-hires" />
+          <TriangleAlert className="size-5 shrink-0 text-warning" />
         )}
         <p className="min-w-0 flex-1 type-body">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
         <Button
@@ -238,7 +238,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
                 <span
                   className={cn(
                     "flex size-4 shrink-0 items-center justify-center rounded-full border",
-                    i === 0 ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+                    i === 0 ? "border-primary bg-primary text-primary-foreground" : "border-tertiary-foreground",
                   )}
                   aria-label={i === 0 ? "Kept" : "Removed"}
                 >

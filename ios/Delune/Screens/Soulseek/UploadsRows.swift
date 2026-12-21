@@ -133,7 +133,7 @@ struct UploadsRows: View {
             Button { model.blocking = upload.username } label: {
                 Label("Block", systemImage: "nosign")
             }
-            .tint(.orange)
+            .tint(.statusWait)
         }
         .contextMenu {
             Button { soulseek.open(.user(upload.username)) } label: {
@@ -195,7 +195,7 @@ struct UploadsRows: View {
                         Button { model.blocking = person.username } label: {
                             Label("Block", systemImage: "nosign")
                         }
-                        .tint(.orange)
+                        .tint(.statusWait)
                     }
                 }
             } header: {
@@ -363,7 +363,7 @@ private struct Balance: View {
                     .foregroundStyle(barColor(day, Color.brand))
                     .cornerRadius(2)
                 BarMark(x: .value("Day", day.date, unit: .day), y: .value("Received", -Double(day.down) * 0.65))
-                    .foregroundStyle(barColor(day, Color.ink.opacity(0.28)))
+                    .foregroundStyle(barColor(day, Color.inkTertiary))
                     .cornerRadius(2)
                 RuleMark(y: .value("Zero", 0))
                     .foregroundStyle(Color.hairline)

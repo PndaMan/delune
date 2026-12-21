@@ -84,6 +84,19 @@ import UIKit
                     #expect(contrast(tone.light, p.ground.light) >= 4.5, "\(name) in blue hour, \(accent)")
                     #expect(contrast(tone.dark, p.ground.dark) >= 4.5, "\(name) at \(sky), \(accent)")
                 }
+                // Round 7: every ink and state colour is solid and reads on every surface it sits on, wash included.
+                let inks = [
+                    ("ink", p.ink), ("inkSecondary", p.inkSecondary), ("inkTertiary", p.inkTertiary), ("danger", p.danger),
+                    ("warning", p.warning), ("qualityHiRes", p.qualityHiRes), ("qualityLossless", p.qualityLossless),
+                    ("qualityLossy", p.qualityLossy), ("qualityUnknown", p.qualityUnknown),
+                ]
+                for (name, tone) in inks {
+                    #expect(tone.lightOpacity == 1 && tone.darkOpacity == 1, "\(name) is solid")
+                    for (ground, under) in [("ground", p.ground), ("surface", p.surface), ("surfaceHigh", p.surfaceHigh), ("wash", p.wash)] {
+                        #expect(contrast(tone.light, under.light) >= 4.5, "\(name) on \(ground) in blue hour")
+                        #expect(contrast(tone.dark, under.dark) >= 4.5, "\(name) on \(ground) at \(sky)")
+                    }
+                }
                 #expect(contrast(p.onBrand.light, p.brand.light) >= 4.5, "text on \(accent) in blue hour")
                 #expect(contrast(p.onBrand.dark, p.brand.dark) >= 4.5, "text on \(accent) at \(sky)")
             }

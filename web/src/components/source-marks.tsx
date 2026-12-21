@@ -22,13 +22,6 @@ export function CatalogueMark({ className }: { className?: string }) {
   )
 }
 
-/** A stable hue per Soulseek username, so the same person looks the same everywhere. */
-function hueOf(username: string) {
-  let hash = 0
-  for (const ch of username) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0
-  return hash % 360
-}
-
 /**
  * The person sharing a copy, as a small monogram on its cover's corner. Soulseek has
  * pictures, but fetching one means connecting to each person, so it's their initial.
@@ -40,10 +33,9 @@ export function SharerAvatar({ username, className }: { username: string; classN
       title={username}
       aria-hidden
       className={cn(
-        "absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full type-caption leading-none font-semibold text-white ring-2 ring-background",
+        "absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full type-caption leading-none font-semibold bg-tertiary-foreground text-background ring-2 ring-background",
         className,
       )}
-      style={{ background: `oklch(0.58 0.14 ${hueOf(username)})` }}
     >
       {initial}
     </span>

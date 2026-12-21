@@ -15,9 +15,11 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-tertiary-foreground: var(--tertiary-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -34,6 +36,13 @@
   --color-q-lossless: var(--q-lossless);
   --color-q-lossy: var(--q-lossy);
   --color-q-unknown: var(--q-unknown);
+  --color-scrim: var(--scrim);
+  --color-ornament: var(--ornament);
+  --color-brand-bandcamp: var(--brand-bandcamp);
+  --color-brand-soundcloud: var(--brand-soundcloud);
+  --color-brand-lastfm: var(--brand-lastfm);
+  --color-brand-listenbrainz: var(--brand-listenbrainz);
+  --color-star: var(--star);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -44,6 +53,9 @@
 /*
  * delune: a night sky you search from. See docs/design/web-ui.md.
  * Light "blue hour" palette on :root, "night" on .dark (the default).
+ * Colour tokens and their measured WCAG 2 contrast: docs/ui-rounds/round-7/colour-tokens.md.
+ * Text is always a solid token (foreground, muted-foreground, tertiary-foreground), never an
+ * opacity of one; web/test/colour-tokens.test.ts holds that line.
  */
 :root {
   --background: #e9ebf4;
@@ -57,10 +69,12 @@
   --secondary: #dfe2f0;
   --secondary-foreground: #1a1d38;
   --muted: #dfe2f0;
-  --muted-foreground: #5c6184;
+  --muted-foreground: #4b5073;
+  --tertiary-foreground: #5c6184;
   --accent: #dfe2f0;
   --accent-foreground: #1a1d38;
   --destructive: #b3303f;
+  --warning: #9a4700;
   --border: #d3d7e8;
   --input: #c9cee2;
   --ring: #5646d0;
@@ -69,7 +83,15 @@
   --q-hires: #825805;
   --q-lossless: #15705a;
   --q-lossy: #56608c;
-  --q-unknown: #8a8fae;
+  --q-unknown: #5c6184;
+  --scrim: rgb(5 6 15 / 0.7);
+  /* Decoration only (the glyph on a missing cover), never text or a control: exempt from contrast. */
+  --ornament: #abaec5;
+  --brand-bandcamp: #1a7f9b;
+  --brand-soundcloud: #ad3a0a;
+  --brand-lastfm: #d51007;
+  --brand-listenbrainz: #bf5520;
+  --star: #a16207;
   --sky-1: #dde2f3;
   --sky-2: #e9ebf4;
   --radius: 0.625rem;
@@ -88,9 +110,11 @@
   --secondary-foreground: #edebe1;
   --muted: #1d2140;
   --muted-foreground: #959ac0;
+  --tertiary-foreground: #8a8fb5;
   --accent: #212646;
   --accent-foreground: #edebe1;
   --destructive: #ff8a8a;
+  --warning: #ffa463;
   --border: rgb(222 226 255 / 0.09);
   --input: rgb(222 226 255 / 0.14);
   --ring: #ab9dff;
@@ -99,7 +123,11 @@
   --q-hires: #f2cf7e;
   --q-lossless: #8fdcc6;
   --q-lossy: #8c95c2;
-  --q-unknown: #555b80;
+  --q-unknown: #8a8fb5;
+  --ornament: #4d5173;
+  --brand-bandcamp: #1da0c3;
+  --brand-soundcloud: #ff7a33;
+  --star: #facc15;
   --sky-1: #181b3c;
   --sky-2: #0f1226;
 }
@@ -130,12 +158,15 @@
   --secondary-foreground: #e8ede1;
   --muted: #16291f;
   --muted-foreground: #95b2a0;
+  --tertiary-foreground: #83a08e;
   --accent: #1a2f25;
   --accent-foreground: #e8ede1;
   --border: rgb(214 255 230 / 0.09);
   --input: rgb(214 255 230 / 0.14);
   --ring: #8fd9a8;
   --moon: #eef0d8;
+  --q-unknown: #83a08e;
+  --ornament: #496053;
   --sky-1: #12291e;
   --sky-2: #0b1712;
 }

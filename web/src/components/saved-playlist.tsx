@@ -58,7 +58,7 @@ export function StateIcon({ state, progress, className }: { state: MissingState;
       return state === "not-found" ? (
         <CircleMinus aria-label="Not found" className={cn(base, "text-muted-foreground")} />
       ) : (
-        <CircleAlert aria-label={STATE_TEXT[state]} className={cn(base, "text-q-hires")} />
+        <CircleAlert aria-label={STATE_TEXT[state]} className={cn(base, "text-warning")} />
       )
   }
 }
@@ -265,7 +265,7 @@ function StateLine({ album }: { album: SavedAlbum }) {
     state === "free-flac" || state === "bandcamp" || state === "review"
       ? "text-q-lossless"
       : state === "no-flac" || state === "no-full-copy"
-        ? "text-q-hires"
+        ? "text-warning"
         : "text-muted-foreground"
   const body = (
     <>

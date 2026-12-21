@@ -13,7 +13,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ApiError } from "@/lib/api"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
-import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
 /** One artist: what your library has by them, and everything else they've released. */
@@ -201,7 +200,7 @@ function AlbumTile({
         alt=""
         className="aspect-square w-full rounded-xl transition-opacity group-hover:opacity-85"
       />
-      <p className={cn("mt-2 line-clamp-2 type-detail", owned && "text-q-lossless")}>{title}</p>
+      <p className="mt-2 line-clamp-2 type-detail">{title}</p>
       <p className="mt-0.5 flex items-center gap-1 type-footnote text-muted-foreground">
         {year ?? ""}
         {owned && <CircleCheck className="size-3.5 text-q-lossless" aria-label="In library" />}

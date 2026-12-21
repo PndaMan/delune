@@ -68,7 +68,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
                   className={cn(
                     request.status === "available" && "text-q-lossless",
                     (request.status === "declined" || request.status === "failed") && "text-destructive",
-                    request.status === "pending" && "text-q-hires",
+                    request.status === "pending" && "text-warning",
                   )}
                 >
                   {request.status === "declined" && request.decided_by
@@ -80,7 +80,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
           </p>
           {/* Their note, or why not: words a person wrote for the other to read. */}
           {(request.reason || request.note) && (
-            <p className="line-clamp-2 type-detail text-muted-foreground/80">
+            <p className="line-clamp-2 type-detail text-muted-foreground">
               {request.reason ?? `“${request.note}”`}
             </p>
           )}

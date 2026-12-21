@@ -110,7 +110,7 @@ export function ResultList({ candidates, selected, onSelect, onOpen, keyboard, o
 
 export function ResultHeader() {
   return (
-    <div className="hidden grid-cols-[52px_112px_minmax(0,1fr)_84px_80px_84px_118px] gap-x-4 pr-5 pb-2 pl-3 type-footnote text-muted-foreground/70 md:grid">
+    <div className="hidden grid-cols-[52px_112px_minmax(0,1fr)_84px_80px_84px_118px] gap-x-4 pr-5 pb-2 pl-3 type-footnote text-tertiary-foreground md:grid">
       <span />
       <span>Quality</span>
       <span>Release</span>

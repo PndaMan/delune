@@ -238,9 +238,9 @@ function AlbumRow({
         <span className="block truncate text-[15.5px] font-semibold">{album.album}</span>
         <span className="block truncate text-[13.5px] text-muted-foreground">
           {album.artist}
-          {album.year ? <span className="text-muted-foreground/60"> {album.year}</span> : null}
+          {album.year ? <span className="text-tertiary-foreground"> {album.year}</span> : null}
         </span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground/80">{album.songs.join(", ")}</span>
+        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{album.songs.join(", ")}</span>
       </span>
       {album.in_library ? (
         <span className="shrink-0 text-[13px] text-q-lossless">In your library</span>

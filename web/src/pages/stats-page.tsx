@@ -16,7 +16,7 @@ import { PageFrame } from "@/pages/placeholder-pages"
 const TIER_COLOUR: Record<string, string> = {
   hires: "bg-q-hires",
   lossless: "bg-q-lossless",
-  lossy: "bg-muted-foreground/50",
+  lossy: "bg-q-lossy",
 }
 
 /** The library at a glance, and how it has grown through delune. */

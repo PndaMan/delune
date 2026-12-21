@@ -481,13 +481,13 @@ struct AppearanceSettings: View {
     /// The theme's own ground and surface, whatever the app is showing now.
     private func swatch(_ theme: ThemeChoice) -> some View {
         HStack(spacing: 0) {
-            Color(hex: theme.swatch.0)
-            Color(hex: theme.swatch.1).frame(width: 14)
+            Color(hex: theme.swatch.0) // colour: swatch
+            Color(hex: theme.swatch.1).frame(width: 14) // colour: swatch
         }
         .frame(width: 40, height: 28)
         .overlay(alignment: .bottomTrailing) {
             let tone = choice.accent.tone
-            Circle().fill(Color(hex: theme == .blueHour ? tone.light : tone.dark)).frame(width: 7, height: 7).padding(4)
+            Circle().fill(Color(hex: theme == .blueHour ? tone.light : tone.dark)).frame(width: 7, height: 7).padding(4) // colour: swatch
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(.hairline))
@@ -661,7 +661,7 @@ struct PairPhoneSheet: View {
                 Button { make(server: code?.server) } label: {
                     Label("New code", systemImage: "arrow.clockwise")
                         .font(.plex(.rowTitle, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0x0B0C10))
+                        .foregroundStyle(.black)
                 }
                 .buttonStyle(.plain)
             }

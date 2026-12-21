@@ -150,7 +150,7 @@ struct BandcampSettingsView: View {
             Image(systemName: "checkmark").font(.glyph(.detail, weight: .semibold)).foregroundStyle(.statusGood)
                 .accessibilityLabel("In your library")
         } else if let job, job.status == .ready {
-            Text("Ready to check").font(.plex(.footnote)).foregroundStyle(.qualityHiRes)
+            Text("Ready to check").font(.plex(.footnote)).foregroundStyle(.warning)
         } else if purchase.downloadable, app.canDownload {
             Button { fetch(purchase) } label: {
                 if fetching.contains(purchase.id) { ProgressView().controlSize(.mini) } else { Text(job == nil ? "Get" : "Try again") }

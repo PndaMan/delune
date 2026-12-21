@@ -18,7 +18,7 @@ const AREAS: { id: string; title: string }[] = [
 
 const LOOK: Record<CheckState, { icon: typeof Info; tone: string }> = {
   problem: { icon: CircleAlert, tone: "text-destructive" },
-  warning: { icon: TriangleAlert, tone: "text-q-hires" },
+  warning: { icon: TriangleAlert, tone: "text-warning" },
   ok: { icon: CircleCheck, tone: "text-q-lossless" },
   info: { icon: Info, tone: "text-muted-foreground" },
 }
@@ -74,7 +74,7 @@ export function DiagnosticsPanel() {
         <span
           className={cn(
             "flex size-12 items-center justify-center rounded-full",
-            overall === "problem" ? "bg-destructive/15" : overall === "warning" ? "bg-q-hires/15" : "bg-q-lossless/15",
+            overall === "problem" ? "bg-destructive/15" : overall === "warning" ? "bg-warning/15" : "bg-q-lossless/15",
           )}
         >
           <Overall className={cn("size-6", LOOK[overall].tone)} />

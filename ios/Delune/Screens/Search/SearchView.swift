@@ -200,7 +200,7 @@ struct SearchSuggestions: View {
                 HStack(spacing: Spacing.s) {
                     Image(systemName: isLink ? "link" : "magnifyingglass")
                         .font(.glyph(.headline, weight: .medium))
-                        .foregroundStyle(isLink ? Color.brand : Color.inkSecondary)
+                        .foregroundStyle(.inkSecondary)
                         .frame(width: CoverSize.small)
                     Text(typed)
                         .font(.plex(.rowTitle))

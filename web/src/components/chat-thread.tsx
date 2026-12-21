@@ -131,7 +131,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
             }
           }}
           placeholder={placeholder}
-          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 type-body outline-none placeholder:text-muted-foreground/60 disabled:opacity-50"
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 type-body outline-none placeholder:text-tertiary-foreground disabled:opacity-50"
         />
         <button
           type="button"

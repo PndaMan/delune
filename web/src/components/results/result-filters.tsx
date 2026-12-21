@@ -62,7 +62,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
         value={text}
         onChange={(e) => onText(e.target.value)}
         placeholder="Filter"
-        className="h-full min-w-0 flex-1 bg-transparent type-detail outline-none placeholder:text-muted-foreground/60"
+        className="h-full min-w-0 flex-1 bg-transparent type-detail outline-none placeholder:text-tertiary-foreground"
       />
       {text && (
         <button
@@ -116,12 +116,12 @@ function MobileFilters(props: Props) {
       <TextFilter text={props.text} onText={props.onText} />
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip active={tier === "all"} onClick={() => onTier("all")}>
-          All <span className="opacity-60">{counts.all}</span>
+          All <span className="font-normal">{counts.all}</span>
         </Chip>
         {TIERS.filter(({ id }) => counts[id] > 0).map(({ id, label }) => (
           <Chip key={id} active={tier === id} onClick={() => onTier(id)}>
             <span className={cn("size-2 rounded-full", TIER_BG[id])} aria-hidden />
-            {label} <span className="opacity-60">{counts[id]}</span>
+            {label} <span className="font-normal">{counts[id]}</span>
           </Chip>
         ))}
         <DropdownMenu>
@@ -265,5 +265,5 @@ function SegmentButton({
 }
 
 function Count({ n }: { n: number }) {
-  return <span className="text-muted-foreground/70">{n.toLocaleString()}</span>
+  return <span className="text-tertiary-foreground">{n.toLocaleString()}</span>
 }

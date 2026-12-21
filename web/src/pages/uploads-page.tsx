@@ -133,7 +133,7 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
             <span
               className={cn(
                 "type-hero leading-none tabular-nums",
-                ratio !== null && ratio >= 1 ? "text-q-lossless" : ratio !== null && ratio < 0.5 ? "text-q-hires" : "",
+                ratio !== null && ratio >= 1 ? "text-q-lossless" : ratio !== null && ratio < 0.5 ? "text-warning" : "",
               )}
             >
               {ratio === null ? "—" : ratio === Infinity ? "∞" : ratio.toFixed(2)}
@@ -331,7 +331,7 @@ function LiveRow({
             <Link
               to="/soulseek/users/$username"
               params={{ username: u.username }}
-              className="text-foreground/85 hover:underline"
+              className="text-foreground hover:underline"
             >
               {u.username}
             </Link>
@@ -507,7 +507,7 @@ function Recent({ records }: { records: UploadRecord[] }) {
                   <Link
                     to="/soulseek/users/$username"
                     params={{ username: r.username }}
-                    className="text-foreground/85 hover:underline"
+                    className="text-foreground hover:underline"
                   >
                     {r.username}
                   </Link>

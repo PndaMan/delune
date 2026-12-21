@@ -100,7 +100,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
                 hunt.status === "review" || offer
                   ? "text-q-lossless"
                   : hunt.status === "needs-pick"
-                    ? "text-q-hires"
+                    ? "text-warning"
                     : undefined,
               )}
             >
@@ -109,7 +109,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             </span>
           </p>
           {/* A sentence from the server (why it's waiting): yours to read, so it may take two lines. */}
-          {hunt.message && !offer && <p className="line-clamp-2 type-detail text-muted-foreground/80">{hunt.message}</p>}
+          {hunt.message && !offer && <p className="line-clamp-2 type-detail text-muted-foreground">{hunt.message}</p>}
         </div>
         {!placeholder && canRemove(me, hunt.requested_by) && (
           <Button
@@ -236,7 +236,7 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
           </span>
         </p>
         {option.problems.length > 0 && (
-          <p className="type-detail text-muted-foreground/80">{option.problems.join(". ")}</p>
+          <p className="type-detail text-muted-foreground">{option.problems.join(". ")}</p>
         )}
         {failure.reason && <FailedLine reason={failure.reason} onRetry={() => pick.mutate(vars)} />}
       </div>

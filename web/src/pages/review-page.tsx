@@ -140,7 +140,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[86dvh] sm:w-[min(92vw,620px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <Dialog.Close
             className="absolute top-3 right-3 z-10 flex size-9 items-center justify-center rounded-full bg-background/70 text-muted-foreground outline-none backdrop-blur hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -191,7 +191,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                     }
                     className="flex w-full items-center gap-4 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                   >
-                    <span className="w-7 shrink-0 text-right type-footnote text-muted-foreground/70">{track.number}</span>
+                    <span className="w-7 shrink-0 text-right type-footnote text-tertiary-foreground">{track.number}</span>
                     <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
                     {track.durationSecs ? (
                       <span className="shrink-0 type-footnote text-muted-foreground">
@@ -462,7 +462,7 @@ function Verdict({ report }: { report: ReviewReport | null }) {
           <CircleAlert className="size-4 shrink-0" /> {report.blocked_reason}
         </p>
       ) : problems > 0 ? (
-        <p className="mt-1 flex items-center gap-2 type-detail text-q-hires">
+        <p className="mt-1 flex items-center gap-2 type-detail text-warning">
           <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} to look at
         </p>
       ) : null}
@@ -495,7 +495,7 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
           ))}
           {report.warnings.map((warning) => (
             <li key={warning} className="flex gap-2 text-muted-foreground">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-q-hires" /> {warning}
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> {warning}
             </li>
           ))}
           {report.conflicts.slice(0, 3).map((conflict) => (
@@ -548,7 +548,7 @@ function TrackRow({
       className={cn(
         "grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl px-2 py-2",
         active && "bg-primary/10",
-        track.skipped && "opacity-55",
+        track.skipped && "text-tertiary-foreground",
       )}
       title={`From ${track.file}`}
     >
@@ -568,7 +568,7 @@ function TrackRow({
         ) : null}
         {track.problem && (
           <span
-            className={cn("mt-0.5 block type-footnote", track.suspect_transcode ? "text-q-hires" : "text-destructive")}
+            className={cn("mt-0.5 block type-footnote", track.suspect_transcode ? "text-warning" : "text-destructive")}
           >
             {track.problem}
           </span>
@@ -582,7 +582,7 @@ function TrackRow({
           type="button"
           onClick={() => player?.showSpectrogram(playable)}
           title="Show the spectrogram"
-          className="block text-muted-foreground/70 underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="block text-tertiary-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {track.suspect_transcode && track.cutoff_hz ? `${Math.round(track.cutoff_hz / 1000)} kHz, ` : ""}
           {formatTrackTime(track.duration_secs)}

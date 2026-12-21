@@ -63,7 +63,7 @@ struct SoulseekUserView: View {
             if let user, user.exists {
                 Text(statusLine(user))
                     .font(.plex(.rowTitle, weight: .medium))
-                    .foregroundStyle(Color.ink.opacity(0.85))
+                    .foregroundStyle(.ink)
                     .padding(.top, 2)
                 facts(user)
                     .padding(.top, Spacing.s)
@@ -121,7 +121,7 @@ struct SoulseekUserView: View {
                     if profile.slotsFree {
                         Text(user.avgSpeed > 0 ? "free slot now" : "Free slot now").foregroundStyle(.qualityLossless)
                     } else {
-                        Text(Format.plural(profile.queueSize, "person", "people") + " waiting").foregroundStyle(.qualityHiRes)
+                        Text(Format.plural(profile.queueSize, "person", "people") + " waiting").foregroundStyle(.warning)
                     }
                 }
             }
@@ -241,7 +241,7 @@ struct SoulseekUserView: View {
                     .frame(width: 20)
                 Text(SoulseekPath.displayName(node.name))
                     .font(.plex(.body))
-                    .foregroundStyle(Color.ink.opacity(0.85))
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: Spacing.xs)
                 if node.isExpandable {

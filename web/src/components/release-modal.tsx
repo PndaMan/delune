@@ -65,7 +65,7 @@ export function ReleaseModal({ candidate, onClose }: Props) {
   return (
     <Dialog.Root open={candidate !== null} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
           className={cn(
             "fixed inset-0 z-50 m-auto flex h-[100dvh] w-full flex-col overflow-hidden bg-card outline-none",
@@ -147,12 +147,12 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         <Dialog.Title className="mt-6 line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
         </Dialog.Title>
-        <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-primary" render={<div />}>
+        <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-muted-foreground" render={<div />}>
           {artist ? (
             <Link
               to="/artist/$name"
               params={{ name: artist }}
-              className="underline-offset-4 hover:underline"
+              className="underline-offset-4 hover:text-foreground hover:underline"
             >
               {artist}
             </Link>
@@ -273,7 +273,7 @@ function Tracklist({
               className={cn(
                 "group grid cursor-pointer grid-cols-[20px_26px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-3 transition-colors select-none hover:bg-accent/50",
                 file.path === highlight && "bg-primary/12 ring-1 ring-primary/30 ring-inset",
-                !on && "opacity-45",
+                !on && "text-tertiary-foreground *:text-tertiary-foreground",
               )}
               title={have ? `${file.name} (already in your library)` : file.name}
             >
@@ -290,17 +290,17 @@ function Tracklist({
                 }}
                 className={cn(
                   "flex size-[18px] items-center justify-center rounded-md border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+                  on ? "border-primary bg-primary text-primary-foreground" : "border-tertiary-foreground",
                 )}
               >
                 {on && <Check className="size-3" strokeWidth={3} />}
               </span>
-              <span className="text-right type-footnote text-muted-foreground/70">{position ?? i + 1}</span>
+              <span className="text-right type-footnote text-tertiary-foreground">{position ?? i + 1}</span>
               <span className={cn("flex min-w-0 items-center gap-2 type-detail", have && "text-muted-foreground")}>
                 <span className="truncate">{title}</span>
                 {have && <CircleCheck className="size-3.5 shrink-0 text-q-lossless" aria-label="In your library" />}
                 {owned && !have && (
-                  <span className="shrink-0 type-footnote font-medium text-q-hires">Missing</span>
+                  <span className="shrink-0 type-footnote font-medium text-warning">Missing</span>
                 )}
               </span>
               <span className="flex items-center gap-3 type-footnote text-muted-foreground">
@@ -318,7 +318,7 @@ function Tracklist({
                     e.stopPropagation()
                     views.openTrack({ artist, title, album, durationSecs: file.duration_secs })
                   }}
-                  className="rounded-md p-1 text-muted-foreground/60 opacity-0 outline-none transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-md p-1 text-tertiary-foreground opacity-0 outline-none transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Info className="size-3.5" />
                 </button>
@@ -356,7 +356,7 @@ function Facts({ candidate: c, owned }: { candidate: Candidate; owned: Ownership
         {c.free_slot ? "Ready" : c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
       </span>
       {owned && (
-        <span className={owned.complete ? "text-q-lossless" : "text-q-hires"}>
+        <span className={owned.complete ? "text-q-lossless" : "text-warning"}>
           {", "}
           {owned.complete ? "In library" : `${owned.owned} of ${total} in library`}
         </span>
@@ -424,7 +424,7 @@ function DownloadAction({
           {done ? (
             <Check className="size-4 text-q-lossless" />
           ) : (
-            <LoaderCircle className="size-4 animate-spin text-primary" />
+            <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
           )}
           <p className="min-w-0 flex-1 truncate type-detail">{describeJob(job)}</p>
           <Button
@@ -439,7 +439,7 @@ function DownloadAction({
         {!done && (
           <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full bg-primary transition-[width] duration-500"
+              className="h-full bg-foreground transition-[width] duration-500"
               style={{ width: `${Math.max(progress, 2)}%` }}
             />
           </div>
@@ -465,7 +465,7 @@ function DownloadAction({
   // Owning every track already: ask once before fetching a second copy.
   if (confirming) {
     return (
-      <div className="rounded-xl border border-q-hires/40 bg-q-hires/10 px-4 py-3">
+      <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
         <p className="truncate type-body font-semibold">{title}</p>
         <p className="type-detail text-muted-foreground">
           {library?.quality_label ? `In library, ${library.quality_label}` : "In library"}
@@ -696,11 +696,11 @@ function ReleaseMenu({
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={toggleArtist} closeOnClick={false}>
-              {artistFollow.following ? <UserRoundCheck className="text-primary" /> : <UserRoundPlus />}
+              {artistFollow.following ? <UserRoundCheck /> : <UserRoundPlus />}
               {artistFollow.following ? "Following artist" : "Follow artist"}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={toggleAlbum} closeOnClick={false}>
-              {albumFollow.following ? <ListChecks className="text-primary" /> : <ListPlus />}
+              {albumFollow.following ? <ListChecks /> : <ListPlus />}
               {albumFollow.following ? "Keeping album complete" : "Keep album complete"}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
