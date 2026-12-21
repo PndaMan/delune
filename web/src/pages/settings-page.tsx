@@ -305,7 +305,7 @@ export function SettingsPage({ section }: { section?: string }) {
                       <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
                       <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
                         <span className="flex-1 type-row-title">{group.title}</span>
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+                        <ChevronRight className="size-4 shrink-0 text-tertiary-foreground" />
                       </span>
                     </Link>
                   </li>
@@ -483,7 +483,7 @@ function Sources() {
     <ol className="overflow-hidden rounded-2xl border bg-card/50">
       {ordered.map((s) => (
         <li key={s.provider} className="flex items-center gap-4 border-b px-5 py-3.5 last:border-b-0">
-          <span className={cn("w-5 type-body tabular-nums", s.enabled ? "text-foreground" : "text-muted-foreground/40")}>
+          <span className={cn("w-5 type-body tabular-nums", s.enabled ? "text-foreground" : "text-tertiary-foreground")}>
             {s.order ?? ""}
           </span>
           <span className={cn("flex-1 type-body", !s.enabled && "text-muted-foreground")}>{s.name}</span>
@@ -1159,7 +1159,7 @@ function PeopleSettings() {
               onClick={() => setInviting(true)}
               className="flex w-full items-center gap-3 px-1 py-3 text-left type-body font-medium text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
             >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary">
                 <UserPlus className="size-5" />
               </span>
               Invite
@@ -1178,7 +1178,7 @@ function PeopleSettings() {
                 <span className="block truncate type-body font-medium">{firstName(p)}</span>
                 <span className="block truncate type-footnote text-muted-foreground">{personLine(p)}</span>
               </span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+              <ChevronRight className="size-4 shrink-0 text-tertiary-foreground" />
             </button>
           </li>
         ))}

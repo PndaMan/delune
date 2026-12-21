@@ -155,13 +155,11 @@ function Stats() {
 function PersonRow({
   username,
   detail,
-  tint = "primary",
   onOpen,
   trailing,
 }: {
   username: string
   detail?: React.ReactNode
-  tint?: "primary" | "star"
   onOpen: () => void
   trailing: React.ReactNode
 }) {
@@ -172,12 +170,7 @@ function PersonRow({
         onClick={onOpen}
         className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span
-          className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-full font-semibold",
-            tint === "star" ? "bg-star/15 text-star" : "bg-primary/15 text-primary",
-          )}
-        >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary font-semibold text-muted-foreground">
           {initial(username)}
         </span>
         <span className="min-w-0 flex-1 truncate type-body font-medium">{username}</span>
@@ -201,7 +194,6 @@ function Favourites({ onOpen }: { onOpen: (username: string) => void }) {
           <PersonRow
             key={f.username}
             username={f.username}
-            tint="star"
             onOpen={() => onOpen(f.username)}
             detail={
               f.saved_at ? (

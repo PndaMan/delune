@@ -275,7 +275,7 @@ function Preview({ examples, dimmed }: { examples: { label: string; path: string
         const file = parts.pop()
         return (
           <li key={example.label} title={example.label} className="flex min-w-0 items-start gap-2">
-            <FileAudio className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <FileAudio className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 break-words">
               {parts.map((folder, i) => (
                 <span key={`${i}-${folder}`} className="text-muted-foreground">

@@ -244,7 +244,7 @@ struct UploadsRows: View {
                 if history.recent.count > recentShown {
                     Button("Show more") { withAnimation { recentShown += 30 } }
                         .font(.plex(.bodyMedium))
-                        .foregroundStyle(.brand)
+                        .foregroundStyle(.inkSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.s)
                         .listRowSeparator(.hidden)
@@ -306,7 +306,7 @@ private struct Balance: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xl) {
-                figure(Format.bytes(history.uploadedBytes), "Sent", systemImage: "arrow.up", tint: .brand)
+                figure(Format.bytes(history.uploadedBytes), "Sent", systemImage: "arrow.up", tint: .ink)
                 figure(Format.bytes(history.downloadedBytes), "Received", systemImage: "arrow.down", tint: .inkSecondary)
             }
             .padding(.top, Spacing.l)
@@ -347,7 +347,7 @@ private struct Balance: View {
                     Text(day.date.formatted(.dateTime.day().month(.abbreviated)))
                         .foregroundStyle(.ink)
                     Spacer()
-                    Text("↑ \(Format.bytes(day.up))").foregroundStyle(.brand)
+                    Text("↑ \(Format.bytes(day.up))").foregroundStyle(.ink)
                     Text("↓ \(Format.bytes(day.down))").foregroundStyle(.inkSecondary).padding(.leading, Spacing.s)
                 } else {
                     // Keeps the line's height for when a day is picked; the picker names the period.
@@ -360,7 +360,7 @@ private struct Balance: View {
 
             Chart(days) { day in
                 BarMark(x: .value("Day", day.date, unit: .day), y: .value("Sent", Double(day.up)))
-                    .foregroundStyle(barColor(day, Color.brand))
+                    .foregroundStyle(barColor(day, Color.ink))
                     .cornerRadius(2)
                 BarMark(x: .value("Day", day.date, unit: .day), y: .value("Received", -Double(day.down) * 0.65))
                     .foregroundStyle(barColor(day, Color.inkTertiary))

@@ -212,7 +212,7 @@ private struct StatLine: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
             }
-            if let share { ShareBar(share: share, colour: labelColor == .ink ? .brand : labelColor) }
+            if let share { ShareBar(share: share, colour: labelColor == .ink ? .inkSecondary : labelColor) }
         }
         .padding(.vertical, 9)
     }
@@ -221,7 +221,7 @@ private struct StatLine: View {
 /// A thin bar for a line's share, on a faint track the full width of the line.
 private struct ShareBar: View {
     let share: Double
-    var colour: Color = .brand
+    var colour: Color = .inkSecondary
 
     var body: some View {
         GeometryReader { proxy in
@@ -263,7 +263,7 @@ private struct RankedLine: View {
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                 }
-                if let share { ShareBar(share: share, colour: .brand.opacity(rank == 1 ? 0.95 : 0.6)) }
+                if let share { ShareBar(share: share, colour: rank == 1 ? .ink : .inkTertiary) }
             }
         }
         .padding(.vertical, 9)
@@ -288,7 +288,7 @@ private struct ColumnChart: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6)
-                        .fill(Color.brand.opacity(share.count == top ? 0.95 : 0.6))
+                        .fill(share.count == top ? Color.ink : Color.inkTertiary)
                         .frame(maxWidth: 40)
                         .frame(height: max(4, 140 * CGFloat(share.count) / CGFloat(top)))
                     Text(label(share.label))

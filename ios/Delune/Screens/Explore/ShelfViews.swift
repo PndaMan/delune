@@ -100,7 +100,7 @@ struct ShelfCard: View {
                 .padding(.top, Spacing.xs)
             Text(item.by ?? item.artist)
                 .font(.plex(.footnote))
-                .foregroundStyle(item.by == nil ? Color.inkSecondary : Color.brand)
+                .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
                 .padding(.top, 2)
         }

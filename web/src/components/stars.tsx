@@ -27,7 +27,7 @@ export function Stars({
       <Star
         style={{ width: size, height: size }}
         strokeWidth={1.8}
-        className={cn(n <= value ? "fill-current text-star" : "text-tertiary-foreground")}
+        className={cn(n > value ? "text-tertiary-foreground" : faded ? "fill-current text-tertiary-foreground" : "fill-current text-star")}
       />
     )
     if (!onRate) return <span key={n}>{icon}</span>
@@ -48,7 +48,7 @@ export function Stars({
     <span
       role={onRate ? "group" : "img"}
       aria-label={onRate ? label : `${value} of 5 stars${faded ? ", suggested" : ""}`}
-      className={cn("inline-flex items-center", onRate ? "gap-0" : "gap-0.5", faded && "opacity-45", className)}
+      className={cn("inline-flex items-center", onRate ? "gap-0" : "gap-0.5", className)}
     >
       {stars}
     </span>

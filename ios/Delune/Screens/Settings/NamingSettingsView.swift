@@ -135,7 +135,7 @@ struct NamingSettingsView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: index == parts.count - 1 ? "music.note" : "folder")
                                     .font(.glyph(.caption))
-                                    .foregroundStyle(index == parts.count - 1 ? Color.brand : .inkTertiary)
+                                    .foregroundStyle(index == parts.count - 1 ? Color.inkSecondary : .inkTertiary)
                                 Text(part)
                                     .lineLimit(1)
                                     .truncationMode(.middle)

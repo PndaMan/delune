@@ -25,7 +25,7 @@ struct SettingsLabel: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .regular))
+                .font(.glyph(.rowTitle))
                 .foregroundStyle(tint)
                 .frame(width: 26)
             Text(title)
@@ -34,7 +34,7 @@ struct SettingsLabel: View {
             Spacer(minLength: Spacing.xs)
             if let value {
                 Text(value)
-                    .font(.plex(.detail))
+                    .font(.plex(.rowTitle, weight: .regular))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
@@ -78,7 +78,7 @@ struct SettingsValue: View {
             Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
             Spacer(minLength: Spacing.m)
             Text(value)
-                .font(.plex(.detail))
+                .font(.plex(.rowTitle, weight: .regular))
                 .foregroundStyle(valueColor)
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
@@ -186,7 +186,7 @@ struct SettingsHeader: View {
 
     var body: some View {
         Text(title)
-            .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+            .font(.plex(.footnote, weight: .semibold))
             .foregroundStyle(.inkSecondary)
             .textCase(nil)
             .padding(.top, Spacing.l)

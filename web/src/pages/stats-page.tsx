@@ -241,7 +241,7 @@ function Columns({ items }: { items: StatShare[] }) {
         <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
           <span className="type-footnote text-muted-foreground tabular-nums">{item.count}</span>
           <div
-            className="w-full max-w-10 rounded-t-md bg-primary/75"
+            className={cn("w-full max-w-10 rounded-t-md", item.count === most ? "bg-foreground" : "bg-tertiary-foreground")}
             style={{ height: `${Math.max((item.count / most) * 100, 3)}%` }}
             title={`${item.label}: ${item.count}`}
           />

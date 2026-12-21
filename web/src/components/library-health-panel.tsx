@@ -355,7 +355,7 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
     .join(", ")
   return (
     <li className="relative pb-5 last:pb-0">
-      <span className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-primary ring-4 ring-background" aria-hidden />
+      <span className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-tertiary-foreground ring-4 ring-background" aria-hidden />
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="type-body text-pretty">{batch.label ?? "Changes to your library"}</p>

@@ -206,7 +206,7 @@ struct DevicesSettings: View {
         HStack(spacing: 14) {
             Image(systemName: symbol(device.device))
                 .font(.glyph(.headline))
-                .foregroundStyle(device.current ? Color.brand : .inkSecondary)
+                .foregroundStyle(device.current ? Color.ink : .inkSecondary)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.device).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
@@ -258,7 +258,7 @@ struct NotificationSettings: View {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     } label: {
-                        SettingsLabel(title: "Allow in iOS Settings", systemImage: "gear", tint: .qualityHiRes)
+                        SettingsLabel(title: "Allow in iOS Settings", systemImage: "gear", tint: .warning)
                     }
                     .buttonStyle(.plain)
                     .flatListRow()

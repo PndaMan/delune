@@ -81,10 +81,10 @@ struct PeopleRows: View {
                          value: stats.sharedFiles > 0 ? "\(stats.sharedFiles.formatted()) files" : "Nothing")
                 GlyphRow(systemImage: "arrow.up", label: "Uploading",
                          value: offline ? "Idle" : Self.uploading(stats),
-                         tint: stats.uploadsRunning > 0 && !offline ? .brand : .inkSecondary)
+                         tint: stats.uploadsRunning > 0 && !offline ? .ink : .inkSecondary)
                 GlyphRow(systemImage: "arrow.down", label: "Downloading",
                          value: offline || stats.downloadsRunning == 0 ? "Idle" : Format.plural(stats.downloadsRunning, "release"),
-                         tint: stats.downloadsRunning > 0 && !offline ? .brand : .inkSecondary)
+                         tint: stats.downloadsRunning > 0 && !offline ? .ink : .inkSecondary)
                 if let port = model.status?.listenPort {
                     let reachable = model.status?.reachable == true
                     GlyphRow(systemImage: "network", label: "Port \(port)",
@@ -144,7 +144,7 @@ struct PeopleRows: View {
                             detail: person.savedAt == nil && person.files == 0
                                 ? "Saving their shares…" : "\(person.files.formatted()) files"
                         ) {
-                            PeerAvatar(username: person.username, size: 44, tint: .star)
+                            PeerAvatar(username: person.username, size: 44)
                         } trailing: {
                             FavouriteStar(username: person.username, on: true, size: 36, bare: true) {
                                 Task { await model.setFavourite(person.username, false) }

@@ -358,12 +358,12 @@ struct PickButton: View {
                         router.go(.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
                     }
                 } else if model.state(of: pick) == .getting {
-                    status(icon: AnyView(ProgressView().controlSize(.small).tint(.brand)), text: "Getting", color: .ink) {
+                    status(icon: AnyView(ProgressView().controlSize(.small).tint(.statusBusy)), text: "Getting", color: .ink) {
                         router.go(.tab(.downloads))
                     }
                 } else if model.state(of: pick) == .requested {
                     status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
-                           text: "Asked", color: .qualityLossless) { router.go(.tab(.downloads)) }
+                           text: "Asked", color: .inkSecondary) { router.go(.tab(.downloads)) }
                 } else if app.canHunt {
                     start("Get best copy", systemImage: "arrow.down.to.line")
                 } else if app.canRequest {
