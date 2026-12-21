@@ -75,7 +75,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 sm:px-6">
         <p className="flex min-w-0 flex-1 items-center gap-2 type-detail">
-          <BandcampGlyph className="text-[#1da0c3]" />
+          <BandcampGlyph className="text-brand-bandcamp" />
           <span className="truncate">Bought on Bandcamp</span>
         </p>
         {download.isPending || download.isSuccess ? (
@@ -109,7 +109,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
       rel="noreferrer"
       className="group flex items-center gap-3 border-t px-5 py-3 type-detail outline-none hover:bg-accent/50 focus-visible:bg-accent/50 sm:px-6"
     >
-      <BandcampGlyph className="text-[#1da0c3]" />
+      <BandcampGlyph className="text-brand-bandcamp" />
       <span className="min-w-0 flex-1 truncate">
         Buy on Bandcamp
         {price && <span className="text-muted-foreground">, {price}</span>}
@@ -139,7 +139,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
     return (
       <div className="overflow-hidden rounded-2xl border bg-card/50">
         <div className="flex flex-wrap items-center gap-4 px-5 py-5">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#1da0c3]/15 text-[#1da0c3]">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-bandcamp/15 text-brand-bandcamp">
             <BandcampGlyph className="size-6" />
           </span>
           <div className="min-w-0 flex-1">
@@ -187,7 +187,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
     <div className="overflow-hidden rounded-2xl border bg-card/50">
       <div className="px-5 pt-5">
         <p className="flex items-center gap-2 type-row-title font-semibold">
-          <BandcampGlyph className="size-5 text-[#1da0c3]" /> Link your Bandcamp
+          <BandcampGlyph className="size-5 text-brand-bandcamp" /> Link your Bandcamp
         </p>
         <p className="mt-1 max-w-[60ch] type-detail text-muted-foreground">
           See what you've bought, spot albums you already own, and let delune fetch the files for review. Your login
@@ -272,7 +272,7 @@ export function PurchasesButton() {
       variant="outline"
       onClick={() => void navigate({ to: "/", search: (old: { q?: string }) => ({ ...old, purchases: true }) })}
     >
-      <BandcampGlyph className="text-[#1da0c3]" /> Purchases
+      <BandcampGlyph className="text-brand-bandcamp" /> Purchases
     </Button>
   )
 }
@@ -301,11 +301,11 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-[min(88dvh,820px)] sm:w-[min(94vw,680px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
             <div className="flex items-center gap-3">
-              <BandcampGlyph className="size-5 text-[#1da0c3]" />
+              <BandcampGlyph className="size-5 text-brand-bandcamp" />
               <Dialog.Title className="flex-1 type-section">Bought on Bandcamp</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"

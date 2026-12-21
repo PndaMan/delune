@@ -97,7 +97,7 @@ function Row({ label, value, tone }: { label: string; value: React.ReactNode; to
 const TIER_COLOUR: Record<string, string> = {
   hires: "bg-q-hires",
   lossless: "bg-q-lossless",
-  lossy: "bg-muted-foreground/50",
+  lossy: "bg-q-lossy",
 }
 
 /** The library as one number and its sound quality as a line of colour, like the iPhone app. */

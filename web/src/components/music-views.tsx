@@ -62,7 +62,7 @@ function Shell({
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
           aria-label={label}
           className={cn(
@@ -206,7 +206,7 @@ export function AlbumBody({
                   }
                   className="flex min-h-11 w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                 >
-                  <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground/70 tabular-nums">
+                  <span className="w-6 shrink-0 text-right type-footnote text-tertiary-foreground tabular-nums">
                     {track.position}
                   </span>
                   <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
@@ -313,7 +313,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         ) : lines.length ? (
           <div className="mx-auto max-w-[42ch] space-y-6">
             {verses(lines).map((verse, index) => (
-              <p key={index} className="type-headline leading-[1.6] font-medium text-foreground/90">
+              <p key={index} className="type-headline leading-[1.6] font-medium text-foreground">
                 {verse.map((line, i) => (
                   <span key={i} className="block [text-wrap:pretty]">
                     {line}
@@ -324,7 +324,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
           </div>
         ) : (
           <div className="mx-auto max-w-[42ch] py-6 text-center">
-            <Quote className="mx-auto size-6 text-muted-foreground/40" strokeWidth={1.6} />
+            <Quote className="mx-auto size-6 text-tertiary-foreground" strokeWidth={1.6} />
             <p className="mt-3 type-detail text-muted-foreground">
               No words for this one on LRCLIB, the open lyrics database delune asks. Songs get added all the time, so
               it's worth another look later.

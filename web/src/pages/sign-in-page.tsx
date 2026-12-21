@@ -67,7 +67,7 @@ export function SignInPage() {
           </Button>
         </form>
 
-        <p className="mt-8 text-center type-footnote leading-relaxed text-muted-foreground/80">
+        <p className="mt-8 text-center type-footnote leading-relaxed text-muted-foreground">
           Checked by Navidrome, never stored
         </p>
       </div>

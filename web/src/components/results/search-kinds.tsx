@@ -138,7 +138,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
               <span className="mt-1.5 block truncate type-detail font-medium">{album.title}</span>
               <span className="flex gap-1.5 type-footnote text-muted-foreground">
                 <span className="truncate">{album.artist}</span>
-                {album.year && <span className="shrink-0 text-muted-foreground/60">{album.year}</span>}
+                {album.year && <span className="shrink-0 text-tertiary-foreground">{album.year}</span>}
               </span>
             </button>
           </li>

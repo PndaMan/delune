@@ -26,7 +26,7 @@ export function RoomsPage() {
           <Room key={room} name={room} />
         ) : (
           <div className="flex flex-1 items-center justify-center" aria-hidden>
-            <Users className="size-12 text-muted-foreground/25" strokeWidth={1.4} />
+            <Users className="size-12 text-tertiary-foreground" strokeWidth={1.4} />
           </div>
         )}
       </section>
@@ -202,7 +202,7 @@ function Room({ name }: { name: string }) {
                   className="flex items-center gap-2 rounded-lg px-2 py-1.5 type-body hover:bg-accent/60"
                 >
                   <span
-                    className={cn("size-2 shrink-0 rounded-full", m.presence === "online" ? "bg-q-lossless" : m.presence === "away" ? "bg-q-hires" : "bg-muted-foreground/40")}
+                    className={cn("size-2 shrink-0 rounded-full", m.presence === "online" ? "bg-q-lossless" : m.presence === "away" ? "bg-q-hires" : "bg-tertiary-foreground")}
                     aria-hidden
                   />
                   <span className="truncate">{m.username}</span>

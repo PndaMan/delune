@@ -98,7 +98,7 @@ export function LastfmLink() {
   const busy = connect.isPending || waiting !== null
   return (
     <div className="flex items-center gap-3 border-b px-1 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#d51007] type-caption font-semibold text-white">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-lastfm type-caption font-semibold text-white">
         fm
       </span>
       <span className="min-w-0 flex-1">

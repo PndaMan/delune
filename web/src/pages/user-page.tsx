@@ -76,7 +76,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
           <span
             className={cn(
               "absolute -right-1 -bottom-1 size-5 rounded-full ring-4 ring-background",
-              presence === "online" ? "bg-q-lossless" : presence === "away" ? "bg-q-hires" : "bg-muted-foreground/50",
+              presence === "online" ? "bg-q-lossless" : presence === "away" ? "bg-q-hires" : "bg-tertiary-foreground",
             )}
             aria-hidden
           />
@@ -91,7 +91,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
           <LoaderCircle aria-label="Loading" className="mt-3 size-5 animate-spin text-muted-foreground" />
         ) : user?.exists ? (
           <>
-            <p className="mt-1 type-headline font-normal text-foreground/85">
+            <p className="mt-1 type-headline font-normal text-foreground">
               {presence === "online" ? "Online" : presence === "away" ? "Away" : "Offline"}
               {user.country ? ` in ${countryName(user.country)}` : ""}
             </p>
@@ -212,7 +212,7 @@ function Shares({ username }: { username: string }) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={`Filter ${tree.data.folders.length.toLocaleString()} folders`}
-            className="h-full min-w-0 flex-1 bg-transparent type-body outline-none placeholder:text-muted-foreground/60"
+            className="h-full min-w-0 flex-1 bg-transparent type-body outline-none placeholder:text-tertiary-foreground"
           />
         </label>
         {tree.data.private_folders > 0 && (
@@ -323,9 +323,9 @@ function TreeRows({
                 ) : (
                   <Folder className="size-4 shrink-0 text-muted-foreground" />
                 )}
-                <span className="min-w-0 flex-1 truncate type-body text-foreground/85">{displayName(node.name)}</span>
+                <span className="min-w-0 flex-1 truncate type-body text-foreground">{displayName(node.name)}</span>
                 {expandable && (
-                  <span className="shrink-0 type-footnote text-muted-foreground/70">{plural(node.count, "album")}</span>
+                  <span className="shrink-0 type-footnote text-tertiary-foreground">{plural(node.count, "album")}</span>
                 )}
               </button>
             )}

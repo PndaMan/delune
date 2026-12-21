@@ -126,7 +126,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
               {c.queue_length > 0 ? `${c.queue_length} ahead` : "Queued"}
             </span>
           )}
-          {speed && <span className="block type-footnote text-muted-foreground/70">{speed}</span>}
+          {speed && <span className="block type-footnote text-tertiary-foreground">{speed}</span>}
         </span>
       </span>
     </button>
@@ -137,11 +137,11 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
 function MatchSummary({ match, fallback }: { match: LinkMatch | null; fallback: string }) {
   if (!match) return <>{fallback}</>
   if (match.kind === "track") {
-    return match.file ? <span className="whitespace-nowrap text-q-lossless">Has track</span> : <span className="text-muted-foreground/60">{fallback}</span>
+    return match.file ? <span className="whitespace-nowrap text-q-lossless">Has track</span> : <span className="text-tertiary-foreground">{fallback}</span>
   }
   if (match.matched === match.total) return <span className="whitespace-nowrap text-q-lossless" title="Every track on the linked release is here">{match.total} tracks</span>
   return (
-    <span className={match.matched === 0 ? "text-muted-foreground/60" : undefined}>
+    <span className={match.matched === 0 ? "text-tertiary-foreground" : undefined}>
       {match.matched} of {match.total}
     </span>
   )

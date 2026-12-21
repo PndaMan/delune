@@ -130,7 +130,7 @@ struct SongView: View {
                     Text(verse.joined(separator: "\n"))
                         .font(.plex(.headline, weight: .medium))
                         .lineSpacing(6)
-                        .foregroundStyle(Color.ink.opacity(0.92))
+                        .foregroundStyle(.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Words from LRCLIB")

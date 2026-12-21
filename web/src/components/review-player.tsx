@@ -187,7 +187,7 @@ export function PlayButton({ track, label }: { track: Playable; label: React.Rea
         active ? "bg-primary text-primary-foreground" : "hover:bg-accent",
       )}
     >
-      <span className={cn("type-footnote text-muted-foreground/70", active ? "hidden" : "group-hover/play:hidden [@media(hover:none)]:hidden")}>
+      <span className={cn("type-footnote text-tertiary-foreground", active ? "hidden" : "group-hover/play:hidden [@media(hover:none)]:hidden")}>
         {label}
       </span>
       <Icon
@@ -218,7 +218,7 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
   return (
     <Dialog.Root open={track !== null} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[min(960px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-3xl border bg-card p-5 shadow-2xl outline-none sm:p-6">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
@@ -254,12 +254,12 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
                 />
               )}
               {!ready && failed !== src && (
-                <p className="absolute inset-0 flex items-center justify-center gap-2 type-detail text-white/70">
+                <p className="absolute inset-0 flex items-center justify-center gap-2 type-detail text-white">
                   <LoaderCircle className="size-4 animate-spin" /> Drawing it; long tracks take a few seconds
                 </p>
               )}
               {failed === src && (
-                <p className="absolute inset-0 flex items-center justify-center type-detail text-white/70">
+                <p className="absolute inset-0 flex items-center justify-center type-detail text-white">
                   This file couldn't be drawn.
                 </p>
               )}

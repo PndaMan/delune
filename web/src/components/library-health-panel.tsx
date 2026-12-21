@@ -238,7 +238,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
                 <span
                   className={cn(
                     "flex size-4 shrink-0 items-center justify-center rounded-full border",
-                    i === 0 ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+                    i === 0 ? "border-primary bg-primary text-primary-foreground" : "border-tertiary-foreground",
                   )}
                   aria-label={i === 0 ? "Kept" : "Removed"}
                 >

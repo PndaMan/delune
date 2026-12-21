@@ -28,8 +28,6 @@ import {
 } from "@/lib/soundcloud"
 import { cn } from "@/lib/utils"
 
-const ORANGE = "#ff5500"
-
 /** SoundCloud's cloud, simplified. */
 export function SoundcloudGlyph({ className }: { className?: string }) {
   return (
@@ -79,7 +77,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-1.5 truncate type-row-title font-semibold">
               {a.name}
-              {a.verified && <BadgeCheck className="size-4 shrink-0" style={{ color: ORANGE }} aria-label="Verified" />}
+              {a.verified && <BadgeCheck className="size-4 shrink-0 text-brand-soundcloud" aria-label="Verified" />}
             </p>
             <p className="type-detail text-muted-foreground">
               {plural(a.tracks, "track")}
@@ -91,7 +89,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
                 variant="outline"
                 className={cn(
                   "flex-1 sm:flex-none",
-                  a.following && "border-[#ff5500]/40 bg-[#ff5500]/10 text-[#ff7a33] hover:bg-[#ff5500]/15",
+                  a.following && "border-brand-soundcloud/40 bg-brand-soundcloud/10 text-brand-soundcloud hover:bg-brand-soundcloud/15",
                 )}
                 disabled={follow.isPending}
                 aria-pressed={a.following}

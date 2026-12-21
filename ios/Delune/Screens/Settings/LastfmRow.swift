@@ -29,7 +29,7 @@ struct LastfmRow: View {
                 .font(.plex(.caption, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Color(red: 0.84, green: 0.06, blue: 0.03), in: Circle())
+                .background(Color.lastfm, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text("Last.fm").font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let name = account?.username {

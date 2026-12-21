@@ -127,7 +127,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
           autoCorrect="off"
           spellCheck={false}
           className={cn(
-            "h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/60",
+            "h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-tertiary-foreground",
             large ? "type-section font-normal" : "type-headline font-normal",
           )}
         />

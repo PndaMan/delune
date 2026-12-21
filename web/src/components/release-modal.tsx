@@ -65,7 +65,7 @@ export function ReleaseModal({ candidate, onClose }: Props) {
   return (
     <Dialog.Root open={candidate !== null} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup
           className={cn(
             "fixed inset-0 z-50 m-auto flex h-[100dvh] w-full flex-col overflow-hidden bg-card outline-none",
@@ -290,12 +290,12 @@ function Tracklist({
                 }}
                 className={cn(
                   "flex size-[18px] items-center justify-center rounded-md border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+                  on ? "border-primary bg-primary text-primary-foreground" : "border-tertiary-foreground",
                 )}
               >
                 {on && <Check className="size-3" strokeWidth={3} />}
               </span>
-              <span className="text-right type-footnote text-muted-foreground/70">{position ?? i + 1}</span>
+              <span className="text-right type-footnote text-tertiary-foreground">{position ?? i + 1}</span>
               <span className={cn("flex min-w-0 items-center gap-2 type-detail", have && "text-muted-foreground")}>
                 <span className="truncate">{title}</span>
                 {have && <CircleCheck className="size-3.5 shrink-0 text-q-lossless" aria-label="In your library" />}
@@ -318,7 +318,7 @@ function Tracklist({
                     e.stopPropagation()
                     views.openTrack({ artist, title, album, durationSecs: file.duration_secs })
                   }}
-                  className="rounded-md p-1 text-muted-foreground/60 opacity-0 outline-none transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-md p-1 text-tertiary-foreground opacity-0 outline-none transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Info className="size-3.5" />
                 </button>

@@ -329,9 +329,9 @@ type State = "good" | "bad" | "set" | "missing" | "checking"
 const DOT: Record<State, string> = {
   good: "bg-q-lossless",
   bad: "bg-destructive",
-  set: "bg-foreground/40",
-  missing: "bg-muted-foreground/25",
-  checking: "bg-muted-foreground/40 animate-pulse",
+  set: "bg-muted-foreground",
+  missing: "bg-tertiary-foreground",
+  checking: "bg-tertiary-foreground animate-pulse",
 }
 
 /**
@@ -395,7 +395,7 @@ function Card({
       </button>
       {locked ? (
         <div className="border-t px-4 py-3 sm:px-5">
-          <p className="type-footnote break-words text-foreground/80">{summary}</p>
+          <p className="type-footnote break-words text-foreground">{summary}</p>
           <p className="mt-1 type-footnote text-muted-foreground">Change it where delune is started, then restart.</p>
         </div>
       ) : (
@@ -478,7 +478,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     <label className="block">
       <span className="mb-1.5 block type-footnote text-muted-foreground">{label}</span>
       {children}
-      {hint && <span className="mt-1 block type-footnote text-muted-foreground/80">{hint}</span>}
+      {hint && <span className="mt-1 block type-footnote text-muted-foreground">{hint}</span>}
     </label>
   )
 }

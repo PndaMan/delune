@@ -331,7 +331,7 @@ function LiveRow({
             <Link
               to="/soulseek/users/$username"
               params={{ username: u.username }}
-              className="text-foreground/85 hover:underline"
+              className="text-foreground hover:underline"
             >
               {u.username}
             </Link>
@@ -507,7 +507,7 @@ function Recent({ records }: { records: UploadRecord[] }) {
                   <Link
                     to="/soulseek/users/$username"
                     params={{ username: r.username }}
-                    className="text-foreground/85 hover:underline"
+                    className="text-foreground hover:underline"
                   >
                     {r.username}
                   </Link>

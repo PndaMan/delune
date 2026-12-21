@@ -17,7 +17,7 @@ enum WidgetStyle {
     static let skyGlow = tone(0xDDE2F3, 0x1C2048)
     static let washMuted = tone(0xE3E6F1, 0x1D2140)
     static let ink = tone(0x1A1D38, 0xEDEBE1)
-    static let inkSecondary = tone(0x5C6184, 0x959AC0)
+    static let inkSecondary = tone(0x4B5073, 0x959AC0)
     static let hairline = tone(0x1A1D38, 0xDEE2FF, opacity: 0.1)
     static let lossless = tone(0x15705A, 0x8FDCC6)
     static let onBrand = tone(0xF7F8FB, 0x0F1226)

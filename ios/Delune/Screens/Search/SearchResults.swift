@@ -500,7 +500,7 @@ private struct CopyPlaceholders: View {
                 .padding(.vertical, 10)
             }
         }
-        .foregroundStyle(Color.ink.opacity(dim ? 0.05 : 0.1))
+        .foregroundStyle(Color.ink.opacity(dim ? 0.05 : 0.1)) // colour: skeleton
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: dim)
         .onAppear { dim = true }
         .accessibilityElement()
@@ -695,7 +695,7 @@ struct SongRow: View {
     }
 }
 
-/// The sharer as a small coloured initial, the same colour for the same person everywhere.
+/// The sharer as a small initial in the tertiary ink, like a monogram in Messages (web: SharerAvatar).
 struct SharerMark: View {
     let username: String
     var size: CGFloat = 20
@@ -703,18 +703,11 @@ struct SharerMark: View {
     var body: some View {
         Text(username.first.map { String($0).uppercased() } ?? "?")
             .font(.plex(size: size * 0.52, weight: .semibold, relativeTo: .caption2))
-            .foregroundStyle(.white)
+            .foregroundStyle(.ground)
             .frame(width: size, height: size)
-            .background(Self.colour(for: username), in: .circle)
+            .background(Color.inkTertiary, in: .circle)
             .overlay(Circle().stroke(Color.ground, lineWidth: 2))
             .accessibilityLabel("Shared by \(username)")
-    }
-
-    /// Web: hue = (hash * 31 + code point) mod 360 over the name.
-    static func colour(for username: String) -> Color {
-        var hash = 0
-        for scalar in username.unicodeScalars { hash = (hash * 31 + Int(scalar.value)) % 360 }
-        return Color(hue: Double(hash) / 360, saturation: 0.45, brightness: 0.68)
     }
 }
 

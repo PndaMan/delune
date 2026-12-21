@@ -28,7 +28,7 @@ export function MessagesPage() {
           <Conversation key={username} username={username} />
         ) : (
           <div className="flex flex-1 items-center justify-center" aria-hidden>
-            <MessagesSquare className="size-12 text-muted-foreground/25" strokeWidth={1.4} />
+            <MessagesSquare className="size-12 text-tertiary-foreground" strokeWidth={1.4} />
           </div>
         )}
       </section>
@@ -85,7 +85,7 @@ function Conversations({ active }: { active?: string }) {
                   <span className={cn("truncate type-body", c.unread > 0 && "font-semibold")}>{c.username}</span>
                   {c.last && <span className="ml-auto shrink-0 type-footnote text-muted-foreground">{chatTime(c.last.at)}</span>}
                 </span>
-                <span className={cn("block truncate type-body", c.unread > 0 ? "text-foreground/85" : "text-muted-foreground")}>
+                <span className={cn("block truncate type-body", c.unread > 0 ? "text-foreground" : "text-muted-foreground")}>
                   {c.last ? `${c.last.outgoing ? "You: " : ""}${c.last.text}` : "No messages yet"}
                 </span>
               </span>

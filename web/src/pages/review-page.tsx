@@ -140,7 +140,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-[#05060f]/70 backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[86dvh] sm:w-[min(92vw,620px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <Dialog.Close
             className="absolute top-3 right-3 z-10 flex size-9 items-center justify-center rounded-full bg-background/70 text-muted-foreground outline-none backdrop-blur hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -191,7 +191,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                     }
                     className="flex w-full items-center gap-4 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                   >
-                    <span className="w-7 shrink-0 text-right type-footnote text-muted-foreground/70">{track.number}</span>
+                    <span className="w-7 shrink-0 text-right type-footnote text-tertiary-foreground">{track.number}</span>
                     <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
                     {track.durationSecs ? (
                       <span className="shrink-0 type-footnote text-muted-foreground">
@@ -582,7 +582,7 @@ function TrackRow({
           type="button"
           onClick={() => player?.showSpectrogram(playable)}
           title="Show the spectrogram"
-          className="block text-muted-foreground/70 underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="block text-tertiary-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {track.suspect_transcode && track.cutoff_hz ? `${Math.round(track.cutoff_hz / 1000)} kHz, ` : ""}
           {formatTrackTime(track.duration_secs)}

@@ -95,7 +95,7 @@ private struct ConversationRow: View {
                 HStack(alignment: .top, spacing: Spacing.xs) {
                     Text(preview)
                         .font(.plex(.body))
-                        .foregroundStyle(unread ? Color.ink.opacity(0.85) : Color.inkSecondary)
+                        .foregroundStyle(unread ? Color.ink : Color.inkSecondary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     if unread { UnreadDot(size: 10).padding(.top, 4) }

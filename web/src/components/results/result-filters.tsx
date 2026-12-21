@@ -62,7 +62,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
         value={text}
         onChange={(e) => onText(e.target.value)}
         placeholder="Filter"
-        className="h-full min-w-0 flex-1 bg-transparent type-detail outline-none placeholder:text-muted-foreground/60"
+        className="h-full min-w-0 flex-1 bg-transparent type-detail outline-none placeholder:text-tertiary-foreground"
       />
       {text && (
         <button
@@ -265,5 +265,5 @@ function SegmentButton({
 }
 
 function Count({ n }: { n: number }) {
-  return <span className="text-muted-foreground/70">{n.toLocaleString()}</span>
+  return <span className="text-tertiary-foreground">{n.toLocaleString()}</span>
 }

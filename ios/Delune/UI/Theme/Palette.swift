@@ -65,8 +65,10 @@ struct Palette: Sendable, Equatable {
         wash = Tone(light: 0xDFE2F0, dark: 0x212646)
         washMuted = Tone(light: 0xE3E6F1, dark: 0x1D2140)
         ink = Tone(light: 0x1A1D38, dark: 0xEDEBE1)
-        inkSecondary = Tone(light: 0x5C6184, dark: 0x959AC0)
-        inkTertiary = Tone(light: 0x5C6184, dark: 0x959AC0, lightOpacity: 0.6, darkOpacity: 0.6)
+        // Solid inks, never an opacity: each is 4.5:1 or more on every ground, surface and wash
+        // (docs/ui-rounds/round-7/colour-tokens.md).
+        inkSecondary = Tone(light: 0x4B5073, dark: 0x959AC0)
+        inkTertiary = Tone(light: 0x5C6184, dark: 0x8A8FB5)
         hairline = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.1, darkOpacity: 0.09)
         fieldBorder = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.16, darkOpacity: 0.14)
         onBrand = Tone(light: 0xF7F8FB, dark: 0x0F1226)
@@ -76,7 +78,7 @@ struct Palette: Sendable, Equatable {
         qualityHiRes = Tone(light: 0x825805, dark: 0xF2CF7E)
         qualityLossless = Tone(light: 0x15705A, dark: 0x8FDCC6)
         qualityLossy = Tone(light: 0x56608C, dark: 0x8C95C2)
-        qualityUnknown = Tone(light: 0x6E7394, dark: 0x555B80)
+        qualityUnknown = Tone(light: 0x5C6184, dark: 0x8A8FB5)
         brand = accent.tone
 
         switch sky {
@@ -98,7 +100,8 @@ struct Palette: Sendable, Equatable {
             washMuted.dark = 0x16291F
             ink.dark = 0xE8EDE1
             inkSecondary.dark = 0x95B2A0
-            inkTertiary.dark = 0x95B2A0
+            inkTertiary.dark = 0x83A08E
+            qualityUnknown.dark = 0x83A08E
             hairline.dark = 0xD6FFE6
             fieldBorder.dark = 0xD6FFE6
             moonSurface.dark = 0xEEF0D8
@@ -145,7 +148,7 @@ extension ShapeStyle where Self == Color {
     static var ink: Color { Palette.current.ink.color }
     /// Secondary text: artists, details, times.
     static var inkSecondary: Color { Palette.current.inkSecondary.color }
-    /// Tertiary text and glyphs: hints, disabled.
+    /// Tertiary text and glyphs: track numbers, hints, placeholders. Solid, still 4.5:1.
     static var inkTertiary: Color { Palette.current.inkTertiary.color }
 
     // MARK: Lines
@@ -173,13 +176,24 @@ extension ShapeStyle where Self == Color {
     static var qualityLossless: Color { Palette.current.qualityLossless.color }
     /// MP3, AAC, Opus: slate.
     static var qualityLossy: Color { Palette.current.qualityLossy.color }
+    /// Not known yet: the tertiary ink, so it still reads (4.5:1).
     static var qualityUnknown: Color { Palette.current.qualityUnknown.color }
+
+    // MARK: Other services' marks (white initials on them are 4.5:1)
+
+    static var lastfm: Color { Color(hex: 0xD51007) }
+    static var listenBrainz: Color { Color(hex: 0xBF5520) }
 
     // MARK: Status (the avatar dot, job states)
 
     static var statusGood: Color { qualityLossless }
     static var statusWait: Color { qualityHiRes }
     static var statusBad: Color { danger }
+    /// A downloading or waiting job: neutral, not the accent (the accent is for the primary action).
+    static var statusBusy: Color { inkSecondary }
+
+    /// Behind sheets and over bright artwork.
+    static var scrim: Color { Color(hex: 0x05060F, opacity: 0.7) }
 }
 
 extension QualityTier {

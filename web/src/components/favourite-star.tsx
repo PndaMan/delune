@@ -36,8 +36,8 @@ export function FavouriteStar({ username, className }: { username: string; class
               "relative flex size-11 shrink-0 items-center justify-center rounded-full border outline-none transition-colors",
               "focus-visible:ring-2 focus-visible:ring-ring",
               starred
-                ? "border-yellow-400/40 bg-yellow-400/10 text-yellow-400 hover:bg-yellow-400/15"
-                : "border-border bg-card/60 text-muted-foreground hover:border-yellow-400/40 hover:text-yellow-400",
+                ? "border-star/40 bg-star/10 text-star hover:bg-star/15"
+                : "border-border bg-card/60 text-muted-foreground hover:border-star/40 hover:text-star",
               className,
             )}
           />
@@ -49,7 +49,7 @@ export function FavouriteStar({ username, className }: { username: string; class
             SPARKS.map((angle) => (
               <span
                 key={angle}
-                className="absolute top-1/2 left-1/2 size-1.5 animate-[star-spark_0.6s_ease-out_forwards] rounded-full bg-yellow-400 opacity-0"
+                className="absolute top-1/2 left-1/2 size-1.5 animate-[star-spark_0.6s_ease-out_forwards] rounded-full bg-star opacity-0"
                 style={{ "--angle": `${angle}deg` } as React.CSSProperties}
               />
             ))}
@@ -58,7 +58,7 @@ export function FavouriteStar({ username, className }: { username: string; class
           key={`star-${burst}`}
           className={cn(
             "size-5 transition-[fill] duration-200",
-            starred && "fill-yellow-400",
+            starred && "fill-star",
             burst > 0 && starred && "animate-[star-pop_0.45s_cubic-bezier(0.3,1.6,0.5,1)]",
           )}
           strokeWidth={1.8}

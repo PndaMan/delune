@@ -49,7 +49,7 @@ export function ListenBrainzLink() {
   const linked = account.data.username
   return (
     <div className="flex flex-wrap items-center gap-3 border-b px-1 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#eb743b] type-caption font-semibold text-white">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-listenbrainz type-caption font-semibold text-white">
         LB
       </span>
       {linked ? (

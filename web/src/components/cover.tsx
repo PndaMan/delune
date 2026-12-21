@@ -33,7 +33,7 @@ export function Cover({ src, alt, className, pending = false, status, preview, e
       {!ready && (
         <span
           className={cn(
-            "absolute inset-0 flex items-center justify-center bg-gradient-to-br from-accent to-muted text-muted-foreground/35",
+            "absolute inset-0 flex items-center justify-center bg-gradient-to-br from-accent to-muted text-tertiary-foreground",
             pending && "animate-pulse",
           )}
           aria-hidden

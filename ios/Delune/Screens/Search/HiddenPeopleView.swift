@@ -10,7 +10,7 @@ struct HiddenPeopleView: View {
             List {
                 ForEach(model.hidden.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }, id: \.self) { name in
                     FlatRow(name) {
-                        PeerAvatar(username: name, size: 40, tint: SharerMark.colour(for: name), picture: true)
+                        PeerAvatar(username: name, size: 40, tint: .inkSecondary, picture: true)
                     } trailing: {
                         Button("Unhide") {
                             withAnimation(.smooth) { model.setHidden(name, false) }
