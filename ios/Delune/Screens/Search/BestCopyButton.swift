@@ -50,7 +50,6 @@ struct BestCopyButton: View {
         }
         .font(.plex(.rowTitle, weight: .semibold))
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
         if prominent {
             Button(action: start) { label }
                 .buttonStyle(.glassProminent)
@@ -74,7 +73,6 @@ struct BestCopyButton: View {
             }
             .font(.plex(.bodyMedium))
             .foregroundStyle(.ink)
-            .padding(.vertical, 4)
         }
         .buttonStyle(.glass)
         .controlSize(.large)
@@ -127,7 +125,6 @@ struct HuntStatusButton: View {
                     .font(.glyph(.caption, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
             }
-            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.glass)

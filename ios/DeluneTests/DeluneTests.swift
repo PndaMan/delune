@@ -444,6 +444,16 @@ import Testing
         #expect(HuntsModel.find(in: [going], artist: "Burial", album: "Rival Dealer") == nil)
     }
 
+    /// A finished hunt means the library has the album, so covers, cards and the album page stop
+    /// offering it again before the server's own answer catches up.
+    @Test func aFinishedHuntCountsAsInTheLibrary() throws {
+        let done = try hunt(.done)
+        #expect(HuntsModel.finished(in: [done], artist: "burial", album: " UNTRUE "))
+        #expect(!HuntsModel.finished(in: [try hunt(.downloading)], artist: "Burial", album: "Untrue"))
+        #expect(!HuntsModel.finished(in: [try hunt(.cancelled)], artist: "Burial", album: "Untrue"))
+        #expect(!HuntsModel.finished(in: [done], artist: "Burial", album: "Rival Dealer"))
+    }
+
     @Test func requestsEncodeLikeTheWebUI() throws {
         let bare = try APIClient.encoder.encode(HuntRequest(artist: "Burial", album: "Untrue"))
         let object = try #require(try JSONSerialization.jsonObject(with: bare) as? [String: Any])

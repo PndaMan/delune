@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The bell's sheet, like Notification Centre or an activity feed: flat rows by when, the cover
-/// or the person first, a line and a time. Tap to go there; swipe to delete or mark read.
+/// or the person first, a line and a time. Tap to go there; swipe to delete or mark read. One
+/// Clear empties it, at once.
 struct InboxView: View {
     @Environment(AppModel.self) private var app
-    @State private var confirmingClear = false
 
     private var model: InboxModel { app.inbox }
 
@@ -14,9 +14,6 @@ struct InboxView: View {
                 .navigationTitle("Notifications")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
-                .confirmationDialog("Clear all notifications?", isPresented: $confirmingClear, titleVisibility: .visible) {
-                    Button("Clear all", role: .destructive) { Task { await model.clear() } }
-                }
         }
         .task { await model.refresh() }
     }
@@ -105,21 +102,15 @@ struct InboxView: View {
         .accessibilityAction(named: "Delete") { Task { await model.delete(item) } }
     }
 
-    /// Mark all read and Clear all, under ⋯.
+    /// One button: Clear, no question asked.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
-                MoreMenu {
-                    if model.unread > 0 {
-                        Button { Task { await model.markAllRead() } } label: {
-                            Label("Mark all read", systemImage: "envelope.open")
-                        }
-                    }
-                    Button(role: .destructive) { confirmingClear = true } label: {
-                        Label("Clear all", systemImage: "trash")
-                    }
+                Button("Clear") {
+                    Task { await model.clear() }
                 }
+                .font(.plex(.bodyMedium))
             }
         }
     }

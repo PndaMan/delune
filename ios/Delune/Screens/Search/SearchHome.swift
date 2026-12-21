@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Search before anything is typed: what you opened lately as a grid of covers, songs you
-/// identified, then one row for the library. Soulseek only shows when it's down.
+/// Search before anything is typed: what you opened lately as a grid of covers, what the library
+/// took in lately as a shelf of covers, songs you identified, then the library in one big number
+/// with its sound quality as a line of colour. Soulseek only shows when it's down.
 struct SearchHome: View {
     /// Pushes a screen in the Search tab.
     let open: (SearchRoute) -> Void
@@ -10,6 +11,7 @@ struct SearchHome: View {
     @Environment(Router.self) private var router
     @State private var recent = RecentlyOpened.shared
     @State private var stats: LibraryStats?
+    @State private var added: [RecentAlbum] = []
 
     /// Two columns of covers, like a library grid.
     private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
@@ -21,8 +23,10 @@ struct SearchHome: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PageTitle("Search") { IdentifyButton() }.padding(.horizontal, Spacing.page)
                     recentGrid
+                    addedShelf
                     IdentifiedShelf()
-                    rows
+                    library
+                    soulseekRow
                 }
                 // Room for the search field and tab bar floating at the bottom.
                 .padding(.bottom, 120)
@@ -44,9 +48,17 @@ struct SearchHome: View {
     }
 
     private func load() async {
-        let fresh = try? await app.api { try await $0.libraryStats() }
-        withAnimation(.smooth) { stats = fresh }
+        // Side by side: one round trip, not two.
+        async let s = try? await app.api { try await $0.libraryStats() }
+        async let r = try? await app.api { try await $0.recentlyAdded() }
+        let (fresh, recent) = await (s, r)
+        withAnimation(.smooth) {
+            stats = fresh
+            if let recent { added = recent }
+        }
     }
+
+    private var canSearch: Bool { app.permissions?.search ?? true }
 
     // MARK: Recent
 
@@ -68,27 +80,52 @@ struct SearchHome: View {
         }
     }
 
-    // MARK: Library and Soulseek
+    // MARK: Recently added
 
+    /// What arrived lately, newest first, as covers that open the album.
     @ViewBuilder
-    private var rows: some View {
-        let library = (app.permissions?.search ?? true) ? stats.flatMap(LibraryFacts.headline) : nil
-        let down = app.canSoulseek ? app.soulseek.flatMap { Self.isDown($0.state) ? $0 : nil } : nil
-        if library != nil || down != nil {
-            VStack(spacing: 0) {
-                if let library {
-                    Button { open(.stats) } label: {
-                        ValueRow("Library", value: library, chevron: true)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let down {
-                    Button { router.go(.soulseek(.home)) } label: {
-                        ValueRow("Soulseek", value: Self.soulseekWord(down.state), valueColor: .statusBad, chevron: true)
+    private var addedShelf: some View {
+        if canSearch, !added.isEmpty {
+            SectionHeader("Recently added").padding(.horizontal, Spacing.page)
+            Shelf {
+                ForEach(added.prefix(12)) { album in
+                    let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
+                    NavigationLink(value: SearchRoute.album(hit)) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: hit.zoomID,
+                                  width: 150, inLibrary: true) {
+                            Text(album.artist ?? "")
+                        }
                     }
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    // MARK: Library and Soulseek
+
+    /// The library in one big number with its quality line; it opens the stats.
+    @ViewBuilder
+    private var library: some View {
+        if canSearch, let stats, LibraryFacts.headline(stats) != nil {
+            SectionHeader("Library") { open(.stats) }
+                .padding(.horizontal, Spacing.page)
+            Button { open(.stats) } label: {
+                LibraryHeadline(stats: stats, compact: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Library, \(LibraryFacts.headline(stats) ?? "")")
+            .padding(.horizontal, Spacing.page)
+        }
+    }
+
+    @ViewBuilder
+    private var soulseekRow: some View {
+        if app.canSoulseek, let down = app.soulseek, Self.isDown(down.state) {
+            Button { router.go(.soulseek(.home)) } label: {
+                ValueRow("Soulseek", value: Self.soulseekWord(down.state), valueColor: .statusBad, chevron: true)
+            }
+            .buttonStyle(.plain)
             .padding(.horizontal, Spacing.page)
             .padding(.top, Spacing.xl)
         }

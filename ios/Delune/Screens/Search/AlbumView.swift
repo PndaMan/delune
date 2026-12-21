@@ -14,7 +14,8 @@ struct AlbumView: View {
     private var title: String { info?.title ?? album.title }
     private var artist: String { info?.artist ?? album.artist }
     private var query: String { "\(artist) \(title)".trimmingCharacters(in: .whitespaces) }
-    private var owned: Bool { info?.inLibrary?.inLibrary == true }
+    /// The library has it: the server said so, or a hunt for it finished since the page loaded.
+    private var owned: Bool { info?.inLibrary?.inLibrary == true || app.hunts.finished(artist: artist, album: title) }
 
     var body: some View {
         ScrollView {

@@ -2,7 +2,6 @@ import { useNavigate } from "@tanstack/react-router"
 import {
   Bell,
   BookOpen,
-  CheckCheck,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -79,14 +78,10 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
       <DropdownMenuContent side={side} align="end" sideOffset={12} className="w-[min(22rem,calc(100vw-2rem))] p-0">
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <p className="flex-1 type-body font-semibold">Notifications</p>
-          {unread > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => markRead.mutate(undefined)}>
-              <CheckCheck /> Mark all read
-            </Button>
-          )}
-          {items.length > 0 && unread === 0 && (
+          {/* One button, no question: Clear empties it. */}
+          {items.length > 0 && (
             <Button variant="ghost" size="sm" onClick={() => clear.mutate()}>
-              Clear all
+              Clear
             </Button>
           )}
         </div>
