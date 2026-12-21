@@ -80,7 +80,7 @@ export function UploadsPage() {
   return (
     <div className="space-y-10 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="type-detail text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
+        <p className="type-footnote text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
         <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
           {PERIODS.map((p) => (
             <button
@@ -230,7 +230,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
           ))}
         </div>
       </div>
-      <div className="mt-2 flex justify-between type-caption text-muted-foreground/70">
+      <div className="mt-2 flex justify-between type-footnote text-muted-foreground">
         <span>{series[0]?.label}</span>
         <span>Today</span>
       </div>
@@ -242,7 +242,7 @@ function SectionTitle({ title, count, action }: { title: string; count?: number;
   return (
     <div className="flex items-center gap-3 pb-3">
       <h2 className="type-section">{title}</h2>
-      {!!count && <span className="type-detail text-muted-foreground">{count.toLocaleString()}</span>}
+      {!!count && <span className="type-footnote text-muted-foreground tabular-nums">{count.toLocaleString()}</span>}
       <div className="ml-auto">{action}</div>
     </div>
   )
@@ -279,7 +279,7 @@ function Live({
             type="button"
             onClick={() => setShowQueue((v) => !v)}
             aria-expanded={showQueue}
-            className="flex w-full items-center gap-2 rounded-xl px-1 py-2 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 rounded-xl px-1 py-2 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronDown className={cn("size-4 transition-transform", showQueue && "rotate-180")} />
             {plural(queued.length, "file")} waiting, for {plural(waitingPeople, "person", "people")}
@@ -409,7 +409,7 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
     <section>
       <SectionTitle title="Who downloads from you" />
       {people.length === 0 ? (
-        <p className="type-detail text-muted-foreground">Nobody in this period.</p>
+        <p className="type-body text-muted-foreground">Nobody in this period.</p>
       ) : (
         <ul className="space-y-1">
           {people.map((p) => (
@@ -448,7 +448,7 @@ function Albums({ albums }: { albums: UploadAlbum[] }) {
     <section>
       <SectionTitle title="Most wanted from you" />
       {albums.length === 0 ? (
-        <p className="type-detail text-muted-foreground">Nothing in this period.</p>
+        <p className="type-body text-muted-foreground">Nothing in this period.</p>
       ) : (
         <ul className="space-y-1">
           {albums.map((a) => (
@@ -502,7 +502,7 @@ function Recent({ records }: { records: UploadRecord[] }) {
                 {sent ? <Check className="size-3.5" /> : <X className="size-3.5" />}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate type-detail">{title}</p>
+                <p className="truncate type-body">{title}</p>
                 <p className="truncate type-footnote text-muted-foreground">
                   <Link
                     to="/soulseek/users/$username"

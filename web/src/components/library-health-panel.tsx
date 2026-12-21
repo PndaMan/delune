@@ -93,7 +93,7 @@ export function LibraryHealthPanel() {
         ) : (
           <TriangleAlert className="size-5 shrink-0 text-q-hires" />
         )}
-        <p className="min-w-0 flex-1 text-[15px]">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
+        <p className="min-w-0 flex-1 type-body">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
         <Button
           variant="ghost"
           size="icon"
@@ -114,7 +114,7 @@ export function LibraryHealthPanel() {
       )}
 
       <p
-        className="border-b px-1 py-3 text-[13px] text-muted-foreground"
+        className="border-b px-1 py-3 type-footnote text-muted-foreground"
         title="In .delune-trash in your music folder, which Navidrome doesn't show"
       >
         Fixes go to the trash for {plural(data.trash_days, "day")}.
@@ -216,9 +216,9 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
     <li className="flex items-start gap-3 px-1 py-4">
       <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-medium text-pretty">{words.title}</p>
+        <p className="type-body font-medium text-pretty">{words.title}</p>
         {finding.kind === "split-album" && (
-          <ul className="mt-1.5 space-y-0.5 text-[13px]">
+          <ul className="mt-1.5 space-y-0.5 type-footnote">
             {finding.folders.map((folder, i) => (
               <li key={folder} className="flex min-w-0 gap-2">
                 <span className={cn("shrink-0", i === 0 ? "text-q-lossless" : "text-muted-foreground")}>
@@ -232,7 +232,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-album" && (
-          <ul className="mt-1.5 space-y-1 text-[13px]">
+          <ul className="mt-1.5 space-y-1 type-footnote">
             {finding.copies.map((copy, i) => (
               <li key={copy.folder} className="flex min-w-0 items-center gap-2" title={copy.folder}>
                 <span
@@ -254,12 +254,12 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "mixed-album" && (
-          <p className="mt-1 truncate text-[13px] text-muted-foreground" title={finding.folders[0]}>
+          <p className="mt-1 truncate type-footnote text-muted-foreground" title={finding.folders[0]}>
             {finding.folders[0]}
           </p>
         )}
         {finding.kind === "mixed-album" && finding.strays.length > 0 && (
-          <ul className="mt-1 space-y-0.5 text-[13px] text-muted-foreground">
+          <ul className="mt-1 space-y-0.5 type-footnote text-muted-foreground">
             {finding.strays.map((stray) => (
               <li key={stray} className="truncate" title={stray}>
                 Belongs elsewhere: {file(stray)}
@@ -268,7 +268,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-tracks" && (
-          <ul className="mt-1.5 space-y-0.5 text-[13px] text-muted-foreground">
+          <ul className="mt-1.5 space-y-0.5 type-footnote text-muted-foreground">
             {finding.duplicates.map((copies) => (
               <li key={copies[0]} className="truncate" title={copies.join("\n")}>
                 {copies.map(file).join(", ")}
@@ -276,7 +276,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
-        {words.effect && <p className="mt-1.5 text-[13px] text-pretty text-muted-foreground">{words.effect}</p>}
+        {words.effect && <p className="mt-1.5 type-footnote text-pretty text-muted-foreground">{words.effect}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button
@@ -305,7 +305,7 @@ function IgnoredNote({ count, onDone }: { count: number; onDone: () => void }) {
     onError: (e) => toast(errorText(e), "error"),
   })
   return (
-    <p className="flex items-center gap-3 border-b px-1 py-3 text-[13px] text-muted-foreground">
+    <p className="flex items-center gap-3 border-b px-1 py-3 type-footnote text-muted-foreground">
       <span className="min-w-0 flex-1">{plural(count, "ignored finding")} not shown</span>
       <Button variant="ghost" size="sm" onClick={() => unignore.mutate()} disabled={unignore.isPending}>
         Show again
@@ -332,7 +332,7 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
   if (!batches.length) return null
   return (
     <section className="px-1 py-5">
-      <h3 className="text-[15px] font-semibold">Recent changes</h3>
+      <h3 className="type-body font-semibold">Recent changes</h3>
       <ol className="mt-4 border-l border-border/80 pl-5">
         {batches.map((batch) => (
           <TrashRow
@@ -358,8 +358,8 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
       <span className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-primary ring-4 ring-background" aria-hidden />
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[14.5px] text-pretty">{batch.label ?? "Changes to your library"}</p>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="type-body text-pretty">{batch.label ?? "Changes to your library"}</p>
+          <p className="type-footnote text-muted-foreground">
             {formatAgo(batch.created_at)}, {counts}
           </p>
         </div>
@@ -367,7 +367,7 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
           <RotateCcw /> Undo
         </Button>
       </div>
-      <details className="mt-1 text-[13px]">
+      <details className="mt-1 type-footnote">
         <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
           Show {plural(batch.changes.length, "file")}
         </summary>

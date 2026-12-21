@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { RefreshCw } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
 import { ErrorState, LoadingState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -84,10 +84,14 @@ export function StatsPage() {
           `${formatListeningTime(s.seconds)} of music`,
           formatBytes(s.bytes),
         ].map((fact, i, all) => (
-          <span key={fact} className="whitespace-nowrap">
-            {fact}
-            {i < all.length - 1 && ", "}
-          </span>
+          // The separator sits outside the unbreakable fact, so the line can wrap between facts at 360 px.
+          <Fragment key={fact}>
+            <span className="whitespace-nowrap">
+              {fact}
+              {i < all.length - 1 && ","}
+            </span>
+            {i < all.length - 1 && " "}
+          </Fragment>
         ))}
       </p>
 
@@ -168,7 +172,7 @@ function Card({
     <section className={className}>
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 className="type-section">{title}</h2>
-        {note && <span className="type-detail text-muted-foreground">{note}</span>}
+        {note && <span className="type-footnote text-muted-foreground tabular-nums">{note}</span>}
       </div>
       {children}
     </section>
@@ -220,7 +224,7 @@ function Ranked({
             label={label}
             value={`${plural(item.count, unit)}${showBytes && item.bytes > 0 ? `, ${formatBytes(item.bytes)}` : ""}`}
           >
-            <span className="w-7 shrink-0 type-headline font-bold text-muted-foreground tabular-nums">{i + 1}</span>
+            <span className="w-7 shrink-0 type-body font-semibold text-muted-foreground tabular-nums">{i + 1}</span>
           </Line>
         )
       })}
@@ -235,13 +239,13 @@ function Columns({ items }: { items: StatShare[] }) {
     <div className="flex h-44 items-end gap-1.5 sm:gap-2">
       {items.map((item) => (
         <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-          <span className="type-caption text-muted-foreground tabular-nums">{item.count}</span>
+          <span className="type-footnote text-muted-foreground tabular-nums">{item.count}</span>
           <div
             className="w-full max-w-10 rounded-t-md bg-primary/75"
             style={{ height: `${Math.max((item.count / most) * 100, 3)}%` }}
             title={`${item.label}: ${item.count}`}
           />
-          <span className="w-full truncate text-center type-caption text-muted-foreground">{item.label}</span>
+          <span className="w-full truncate text-center type-footnote text-muted-foreground">{item.label}</span>
         </div>
       ))}
     </div>

@@ -160,7 +160,7 @@ function Handoff({ shown, copyText, shareText, onDone }: { shown: string; copyTe
           Done
         </Button>
       </div>
-      {failed && <p className="type-detail text-destructive">Couldn't copy</p>}
+      {failed && <p className="type-footnote text-destructive">Couldn't copy</p>}
     </div>
   )
 }
@@ -200,7 +200,7 @@ function ResetPassword({ person, onClose }: { person: Person; onClose: () => voi
   return (
     <div className="mt-5 space-y-4">
       <PasswordPicker choice={choice} disabled={reset.isPending} />
-      {reset.isError && <p className="type-detail text-destructive">{errorText(reset.error)}</p>}
+      {reset.isError && <p className="type-footnote text-destructive">{errorText(reset.error)}</p>}
       <Button
         className="w-full"
         size="lg"
@@ -286,7 +286,7 @@ function Invite({ onClose, onJoined }: { onClose: () => void; onJoined: (name: s
         className="h-10"
       />
       <PasswordPicker choice={choice} disabled={invite.isPending} />
-      {invite.isError && <p className="type-detail text-destructive">{errorText(invite.error)}</p>}
+      {invite.isError && <p className="type-footnote text-destructive">{errorText(invite.error)}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={!ready}>
         Invite
       </Button>

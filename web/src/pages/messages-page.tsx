@@ -67,7 +67,7 @@ function Conversations({ active }: { active?: string }) {
       </form>
       <ul className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
         {overview.data?.conversations.length === 0 && (
-          <li className="px-3 py-8 text-center type-detail text-muted-foreground">No messages yet</li>
+          <li className="px-3 py-8 text-center type-body text-muted-foreground">No messages yet</li>
         )}
         {overview.data?.conversations.map((c) => (
           <li key={c.username}>
@@ -83,9 +83,9 @@ function Conversations({ active }: { active?: string }) {
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span className={cn("truncate type-body", c.unread > 0 && "font-semibold")}>{c.username}</span>
-                  {c.last && <span className="ml-auto shrink-0 type-caption text-muted-foreground">{chatTime(c.last.at)}</span>}
+                  {c.last && <span className="ml-auto shrink-0 type-footnote text-muted-foreground">{chatTime(c.last.at)}</span>}
                 </span>
-                <span className={cn("block truncate type-detail", c.unread > 0 ? "text-foreground/85" : "text-muted-foreground")}>
+                <span className={cn("block truncate type-body", c.unread > 0 ? "text-foreground/85" : "text-muted-foreground")}>
                   {c.last ? `${c.last.outgoing ? "You: " : ""}${c.last.text}` : "No messages yet"}
                 </span>
               </span>
@@ -139,7 +139,7 @@ function Conversation({ username }: { username: string }) {
           aria-label={`${username}, shares`}
         >
           <Avatar name={username} />
-          <span className="min-w-0 truncate type-row-title font-semibold">{username}</span>
+          <span className="min-w-0 truncate type-headline">{username}</span>
         </Link>
         <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} aria-label="Delete conversation" className="text-muted-foreground">
           <Trash2 />

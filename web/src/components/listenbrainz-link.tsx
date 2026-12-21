@@ -79,7 +79,7 @@ export function ListenBrainzLink() {
             spellCheck={false}
             placeholder="User token"
             aria-label="ListenBrainz user token"
-            className="h-9 min-w-0 flex-1 basis-48 rounded-lg border bg-background/60 px-3 type-detail outline-none focus:border-primary/50"
+            className="h-9 min-w-0 flex-1 basis-48 rounded-lg border bg-background/60 px-3 type-body outline-none focus:border-primary/50"
           />
           <a
             href="https://listenbrainz.org/settings/"

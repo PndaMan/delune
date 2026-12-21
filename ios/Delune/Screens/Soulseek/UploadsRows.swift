@@ -67,11 +67,11 @@ struct UploadsRows: View {
                                 .font(.glyph(.rowTitle, weight: .medium))
                                 .frame(width: CoverSize.small)
                             Text("\(queued.count.formatted()) waiting")
-                                .font(.plex(.body))
+                                .font(.plex(.rowTitle))
                                 .foregroundStyle(.ink)
                             Spacer()
                             Text(Format.plural(people, "person", "people"))
-                                .font(.plex(.detail))
+                                .font(.plex(.footnote))
                                 .monospacedDigit()
                             Image(systemName: "chevron.down")
                                 .font(.glyph(.caption, weight: .semibold))
@@ -116,7 +116,7 @@ struct UploadsRows: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(upload.username)
-                    .font(.plex(.detail))
+                    .font(.plex(.footnote))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
@@ -154,7 +154,7 @@ struct UploadsRows: View {
         switch upload.status {
         case .transferring:
             Text(Format.speed(upload.speed).isEmpty ? Format.bytes(upload.bytes) : Format.speed(upload.speed))
-                .font(.plex(.detail))
+                .font(.plex(.footnote))
                 .monospacedDigit()
                 .foregroundStyle(.ink)
                 .contentTransition(.numericText())
@@ -184,7 +184,7 @@ struct UploadsRows: View {
                             PeerAvatar(username: person.username, size: 40)
                         } trailing: {
                             Text(Format.bytes(person.bytes))
-                                .font(.plex(.detail))
+                                .font(.plex(.footnote))
                                 .monospacedDigit()
                                 .foregroundStyle(.ink)
                         }
@@ -217,7 +217,7 @@ struct UploadsRows: View {
                     } trailing: {
                         VStack(alignment: .trailing, spacing: 3) {
                             Text(Format.plural(album.people, "person", "people"))
-                                .font(.plex(.detail))
+                                .font(.plex(.footnote))
                                 .foregroundStyle(.ink)
                             Text(Format.bytes(album.bytes))
                                 .font(.plex(.footnote))
@@ -269,7 +269,7 @@ struct UploadsRows: View {
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(SoulseekPath.trackTitle(record.filename))
-                    .font(.plex(.body))
+                    .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 Text(detail.joined(separator: ", "))
@@ -382,7 +382,7 @@ private struct Balance: View {
                 Spacer()
                 Text("Today")
             }
-            .font(.plex(.caption))
+            .font(.plex(.footnote))
             .foregroundStyle(.inkTertiary)
         }
     }

@@ -73,7 +73,7 @@ function useSharingLive(): Live | null {
 function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null
   return (
-    <p role="alert" className="type-detail text-destructive">
+    <p role="alert" className="type-footnote text-destructive">
       {error}
     </p>
   )
@@ -178,7 +178,7 @@ function NumberRow({
 }) {
   return (
     <label className="flex items-center justify-between gap-4 border-b py-2.5">
-      <span className="type-detail">{label}</span>
+      <span className="type-body">{label}</span>
       <span className="w-24">
         <CommitInput
           type="number"
@@ -281,7 +281,7 @@ export function SharingSettingsPanel() {
           onChange={(enabled) => set({ enabled })}
         />
         {settings.enabled && (
-          <div className="flex items-center gap-3 border-b py-3 type-detail">
+          <div className="flex items-center gap-3 border-b py-3 type-body">
             {s.scanning ? (
               <span className="flex items-center gap-2 text-muted-foreground">
                 <LoaderCircle className="size-4 animate-spin" /> Indexing
@@ -342,7 +342,7 @@ export function SharingSettingsPanel() {
           />
           {s.port_locked ? (
             <div className="flex items-center justify-between gap-4 border-b py-2.5">
-              <span className="type-detail">Port</span>
+              <span className="type-body">Port</span>
               <span className="type-body tabular-nums text-muted-foreground">{s.listen_port ?? "Not listening"}</span>
             </div>
           ) : (
@@ -395,7 +395,7 @@ function Field({
 }) {
   return (
     <label className={cn("block", wide && "sm:col-span-2")}>
-      <span className="type-detail">{label}</span>
+      <span className="type-body">{label}</span>
       {hint ? <span className="mt-0.5 mb-2 block type-footnote text-muted-foreground">{hint}</span> : <span className="mb-2 block" />}
       {children}
     </label>
@@ -444,7 +444,7 @@ function ScheduleFields({
           className="mt-0.5"
         />
         <span className="min-w-0 flex-1">
-          <span className="block type-detail">
+          <span className="block type-body">
             Different speeds at certain times
             {active && (
               <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 type-caption text-primary">In force now</span>

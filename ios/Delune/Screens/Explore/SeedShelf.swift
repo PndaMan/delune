@@ -32,7 +32,7 @@ struct SeedShelf: View {
                 .lineLimit(1)
                 .padding(.top, Spacing.xs)
             Text(seed.leftOut ? "Left out" : seed.plays > 0 ? Format.plural(seed.plays, "play") : seed.artist)
-                .font(.plex(.caption, weight: .regular))
+                .font(.plex(.footnote))
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)

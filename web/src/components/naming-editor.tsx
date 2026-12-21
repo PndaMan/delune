@@ -102,10 +102,10 @@ export function NamingEditor({ editable }: { editable: boolean }) {
           spellCheck={false}
           readOnly={!editable}
           aria-invalid={error ? true : undefined}
-          className="h-12 rounded-xl bg-card/60 font-mono type-detail"
+          className="h-12 rounded-xl bg-card/60 font-mono type-body"
         />
         {error && (
-          <p className="mt-2 type-detail text-destructive">
+          <p className="mt-2 type-footnote text-destructive">
             {capitalise(error.message)}:{" "}
             <span className="font-mono text-muted-foreground">
               {[...template].slice(0, error.position).join("")}
@@ -129,8 +129,8 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto p-1.5">
               {tokens.data.map((t) => (
                 <DropdownMenuItem key={t.name} onClick={() => insert(t.name)} className="flex-col items-start gap-0 px-2.5 py-2">
-                  <span className="type-detail">{t.name.replace(/_/g, " ")}</span>
-                  <span className="type-caption text-muted-foreground">{t.description}</span>
+                  <span className="type-body">{t.name.replace(/_/g, " ")}</span>
+                  <span className="type-footnote text-muted-foreground">{t.description}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -212,18 +212,18 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             )}
             <span className="min-w-0 flex-1">Match my library</span>
             {detected && (
-              <span className="type-detail text-muted-foreground tabular-nums">
+              <span className="type-footnote text-muted-foreground tabular-nums">
                 {detected.matching} of {detected.sampled}
               </span>
             )}
           </button>
         )}
-        {detect.isError && <p className="px-1 py-2 type-detail text-destructive">{errorText(detect.error)}</p>}
+        {detect.isError && <p className="px-1 py-2 type-footnote text-destructive">{errorText(detect.error)}</p>}
       </div>
 
       {editable && (dirty || save.isError) && (
         <div className="sticky bottom-[calc(var(--chrome-bottom)+1rem)] z-10 flex items-center gap-3 rounded-2xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
-          <p className="min-w-0 flex-1 type-detail text-destructive">{save.isError && errorText(save.error)}</p>
+          <p className="min-w-0 flex-1 type-footnote text-destructive">{save.isError && errorText(save.error)}</p>
           <Button
             variant="ghost"
             onClick={() => {

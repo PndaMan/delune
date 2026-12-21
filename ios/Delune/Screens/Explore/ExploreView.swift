@@ -206,7 +206,7 @@ struct SignInAgainLine: View {
             Button("Sign in again") {
                 Task { await app.signOut() }
             }
-            .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+            .font(.plex(.detail, weight: .semibold))
             .buttonStyle(.glass)
             .fixedSize()
         }
@@ -250,12 +250,12 @@ private struct HeroPick: View {
             HStack(alignment: .center, spacing: Spacing.s) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pick.album)
-                        .font(.plex(size: 22, weight: .bold, relativeTo: .title2))
+                        .font(.plex(.section, weight: .bold))
                         .tracking(-0.3)
                         .foregroundStyle(.ink)
                         .lineLimit(2)
                     Text(pick.artist)
-                        .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                        .font(.plex(.rowTitle, weight: .regular))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
@@ -307,12 +307,12 @@ struct PickCard: View {
                                    state: app.coverState(artist: pick.artist, album: pick.album))
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     Text(pick.album)
-                        .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                        .font(.plex(.detail, weight: .medium))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                         .padding(.top, Spacing.xs)
                     Text(pick.artist)
-                        .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                        .font(.plex(.footnote))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                         .padding(.top, 2)
@@ -351,7 +351,7 @@ struct PickButton: View {
                         router.go(.tab(.downloads))
                     }
                 } else if model.state(of: pick) == .requested {
-                    status(icon: AnyView(Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))),
+                    status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
                            text: "Asked", color: .qualityLossless) { router.go(.tab(.downloads)) }
                 } else if app.canHunt {
                     start("Get best copy", systemImage: "arrow.down.to.line")
@@ -371,8 +371,8 @@ struct PickButton: View {
     }
 
     private var font: Font {
-        compact ? .plex(size: 13.5, weight: .semibold, relativeTo: .subheadline)
-            : .plex(size: 16, weight: .semibold, relativeTo: .headline)
+        compact ? .plex(.detail, weight: .semibold)
+            : .plex(.rowTitle, weight: .semibold)
     }
 
     private func start(_ title: String, systemImage: String) -> some View {
@@ -384,7 +384,7 @@ struct PickButton: View {
                 if starting {
                     StartingMark(size: compact ? 13 : 16)
                 } else {
-                    Image(systemName: systemImage).font(.system(size: compact ? 12 : 15, weight: .bold))
+                    Image(systemName: systemImage).font(.glyph(compact ? .caption : .body, weight: .bold))
                 }
                 Text(starting ? "Looking" : title).lineLimit(1)
             }

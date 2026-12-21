@@ -110,7 +110,7 @@ struct ChatThread: View {
         VStack(spacing: 0) {
             if line.timeAbove {
                 Text(ChatClock.separator(line.message.at))
-                    .font(.plex(.caption))
+                    .font(.plex(.footnote))
                     .foregroundStyle(.inkTertiary)
                     .frame(maxWidth: .infinity)
                     .padding(.top, Spacing.l)
@@ -226,7 +226,7 @@ struct ChatComposer: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let problem {
                 Text(problem)
-                    .font(.plex(.detail))
+                    .font(.plex(.footnote))
                     .foregroundStyle(.danger)
                     .padding(.horizontal, Spacing.xs)
                     .transition(.opacity)

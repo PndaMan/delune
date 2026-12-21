@@ -56,7 +56,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
 import { type AutomationSettings, useAutomation } from "@/lib/automation"
-import { plural } from "@/lib/format"
+import { formatAgo, plural } from "@/lib/format"
 import {
   firstName,
   mayEdit,
@@ -272,7 +272,7 @@ export function SettingsPage({ section }: { section?: string }) {
         <div className="mt-2 pb-12 md:hidden">
           {bySection(groups).map((part) => (
             <section key={part.id} className="mb-6">
-              <h2 className="mb-1 text-[14px] font-semibold text-muted-foreground">{part.title}</h2>
+              <h2 className="mb-1 type-footnote font-semibold text-muted-foreground">{part.title}</h2>
               <ul>
                 {part.groups.map((group) => (
                   <li key={group.id} className="group">
@@ -283,7 +283,7 @@ export function SettingsPage({ section }: { section?: string }) {
                     >
                       <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
                       <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
-                        <span className="flex-1 text-[16px]">{group.title}</span>
+                        <span className="flex-1 type-row-title">{group.title}</span>
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
                       </span>
                     </Link>
@@ -305,7 +305,7 @@ export function SettingsPage({ section }: { section?: string }) {
       <button
         type="button"
         onClick={() => (back ? back.go() : void navigate({ to: "/settings" }))}
-        className="-mt-1 mb-2 flex items-center gap-1 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+        className="-mt-1 mb-2 flex items-center gap-1 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden"
       >
         <ChevronLeft className="size-4" /> {back?.label ?? "All settings"}
       </button>
@@ -338,7 +338,7 @@ function SettingsPane({
         <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:block lg:space-y-4 lg:overflow-visible">
           {bySection(groups).map((part) => (
             <div key={part.id} className="contents lg:block">
-              <h2 className="hidden px-3 pb-1 text-[13px] font-semibold text-muted-foreground lg:block">{part.title}</h2>
+              <h2 className="hidden px-3 pb-1 type-footnote font-semibold text-muted-foreground lg:block">{part.title}</h2>
               <ul className="contents lg:block lg:space-y-0.5">
                 {part.groups.map((group) => (
                   <li key={group.id}>
@@ -347,7 +347,7 @@ function SettingsPane({
                       params={{ section: group.id }}
                       aria-current={group.id === active.id ? "page" : undefined}
                       className={cn(
-                        "flex items-center gap-3 rounded-xl px-3 py-2 text-[14.5px] whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                        "flex items-center gap-3 rounded-xl px-3 py-2 type-body whitespace-nowrap text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
                         group.id === active.id && "bg-accent text-foreground",
                       )}
                     >
@@ -362,7 +362,7 @@ function SettingsPane({
         </div>
       </nav>
       <div className="min-w-0">
-        {heading && <h2 className="type-title mb-6 text-[21px]">{active.title}</h2>}
+        {heading && <h2 className="mb-6 type-section">{active.title}</h2>}
         <active.panel />
       </div>
     </div>
@@ -442,8 +442,8 @@ function OtherSourcesGroup() {
 function Part({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className={cn("text-[16px] font-semibold", !hint && "mb-2")}>{title}</h3>
-      {hint && <p className="mt-0.5 mb-4 max-w-[62ch] text-[14px] text-muted-foreground">{hint}</p>}
+      <h3 className={cn("type-headline", !hint && "mb-2")}>{title}</h3>
+      {hint && <p className="mt-0.5 mb-4 max-w-[62ch] type-footnote text-muted-foreground">{hint}</p>}
       {children}
     </section>
   )
@@ -459,16 +459,16 @@ function Sources() {
     <ol className="overflow-hidden rounded-2xl border bg-card/50">
       {ordered.map((s) => (
         <li key={s.provider} className="flex items-center gap-4 border-b px-5 py-3.5 last:border-b-0">
-          <span className={cn("w-5 text-sm", s.enabled ? "text-foreground" : "text-muted-foreground/40")}>
+          <span className={cn("w-5 type-body tabular-nums", s.enabled ? "text-foreground" : "text-muted-foreground/40")}>
             {s.order ?? ""}
           </span>
-          <span className={cn("flex-1 text-[15px]", !s.enabled && "text-muted-foreground")}>{s.name}</span>
+          <span className={cn("flex-1 type-body", !s.enabled && "text-muted-foreground")}>{s.name}</span>
           {s.role === "peer-to-peer" ? (
-            <span className="flex items-center gap-1.5 text-sm text-q-lossless">
+            <span className="flex items-center gap-1.5 type-footnote text-q-lossless">
               <Lock className="size-3.5" /> Always searched first
             </span>
           ) : (
-            <span className="text-sm text-muted-foreground/70">Off, not available yet</span>
+            <span className="type-footnote text-muted-foreground">Off, not available yet</span>
           )}
         </li>
       ))}
@@ -478,7 +478,7 @@ function Sources() {
 
 function Connections() {
   const setup = useSetupStatus(true)
-  if (setup.isError) return <p className="text-sm text-destructive">{errorText(setup.error)}</p>
+  if (setup.isError) return <p className="type-footnote text-destructive">{errorText(setup.error)}</p>
   if (!setup.data) return <div className="h-64 animate-pulse rounded-2xl bg-muted/40" />
   return <ConnectionsForm status={setup.data} />
 }
@@ -490,8 +490,8 @@ function SoulseekAccount() {
     <div className="flex items-center gap-5 rounded-2xl border bg-card/50 px-5 py-5">
       <Moon illumination={illumination} size={44} glow={tone === "good"} />
       <div>
-        <p className={cn("text-[15px]", tone === "bad" && "text-destructive")}>{text}</p>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className={cn("type-body", tone === "bad" && "text-destructive")}>{text}</p>
+        <p className="mt-1 type-footnote text-muted-foreground">
           {tone === "good"
             ? "Searches are rate-limited to keep the account in good standing."
             : "Add a Soulseek account under Connections. A new username is registered the first time it signs in."}
@@ -519,7 +519,7 @@ function Reachability({ status }: { status: SoulseekStatus }) {
     text = `Nobody has connected to port ${port} from the internet yet. If searches return few results, forward port ${port} on your router${mapping.state === "failed" ? "" : " or turn on automatic port forwarding under Sharing"}.`
   }
   return (
-    <p className={cn("mt-2 text-sm", good ? "text-q-lossless" : "text-muted-foreground")}>
+    <p className={cn("mt-2 type-footnote", good ? "text-q-lossless" : "text-muted-foreground")}>
       {text}
       {mapping.state === "failed" && mapping.message && (
         <span className="block text-destructive">Automatic port forwarding: {mapping.message}</span>
@@ -546,7 +546,7 @@ function AvatarPicker() {
         aria-label="Change profile picture"
         title="Change profile picture"
       >
-        <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} className="size-14 text-xl" />
+        <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} className="size-14 type-section" />
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-60">
           {setAvatar.isPending ? <LoaderCircle className="size-5 animate-spin" /> : <Camera className="size-5" />}
         </span>
@@ -569,7 +569,7 @@ function AvatarPicker() {
         }}
       />
       {setAvatar.isError && (
-        <p className="max-w-40 text-center text-[12px] text-destructive">{setAvatar.error.message}</p>
+        <p className="max-w-40 text-center type-footnote text-destructive">{setAvatar.error.message}</p>
       )}
     </div>
   )
@@ -603,7 +603,7 @@ function AppearancePicker() {
                 />
               </span>
             </span>
-            <span className="block px-3 py-2 text-[14px] font-medium">{t.label}</span>
+            <span className="block px-3 py-2 type-footnote font-medium">{t.label}</span>
           </button>
         ))}
       </div>
@@ -616,7 +616,7 @@ function AppearancePicker() {
             aria-checked={accent === a.id}
             onClick={() => set.mutate({ theme, accent: a.id })}
             className={cn(
-              "group flex min-w-11 flex-col items-center gap-2 rounded-xl py-1 text-[12.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "group flex min-w-11 flex-col items-center gap-2 rounded-xl py-1 type-footnote transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
               accent === a.id ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -632,7 +632,7 @@ function AppearancePicker() {
           </button>
         ))}
       </div>
-      {set.isError && <p className="text-sm text-destructive">{errorText(set.error)}</p>}
+      {set.isError && <p className="type-footnote text-destructive">{errorText(set.error)}</p>}
     </div>
   )
 }
@@ -675,7 +675,7 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
     <div className="divide-y border-y">
       <div className="flex items-center gap-4 px-1 py-3">
         <Mic2 className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-        <span className="min-w-0 flex-1 text-[15px]">Lyrics</span>
+        <span className="min-w-0 flex-1 type-body">Lyrics</span>
         <Choice
           value={o.lyrics}
           onChange={(lyrics) => save.mutate({ ...o, lyrics })}
@@ -687,14 +687,14 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
       </div>
       <label className={cn("flex items-center gap-4 px-1 py-3", editable && "cursor-pointer")}>
         <ImageIcon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-        <span className="min-w-0 flex-1 text-[15px]">Cover art in each track</span>
+        <span className="min-w-0 flex-1 type-body">Cover art in each track</span>
         <Switch
           checked={o.embed_cover}
           disabled={!editable}
           onCheckedChange={(embed_cover) => save.mutate({ ...o, embed_cover })}
         />
       </label>
-      {save.isError && <p className="px-1 py-2 text-sm text-destructive">{errorText(save.error)}</p>}
+      {save.isError && <p className="px-1 py-2 type-footnote text-destructive">{errorText(save.error)}</p>}
     </div>
   )
 }
@@ -707,14 +707,14 @@ function AutomationSettingsPanel() {
   const set = (patch: Partial<AutomationSettings>) => save.mutate({ ...s, ...patch })
   const row = (title: string, checked: boolean, onChange: (v: boolean) => void) => (
     <label className="flex cursor-pointer items-center gap-4 border-b px-5 py-4 last:border-b-0">
-      <span className="min-w-0 flex-1 text-[15px]">{title}</span>
+      <span className="min-w-0 flex-1 type-body">{title}</span>
       <Switch checked={checked} onCheckedChange={onChange} />
     </label>
   )
   return (
     <div className="overflow-hidden rounded-2xl border bg-card/50">
       <div className="flex items-center gap-4 border-b px-5 py-4">
-        <span className="min-w-0 flex-1 text-[15px]">Best copy</span>
+        <span className="min-w-0 flex-1 type-body">Best copy</span>
         <Choice
           value={s.preferred_quality}
           onChange={(preferred_quality) => set({ preferred_quality })}
@@ -729,7 +729,7 @@ function AutomationSettingsPanel() {
         (quality_upgrades) => set({ quality_upgrades }),
       )}
       {s.quality_upgrades && (
-        <div className="flex items-center gap-3 border-b px-5 py-3 text-sm">
+        <div className="flex items-center gap-3 border-b px-5 py-3 type-body">
           <span className="text-muted-foreground">Upgrade to</span>
           <Choice
             value={s.upgrade_to}
@@ -756,8 +756,8 @@ function Account() {
     <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card/50 px-5 py-5">
       <AvatarPicker />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[17px] font-semibold">{me.username}</p>
-        <p className="mt-0.5 text-sm text-muted-foreground">
+        <p className="truncate type-headline">{me.username}</p>
+        <p className="mt-0.5 type-footnote text-muted-foreground">
           {me.mode === "open"
             ? "Admin, no sign-in"
             : ROLE_LABELS[me.role]}
@@ -807,7 +807,7 @@ function PreferencesRows() {
       <div className="divide-y">
         {playlists && (
           <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
-            <span className="min-w-0 flex-1 text-[15px]">Auto-create playlists</span>
+            <span className="min-w-0 flex-1 type-body">Auto-create playlists</span>
             <Switch
               checked={preferences.auto_playlists}
               onCheckedChange={(auto_playlists) => set.mutate({ ...preferences, auto_playlists })}
@@ -816,7 +816,7 @@ function PreferencesRows() {
         )}
         {me.mode === "navidrome" && (me.permissions.search || me.permissions.request) && (
           <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
-            <span className="min-w-0 flex-1 text-[15px]">Share what I play</span>
+            <span className="min-w-0 flex-1 type-body">Share what I play</span>
             <Switch
               checked={preferences.share_listening}
               onCheckedChange={(share_listening) => set.mutate({ ...preferences, share_listening })}
@@ -825,7 +825,7 @@ function PreferencesRows() {
         )}
         {getting && (
           <div className="flex items-center gap-4 px-1 py-3">
-            <span className="min-w-0 flex-1 text-[15px]">Quality</span>
+            <span className="min-w-0 flex-1 type-body">Quality</span>
             <Choice
               value={preferences.quality}
               onChange={(quality) => set.mutate({ ...preferences, quality })}
@@ -838,13 +838,13 @@ function PreferencesRows() {
       </div>
       {getting && sources.length > 0 && (
         <section className="mt-6">
-          <h3 className="px-1 text-[16px] font-semibold">Sources</h3>
+          <h3 className="px-1 type-headline">Sources</h3>
           <ol className="mt-1 divide-y">
             {sources.map((choice, i) => {
               const label = PROVIDER_NAMES[choice.source]
               return (
                 <li key={choice.source} className="flex items-center gap-2 px-1 py-2.5">
-                  <span className={cn("min-w-0 flex-1 text-[15px]", !choice.enabled && "text-muted-foreground")}>
+                  <span className={cn("min-w-0 flex-1 type-body", !choice.enabled && "text-muted-foreground")}>
                     {label}
                   </span>
                   <Button
@@ -879,7 +879,7 @@ function PreferencesRows() {
           </ol>
         </section>
       )}
-      {set.isError && <p className="mt-2 px-1 text-sm text-destructive">{errorText(set.error)}</p>}
+      {set.isError && <p className="mt-2 px-1 type-footnote text-destructive">{errorText(set.error)}</p>}
     </div>
   )
 }
@@ -945,7 +945,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
           const locked = key === "public_url" && saved.public_url_locked
           return (
             <div key={key} className="flex flex-col gap-2 px-1 py-3 sm:flex-row sm:items-center sm:gap-4">
-              <span className="min-w-0 text-[15px] sm:w-32 sm:shrink-0">{label}</span>
+              <span className="min-w-0 type-body sm:w-32 sm:shrink-0">{label}</span>
               {editable && !locked ? (
                 <Input
                   type="url"
@@ -959,7 +959,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
                   className="h-9 sm:flex-1"
                 />
               ) : (
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-[15px] text-muted-foreground">
+                <span className="flex min-w-0 flex-1 items-center gap-2 type-body text-muted-foreground">
                   <span className="min-w-0 truncate">{saved[key] ?? "Not set"}</span>
                   {locked && (
                     <Lock className="size-3.5 shrink-0" aria-label="Set by DELUNE_PUBLIC_URL">
@@ -972,9 +972,9 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
           )
         })}
         <div className="flex items-center gap-4 px-1 py-3">
-          <span className="min-w-0 flex-1 text-[15px] sm:w-32 sm:flex-none">Trash</span>
+          <span className="min-w-0 flex-1 type-body sm:w-32 sm:flex-none">Trash</span>
           {editable ? (
-            <span className="flex items-center gap-2 text-[15px] text-muted-foreground">
+            <span className="flex items-center gap-2 type-body text-muted-foreground">
               <Input
                 type="number"
                 inputMode="numeric"
@@ -989,7 +989,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
               days
             </span>
           ) : (
-            <span className="text-[15px] text-muted-foreground">{plural(saved.trash_days, "day")}</span>
+            <span className="type-body text-muted-foreground">{plural(saved.trash_days, "day")}</span>
           )}
         </div>
       </div>
@@ -998,7 +998,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
           <Button type="submit" disabled={!dirty || save.isPending}>
             {save.isPending && <LoaderCircle className="animate-spin" />} Save
           </Button>
-          {save.isError && <p className="text-sm text-destructive">{errorText(save.error)}</p>}
+          {save.isError && <p className="type-footnote text-destructive">{errorText(save.error)}</p>}
         </div>
       )}
     </form>
@@ -1009,7 +1009,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
 function LoadFailed({ error, retry }: { error: Error; retry: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-4">
-      <p className="min-w-0 flex-1 text-[14px]">{errorText(error)}</p>
+      <p className="min-w-0 flex-1 type-body">{errorText(error)}</p>
       <Button variant="outline" size="sm" onClick={retry}>
         Try again
       </Button>
@@ -1034,7 +1034,7 @@ function Devices() {
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronRight className={cn("size-4 transition-transform", open && "rotate-90")} />
           Signed in on {plural(devices.data.length, "device")}
@@ -1047,7 +1047,7 @@ function Devices() {
       </div>
       <ul className={cn("mt-2 space-y-1", !open && "hidden")}>
         {devices.data.map((device) => (
-          <li key={device.id} className="flex items-center gap-3 rounded-lg py-1.5 text-[14px]">
+          <li key={device.id} className="flex items-center gap-3 rounded-lg py-1.5 type-footnote">
             <span className="min-w-0 flex-1 truncate">
               {device.device}
               <span className="text-muted-foreground">
@@ -1065,7 +1065,7 @@ function Devices() {
         ))}
       </ul>
       {(one.isError || others.isError) && (
-        <p className="mt-1 text-sm text-destructive">{errorText(one.error ?? others.error)}</p>
+        <p className="mt-1 type-footnote text-destructive">{errorText(one.error ?? others.error)}</p>
       )}
     </div>
   )
@@ -1097,7 +1097,7 @@ function PeopleSettings() {
   }, [open, setBack])
 
   if (me.mode === "open") {
-    return <p className="text-[15px] text-muted-foreground">Connect Navidrome to add people.</p>
+    return <p className="type-body text-muted-foreground">Connect Navidrome to add people.</p>
   }
   if (people.isError) return <LoadFailed error={people.error} retry={() => void people.refetch()} />
   if (!people.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
@@ -1133,7 +1133,7 @@ function PeopleSettings() {
             <button
               type="button"
               onClick={() => setInviting(true)}
-              className="flex w-full items-center gap-3 px-1 py-3 text-left text-[15px] font-medium text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+              className="flex w-full items-center gap-3 px-1 py-3 text-left type-body font-medium text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
                 <UserPlus className="size-5" />
@@ -1151,8 +1151,8 @@ function PeopleSettings() {
             >
               <Avatar name={firstName(p)} src={avatarUrl(p.username, p.avatar)} className="size-10" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15px] font-medium">{firstName(p)}</span>
-                <span className="block truncate text-[13px] text-muted-foreground">{personLine(p)}</span>
+                <span className="block truncate type-body font-medium">{firstName(p)}</span>
+                <span className="block truncate type-footnote text-muted-foreground">{personLine(p)}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
             </button>
@@ -1160,10 +1160,10 @@ function PeopleSettings() {
         ))}
       </ul>
 
-      <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">New members</h3>
+      <h3 className="mt-8 mb-1 px-1 type-headline">New members</h3>
       <div className="divide-y border-y">
         <div className="flex items-center gap-4 px-1 py-3">
-          <span className="min-w-0 flex-1 text-[15px]">Role</span>
+          <span className="min-w-0 flex-1 type-body">Role</span>
           <Choice
             value={current.role}
             onChange={(role) => {
@@ -1183,11 +1183,11 @@ function PeopleSettings() {
       </div>
       {me.permissions.settings && (
         <label className="mt-8 flex cursor-pointer items-center gap-4 border-y px-1 py-3">
-          <span className="min-w-0 flex-1 text-[15px]">Imports need approval</span>
+          <span className="min-w-0 flex-1 type-body">Imports need approval</span>
           <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.mutate(checked)} />
         </label>
       )}
-      {error && <p className="mt-2 text-sm text-destructive">{errorText(error)}</p>}
+      {error && <p className="mt-2 type-footnote text-destructive">{errorText(error)}</p>}
     </div>
   )
 }
@@ -1260,17 +1260,20 @@ function PersonDetail({
       <Button variant="ghost" size="sm" onClick={onBack} className="-mt-1 mb-2 -ml-2 hidden text-muted-foreground md:inline-flex">
         <ChevronLeft /> People
       </Button>
-      <div className="flex flex-col items-center text-center">
-        <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-24 text-[34px]" />
-        <h3 className="type-title mt-3 max-w-full truncate text-[26px]">{person.name?.trim() || person.username}</h3>
-        <p className="max-w-full truncate text-[14px] text-muted-foreground">
-          {person.last_login ? person.username : "Not signed in yet"}
-        </p>
+      {/* Their photo on the leading edge with who they are beside it, as on iPhone and an Apple Account page. */}
+      <div className="flex items-center gap-4 px-1">
+        <Avatar name={name} src={avatarUrl(person.username, person.avatar)} className="size-18 type-title" />
+        <div className="min-w-0">
+          <h3 className="truncate type-section">{person.name?.trim() || person.username}</h3>
+          <p className="truncate type-footnote text-muted-foreground">
+            {person.last_login ? `${person.username}, signed in ${formatAgo(person.last_login)}` : "Not signed in yet"}
+          </p>
+        </div>
       </div>
 
       <div className="mt-6 divide-y border-y">
         <div className="flex items-center gap-4 px-1 py-3">
-          <span className="min-w-0 flex-1 text-[15px]">Role</span>
+          <span className="min-w-0 flex-1 type-body">Role</span>
           <Choice
             value={person.role}
             onChange={pickRole}
@@ -1285,7 +1288,7 @@ function PersonDetail({
 
       {!person.admin && (
         <>
-          <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">Limits</h3>
+          <h3 className="mt-8 mb-1 px-1 type-headline">Limits</h3>
           <div className="divide-y border-y">
             <LimitRows
               quota={person.quota}
@@ -1299,7 +1302,7 @@ function PersonDetail({
         </>
       )}
 
-      <h3 className="mt-8 mb-1 px-1 text-[16px] font-semibold">{name} can</h3>
+      <h3 className="mt-8 mb-1 px-1 type-headline">{name} can</h3>
       <div className="divide-y border-y">
         {PERMISSION_LABELS.map(({ key, label }) => (
           <label
@@ -1310,7 +1313,7 @@ function PersonDetail({
               key === "skip_approval" && !requireApproval && "opacity-60",
             )}
           >
-            <span className="min-w-0 flex-1 text-[15px]">{label}</span>
+            <span className="min-w-0 flex-1 type-body">{label}</span>
             <Switch
               checked={person.permissions[key]}
               disabled={busy || !editable || !mayGrant(me, key)}
@@ -1380,7 +1383,7 @@ function PersonDetail({
         />
       )}
       {canReset && <ResetPasswordDialog person={person} open={resetting} onClose={() => setResetting(false)} />}
-      {error && <p className="mt-3 text-sm text-destructive">{errorText(error)}</p>}
+      {error && <p className="mt-3 type-footnote text-destructive">{errorText(error)}</p>}
     </div>
   )
 }
@@ -1405,7 +1408,7 @@ function ActionRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex w-full items-center gap-4 px-1 py-3 text-left text-[15px] outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-50",
+        "flex w-full items-center gap-4 px-1 py-3 text-left type-body outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-50",
         destructive ? "text-destructive" : "text-foreground",
       )}
     >
@@ -1462,7 +1465,7 @@ function LimitRows({
     const value = shown[key]
     return (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
-        <span className="min-w-0 flex-1 text-[15px] whitespace-nowrap">
+        <span className="min-w-0 flex-1 type-body whitespace-nowrap">
           {title}
           {now !== undefined && now > 0 && <span className="ml-2 text-muted-foreground">{now} {nowLabel}</span>}
         </span>
@@ -1476,7 +1479,7 @@ function LimitRows({
           >
             <Minus />
           </Button>
-          <span className="min-w-[5.5rem] text-center text-[14.5px] tabular-nums" aria-live="polite">
+          <span className="min-w-[5.5rem] text-center type-body tabular-nums" aria-live="polite">
             {quotaLabel(value, key)}
           </span>
           <Button

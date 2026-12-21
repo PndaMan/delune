@@ -82,7 +82,7 @@ function RoomList({ active }: { active?: string }) {
         )}
         {joined.length > 0 && <RoomGroup title="Joined" rooms={joined} active={active} />}
         <RoomGroup title="Public rooms" rooms={available} active={active} />
-        {rooms.length === 0 && <p className="px-3 py-6 text-center type-detail text-muted-foreground">No rooms yet</p>}
+        {rooms.length === 0 && <p className="px-3 py-6 text-center type-body text-muted-foreground">No rooms yet</p>}
       </div>
     </>
   )
@@ -148,7 +148,7 @@ function Room({ name }: { name: string }) {
             <ChevronLeft className="size-5" />
           </Link>
           <div className="min-w-0 flex-1">
-            <p className="truncate type-row-title font-semibold">{name}</p>
+            <p className="truncate type-headline">{name}</p>
             {joined && <p className="type-footnote text-muted-foreground">{members.length.toLocaleString()} here</p>}
           </div>
           {joined && (
@@ -182,7 +182,7 @@ function Room({ name }: { name: string }) {
                 <Button onClick={() => join.mutate()} disabled={join.isPending || status.data?.state !== "online"}>
                   {join.isPending && <LoaderCircle className="animate-spin" />} Join
                 </Button>
-                {join.isError && <p className="type-detail text-destructive">{errorText(join.error)}</p>}
+                {join.isError && <p className="type-footnote text-destructive">{errorText(join.error)}</p>}
               </div>
             }
           />
@@ -199,7 +199,7 @@ function Room({ name }: { name: string }) {
                 <Link
                   to="/soulseek/users/$username"
                   params={{ username: m.username }}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 type-detail hover:bg-accent/60"
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 type-body hover:bg-accent/60"
                 >
                   <span
                     className={cn("size-2 shrink-0 rounded-full", m.presence === "online" ? "bg-q-lossless" : m.presence === "away" ? "bg-q-hires" : "bg-muted-foreground/40")}

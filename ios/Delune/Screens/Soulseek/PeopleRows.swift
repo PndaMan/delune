@@ -40,7 +40,7 @@ struct PeopleRows: View {
             MoonView(illumination: online ? 1 : (waiting ? 0.4 : 0.08), size: 34, glow: online)
             VStack(alignment: .leading, spacing: 2) {
                 Text(online ? (status?.username ?? "Online") : Self.word(state))
-                    .font(.plex(.headline))
+                    .font(.plex(.rowTitle, weight: .semibold))
                     .foregroundStyle(online ? Color.ink : (state == .stopped ? Color.statusBad : Color.inkSecondary))
                     .lineLimit(1)
                 if state == .stopped, let reason = status?.message {
@@ -216,18 +216,20 @@ private struct GlyphRow: View {
                 .font(.glyph(.rowTitle, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 24)
-            Text(label)
-                .font(.plex(.body))
-                .foregroundStyle(.ink)
-                .lineLimit(1)
-            Spacer(minLength: Spacing.xs)
-            if let value {
-                Text(value)
-                    .font(.plex(.body))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkSecondary)
+            AdaptiveRow(spacing: Spacing.xs) {
+                Text(label)
+                    .font(.plex(.rowTitle, weight: .regular))
+                    .foregroundStyle(.ink)
                     .lineLimit(1)
-                    .contentTransition(.numericText())
+                Spacer(minLength: Spacing.xs)
+                if let value {
+                    Text(value)
+                        .font(.plex(.rowTitle, weight: .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                }
             }
             switch status {
             case .good:

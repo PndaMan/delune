@@ -89,7 +89,7 @@ struct DiaryAlbumView: View {
             }
             if let entry {
                 Text("Logged \(entry.loggedDate.formatted(.dateTime.day().month(.abbreviated)))")
-                    .font(.plex(.detail, weight: .medium))
+                    .font(.plex(.footnote, weight: .medium))
                     .foregroundStyle(.inkTertiary)
                     .padding(.top, 4)
             }
@@ -144,7 +144,7 @@ struct DiaryAlbumView: View {
                         .foregroundStyle(.inkTertiary)
                         .frame(width: 22, alignment: .trailing)
                     Text(song.title)
-                        .font(.plex(.rowTitle, weight: .regular))
+                        .font(.plex(.body))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                     Spacer(minLength: Spacing.xs)

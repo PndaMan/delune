@@ -120,10 +120,10 @@ struct SplitAlbumView: View {
             if let finding {
                 header(finding).titleRow()
                 if let blocked = finding.blocked {
-                    Text(blocked.reason).font(.plex(.detail)).foregroundStyle(.inkSecondary).titleRow()
+                    Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
                 }
                 if let reason = starts.reason(finding.id) {
-                    Text(reason).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                    Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
                 ForEach(finding.changes) { file in
                     Section {
@@ -152,7 +152,7 @@ struct SplitAlbumView: View {
             CoverArt.folder(artist: finding.artist, album: finding.album, size: 72)
             VStack(alignment: .leading, spacing: 2) {
                 Text(finding.artist).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                Text("Shows as \(finding.pieces) in Navidrome").font(.plex(.detail)).foregroundStyle(.inkSecondary)
+                Text("Shows as \(finding.pieces) in Navidrome").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
             }
             Spacer(minLength: Spacing.xs)
             if app.me?.admin == true && finding.blocked == nil {

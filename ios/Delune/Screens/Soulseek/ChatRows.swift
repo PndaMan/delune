@@ -81,7 +81,7 @@ private struct ConversationRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.username)
-                        .font(.plex(unread ? .headline : .rowTitle))
+                        .font(.plex(.rowTitle, weight: unread ? .semibold : .medium))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                     Spacer(minLength: Spacing.xs)
@@ -94,7 +94,7 @@ private struct ConversationRow: View {
                 }
                 HStack(alignment: .top, spacing: Spacing.xs) {
                     Text(preview)
-                        .font(.plex(.detail))
+                        .font(.plex(.body))
                         .foregroundStyle(unread ? Color.ink.opacity(0.85) : Color.inkSecondary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
@@ -194,7 +194,7 @@ struct RoomsRows: View {
         return Button { model.open(.room(room.name)) } label: {
             HStack(spacing: Spacing.s) {
                 Text(room.name)
-                    .font(.plex(unread ? .headline : .rowTitle))
+                    .font(.plex(.rowTitle, weight: unread ? .semibold : .medium))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 Spacer(minLength: Spacing.xs)

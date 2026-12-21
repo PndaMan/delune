@@ -80,7 +80,7 @@ function RecentlyOpened() {
 
 function Row({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "good" | "bad" }) {
   return (
-    <li className="flex items-baseline justify-between gap-4 border-b border-border/60 py-3 type-row-title last:border-b-0">
+    <li className="flex items-baseline justify-between gap-4 border-b border-border/60 py-3 type-detail last:border-b-0">
       <span>{label}</span>
       <span
         className={cn(

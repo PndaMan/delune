@@ -24,7 +24,7 @@ function CantRate() {
   const me = useMe()
   const signOut = useSignOut()
   return (
-    <div className="mt-4 flex items-center gap-3 text-[14px] text-muted-foreground">
+    <div className="mt-4 flex items-center gap-3 type-footnote text-muted-foreground">
       <span className="flex-1">Can't reach your ratings</span>
       {me.mode === "navidrome" && (
         <Button variant="outline" onClick={() => signOut.mutate()}>
@@ -39,7 +39,7 @@ function BackToDiary() {
   return (
     <Link
       to="/diary"
-      className="-ml-1.5 inline-flex items-center gap-0.5 pt-8 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:pt-10"
+      className="-ml-1.5 inline-flex items-center gap-0.5 pt-8 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:pt-10"
     >
       <ChevronLeft className="size-4" /> Diary
     </Link>
@@ -63,7 +63,7 @@ export function DiaryPage() {
       ) : (
         groupByMonth(diary.data.entries).map((group) => (
           <section key={group.key} className="mt-8">
-            <h2 className="type-title text-[22px]">{group.label}</h2>
+            <h2 className="type-section">{group.label}</h2>
             <ol className="mt-2">
               {group.entries.map((entry) => (
                 <DiaryRow key={entry.id} entry={entry} />
@@ -87,13 +87,13 @@ function DiaryRow({ entry }: { entry: DiaryEntry }) {
         className="-mx-3 flex items-center gap-4 rounded-2xl px-3 py-2.5 outline-none transition-colors hover:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex w-9 shrink-0 flex-col items-center leading-none">
-          <span className="text-[22px] font-semibold tabular-nums">{day}</span>
-          <span className="mt-1 text-[12px] text-muted-foreground">{weekday}</span>
+          <span className="type-section font-semibold tabular-nums">{day}</span>
+          <span className="mt-1 type-footnote text-muted-foreground">{weekday}</span>
         </span>
         <Cover src={entry.cover} alt="" className="size-14 rounded-lg" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium">{entry.album}</span>
-          <span className="block truncate text-[13.5px] text-muted-foreground">
+          <span className="block truncate type-body font-medium">{entry.album}</span>
+          <span className="block truncate type-footnote text-muted-foreground">
             {entry.artist ?? "Unknown artist"}
           </span>
           {stars && <Stars value={stars.value} faded={stars.suggested} size={13} className="mt-1" />}
@@ -132,9 +132,9 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
       <BackToDiary />
       <div className="mt-4 flex flex-col items-center text-center">
         <Cover src={data.cover} alt={data.album} className="size-56 rounded-xl shadow-lg sm:size-64" />
-        <h1 className="type-title mt-6 text-[28px] text-balance">{data.album}</h1>
-        <p className="mt-1 text-[16px] text-muted-foreground">{data.artist ?? "Unknown artist"}</p>
-        {data.entry && <p className="mt-1 text-[13.5px] text-muted-foreground">{loggedLine(data.entry.logged_at)}</p>}
+        <h1 className="type-title mt-6 text-balance">{data.album}</h1>
+        <p className="mt-1 type-headline font-normal text-muted-foreground">{data.artist ?? "Unknown artist"}</p>
+        {data.entry && <p className="mt-1 type-footnote text-muted-foreground">{loggedLine(data.entry.logged_at)}</p>}
         <div className="mt-4 flex items-center gap-3">
           <Stars
             value={stars?.value ?? 0}
@@ -155,10 +155,10 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
       <ol className="mt-8">
         {data.songs.map((song, i) => (
           <li key={song.id} className="flex items-center gap-4 border-b border-border/50 py-2.5 last:border-0">
-            <span className="w-6 shrink-0 text-right text-[13.5px] text-muted-foreground tabular-nums">
+            <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground tabular-nums">
               {song.track ?? i + 1}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[15px]">{song.title}</span>
+            <span className="min-w-0 flex-1 truncate type-detail">{song.title}</span>
             <Stars
               value={song.rating ?? 0}
               onRate={canRate ? (rating) => rateSong.mutate({ songId: song.id, rating }) : undefined}

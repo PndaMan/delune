@@ -48,10 +48,10 @@ struct ShelfCard: View {
                     if let link {
                         Button { openURL(link) } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
+                                Image(systemName: "play.fill").font(.glyph(.caption, weight: .bold))
                                 Text("Play").lineLimit(1)
                             }
-                            .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
+                            .font(.plex(.detail, weight: .semibold))
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
@@ -94,12 +94,12 @@ struct ShelfCard: View {
                            state: app.coverState(artist: item.artist, album: item.album, inLibrary: true))
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             Text(item.album)
-                .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                .font(.plex(.detail, weight: .medium))
                 .foregroundStyle(.ink)
                 .lineLimit(1)
                 .padding(.top, Spacing.xs)
             Text(item.by ?? item.artist)
-                .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                .font(.plex(.footnote))
                 .foregroundStyle(item.by == nil ? Color.inkSecondary : Color.brand)
                 .lineLimit(1)
                 .padding(.top, 2)

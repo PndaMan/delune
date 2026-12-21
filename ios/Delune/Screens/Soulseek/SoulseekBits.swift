@@ -212,7 +212,7 @@ struct CountedHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(title).plexStyle(.section).foregroundStyle(.ink)
             if let count, count > 0 {
-                Text(count.formatted()).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                Text(count.formatted()).font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
             }
             Spacer(minLength: 0)
         }

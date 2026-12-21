@@ -384,7 +384,7 @@ function Card({
           </span>
         </span>
         {locked ? (
-          <span className="flex shrink-0 items-center gap-1 type-caption text-muted-foreground">
+          <span className="flex shrink-0 items-center gap-1 type-footnote text-muted-foreground">
             <Lock className="size-3.5" /> Fixed
           </span>
         ) : (
@@ -427,17 +427,17 @@ function Actions({
   return (
     <div className="space-y-3 pt-1">
       {applying ? (
-        <p className="flex items-center gap-2 type-detail text-muted-foreground">
+        <p className="flex items-center gap-2 type-footnote text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" /> Applying, and reconnecting when delune is back
         </p>
       ) : error ? (
-        <p className="flex items-start gap-2 type-detail text-destructive">
+        <p className="flex items-start gap-2 type-footnote text-destructive">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           {error}
         </p>
       ) : (
         result && (
-          <p className={cn("flex items-start gap-2 type-detail", result.ok ? "text-q-lossless" : "text-destructive")}>
+          <p className={cn("flex items-start gap-2 type-footnote", result.ok ? "text-q-lossless" : "text-destructive")}>
             {result.ok ? (
               <CircleCheck className="mt-0.5 size-4 shrink-0" />
             ) : (

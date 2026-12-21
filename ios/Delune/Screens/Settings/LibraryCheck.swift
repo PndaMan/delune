@@ -19,7 +19,7 @@ struct LibraryCheckSettings: View {
             SettingsLoad(value: health, error: error, retry: { Task { await load() } }) { health in
                 header(health).titleRow()
                 if let problem {
-                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
                 ForEach(health.findings) { finding in
                     findingRow(finding).flatListRow()
@@ -27,7 +27,7 @@ struct LibraryCheckSettings: View {
                 if health.ignored > 0 {
                     HStack {
                         Text("\(Format.plural(health.ignored, "ignored finding")) hidden")
-                            .font(.plex(.detail))
+                            .font(.plex(.footnote))
                             .foregroundStyle(.inkSecondary)
                         Spacer()
                         Button("Show again") { run("ignored") { try await $0.unignoreFindings() } }
@@ -78,7 +78,7 @@ struct LibraryCheckSettings: View {
         let tidy = health.findings.isEmpty
         return HStack(spacing: Spacing.s) {
             Image(systemName: tidy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 22))
+                .font(.glyph(.headline))
                 .foregroundStyle(tidy ? Color.statusGood : .qualityHiRes)
             Text(tidy ? "Looks tidy" : "\(Format.plural(health.findings.count, "thing")) to tidy")
                 .plexStyle(.headline)

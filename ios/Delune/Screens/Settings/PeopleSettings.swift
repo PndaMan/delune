@@ -37,7 +37,7 @@ struct PeopleSettings: View {
         SettingsPage("People") {
             if app.me?.mode == .open {
                 Text("Navidrome not connected")
-                    .font(.plex(.detail))
+                    .font(.plex(.rowTitle, weight: .regular))
                     .foregroundStyle(.inkSecondary)
                     .titleRow()
             } else {
@@ -478,7 +478,8 @@ struct LimitRows: View {
     private func row(_ kind: Quota.Kind, _ title: String, now: String?) -> some View {
         let shown = draft ?? quota
         let value = shown[kind]
-        return HStack(spacing: Spacing.xs) {
+        // At accessibility sizes the name sits above its controls, so neither is squeezed.
+        return AdaptiveRow(alignment: .center, spacing: Spacing.xs) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let now {
@@ -486,36 +487,38 @@ struct LimitRows: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if editable, value != nil {
-                Button("No limit") { change(kind, to: nil) }
-                    .font(.plex(.detail))
-                    .foregroundStyle(.ink)
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-            }
-            Text(Quota.label(value, kind))
-                .font(.plex(.bodyMedium))
-                .monospacedDigit()
-                .foregroundStyle(value == nil ? Color.inkSecondary : .ink)
-                .contentTransition(.numericText())
-                .frame(minWidth: 78, alignment: .trailing)
-            if editable {
-                HStack(spacing: 0) {
-                    Button { change(kind, to: Quota.step(value, kind, by: -1)) } label: {
-                        Image(systemName: "minus").frame(width: 34, height: 30)
-                    }
-                    .disabled(value == nil || value == 1)
-                    .accessibilityLabel("Fewer")
-                    Button { change(kind, to: Quota.step(value, kind, by: 1)) } label: {
-                        Image(systemName: "plus").frame(width: 34, height: 30)
-                    }
-                    .disabled(value == Quota.most)
-                    .accessibilityLabel("More")
+            HStack(spacing: Spacing.xs) {
+                if editable, value != nil {
+                    Button("No limit") { change(kind, to: nil) }
+                        .font(.plex(.detail))
+                        .foregroundStyle(.ink)
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                 }
-                .buttonStyle(.borderless)
-                .font(.glyph(.detail, weight: .semibold))
-                .foregroundStyle(.ink)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                Text(Quota.label(value, kind))
+                    .font(.plex(.bodyMedium))
+                    .monospacedDigit()
+                    .foregroundStyle(value == nil ? Color.inkSecondary : .ink)
+                    .contentTransition(.numericText())
+                    .frame(minWidth: 78, alignment: .trailing)
+                if editable {
+                    HStack(spacing: 0) {
+                        Button { change(kind, to: Quota.step(value, kind, by: -1)) } label: {
+                            Image(systemName: "minus").frame(width: 34, height: 30)
+                        }
+                        .disabled(value == nil || value == 1)
+                        .accessibilityLabel("Fewer")
+                        Button { change(kind, to: Quota.step(value, kind, by: 1)) } label: {
+                            Image(systemName: "plus").frame(width: 34, height: 30)
+                        }
+                        .disabled(value == Quota.most)
+                        .accessibilityLabel("More")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.glyph(.detail, weight: .semibold))
+                    .foregroundStyle(.ink)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                }
             }
         }
         .padding(.vertical, 10)

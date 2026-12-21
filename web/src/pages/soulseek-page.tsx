@@ -115,7 +115,7 @@ function Connection() {
   const { illumination, text, tone } = describeSoulseek(status.data, status.isError)
   const online = status.data?.state === "online"
   return (
-    <p className="mb-6 flex items-center gap-3 type-row-title">
+    <p className="mb-6 flex items-center gap-3 type-body">
       <Moon illumination={illumination} size={26} glow={online} className={cn(tone === "wait" && "animate-pulse")} />
       <span className={cn("truncate", tone === "bad" ? "text-destructive" : online ? "font-medium" : "text-muted-foreground")}>
         {online ? status.data?.username : text}
@@ -180,7 +180,7 @@ function PersonRow({
         >
           {initial(username)}
         </span>
-        <span className="min-w-0 flex-1 truncate type-row-title">{username}</span>
+        <span className="min-w-0 flex-1 truncate type-body font-medium">{username}</span>
         {detail && <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">{detail}</span>}
       </button>
       {trailing}

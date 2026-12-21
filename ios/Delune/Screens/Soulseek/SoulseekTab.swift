@@ -107,7 +107,7 @@ struct SharingControls: View {
                         Text("Upload slots").font(.plex(.rowTitle)).foregroundStyle(.ink)
                         Spacer()
                         Text("\(slots ?? live.slots)")
-                            .font(.plex(.detail))
+                            .font(.plex(.rowTitle, weight: .regular))
                             .monospacedDigit()
                             .foregroundStyle(.inkSecondary)
                             .contentTransition(.numericText())

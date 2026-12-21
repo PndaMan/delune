@@ -65,7 +65,7 @@ export function RadarPage() {
             if (!items.length) return null
             return (
               <section key={title}>
-                <h2 className="type-title mb-4 text-[20px]">{title}</h2>
+                <h2 className="mb-4 type-section">{title}</h2>
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
                   {items.map((release) => (
                     <ReleaseCard key={`${release.id}`} release={release} />
@@ -128,11 +128,11 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
           }
           className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
         />
-        <span className="mt-2 block truncate text-[14px] font-medium">{release.title}</span>
-        <span className="block truncate text-[12.5px] text-muted-foreground">{release.artist}</span>
+        <span className="mt-2 block truncate type-detail font-medium">{release.title}</span>
+        <span className="block truncate type-footnote text-muted-foreground">{release.artist}</span>
       </button>
       <div className="flex min-h-8 items-center justify-between gap-1">
-        <span className="truncate text-[12.5px] text-muted-foreground">{when(release)}</span>
+        <span className="truncate type-footnote text-muted-foreground">{when(release)}</span>
         {canWish && (
           <Button
             variant="ghost"

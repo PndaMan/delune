@@ -130,7 +130,7 @@ struct RoomChatView: View {
                     }
                     if joining { ProgressView() }
                     if let joinError {
-                        Text(joinError).font(.plex(.detail)).foregroundStyle(.danger).multilineTextAlignment(.center)
+                        Text(joinError).font(.plex(.footnote)).foregroundStyle(.danger).multilineTextAlignment(.center)
                             .padding(.horizontal, Spacing.page)
                     }
                 }

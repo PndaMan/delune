@@ -62,7 +62,7 @@ struct SoulseekUserView: View {
             .padding(.top, Spacing.l)
             if let user, user.exists {
                 Text(statusLine(user))
-                    .font(.plex(.rowTitle))
+                    .font(.plex(.rowTitle, weight: .medium))
                     .foregroundStyle(Color.ink.opacity(0.85))
                     .padding(.top, 2)
                 facts(user)
@@ -71,7 +71,7 @@ struct SoulseekUserView: View {
                    !description.isEmpty
                 {
                     Text(description)
-                        .font(.plex(.body))
+                        .font(.plex(.rowTitle, weight: .regular))
                         .foregroundStyle(.inkSecondary)
                         .lineSpacing(3)
                         .padding(.top, Spacing.m)
@@ -126,7 +126,7 @@ struct SoulseekUserView: View {
                 }
             }
         }
-        .font(.plex(.detail))
+        .font(.plex(.rowTitle, weight: .regular))
         .monospacedDigit()
     }
 
@@ -154,7 +154,7 @@ struct SoulseekUserView: View {
                 Section {
                     if let openError {
                         Text(openError)
-                            .font(.plex(.detail))
+                            .font(.plex(.footnote))
                             .foregroundStyle(.danger)
                             .listRowSeparator(.hidden)
                             .flatListRow()
@@ -292,7 +292,7 @@ struct SoulseekUserView: View {
                         .lineLimit(1)
                     if let artist = name.artist {
                         Text(artist)
-                            .font(.plex(.detail))
+                            .font(.plex(.footnote))
                             .foregroundStyle(.inkSecondary)
                             .lineLimit(1)
                     }

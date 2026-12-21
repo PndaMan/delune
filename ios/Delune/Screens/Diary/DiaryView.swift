@@ -75,11 +75,11 @@ struct DiaryRow: View {
         HStack(spacing: Spacing.s) {
             VStack(spacing: 1) {
                 Text(day.day)
-                    .font(.plex(size: 22, weight: .bold, relativeTo: .title2))
+                    .font(.plex(.section, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                 Text(day.weekday)
-                    .font(.plex(size: 11.5, weight: .medium, relativeTo: .caption))
+                    .font(.plex(.footnote))
                     .foregroundStyle(.inkTertiary)
             }
             .frame(width: 34)
