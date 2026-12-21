@@ -28,7 +28,7 @@ export function MessagesPage() {
           <Conversation key={username} username={username} />
         ) : (
           <div className="flex flex-1 items-center justify-center" aria-hidden>
-            <MessagesSquare className="size-12 text-tertiary-foreground" strokeWidth={1.4} />
+            <MessagesSquare className="size-12 text-ornament" strokeWidth={1.4} />
           </div>
         )}
       </section>

@@ -276,8 +276,8 @@ enum InboxText {
         switch kind {
         case "download-failed", "request-declined", "server-problem": .danger
         case "imported", "request-approved", "free-flac": .statusGood
-        case "pick-a-copy", "diary-added": .qualityHiRes
-        default: .brand
+        case "pick-a-copy": .warning
+        default: .inkSecondary
         }
     }
 

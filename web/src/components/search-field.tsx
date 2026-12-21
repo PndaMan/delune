@@ -103,7 +103,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
               <Moon illumination={progress} size={22} label="Search progress" />
             )
           ) : isLink ? (
-            <Link2 className="size-5 text-primary" aria-hidden />
+            <Link2 className="size-5 text-muted-foreground" aria-hidden />
           ) : (
             <Search className="size-5 text-muted-foreground" aria-hidden />
           )}

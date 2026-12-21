@@ -121,7 +121,7 @@ struct SoulseekUserView: View {
                     if profile.slotsFree {
                         Text(user.avgSpeed > 0 ? "free slot now" : "Free slot now").foregroundStyle(.qualityLossless)
                     } else {
-                        Text(Format.plural(profile.queueSize, "person", "people") + " waiting").foregroundStyle(.qualityHiRes)
+                        Text(Format.plural(profile.queueSize, "person", "people") + " waiting").foregroundStyle(.warning)
                     }
                 }
             }

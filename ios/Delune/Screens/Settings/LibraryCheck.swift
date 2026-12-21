@@ -79,7 +79,7 @@ struct LibraryCheckSettings: View {
         return HStack(spacing: Spacing.s) {
             Image(systemName: tidy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.glyph(.headline))
-                .foregroundStyle(tidy ? Color.statusGood : .qualityHiRes)
+                .foregroundStyle(tidy ? Color.statusGood : .warning)
             Text(tidy ? "Looks tidy" : "\(Format.plural(health.findings.count, "thing")) to tidy")
                 .plexStyle(.headline)
                 .foregroundStyle(.ink)

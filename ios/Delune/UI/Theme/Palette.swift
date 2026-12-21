@@ -49,7 +49,7 @@ struct Tone: Sendable, Equatable {
 /// Every colour for one theme and accent. `Palette.current` is the one in use.
 struct Palette: Sendable, Equatable {
     var ground, skyGlow, surface, surfaceHigh, wash, washMuted: Tone
-    var ink, inkSecondary, inkTertiary, hairline, fieldBorder: Tone
+    var ink, inkSecondary, inkTertiary, ornament, hairline, fieldBorder: Tone
     var brand, onBrand, danger, warning, moonSurface, moonGlow: Tone
     var qualityHiRes, qualityLossless, qualityLossy, qualityUnknown: Tone
 
@@ -69,6 +69,7 @@ struct Palette: Sendable, Equatable {
         // (docs/ui-rounds/round-7/colour-tokens.md).
         inkSecondary = Tone(light: 0x4B5073, dark: 0x959AC0)
         inkTertiary = Tone(light: 0x5C6184, dark: 0x8A8FB5)
+        ornament = Tone(light: 0xABAEC5, dark: 0x4D5173)
         hairline = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.1, darkOpacity: 0.09)
         fieldBorder = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.16, darkOpacity: 0.14)
         onBrand = Tone(light: 0xF7F8FB, dark: 0x0F1226)
@@ -103,6 +104,7 @@ struct Palette: Sendable, Equatable {
             inkSecondary.dark = 0x95B2A0
             inkTertiary.dark = 0x83A08E
             qualityUnknown.dark = 0x83A08E
+            ornament.dark = 0x496053
             hairline.dark = 0xD6FFE6
             fieldBorder.dark = 0xD6FFE6
             moonSurface.dark = 0xEEF0D8
@@ -151,6 +153,8 @@ extension ShapeStyle where Self == Color {
     static var inkSecondary: Color { Palette.current.inkSecondary.color }
     /// Tertiary text and glyphs: track numbers, hints, placeholders. Solid, still 4.5:1.
     static var inkTertiary: Color { Palette.current.inkTertiary.color }
+    /// Decoration only, never text or a control: the disc on a missing cover.
+    static var ornament: Color { Palette.current.ornament.color }
 
     // MARK: Lines
 

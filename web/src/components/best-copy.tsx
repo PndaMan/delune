@@ -37,11 +37,11 @@ export function BestCopyButton({
         render={<Link to={hunt.status === "review" ? "/review" : "/downloads"} />}
       >
         {hunt.status === "review" ? (
-          <CircleCheck className="text-primary" />
+          <CircleCheck className="text-q-lossless" />
         ) : hunt.status === "needs-pick" ? (
-          <Hand className="text-primary" />
+          <Hand className="text-warning" />
         ) : (
-          <LoaderCircle className="animate-spin text-primary" />
+          <LoaderCircle className="animate-spin text-muted-foreground" />
         )}
         {huntLabel(hunt)}
       </Button>

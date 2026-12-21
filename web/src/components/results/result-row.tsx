@@ -157,7 +157,7 @@ function LibraryBadge({ owned }: { owned: Ownership | null }) {
       title={title}
       className={cn(
         "shrink-0 type-footnote font-medium whitespace-nowrap",
-        owned.complete ? "text-q-lossless" : "text-q-hires",
+        owned.complete ? "text-q-lossless" : "text-warning",
       )}
     >
       {owned.complete ? "In library" : `${owned.missing.size} missing`}
@@ -186,7 +186,7 @@ function JobBadge({ exact, sameAlbum }: { exact?: DownloadJob; sameAlbum?: Downl
       ? "text-q-lossless"
       : job.status === "failed"
         ? "text-destructive"
-        : "text-primary"
+        : "text-muted-foreground"
   return (
     <span title={title} className={cn("shrink-0 type-footnote font-medium whitespace-nowrap", tone)}>
       {exact && job.status !== "imported" && job.status !== "ready" && job.status !== "failed" ? (

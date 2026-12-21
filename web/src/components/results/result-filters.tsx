@@ -116,12 +116,12 @@ function MobileFilters(props: Props) {
       <TextFilter text={props.text} onText={props.onText} />
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip active={tier === "all"} onClick={() => onTier("all")}>
-          All <span className="opacity-60">{counts.all}</span>
+          All <span className="font-normal">{counts.all}</span>
         </Chip>
         {TIERS.filter(({ id }) => counts[id] > 0).map(({ id, label }) => (
           <Chip key={id} active={tier === id} onClick={() => onTier(id)}>
             <span className={cn("size-2 rounded-full", TIER_BG[id])} aria-hidden />
-            {label} <span className="opacity-60">{counts[id]}</span>
+            {label} <span className="font-normal">{counts[id]}</span>
           </Chip>
         ))}
         <DropdownMenu>

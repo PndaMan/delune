@@ -119,7 +119,7 @@ struct SearchResults: View {
                 .padding(.top, Spacing.l)
             NavigationLink(value: SearchRoute.artist(album.artist)) {
                 HStack(spacing: 6) {
-                    Text(album.artist).foregroundStyle(Color.brand)
+                    Text(album.artist).foregroundStyle(.inkSecondary)
                     if let year = album.year {
                         Text(String(year)).foregroundStyle(.inkSecondary)
                     }
@@ -298,7 +298,7 @@ struct SearchResults: View {
                         Button { model.kind = .songs } label: {
                             Text("See all")
                                 .font(.plex(size: 15, weight: .medium, relativeTo: .body))
-                                .foregroundStyle(Color.brand)
+                                .foregroundStyle(.inkSecondary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -648,7 +648,7 @@ struct CandidateRow: View {
             case .ready: Text("In review").foregroundStyle(.qualityLossless)
             case .failed: Text("Failed").foregroundStyle(.danger)
             case .cancelled: Text("Stopped").foregroundStyle(.inkSecondary)
-            default: Text("\(Int((job.progress * 100).rounded()))%").monospacedDigit().foregroundStyle(.brand)
+            default: Text("\(Int((job.progress * 100).rounded()))%").monospacedDigit().foregroundStyle(.statusBusy)
             }
         } else if let reason = app.downloads.reason(for: candidate) {
             ReasonLine(reason: reason)

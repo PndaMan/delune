@@ -144,7 +144,7 @@ export function AlbumBody({
               to="/artist/$name"
               params={{ name: artist }}
               onClick={onClose}
-              className="mt-1 block truncate type-headline font-normal text-primary underline-offset-4 hover:underline"
+              className="mt-1 block truncate type-headline font-normal text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
               {artist}
             </Link>
@@ -324,7 +324,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
           </div>
         ) : (
           <div className="mx-auto max-w-[42ch] py-6 text-center">
-            <Quote className="mx-auto size-6 text-tertiary-foreground" strokeWidth={1.6} />
+            <Quote className="mx-auto size-6 text-ornament" strokeWidth={1.6} />
             <p className="mt-3 type-detail text-muted-foreground">
               No words for this one on LRCLIB, the open lyrics database delune asks. Songs get added all the time, so
               it's worth another look later.

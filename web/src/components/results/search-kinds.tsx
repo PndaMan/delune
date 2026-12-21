@@ -60,7 +60,7 @@ export function KindToggle({
             <Icon className="size-4 max-sm:hidden" />
             {label}
             {count !== undefined && id !== "all" && (
-              <span className={cn("tabular-nums", active ? "opacity-80" : "opacity-60")}>{count}</span>
+              <span className={cn("font-normal tabular-nums", !active && "text-tertiary-foreground")}>{count}</span>
             )}
           </button>
         )

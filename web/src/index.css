@@ -37,6 +37,7 @@
   --color-q-lossy: var(--q-lossy);
   --color-q-unknown: var(--q-unknown);
   --color-scrim: var(--scrim);
+  --color-ornament: var(--ornament);
   --color-brand-bandcamp: var(--brand-bandcamp);
   --color-brand-soundcloud: var(--brand-soundcloud);
   --color-brand-lastfm: var(--brand-lastfm);
@@ -84,6 +85,8 @@
   --q-lossy: #56608c;
   --q-unknown: #5c6184;
   --scrim: rgb(5 6 15 / 0.7);
+  /* Decoration only (the glyph on a missing cover), never text or a control: exempt from contrast. */
+  --ornament: #abaec5;
   --brand-bandcamp: #1a7f9b;
   --brand-soundcloud: #ad3a0a;
   --brand-lastfm: #d51007;
@@ -121,6 +124,7 @@
   --q-lossless: #8fdcc6;
   --q-lossy: #8c95c2;
   --q-unknown: #8a8fb5;
+  --ornament: #4d5173;
   --brand-bandcamp: #1da0c3;
   --brand-soundcloud: #ff7a33;
   --star: #facc15;
@@ -162,6 +166,7 @@
   --ring: #8fd9a8;
   --moon: #eef0d8;
   --q-unknown: #83a08e;
+  --ornament: #496053;
   --sky-1: #12291e;
   --sky-2: #0b1712;
 }

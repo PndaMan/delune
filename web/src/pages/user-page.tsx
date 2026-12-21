@@ -76,7 +76,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
           <span
             className={cn(
               "absolute -right-1 -bottom-1 size-5 rounded-full ring-4 ring-background",
-              presence === "online" ? "bg-q-lossless" : presence === "away" ? "bg-q-hires" : "bg-tertiary-foreground",
+              presence === "online" ? "bg-q-lossless" : presence === "away" ? "bg-warning" : "bg-tertiary-foreground",
             )}
             aria-hidden
           />
@@ -106,7 +106,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
                   (user.profile.slots_free ? (
                     <span className="text-q-lossless">{speed ? "free slot now" : "Free slot now"}</span>
                   ) : (
-                    <span className="text-q-hires">{plural(user.profile.queue_size, "person", "people")} waiting</span>
+                    <span className="text-warning">{plural(user.profile.queue_size, "person", "people")} waiting</span>
                   ))}
               </p>
             )}

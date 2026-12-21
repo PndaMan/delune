@@ -462,7 +462,7 @@ function Verdict({ report }: { report: ReviewReport | null }) {
           <CircleAlert className="size-4 shrink-0" /> {report.blocked_reason}
         </p>
       ) : problems > 0 ? (
-        <p className="mt-1 flex items-center gap-2 type-detail text-q-hires">
+        <p className="mt-1 flex items-center gap-2 type-detail text-warning">
           <TriangleAlert className="size-4 shrink-0" /> {plural(problems, "track")} to look at
         </p>
       ) : null}
@@ -495,7 +495,7 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
           ))}
           {report.warnings.map((warning) => (
             <li key={warning} className="flex gap-2 text-muted-foreground">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-q-hires" /> {warning}
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> {warning}
             </li>
           ))}
           {report.conflicts.slice(0, 3).map((conflict) => (
@@ -548,7 +548,7 @@ function TrackRow({
       className={cn(
         "grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl px-2 py-2",
         active && "bg-primary/10",
-        track.skipped && "opacity-55",
+        track.skipped && "text-tertiary-foreground",
       )}
       title={`From ${track.file}`}
     >
@@ -568,7 +568,7 @@ function TrackRow({
         ) : null}
         {track.problem && (
           <span
-            className={cn("mt-0.5 block type-footnote", track.suspect_transcode ? "text-q-hires" : "text-destructive")}
+            className={cn("mt-0.5 block type-footnote", track.suspect_transcode ? "text-warning" : "text-destructive")}
           >
             {track.problem}
           </span>

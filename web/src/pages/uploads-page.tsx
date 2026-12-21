@@ -133,7 +133,7 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
             <span
               className={cn(
                 "type-hero leading-none tabular-nums",
-                ratio !== null && ratio >= 1 ? "text-q-lossless" : ratio !== null && ratio < 0.5 ? "text-q-hires" : "",
+                ratio !== null && ratio >= 1 ? "text-q-lossless" : ratio !== null && ratio < 0.5 ? "text-warning" : "",
               )}
             >
               {ratio === null ? "—" : ratio === Infinity ? "∞" : ratio.toFixed(2)}

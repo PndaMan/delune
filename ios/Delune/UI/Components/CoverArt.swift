@@ -95,7 +95,7 @@ struct CoverPlaceholder: View {
                 Rectangle().fill(.washMuted)
                 Image(systemName: "opticaldisc")
                     .font(.system(size: max(12, proxy.size.width * 0.3), weight: .light)) // type-scale: fixed
-                    .foregroundStyle(.inkTertiary)
+                    .foregroundStyle(.ornament)
             }
         }
     }

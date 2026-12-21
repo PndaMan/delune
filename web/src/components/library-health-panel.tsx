@@ -91,7 +91,7 @@ export function LibraryHealthPanel() {
         {tidy ? (
           <CircleCheck className="size-5 shrink-0 text-q-lossless" />
         ) : (
-          <TriangleAlert className="size-5 shrink-0 text-q-hires" />
+          <TriangleAlert className="size-5 shrink-0 text-warning" />
         )}
         <p className="min-w-0 flex-1 type-body">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
         <Button
