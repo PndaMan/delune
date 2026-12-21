@@ -55,7 +55,9 @@ async fn next_peer_message(conn: &mut Conn) -> PeerMessage {
 
 async fn online_client() -> (Client, Conn, u16) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut config = Config::new(ME, "secret");
+    // Made up per run: the fake server checks nothing.
+    let password = format!("pw-{}-{}", std::process::id(), server.local_addr().unwrap().port());
+    let mut config = Config::new(ME, password);
     config.server = server.local_addr().unwrap().to_string();
     config.listen_port = Some(0);
     let client = Client::start(config);
