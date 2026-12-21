@@ -253,7 +253,7 @@ struct DownloadsView: View {
                             Spacer()
                             Text("\(requests.requests.count)").monospacedDigit().foregroundStyle(.inkSecondary)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.glyph(.footnote, weight: .semibold))
                                 .foregroundStyle(.inkTertiary)
                         }
                         .font(.plex(.rowTitle))
@@ -429,7 +429,8 @@ struct JobMenu: View {
     }
 }
 
-/// One download: the cover (with a ring filling as files arrive), album, artist, and where it's at.
+/// One download: the cover (with a ring filling as files arrive), the album, then its artist and where
+/// it's at in its colour. Two lines, as on History, the wishlist and the web.
 struct DownloadRow: View {
     let job: DownloadJob
     let speed: Double?
@@ -437,19 +438,19 @@ struct DownloadRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            JobArtwork(job: job, size: 64, progress: job.isRunning ? job.progress : nil)
+            JobArtwork(job: job, size: CoverSize.row, progress: job.isRunning ? job.progress : nil)
                 .opacity(job.isStopped ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(Format.albumName(job.title))
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                Text(detail)
+                detailLine
                     .font(.plex(.detail))
+                    .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                StatusLine(text: JobDescription.describe(job), systemImage: tone.icon, color: tone.color)
-                    .padding(.top, 2)
+                    // Why it failed is worth reading whole.
+                    .lineLimit(job.status == .failed ? 2 : 1)
                 // Try someone else, on its way or turned down.
                 if !job.isPlaceholder {
                     StartStatus(id: job.id) { app.downloads.anotherSource(job) }
@@ -467,42 +468,53 @@ struct DownloadRow: View {
         if job.status == .ready {
             // A row's button, not the screen's: one filled action per screen.
             Button("Review") { Router.shared.openReview(job.id) }
-                .font(.plex(size: 14, weight: .semibold, relativeTo: .subheadline))
+                .font(.plex(.detail, weight: .semibold))
                 .buttonStyle(.glass)
                 .tint(.brand)
                 .controlSize(.small)
         } else if job.isPlaceholder, job.status != .failed {
             StartingMark()
         } else if job.isRunning {
+            // The figure and the speed on the detail size: the row keeps three sizes.
             VStack(alignment: .trailing, spacing: 3) {
                 Text("\(Int((job.progress * 100).rounded()))%")
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
-                    .monospacedDigit()
+                    .font(.plex(.detail, weight: .medium))
                     .foregroundStyle(job.status == .downloading ? Color.ink : .inkSecondary)
                 if job.status == .downloading, let speed, speed >= 1 {
                     Text(Format.speed(speed))
-                        .font(.plex(.caption))
-                        .monospacedDigit()
+                        .font(.plex(.detail))
                         .foregroundStyle(.inkSecondary)
                 }
             }
+            .monospacedDigit()
         }
     }
 
-    private var detail: String {
-        var parts = [job.parent ?? job.username]
-        if let by = job.requestedBy, by != app.me?.username { parts.append("for \(by.firstName)") }
-        return parts.joined(separator: ", ")
+    /// "Radiohead, for Maya, track 7 of 10 from vinylghost", the state in its colour.
+    private var detailLine: Text {
+        var who = job.parent ?? job.username
+        if let by = job.requestedBy, by != app.me?.username { who += ", for \(by.firstName)" }
+        let state = JobDescription.describe(job)
+        guard !state.isEmpty else { return Text(who) }
+        // Errors and Soulseek names keep their case.
+        let shown = job.status == .failed || state.hasPrefix(job.username) ? state : state.lowercasedFirst
+        let mark = tone.icon.map { Text("\(Image(systemName: $0)) ") } ?? Text("")
+        return Text("\(who), \(Text("\(mark)\(shown)").foregroundStyle(tone.color))")
     }
 
     private var tone: (icon: String?, color: Color) {
         switch job.status {
         case .ready: ("checkmark.circle", .statusGood)
         case .failed: ("exclamationmark.circle", .danger)
-        case .cancelled: ("pause.circle", .inkSecondary)
+        case .downloading: (nil, .ink)
         default: (nil, .inkSecondary)
         }
     }
+}
+
+extension String {
+    /// "Track 3 of 10" after a comma: "Radiohead, track 3 of 10".
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
 
 /// Asks before a download's files are deleted, the same words everywhere (web: DELETE_DOWNLOAD).
@@ -571,26 +583,26 @@ struct JobSheet: View {
         HStack(alignment: .center, spacing: Spacing.m) {
             JobArtwork(job: job, size: 104, progress: job.isRunning ? job.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            // A sheet's title is 28, as on Release and Album; then two lines at the tracklist's size.
             VStack(alignment: .leading, spacing: 4) {
                 Text(Format.albumName(job.title))
-                    .plexStyle(.headline)
+                    .plexStyle(.title)
                     .foregroundStyle(.ink)
-                    .lineLimit(2)
+                    .lineLimit(3)
                 Text(job.parent ?? job.username)
-                    .font(.plex(.detail))
+                    .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                 Text(JobDescription.describe(job))
-                    .font(.plex(.footnote))
+                    .font(.plex(.body))
                     .foregroundStyle(job.status == .failed ? Color.danger : job.status == .ready ? .statusGood : .inkSecondary)
                     .lineLimit(3)
-                    .padding(.top, 2)
                 if !job.isPlaceholder {
                     StartStatus(id: job.id) { model.anotherSource(job) }
                 }
                 if job.totalBytes > 0 {
                     Text("\(Format.bytes(job.bytes)) of \(Format.bytes(job.totalBytes))")
-                        .font(.plex(.caption))
+                        .font(.plex(.footnote))
                         .monospacedDigit()
                         .foregroundStyle(.inkTertiary)
                 }

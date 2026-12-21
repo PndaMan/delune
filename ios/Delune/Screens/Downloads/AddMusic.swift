@@ -231,7 +231,7 @@ struct AddMusicRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            CoverArt.album(nil, artist: nil, album: sending.name, size: 64,
+            CoverArt.album(nil, artist: nil, album: sending.name, size: CoverSize.row,
                            progress: sending.failure == nil ? sending.progress : nil)
                 .opacity(sending.failure == nil ? 1 : 0.55)
             VStack(alignment: .leading, spacing: 3) {
@@ -240,10 +240,10 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let failure = sending.failure {
-                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 1)
+                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 1, role: .detail)
                 } else {
                     StatusLine(text: sending.progress > 0 ? "Sending" : "Getting ready", systemImage: nil, color: .inkSecondary,
-                               spinning: sending.progress == 0)
+                               spinning: sending.progress == 0, role: .detail)
                 }
             }
             Spacer(minLength: Spacing.xs)
@@ -255,7 +255,7 @@ struct AddMusicRow: View {
                     .controlSize(.small)
             } else {
                 Text("\(Int((sending.progress * 100).rounded()))%")
-                    .font(.plex(.bodyMedium))
+                    .font(.plex(.detail, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(.ink)
             }

@@ -11,7 +11,14 @@ struct WishlistView: View {
     var body: some View {
         NavigationStack {
             List {
-                PageTitle("Wishlist").titleRow()
+                // A sheet's title is 28, as on the web's wishlist and every sheet.
+                Text("Wishlist")
+                    .plexStyle(.title)
+                    .foregroundStyle(.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.vertical, Spacing.xs)
+                    .titleRow()
                 // A list that didn't load can't take more: the error stands alone.
                 if model.error == nil || !model.items.isEmpty {
                     addField.titleRow().padding(.bottom, Spacing.xs)
@@ -93,7 +100,7 @@ struct WishlistView: View {
                 .deluneField(focused: typing, height: 46)
             Button(action: add) {
                 Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.glyph(.headline, weight: .semibold))
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.glassProminent)
@@ -120,28 +127,25 @@ private struct WishlistRow: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        let shown = item.display
+        let under = item.track != nil ? (shown.artist ?? shown.title) : shown.artist
         HStack(spacing: 14) {
-            let shown = item.display
             CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.row)
                 .saturation(item.paused ? 0 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.track ?? shown.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
-                    .lineLimit(2)
-                if let under = item.track != nil ? (shown.artist ?? shown.title) : shown.artist {
-                    Text(under)
-                        .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
-                        .lineLimit(1)
-                }
+                    .lineLimit(1)
+                // Two lines, as on the web: the artist, then where the hunt is, in its colour.
                 // Just added: the moon while it goes, why not (with Try again) if it didn't.
                 if StartKey.isPlaceholder(item.id) {
+                    if let under { Text(under).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1) }
                     StartStatus(id: item.id) { _ = app.wishlist.begin(query: item.query, cover: item.cover) }
                 } else {
-                    Text(status)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(item.downloadId != nil ? Color.statusGood : Color.inkSecondary)
+                    detailLine(under)
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                 }
             }
@@ -153,6 +157,14 @@ private struct WishlistRow: View {
         }
         .padding(.vertical, 8)
         .opacity(item.paused ? 0.55 : 1)
+    }
+
+    /// "Burial, downloading", the state in its colour.
+    private func detailLine(_ under: String?) -> Text {
+        let state = Text(under == nil ? status : status.lowercasedFirst)
+            .foregroundStyle(item.downloadId != nil ? Color.statusGood : .inkSecondary)
+        guard let under else { return state }
+        return Text("\(under), \(state)")
     }
 
     private var status: String {

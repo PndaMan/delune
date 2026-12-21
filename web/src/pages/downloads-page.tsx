@@ -2,7 +2,6 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowUpToLine,
   Bookmark,
-  CircleAlert,
   Ellipsis,
   CircleCheck,
   History,
@@ -54,6 +53,16 @@ import { parseTrackName } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
+/**
+ * "Track 3 of 10" after a comma reads "Radiohead, track 3 of 10". Errors and lines that start with a
+ * Soulseek name keep their case: names are case-sensitive, and an error may start with one.
+ */
+function stateText(job: DownloadJob): string {
+  const text = describeJob(job)
+  if (job.status === "failed" || (job.username && text.startsWith(job.username))) return text
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
+
 export function DownloadsPage() {
   const downloads = useDownloads()
   // Imported albums are done; they're listed under Review's "Recently imported".
@@ -95,11 +104,17 @@ export function DownloadsPage() {
       <RequestsSection />
       <HuntsSection />
       {downloads.isPending ? (
-        <div className="mt-8 space-y-3">
-          {[0, 1].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted/40" />
+        <ul className="mt-6" aria-label="Loading">
+          {[0, 1, 2].map((i) => (
+            <li key={i} className="flex items-center gap-4 py-3">
+              <div className="size-14 shrink-0 animate-pulse rounded-xl bg-muted/40 sm:size-16" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-2/5 animate-pulse rounded bg-muted/40" />
+                <div className="h-3.5 w-3/5 animate-pulse rounded bg-muted/30" />
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : downloads.isError && !downloads.data ? (
         <ErrorState error={downloads.error} retry={() => void downloads.refetch()} />
       ) : jobs.length === 0 && hunting ? null : jobs.length === 0 ? (
@@ -224,35 +239,41 @@ export function JobCard({ job }: { job: DownloadJob }) {
             pending={artwork.isPending}
             alt=""
             status={running ? { kind: "downloading", progress } : undefined}
-            className="size-16 rounded-xl sm:size-20"
+            className="size-14 rounded-xl sm:size-16"
           />
         </button>
+        {/* Two lines, as on History and the wishlist: the album, then its artist and where it's at, in its colour. */}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[16px] font-semibold">{artwork.data?.album ?? job.title}</p>
-          <p className="truncate text-sm text-muted-foreground">
-            {artwork.data?.artist ?? job.parent}
-            {requester && <span>, for {personName(requester)}</span>}
-          </p>
+          <p className="truncate type-row-title font-medium">{artwork.data?.album ?? job.title}</p>
           <p
-            className={cn(
-              "mt-1.5 flex items-center gap-2 text-[13.5px]",
-              job.status === "ready" && "text-q-lossless",
-              job.status === "failed" && "text-destructive",
-              (running || job.status === "cancelled") && "text-muted-foreground",
-            )}
+            className={cn("type-detail text-muted-foreground", job.status === "failed" ? "line-clamp-2" : "truncate")}
+            title={describeJob(job)}
           >
-            {job.status === "ready" ? (
-              <CircleCheck className="size-4 shrink-0" />
-            ) : job.status === "failed" ? (
-              <CircleAlert className="size-4 shrink-0" />
-            ) : null}
-            <span className="line-clamp-2 sm:truncate">{describeJob(job)}</span>
+            {artwork.data?.artist ?? job.parent}
+            {requester && `, for ${personName(requester)}`}
+            {/* Ready to check and the Review button already say it's ready; only a check under way is news. */}
+            {!(job.status === "ready" && job.review !== "checking" && job.review !== "waiting") && (
+              <>
+                ,{" "}
+                <span
+                  className={cn(
+                    job.status === "ready" && "text-q-lossless",
+                    job.status === "failed" && "text-destructive",
+                    job.status === "downloading" && "text-foreground",
+                  )}
+                >
+                  {/* Phones: the figure leads the line; wider screens have it in its own column. */}
+                  {running && <span className="sm:hidden">{Math.round(progress * 100)}%, </span>}
+                  {stateText(job)}
+                </span>
+              </>
+            )}
           </p>
         </div>
         {running && (
-          <div className="text-right text-sm text-muted-foreground tabular-nums">
-            <p className="text-foreground">{Math.round(progress * 100)}%</p>
-            <p className="hidden sm:block">
+          <div className="hidden shrink-0 text-right type-detail text-muted-foreground tabular-nums sm:block">
+            <p className="font-medium text-foreground">{Math.round(progress * 100)}%</p>
+            <p>
               {formatBytes(job.bytes)} of {formatBytes(job.total_bytes)}
             </p>
           </div>
@@ -361,15 +382,15 @@ function FileRow({ file }: { file: JobFile }) {
   const { title, position } = parseTrackName(file.name)
   const pct = file.size ? Math.round((file.bytes / file.size) * 100) : 0
   return (
-    <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-4 rounded-lg px-2 py-2 text-[14px] sm:grid-cols-[28px_minmax(0,1fr)_110px_80px]">
+    <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-4 rounded-lg px-2 py-2 type-detail sm:grid-cols-[28px_minmax(0,1fr)_110px_80px]">
       <span className="text-right text-muted-foreground/70">{position ?? ""}</span>
       <span className="min-w-0">
         <span className="block truncate">{title}</span>
-        {file.error && <span className="block truncate text-[12.5px] text-destructive">{file.error}</span>}
+        {file.error && <span className="block truncate text-destructive">{file.error}</span>}
       </span>
       <span
         className={cn(
-          "text-right text-[13px] sm:text-left",
+          "text-right sm:text-left",
           file.status === "done"
             ? "text-q-lossless"
             : file.status === "failed"
@@ -380,7 +401,7 @@ function FileRow({ file }: { file: JobFile }) {
         {file.status === "transferring" ? `${pct}%` : FILE_STATUS[file.status]}
         {file.status === "queued" && file.place_in_queue ? `, #${file.place_in_queue}` : ""}
       </span>
-      <span className="hidden text-right text-[13px] text-muted-foreground sm:block">{formatBytes(file.size)}</span>
+      <span className="hidden text-right text-muted-foreground sm:block">{formatBytes(file.size)}</span>
     </li>
   )
 }
