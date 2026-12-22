@@ -25,20 +25,26 @@ of the wrong edition is worse than a slightly lower-quality right one.
 **Candidates** are sorted by, in order (full albums first, then highest quality;
 changed 2026-12 from lossless-first, which let a FLAC fragment outrank a full album):
 
-1. Complete-looking folders before fragments. Until tracklist matching lands, "complete"
-   means at least 60% of the search's median track count, so a single 24/192 track
-   can't outrank a complete CD-quality album.
-2. More tracks, capped at that median, so 12 of 12 beats 7 of 12 but a bonus-track
-   edition doesn't beat the standard one on count alone.
+1. Complete folders before fragments, so a single 24/192 track can't outrank a
+   complete CD-quality album. When the release's tracklist is known (a pasted
+   Deezer or other album link, with MusicBrainz detail), "complete" means at least
+   that many tracks: 11 of 12 is a fragment, a 15-track deluxe edition is complete.
+   Only without a tracklist (typed searches, wishlist albums) does it fall back to
+   60% of the search's median track count, which a search full of fragments can
+   drag down. `FullRelease` in delune-core holds which of the two applies.
+2. More tracks, capped at the release's track count (or that median), so 12 of 12
+   beats 7 of 12 but a bonus-track edition doesn't beat the standard one on count
+   alone.
 3. `Quality::rank`: hi-res before CD quality before lossy, then exact resolution.
 4. Consistent quality before mixed.
 5. Availability: free upload slot, queue length, measured speed.
 
 Ranking doesn't filter. Hunts and auto-downloads still take lossless only.
 
-When tracklist matching arrives, step 2 becomes match confidence against the resolved
-release (titles, track numbers, durations, every edition in the release group), and
-peer reliability joins step 5.
+Search judges completeness by track count against the tracklist. Matching titles,
+track numbers and durations (as hunts do with `album_check::assess`) is the next
+step; on the web, folders whose titles match a pasted album's tracklist are already
+lifted to the top before this ordering applies.
 
 After download, files are decoded and spectrally checked. A suspected transcode is
 flagged in review and the next candidate is offered.

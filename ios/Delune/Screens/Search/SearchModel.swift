@@ -203,6 +203,7 @@ final class SearchModel {
                 switch event {
                 case .resolved(let link):
                     resolved = link
+                    if !candidates.isEmpty { resort() }
                 case .started(let words, let seconds, let typed):
                     searchedFor = words
                     // Typos fixed: the results, title and field are for the fix.
@@ -448,7 +449,7 @@ final class SearchModel {
         }
         tierCounts = Dictionary(grouping: base, by: \.tier).mapValues(\.count)
         let pool = tier.map { t in base.filter { $0.tier == t } } ?? base
-        visible = pool.sorted(by: Self.comparator(sort, typical: Self.typicalTracks(candidates)))
+        visible = pool.sorted(by: Self.comparator(sort, full: FullRelease(candidates, link: resolved)))
         let counted = Dictionary(grouping: candidates.compactMap { $0.quality?.codec }, by: { $0 }).mapValues(\.count)
         codecCounts = counted.keys.sorted { a, b in
             counted[a, default: 0] != counted[b, default: 0] ? counted[a, default: 0] > counted[b, default: 0] : a.rawValue < b.rawValue
@@ -503,24 +504,24 @@ final class SearchModel {
         return max(1, counts[counts.count / 2])
     }
 
-    nonisolated private static func looksComplete(_ c: Candidate, _ typical: Int) -> Bool {
-        c.audioFiles >= min(typical, max(1, typical * 6 / 10))
-    }
-
     /// How many of a full release's tracks a folder has, capped so bonus tracks don't count.
-    nonisolated private static func coverage(_ c: Candidate, _ typical: Int) -> Int {
-        min(c.audioFiles, max(1, typical))
+    nonisolated private static func coverage(_ c: Candidate, _ full: FullRelease) -> Int {
+        min(c.audioFiles, max(1, full.tracks))
     }
 
-    /// Mirrors `Candidate::compare_in` in delune-core and web `compareBest`: full albums
+    nonisolated static func comparator(_ sort: Sort, typical: Int) -> (Candidate, Candidate) -> Bool {
+        comparator(sort, full: FullRelease(tracks: typical, known: false))
+    }
+
+    /// Mirrors `Candidate::compare_with` in delune-core and web `compareBest`: full albums
     /// first, then the highest quality. Complete folders over fragments, more of the
     /// release's tracks, then quality rank (hi-res, CD, lossy, unknown), consistency and
     /// availability.
-    nonisolated static func comparator(_ sort: Sort, typical: Int) -> (Candidate, Candidate) -> Bool {
+    nonisolated static func comparator(_ sort: Sort, full: FullRelease) -> (Candidate, Candidate) -> Bool {
         func best(_ a: Candidate, _ b: Candidate) -> Bool {
-            let ca = looksComplete(a, typical), cb = looksComplete(b, typical)
+            let ca = full.isComplete(a), cb = full.isComplete(b)
             if ca != cb { return ca }
-            let na = coverage(a, typical), nb = coverage(b, typical)
+            let na = coverage(a, full), nb = coverage(b, full)
             if na != nb { return na > nb }
             if a.qualityRank != b.qualityRank { return a.qualityRank > b.qualityRank }
             if a.mixedQuality != b.mixedQuality { return !a.mixedQuality }
@@ -542,6 +543,33 @@ final class SearchModel {
         case .tracks:
             return { a, b in a.audioFiles != b.audioFiles ? a.audioFiles > b.audioFiles : best(a, b) }
         }
+    }
+}
+
+/// What a full copy of the release looks like: its tracklist's length when the pasted
+/// link is an album with one (`known`), else the search's median. Mirrors `FullRelease`
+/// in delune-core.
+struct FullRelease: Equatable, Sendable {
+    var tracks: Int
+    var known: Bool
+
+    init(tracks: Int, known: Bool) {
+        self.tracks = tracks
+        self.known = known
+    }
+
+    init(_ results: [Candidate], link: ResolvedLink?) {
+        if let link, link.kind == "album", !link.tracks.isEmpty {
+            self.init(tracks: link.tracks.count, known: true)
+        } else {
+            self.init(tracks: SearchModel.typicalTracks(results), known: false)
+        }
+    }
+
+    /// Every track of a known tracklist (bonus tracks are fine), else about the median (60%).
+    func isComplete(_ c: Candidate) -> Bool {
+        let all = max(1, tracks)
+        return c.audioFiles >= (known ? all : min(all, max(1, tracks * 6 / 10)))
     }
 }
 

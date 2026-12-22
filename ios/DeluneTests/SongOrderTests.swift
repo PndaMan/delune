@@ -54,4 +54,39 @@ import Testing
                     folder("hires", bits: 24, tracks: 12)]
         #expect(ranked(list) == ["hires", "cd", "mp3"])
     }
+
+    private func album(_ tracks: Int) -> ResolvedLink {
+        ResolvedLink(provider: "deezer", kind: "album", title: "OK Computer", artist: "Radiohead", album: nil, year: 1997,
+                     tracks: (0..<tracks).map { ResolvedTrack(title: "Track \($0)", artist: nil, album: nil, durationSecs: nil) },
+                     query: "radiohead ok computer")
+    }
+
+    private func ranked(_ list: [Candidate], link: ResolvedLink) -> [String] {
+        list.sorted(by: SearchModel.comparator(.quality, full: FullRelease(list, link: link))).map(\.id)
+    }
+
+    /// With the album's tracklist, a search of fragments has no complete copy.
+    @Test func fragmentsAreNeverComplete() {
+        let list = [folder("one", bits: 24, tracks: 1), folder("two", bits: 16, tracks: 2),
+                    folder("two-mp3", bits: nil, kbps: 320, tracks: 2), folder("three", bits: nil, kbps: 128, tracks: 3)]
+        let full = FullRelease(list, link: album(12))
+        #expect(full == FullRelease(tracks: 12, known: true))
+        #expect(!list.contains { full.isComplete($0) })
+        #expect(list.allSatisfy { FullRelease(list, link: nil).isComplete($0) })
+        #expect(ranked(list, link: album(12)) == ["three", "two", "two-mp3", "one"])
+    }
+
+    /// 12 of 12 beats 11 of 12, whatever the quality.
+    @Test func everyTrackBeatsAllButOne() {
+        let list = [folder("hires-11", bits: 24, tracks: 11), folder("cd-12", bits: 16, tracks: 12),
+                    folder("hires-11b", bits: 24, tracks: 11)]
+        #expect(ranked(list, link: album(12)).first == "cd-12")
+    }
+
+    /// Bonus-track editions count as complete.
+    @Test func bonusTrackEditionsAreComplete() {
+        let list = [folder("standard-16", bits: 16, tracks: 12), folder("deluxe-24", bits: 24, tracks: 15)]
+        #expect(FullRelease(list, link: album(12)).isComplete(list[1]))
+        #expect(ranked(list, link: album(12)) == ["deluxe-24", "standard-16"])
+    }
 }

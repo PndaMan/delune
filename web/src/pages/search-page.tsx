@@ -31,7 +31,7 @@ import { plural } from "@/lib/format"
 import { type HuntRequest, huntRequest } from "@/lib/hunts"
 import { type AlbumHit, useMusicSearch } from "@/lib/music"
 import { artistOfAlbums, namedArtist, trackHits } from "@/lib/search-kinds"
-import { SORTS, type SortKey, tierOf, typicalTracks } from "@/lib/quality"
+import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
 import { useAddToWishlist, useWishlist } from "@/lib/wishlist"
 import { matchLink, relevance, ResolvedContext } from "@/lib/tracklist"
@@ -253,7 +253,7 @@ function Results({
 
   const visible = useMemo(() => {
     const filtered = pool.filter((c) => (tier === "all" || tierOf(c.quality) === tier) && (!readyOnly || c.free_slot))
-    const compare = SORTS[sort].compare(typicalTracks(search.candidates))
+    const compare = SORTS[sort].compare(fullRelease(search.candidates, search.resolved))
     // Folders that match the pasted link come first, whatever the sort.
     const link = search.resolved
     return filtered.sort((a, b) => relevance(matchLink(a, link)) - relevance(matchLink(b, link)) || compare(a, b))
