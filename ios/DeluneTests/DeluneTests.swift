@@ -763,4 +763,19 @@ import Testing
         #expect(DemoFailure.offline.error(method: "GET", path: "/session") == nil)
         #expect(DemoFailure.forbidden(path: "/stats").error(method: "GET", path: "/radar") == nil)
     }
+
+    @Test func errorTitlesHaveNoFullStop() {
+        #expect(ErrorState.title("Can't reach your server.") == "Can't reach your server")
+        #expect(ErrorState.title("That didn't work. Try again.") == "That didn't work. Try again.")
+        #expect(ErrorState.title("No access") == "No access")
+    }
+
+    @Test func anOwnedAlbumCarriesItsNavidromeLink() throws {
+        let json = #"{"state":"in-library","quality_label":"FLAC 16/44.1","navidrome_link":"https://music.example.com/app/#/album/a1/show"}"#
+        let match = try APIClient.decoder.decode(LibraryMatch.self, from: Data(json.utf8))
+        #expect(match.inLibrary)
+        #expect(match.navidromeLink == "https://music.example.com/app/#/album/a1/show")
+        let older = try APIClient.decoder.decode(LibraryMatch.self, from: Data(#"{"state":"not-in-library"}"#.utf8))
+        #expect(older.navidromeLink == nil)
+    }
 }

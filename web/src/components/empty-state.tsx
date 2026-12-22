@@ -1,9 +1,11 @@
 import { RotateCw } from "lucide-react"
+import { useEffect, useRef } from "react"
 
 import { Moon } from "@/components/moon"
 import { Button } from "@/components/ui/button"
 import { SkeletonLines, SkeletonRows, SkeletonTiles } from "@/components/ui/skeleton"
-import { errorText } from "@/lib/api"
+import { errorText, OFFLINE_LINE } from "@/lib/api"
+import { asTitle } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 // The three screen states every page shares: nothing to show, waiting, and failed. Empty and
@@ -69,36 +71,70 @@ export function SectionError({
   )
 }
 
-/** Something failed: a new moon, one human line for what, and Try again. */
+/**
+ * Something failed: a new moon, one human line for what, and Try again. When delune can't be
+ * reached it also tries again by itself, every few seconds and the moment the network is back,
+ * as Apple Music and Plexamp reconnect without being asked. `fix` is a second action that goes
+ * to where the problem is put right (Connections, say), for people who may change it.
+ */
 export function ErrorState({
   error,
   message,
   retry,
+  fix,
   className,
 }: {
   error?: unknown
   /** A line that's already human, e.g. from a search stream. */
   message?: string | null
   retry?: () => void
+  fix?: React.ReactNode
   className?: string
 }) {
+  const line = message || errorText(error)
+  useReconnect(line === OFFLINE_LINE ? retry : undefined)
   return (
     <div role="alert">
       <EmptyState
         illumination={0}
         glow={false}
-        title={message || errorText(error)}
+        title={asTitle(line)}
         className={className}
         action={
-          retry && (
-            <Button variant="outline" onClick={retry}>
-              <RotateCw /> Try again
-            </Button>
+          (retry || fix) && (
+            <div className="flex flex-wrap justify-center gap-inline">
+              {fix}
+              {retry && (
+                <Button variant="outline" onClick={retry}>
+                  <RotateCw /> Try again
+                </Button>
+              )}
+            </div>
           )
         }
       />
     </div>
   )
+}
+
+/** While delune is unreachable: try again every few seconds, and as soon as the browser is back online. */
+const RECONNECT_MS = 5000
+function useReconnect(retry: (() => void) | undefined) {
+  const latest = useRef(retry)
+  useEffect(() => {
+    latest.current = retry
+  })
+  const on = !!retry
+  useEffect(() => {
+    if (!on) return
+    const again = () => latest.current?.()
+    window.addEventListener("online", again)
+    const timer = window.setInterval(again, RECONNECT_MS)
+    return () => {
+      window.removeEventListener("online", again)
+      window.clearInterval(timer)
+    }
+  }, [on])
 }
 
 /**

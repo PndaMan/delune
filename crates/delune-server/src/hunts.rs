@@ -2485,6 +2485,7 @@ mod tests {
             tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
             quality_label: None,
             quality: None,
+            navidrome_link: None,
         };
         crate::library::remember(&app, "Burial", "Untrue", has(&["Archangel", "Near Dark"]));
         crate::library::remember(&app, "Burial", "Kindred", has(&["Kindred"]));

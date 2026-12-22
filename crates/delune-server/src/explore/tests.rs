@@ -487,6 +487,7 @@ async fn a_pick_the_library_already_has_is_got_again_only_when_asked() {
         tracks: ["One", "Two"].iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
         quality_label: Some(flac.to_string()),
         quality: Some(flac),
+        navidrome_link: None,
     };
     crate::library::remember(&w.app, &pick.artist, &pick.album, had);
     w.permit("ada", Permissions::MEMBER);

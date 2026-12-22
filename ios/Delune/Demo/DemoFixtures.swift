@@ -172,7 +172,10 @@ enum DemoFixtures {
             tracks: zip(album.tracks, album.seconds).enumerated().map {
                 AlbumTrack(position: $0.offset + 1, title: $0.element.0, artist: nil, durationSecs: Double($0.element.1))
             },
-            inLibrary: LibraryMatch(state: album.title == "Kid A" ? "in-library" : "not-in-library", qualityLabel: nil))
+            inLibrary: album.title == "Kid A"
+                ? LibraryMatch(state: "in-library", qualityLabel: "FLAC 16/44.1",
+                               navidromeLink: "https://music.example.com/app/#/album/kid-a/show")
+                : LibraryMatch(state: "not-in-library", qualityLabel: nil))
     }
 
     /// The people sharing copies, with how each shares: (user, codec, bits, kHz, kbps, free slot, speed, queue).

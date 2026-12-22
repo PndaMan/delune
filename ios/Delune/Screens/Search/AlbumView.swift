@@ -10,6 +10,7 @@ struct AlbumView: View {
     @State private var info: AlbumInfo?
     @State private var loading = true
     @State private var wished = false
+    @Environment(\.openURL) private var openURL
 
     private var title: String { info?.title ?? album.title }
     private var artist: String { info?.artist ?? album.artist }
@@ -49,7 +50,7 @@ struct AlbumView: View {
                         .disabled(wished)
                         FollowMenuItems(artist: artist, album: (info?.tracks.isEmpty ?? true) ? nil : title)
                     }
-                    if huntsHere {
+                    if huntsHere || asksHere || playLink != nil {
                         Divider()
                         Button(action: find) {
                             Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -176,12 +177,26 @@ struct AlbumView: View {
 
     /// Get best copy when delune can hunt for it, else Find on Soulseek (then it's under ⋯).
     private var huntsHere: Bool { app.canHunt && !owned && !artist.isEmpty }
+    /// People who can ask but not download get Ask for it in its place, as in Explore.
+    private var asksHere: Bool { !app.canHunt && app.canRequest && !owned && !artist.isEmpty }
+    /// The library's copy in Navidrome, to play: Apple Music's Play, where Get best copy was.
+    private var playLink: URL? { owned ? info?.inLibrary?.navidromeLink.flatMap(URL.init(string:)) : nil }
 
-    /// In the library already, nothing here needs doing: Find on Soulseek is plain glass.
+    /// In the library already: Play in Navidrome, or Find on Soulseek in plain glass without a link.
     private var actions: some View {
         Group {
-            if huntsHere {
+            if huntsHere || asksHere {
                 BestCopyButton(artist: artist, album: title, year: info?.year ?? album.year, cover: info?.cover ?? album.cover)
+            } else if let playLink {
+                Button {
+                    openURL(playLink)
+                } label: {
+                    Label("Play in Navidrome", systemImage: "play.fill")
+                        .font(.plex(.rowTitle, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
             } else if owned {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")

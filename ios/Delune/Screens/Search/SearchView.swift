@@ -119,9 +119,10 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if let copy = model.visible.first(where: wanted) { path = [.release(copy)] }
-        case .album:
+        case .album, .albumOwned, .albumAsk:
             try? await Task.sleep(for: .milliseconds(300))
-            let album = DemoCatalogue.okComputer
+            // Kid A is in the library (Play in Navidrome); a listener asks for OK Computer.
+            let album = DemoMode.screen == .albumOwned ? DemoCatalogue.kidA : DemoCatalogue.okComputer
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
         case .artist:

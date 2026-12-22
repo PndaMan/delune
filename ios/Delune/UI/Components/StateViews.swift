@@ -99,7 +99,7 @@ struct ErrorState: View {
     /// general failure.
     init(_ message: String, retry: (() -> Void)? = nil) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.message = trimmed.isEmpty || trimmed == "Stopped." ? "Something went wrong." : trimmed
+        self.message = Self.title(trimmed.isEmpty || trimmed == "Stopped." ? "Something went wrong." : trimmed)
         self.retry = retry
     }
 
@@ -110,6 +110,13 @@ struct ErrorState: View {
         } else {
             self.init(APIError.message(error), retry: retry)
         }
+    }
+
+    /// A one-sentence line as a title: no full stop ("Can't reach your server"), like every other
+    /// title (web: `asTitle`). Lines of more than one sentence stay as they are.
+    static func title(_ line: String) -> String {
+        guard line.hasSuffix("."), line.dropLast().firstIndex(of: ".") == nil else { return line }
+        return String(line.dropLast())
     }
 
     var body: some View {

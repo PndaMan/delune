@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, ChevronDown, Gem } from "lucide-react"
+import { ArrowDownToLine, Check, ChevronDown } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Cover } from "@/components/cover"
@@ -202,7 +202,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
               )}
               {!getAll.isError && (
                 <Button size="lg" className="h-11 rounded-xl px-5 font-semibold shadow-lg" onClick={() => getAll.mutate()}>
-                  <Gem />
+                  <ArrowDownToLine />
                   {wanted.length ? `Get ${plural(wanted.length, "album")}` : "Save playlist"}
                 </Button>
               )}
@@ -238,7 +238,7 @@ function AlbumRow({
         </span>
         <span className="block truncate type-detail text-muted-foreground">
           {album.artist}
-          {album.year ? <span className="text-tertiary-foreground"> {album.year}</span> : null}
+          {album.year ? <span className="text-tertiary-foreground">, {album.year}</span> : null}
         </span>
         <span className="mt-0.5 block truncate type-footnote text-muted-foreground">{album.songs.join(", ")}</span>
       </span>

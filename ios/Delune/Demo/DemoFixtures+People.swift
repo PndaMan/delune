@@ -69,6 +69,9 @@ extension DemoFixtures {
     /// Who is looking: Aidan (a Navidrome admin), or Jonah (a manager) for the read-only screens.
     static var viewer: Me {
         switch DemoMode.screen {
+        case .albumAsk:
+            Me(username: "priya", admin: false, permissions: Role.listener.permissions!, role: .listener, quota: .none,
+               albumsToday: 0, active: 0, canImport: false, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)
         case .personReadOnly, .serverSettingsReadOnly:
             Me(username: "jonah", admin: false, permissions: Role.manager.permissions!, role: .manager, quota: .none,
                albumsToday: 0, active: 0, canImport: true, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)

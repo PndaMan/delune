@@ -60,6 +60,7 @@ async fn world() -> World {
         tracks: vec![LibraryTrack { title: "Archangel".into(), track: None, disc: None }],
         quality_label: None,
         quality: None,
+        navidrome_link: None,
     };
     crate::library::remember(&app, "Burial", "Untrue", untrue);
     let router = crate::router(app.clone());

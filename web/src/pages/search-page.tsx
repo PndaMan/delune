@@ -213,6 +213,7 @@ function Results({
   /** The field's clear button: back to Search's start page. */
   onClear: () => void
 }) {
+  const me = useMe()
   // The filters are still set when you come back from an album or a copy.
   const scope = `${exact ? 1 : 0}${query}`
   const [tier, setTier] = useRemembered<TierFilter>(scope, "tier", "all")
@@ -435,7 +436,20 @@ function Results({
               }
             />
           ) : (
-            <ErrorState message={search.error} retry={() => searchAgain(query, exact)} />
+            <ErrorState
+              message={search.error}
+              retry={() => searchAgain(query, exact)}
+              fix={
+                me.permissions.settings && search.errorCode?.startsWith("soulseek-") ? (
+                  <Button
+                    nativeButton={false}
+                    render={<Link to="/settings/$section" params={{ section: "connections" }} />}
+                  >
+                    Open Connections
+                  </Button>
+                ) : undefined
+              }
+            />
           )
         ) : search.status === "done" && search.candidates.length === 0 && artist && (artist.listeners ?? 0) > 100_000 ? (
           // A well-known artist with nobody at all answering: Soulseek quietly drops some names.

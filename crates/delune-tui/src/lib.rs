@@ -319,6 +319,7 @@ mod tests {
                 tracks: vec![LibraryTrack { title: "Sixtyniner".into(), track: Some(1), disc: None }],
                 quality_label: Some("FLAC 16/44.1".into()),
                 quality: None,
+                navidrome_link: None,
             },
         ));
         assert_eq!(app.mark_for(&app.results[0].clone()), Some(matching::Mark::InLibrary));
@@ -370,6 +371,7 @@ mod tests {
                     tracks: vec![],
                     quality_label: None,
                     quality: None,
+                    navidrome_link: None,
                 },
             }),
         ));
@@ -985,6 +987,7 @@ mod tests {
                 tracks: vec![],
                 quality_label: None,
                 quality: None,
+                navidrome_link: None,
             }),
         );
         app.focus = Focus::Catalog;

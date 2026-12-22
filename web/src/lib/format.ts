@@ -39,3 +39,12 @@ export function formatAgo(at: number, now = Date.now()): string {
   if (hours < 24) return `${hours} h ago`
   return new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
+
+/**
+ * A one-sentence line as a title: no full stop ("Can't reach delune"), like every other title.
+ * Lines of more than one sentence stay as they are.
+ */
+export function asTitle(line: string): string {
+  const trimmed = line.trim()
+  return /^[^.]+\.$/.test(trimmed) ? trimmed.slice(0, -1) : trimmed
+}

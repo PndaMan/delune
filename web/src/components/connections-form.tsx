@@ -26,17 +26,26 @@ import { Spinner } from "@/components/ui/spinner"
  */
 export function ConnectionsForm({ status }: { status: SetupStatus }) {
   const [applying, setApplying] = useState(false)
+  // Only the first one still missing starts open, so a first run is one step at a time, like
+  // Plex's server setup. Saving restarts delune and reloads the page, which opens the next.
+  const first = !status.library_dir ? "library" : !status.navidrome_url ? "navidrome" : !status.soulseek_username ? "soulseek" : null
 
   return (
     <div className="divide-y border-y">
-      <LibraryCard status={status} applying={applying} onApply={setApplying} />
-      <NavidromeCard status={status} applying={applying} onApply={setApplying} />
-      <SoulseekCard status={status} applying={applying} onApply={setApplying} />
+      <LibraryCard status={status} applying={applying} onApply={setApplying} first={first === "library"} />
+      <NavidromeCard status={status} applying={applying} onApply={setApplying} first={first === "navidrome"} />
+      <SoulseekCard status={status} applying={applying} onApply={setApplying} first={first === "soulseek"} />
     </div>
   )
 }
 
-type CardProps = { status: SetupStatus; applying: boolean; onApply: (applying: boolean) => void }
+type CardProps = {
+  status: SetupStatus
+  applying: boolean
+  onApply: (applying: boolean) => void
+  /** The first connection still missing: it starts open. */
+  first: boolean
+}
 
 /** Saving one connection: check first, then save, then wait for delune to come back. */
 function useApply(onApply: (applying: boolean) => void) {
@@ -66,7 +75,7 @@ function useApply(onApply: (applying: boolean) => void) {
   return { result, setResult, check, save, busy: check.isPending || save.isPending, error }
 }
 
-function LibraryCard({ status, applying, onApply }: CardProps) {
+function LibraryCard({ status, applying, onApply, first }: CardProps) {
   const saved = status.library_dir ?? ""
   const [dir, setDir] = useState(saved)
   const { result, setResult, check, save, busy, error } = useApply(onApply)
@@ -77,10 +86,10 @@ function LibraryCard({ status, applying, onApply }: CardProps) {
     <Card
       icon={FolderOpen}
       title="Music folder"
-      summary={saved || "Not set — approved albums have nowhere to go"}
+      summary={saved || "Not set"}
       state={saved ? (status.locked.library ? "set" : "good") : "missing"}
       locked={status.locked.library && "DELUNE_LIBRARY_DIR"}
-      startOpen={!saved}
+      startOpen={first}
     >
       <Field label="Folder">
         <input
@@ -110,7 +119,7 @@ function LibraryCard({ status, applying, onApply }: CardProps) {
   )
 }
 
-function NavidromeCard({ status, applying, onApply }: CardProps) {
+function NavidromeCard({ status, applying, onApply, first }: CardProps) {
   const [form, setForm] = useState({
     url: status.navidrome_url ?? "",
     username: status.navidrome_username ?? "",
@@ -144,12 +153,12 @@ function NavidromeCard({ status, applying, onApply }: CardProps) {
       summary={
         status.navidrome_url
           ? `${hostOf(status.navidrome_url)}${status.navidrome_username ? `, ${status.navidrome_username}` : ""}`
-          : "Not connected — anyone who can reach delune can use it"
+          : "Not connected"
       }
       state={!status.navidrome_url ? "missing" : status.locked.navidrome ? "set" : liveState(connected)}
       live={status.navidrome_url && !status.locked.navidrome ? liveText(connected) : undefined}
       locked={status.locked.navidrome && "DELUNE_NAVIDROME_*"}
-      startOpen={!status.navidrome_url}
+      startOpen={first}
     >
       <Field label="Address">
         <input
@@ -201,7 +210,7 @@ function NavidromeCard({ status, applying, onApply }: CardProps) {
   )
 }
 
-function SoulseekCard({ status, applying, onApply }: CardProps) {
+function SoulseekCard({ status, applying, onApply, first }: CardProps) {
   const [form, setForm] = useState({
     username: status.soulseek_username ?? "",
     password: "",
@@ -229,7 +238,7 @@ function SoulseekCard({ status, applying, onApply }: CardProps) {
       summary={
         status.soulseek_username
           ? `${status.soulseek_username}${status.soulseek_port ? `, port ${status.soulseek_port}` : ""}`
-          : "Not signed in — searches won't return anything"
+          : "Not signed in"
       }
       state={
         status.soulseek_username
@@ -246,7 +255,7 @@ function SoulseekCard({ status, applying, onApply }: CardProps) {
           : undefined
       }
       locked={status.locked.soulseek && "DELUNE_SLSK_*"}
-      startOpen={!status.soulseek_username}
+      startOpen={first}
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Username">

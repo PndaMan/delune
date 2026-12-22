@@ -70,6 +70,8 @@
     "release-repeat": ["@search"],
     "download-sheet": ["@search", "@downloads"],
     "album": ["@search"],
+    "album-owned": ["@search"],
+    "album-ask": ["@search"],
     "artist": ["@search"],
     "artist-failed": ["@search"],
     "song": ["@search"],
