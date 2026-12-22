@@ -79,6 +79,13 @@ describe("back names where you came from", () => {
     expect(pageLabel("/album/Burial/Untrue")).toBe("Untrue")
     expect(pageLabel("/review")).toBe("Review")
     expect(pageLabel("/radar")).toBe("New releases")
+    expect(pageLabel("/stats")).toBe("Your library")
+    expect(pageLabel("/soulseek/users/crate.digger")).toBe("crate.digger")
+    expect(pageLabel("/soulseek/messages/vinylghost")).toBe("vinylghost")
+    expect(pageLabel("/soulseek/rooms")).toBe("Soulseek")
+    expect(pageLabel("/settings")).toBe("Settings")
+    expect(pageLabel("/settings/connections")).toBe("Connections")
+    expect(pageLabel("/shelf/because-untrue", { title: "Because you play Untrue" })).toBe("Because you play Untrue")
   })
 
   const at = (pathname: string, key: string, search = "") => ({ pathname, search, state: { __TSR_key: key } })

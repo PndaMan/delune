@@ -70,16 +70,23 @@ struct DiaryAlbumView: View {
 
     private func header(_ album: DiaryAlbum) -> some View {
         VStack(spacing: 0) {
-            CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 230, cornerRadius: Radius.xl)
-                .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
-                .padding(.top, Spacing.xs)
-            Text(album.album)
-                .font(.plex(.title, weight: .bold))
-                .tracking(-0.4)
-                .foregroundStyle(.ink)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .padding(.top, Spacing.l)
+            // The album itself, as everywhere else an album shows.
+            NavigationLink(value: SearchRoute.album(AlbumHit(title: album.album, artist: album.artist ?? "",
+                                                             year: album.year, cover: album.cover))) {
+                VStack(spacing: 0) {
+                    CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 230, cornerRadius: Radius.xl)
+                        .shadow(color: .black.opacity(0.5), radius: 26, y: 18)
+                        .padding(.top, Spacing.xs)
+                    Text(album.album)
+                        .font(.plex(.title, weight: .bold))
+                        .tracking(-0.4)
+                        .foregroundStyle(.ink)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.top, Spacing.l)
+                }
+            }
+            .buttonStyle(.plain)
             if let artist = album.artist {
                 Text(artist)
                     .font(.plex(.headline, weight: .regular))

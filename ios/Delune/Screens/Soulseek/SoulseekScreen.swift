@@ -59,6 +59,8 @@ struct SoulseekScreen: View {
             }
             .environment(model)
         }
+        // A copy's artist, album and song links push here, as in Search.
+        .searchDestinations()
         // A link that arrives while the tab shows opens at once.
         .onChange(of: router.pendingSoulseek) { _, link in
             guard appeared, let link else { return }

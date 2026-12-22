@@ -62,6 +62,7 @@ import { Switch } from "@/components/ui/switch"
 import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
 import { type AutomationSettings, saveAutomation, useAutomation } from "@/lib/automation"
 import { useAutosave } from "@/lib/autosave"
+import { useBack } from "@/lib/back"
 import { useUndoableRemoval } from "@/lib/removal"
 import { formatAgo, plural } from "@/lib/format"
 import {
@@ -119,7 +120,7 @@ const GROUPS = [
   {
     id: "account",
     section: "you",
-    title: "Your account",
+    title: "Account",
     icon: UserRound,
     needs: anyone,
     panel: () => (
@@ -289,6 +290,8 @@ export function SettingsPage({ section }: { section?: string }) {
   }, [legacy, navigate])
 
   const [back, setBack] = useState<Back>(null)
+  // A section names where it was opened from: Settings, or the page a link was on.
+  const up = useBack({ to: "/settings", label: "Settings" })
   // Phones: the list is its own screen, so a group can be opened and closed.
   if (!active) {
     return (
@@ -325,14 +328,21 @@ export function SettingsPage({ section }: { section?: string }) {
   }
 
   return (
-    <PageFrame title={active.title} wide>
-      <button
-        type="button"
-        onClick={() => (back ? back.go() : void navigate({ to: "/settings" }))}
-        className="-mt-1 mb-2 flex items-center gap-1 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-      >
-        <ChevronLeft className="size-4" /> {back?.label ?? "All settings"}
-      </button>
+    <PageFrame
+      title={active.title}
+      wide
+      backButton={
+        // Wide screens list every section beside it instead.
+        <button
+          type="button"
+          onClick={back ? back.go : up.go}
+          className="-ml-2 mt-2 inline-flex min-h-11 max-w-full items-center gap-0.5 rounded-lg pr-2 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+        >
+          <ChevronLeft className="size-5 shrink-0" />
+          <span className="truncate">{back?.label ?? up.label}</span>
+        </button>
+      }
+    >
       <BackContext.Provider value={setBack}>
         <div className="mt-group pb-16 md:hidden">
           <active.panel />

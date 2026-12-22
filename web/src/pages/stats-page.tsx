@@ -14,6 +14,9 @@ import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 import { Spinner } from "@/components/ui/spinner"
 
+/** Opened from Search's home feed. */
+const SEARCH = { to: "/", label: "Search" }
+
 const TIER_COLOUR: Record<string, string> = {
   hires: "bg-q-hires",
   lossless: "bg-q-lossless",
@@ -43,14 +46,14 @@ export function StatsPage() {
 
   if (stats.isPending) {
     return (
-      <PageFrame title="Your library" wide>
+      <PageFrame title="Your library" wide back={SEARCH}>
         <LoadingState />
       </PageFrame>
     )
   }
   if (!s) {
     return (
-      <PageFrame title="Your library" wide>
+      <PageFrame title="Your library" wide back={SEARCH}>
         <ErrorState error={stats.error} retry={() => void stats.refetch()} />
       </PageFrame>
     )
@@ -60,6 +63,7 @@ export function StatsPage() {
     <PageFrame
       title="Your library"
       wide
+      back={SEARCH}
       action={
         <Button
           variant="ghost"

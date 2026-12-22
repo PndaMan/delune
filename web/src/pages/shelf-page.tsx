@@ -1,6 +1,7 @@
-import { useParams } from "@tanstack/react-router"
+import { useParams, useSearch } from "@tanstack/react-router"
 import { useEffect, useRef } from "react"
 
+import { BackLink } from "@/components/back-link"
 import { ShelfCard } from "@/components/explore-shelves"
 import { ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,8 @@ import { useExplore, useShelfPages } from "@/lib/watch"
 /** A whole shelf, page after page: the next one is asked for well before the end shows. */
 export function ShelfPage() {
   const { id } = useParams({ from: "/shelf/$id" })
+  // The row that opened it names it, so the title shows before the shelf loads.
+  const named = useSearch({ from: "/shelf/$id" }).title
   const explore = useExplore()
   const preview = explore.data?.shelves?.find((s) => s.id === id)
   const pages = useShelfPages(id)
@@ -33,7 +36,7 @@ export function ShelfPage() {
   const items = (pages.data?.pages.flatMap((p) => p.items) ?? preview?.items ?? []).filter(
     (item) => !seen.has(item.id) && !!seen.add(item.id),
   )
-  const title = pages.data?.pages[0]?.title ?? preview?.title ?? ""
+  const title = pages.data?.pages[0]?.title ?? preview?.title ?? named ?? ""
   const glow = items[0]?.cover
 
   return (
@@ -46,6 +49,7 @@ export function ShelfPage() {
           className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-80 w-full scale-125 object-cover opacity-30 blur-3xl [mask-image:linear-gradient(black,transparent)]"
         />
       )}
+      <BackLink parent={{ to: "/", label: "Search" }} className="mt-2 sm:mt-6" />
       {title ? (
         <h1 className="type-title mt-group mb-group">{title}</h1>
       ) : (

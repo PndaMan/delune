@@ -73,12 +73,12 @@ edge swipe on iOS; in-page back and browser back on web), `close` (top-left clos
 |---|---|---|---|
 | Soulseek: people, messages, rooms, uploads | tab root, sections | `/soulseek/*` | `/soulseek/...` |
 | Person's shares, conversation, room | push | `/soulseek/users/<u>`, `/messages/<u>`, `/rooms/<r>` | same |
-| Release from someone's shares | push | **modal** (`user-page.tsx`) | none |
+| Release from someone's shares | push | push `?copy=<folder>` (was a modal, C) | `/soulseek/users/<u>?copy=` |
 | Explore | tab root | home feed on `/` | `/explore` |
 | Pick | push | `/explore?pick=` → album page | same |
-| Shelf | push | `/shelf/<id>` (no back) | `/shelf/<id>` (iPhone fixed, A) |
+| Shelf | push | `/shelf/<id>` (back, C) | `/shelf/<id>` (iPhone fixed, A) |
 | Profile | sheet from the avatar | avatar menu → `/settings` | `/profile`, `/settings` |
-| Settings sections | push inside the Profile sheet | `/settings/<section>` | `/settings/<section>` |
+| Settings sections | push inside the Profile sheet | `/settings/<section>` | `/settings/<section>` (iPhone opens the section, C) |
 | Library pages (duplicates, tags, storage …) | push inside Profile | `/settings/library` panels | |
 | Album from a library row | push inside Profile (#150) | album page | |
 | Diary, diary album | push inside Profile | `/diary`, `/diary/<id>` | same |

@@ -347,7 +347,9 @@ struct PickButton: View {
                     // Got since Explore was built: say so, not Get again.
                     status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
                            text: compact || short ? "In library" : "In your library", color: .qualityLossless) {
-                        router.go(.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
+                        // In Explore's own stack: only links switch tabs.
+                        ExploreNavigation.shared.path.append(
+                            SearchRoute.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
                     }
                 } else if model.state(of: pick) == .getting {
                     status(icon: AnyView(InlineSpinner(.small, tint: .statusBusy)), text: "Getting", color: .ink) {

@@ -28,7 +28,7 @@ struct StatsView: View {
             .padding(.bottom, Spacing.end)
         }
         .nightSky()
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage("Your library")
         .toolbar {
             if let stats {
                 ToolbarItem(placement: .topBarTrailing) {

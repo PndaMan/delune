@@ -16,7 +16,7 @@ struct AccountSettings: View {
     @State private var lastfm: LastfmAccount?
 
     var body: some View {
-        SettingsPage("Your account") {
+        SettingsPage("Account") {
             if let me = app.me {
                 VStack(spacing: Spacing.s) {
                     AvatarView(username: me.username, version: me.avatar, size: 112)

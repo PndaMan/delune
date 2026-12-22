@@ -42,6 +42,14 @@ import Testing
         #expect(Destination.from(link: "/playlists/pl-1/missing") == .playlists("pl-1", missing: true))
     }
 
+    @Test func settingsLinksOpenTheirSectionInProfile() {
+        #expect(Destination.from(link: "/settings/connections") == .settingsSection(.connections))
+        #expect(Destination.from(link: "/settings/account") == .settingsSection(.account))
+        #expect(Destination.from(link: "/settings") == .settings)
+        #expect(Destination.from(link: "/settings/nothing-here") == .settings)
+        #expect(Destination.from(link: "/settings/library") == .upgrades)
+    }
+
     @Test func widgetAlbumLinksUseTheWebPath() {
         let link = DeluneLink.album(artist: "AC/DC", title: "Back in Black")
         #expect(link.absoluteString.hasPrefix("delune://open/album/"))
@@ -67,7 +75,7 @@ import Testing
         switch destination {
         case .tab(let tab): "tab:\(tab.rawValue)"
         case .review: "review"
-        case .settings: "settings"
+        case .settings, .settingsSection: "settings"
         case .upgrades: "upgrades"
         case .wishlist: "wishlist"
         case .inbox: "inbox"
