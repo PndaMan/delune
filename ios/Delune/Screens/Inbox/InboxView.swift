@@ -48,7 +48,7 @@ struct InboxView: View {
                             row(item)
                         }
                     } header: {
-                        SectionHeader(section.period.title)
+                        SectionHeader(section.period.title, inList: true)
                     }
                 }
             }
