@@ -85,6 +85,34 @@ pub(crate) fn resume(app: &AppState, hunt: &Hunt) {
     look_up(app, &hunt.requested_by, vec![(hunt.id.clone(), request)], None);
 }
 
+/// Look up and start the hunt an approved request made for `username`, who asked for
+/// it ([`insert`] first). Someone who manages delune said yes, so that stands in for
+/// the asker's own right to download. `true` when the library turned out to have it.
+pub(crate) async fn approved(app: &AppState, username: &str, id: &str, request: HuntRequest) -> bool {
+    prepare_with(app, username, id, request, true).await == Prepared::InLibrary
+}
+
+/// Drop hunt `id` while it hasn't got a copy going: a request withdrawn after it was
+/// approved takes its search along, the way a wishlist item goes. `true` when it went.
+pub(crate) async fn withdraw(app: &AppState, id: &str) -> bool {
+    let dropped = {
+        let mut items = app.hunts.lock();
+        let before = items.len();
+        items.retain(|h| !(h.id == id && h.download_id.is_none() && super::active(h.status)));
+        let dropped = items.len() != before;
+        if dropped {
+            app.hunts.save(&items);
+        }
+        dropped
+    };
+    if dropped {
+        // Nor is anything it left part way.
+        crate::downloads::forget_stopped(app, id, None).await;
+        changed(app);
+    }
+    dropped
+}
+
 /// How one hunt's lookup ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Prepared {
@@ -106,12 +134,19 @@ fn waiting(hunt: &Hunt, username: &str) -> bool {
 /// Look up hunt `id`'s tracklist and whether the library has it, then start its
 /// search: only when it's `username`'s, and they may still download by then.
 async fn prepare(app: &AppState, username: &str, id: &str, request: HuntRequest) -> Prepared {
+    prepare_with(app, username, id, request, false).await
+}
+
+/// [`prepare`]; `approved` when a request someone approved asked for it, which stands
+/// in for the right to download.
+async fn prepare_with(app: &AppState, username: &str, id: &str, request: HuntRequest, approved: bool) -> Prepared {
     if !app.hunts.get(id).is_some_and(|h| waiting(&h, username)) {
         return Prepared::Skipped;
     }
     let request = tokio::time::timeout(LOOKUP_FOR, with_deezer(app, request.clone())).await.unwrap_or(request);
     let have = tokio::time::timeout(LOOKUP_FOR, in_library(app, &request)).await.unwrap_or(false);
-    let allowed = app.accounts.person(username).is_some_and(|p| p.permissions.search && p.permissions.download);
+    let allowed =
+        approved || app.accounts.person(username).is_some_and(|p| p.permissions.search && p.permissions.download);
     let mut outcome = Prepared::Skipped;
     app.hunts.update(id, |h| {
         if !waiting(h, username) {

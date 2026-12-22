@@ -64,7 +64,9 @@ final class RequestsModel {
             }
             Toasts.shared.error(APIError.message(error))
         }
+        // Approved without a copy, it's an album hunt now.
         await app.downloads.refresh()
+        await app.hunts.refresh()
     }
 
     /// Withdraws it (or, for managers, removes anyone's) at once with Undo. A search it started
@@ -87,6 +89,7 @@ final class RequestsModel {
             then: { [weak self] in
                 await self?.refresh()
                 await self?.app.wishlist.refresh()
+                await self?.app.hunts.refresh()
             }
         )
     }

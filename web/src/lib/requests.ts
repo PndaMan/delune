@@ -156,7 +156,7 @@ export const decideRequestOptions = (
     call<MusicRequest>("POST", `/requests/${encodeURIComponent(id)}/decision`, { approve, reason: reason || null }),
   show: ({ id, approve, reason }) => withDecision(id, approve, me.username, reason),
   key: ({ id }) => id,
-  alsoRefresh: [{ queryKey: ["downloads"] }, { queryKey: ["wishlist"] }],
+  alsoRefresh: [{ queryKey: ["downloads"] }, { queryKey: ["wishlist"] }, { queryKey: ["hunts"] }],
 })
 
 export function useDecideRequest() {
@@ -170,6 +170,6 @@ export function useRemoveRequest() {
     queryKey: ["requests"],
     remove: (id: string) => call<void>("DELETE", `/requests/${encodeURIComponent(id)}`),
     drop: withoutId<MusicRequest>(),
-    alsoRefresh: [["wishlist"]],
+    alsoRefresh: [["wishlist"], ["hunts"]],
   })
 }

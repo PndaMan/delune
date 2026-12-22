@@ -186,14 +186,14 @@ async fn requests_are_withdrawn_by_their_owner_and_take_their_search_along() {
 
     assert_eq!(w.delete(&uri, &w.ann).await, StatusCode::NOT_FOUND, "not Ann's");
 
-    // Approved, it goes on Sam's wishlist until a copy turns up.
+    // Approved, Sam's hunt for it goes on until a copy turns up.
     let decision = serde_json::json!({ "approve": true });
     let (status, _) = w.call("POST", &format!("{uri}/decision"), &w.admin, Some(decision)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(w.app.wishlist.snapshot().len(), 1);
+    assert_eq!(w.app.hunts.snapshot().len(), 1);
 
     assert_eq!(w.delete(&uri, &w.sam).await, StatusCode::NO_CONTENT);
-    assert!(w.app.wishlist.snapshot().is_empty(), "withdrawing it stops the search");
+    assert!(w.app.hunts.snapshot().is_empty(), "withdrawing it stops the search");
     assert_eq!(w.delete(&uri, &w.sam).await, StatusCode::NOT_FOUND);
 }
 
