@@ -1,8 +1,9 @@
-import { CircleAlert, LoaderCircle } from "lucide-react"
+import { CircleAlert } from "lucide-react"
 import { useState } from "react"
 
 import { Moon } from "@/components/moon"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { moonPhase } from "@/lib/moon-phase"
 import { useSignIn } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -62,7 +63,7 @@ export function SignInPage() {
           )}
 
           <Button type="submit" size="lg" disabled={signIn.isPending} className="h-12 w-full rounded-xl type-body font-semibold">
-            {signIn.isPending && <LoaderCircle className="animate-spin" />}
+            {signIn.isPending && <Spinner />}
             Sign in
           </Button>
         </form>

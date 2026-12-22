@@ -21,7 +21,7 @@ struct AccountSettings: View {
                 VStack(spacing: Spacing.s) {
                     AvatarView(username: me.username, version: me.avatar, size: 112)
                         .overlay {
-                            if saving { ProgressView().controlSize(.large) }
+                            if saving { InlineSpinner(.large) }
                         }
                     Text(me.mode == .open ? "delune" : me.username.firstName)
                         .plexStyle(.title)
@@ -153,7 +153,7 @@ struct DevicesSettings: View {
             } else if let error {
                 ErrorState(error) { Task { await load() } }.titleRow()
             } else {
-                LoadingState().titleRow()
+                LoadingState(inList: true).titleRow()
             }
         }
         .confirmationDialog("Sign out of \(Format.plural(others.count, "other device"))?", isPresented: $confirmingOthers,
@@ -297,7 +297,7 @@ struct NotificationSettings: View {
                     field("Discord webhook", text: $discord, placeholder: "https://discord.com/api/webhooks/…")
                     HStack(spacing: Spacing.xs) {
                         Button(action: save) {
-                            Group { if saving { ProgressView().tint(.onBrand) } else { Text("Save") } }
+                            Group { if saving { InlineSpinner(tint: .onBrand) } else { Text("Save") } }
                                 .font(.plex(.bodyMedium))
                                 .frame(maxWidth: .infinity)
                         }
@@ -305,7 +305,7 @@ struct NotificationSettings: View {
                         .tint(.brand)
                         .disabled(!dirty || saving)
                         Button(action: test) {
-                            Group { if testing { ProgressView() } else { Text("Send a test") } }
+                            Group { if testing { InlineSpinner() } else { Text("Send a test") } }
                                 .font(.plex(.bodyMedium))
                                 .frame(maxWidth: .infinity)
                         }
@@ -496,7 +496,7 @@ struct AppearanceSettings: View {
     private func set(_ next: AppearanceChoice) {
         guard next != choice else { return }
         problem = nil
-        Haptics.light()
+        Haptics.impact()
         Task {
             do {
                 try await app.setAppearance(next)
@@ -682,7 +682,7 @@ struct PairPhoneSheet: View {
                 let made = try await app.api { try await $0.pairCode(server: server?.isEmpty == false ? server : nil) }
                 code = made
                 address = made.server
-                Haptics.light()
+                Haptics.impact()
             } catch {
                 Haptics.error()
                 problem = APIError.message(error)
@@ -781,7 +781,7 @@ struct SourcePreferences: View {
         var next = preferences
         change(&next)
         problem = nil
-        Haptics.light()
+        Haptics.impact()
         Task {
             do {
                 try await app.setPreferences(next)

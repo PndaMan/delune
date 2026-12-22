@@ -39,7 +39,7 @@ struct ExploreView: View {
                 .padding(.bottom, Spacing.section)
             }
             .refreshable {
-                Haptics.light()
+                Haptics.impact()
                 await model.rebuild()
             }
             .nightSky()
@@ -358,7 +358,7 @@ struct PickButton: View {
                         router.go(.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
                     }
                 } else if model.state(of: pick) == .getting {
-                    status(icon: AnyView(ProgressView().controlSize(.small).tint(.statusBusy)), text: "Getting", color: .ink) {
+                    status(icon: AnyView(InlineSpinner(.small, tint: .statusBusy)), text: "Getting", color: .ink) {
                         router.go(.tab(.downloads))
                     }
                 } else if model.state(of: pick) == .requested {

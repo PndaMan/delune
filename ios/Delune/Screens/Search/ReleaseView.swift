@@ -242,7 +242,7 @@ struct ReleaseView: View {
                 } else {
                     Button {
                         model.setHidden(candidate.username, true)
-                        Haptics.light()
+                        Haptics.impact()
                     } label: {
                         Label("Hide results from \(candidate.username)", systemImage: "eye.slash")
                     }

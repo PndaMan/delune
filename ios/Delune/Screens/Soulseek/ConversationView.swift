@@ -128,7 +128,7 @@ struct RoomChatView: View {
                     EmptyState("Not in \(name) yet", illumination: 0.1, actionTitle: joining ? nil : "Join") {
                         Task { await join() }
                     }
-                    if joining { ProgressView() }
+                    if joining { InlineSpinner() }
                     if let joinError {
                         Text(joinError).font(.plex(.footnote)).foregroundStyle(.danger).multilineTextAlignment(.center)
                             .padding(.horizontal, Spacing.page)
@@ -210,7 +210,7 @@ struct RoomChatView: View {
         do {
             let name = name
             try await app.api { try await $0.leaveRoom(name) }
-            Haptics.light()
+            Haptics.impact()
             await model.loadOverview()
             dismiss()
         } catch {

@@ -184,7 +184,7 @@ final class HuntsModel {
         let ids = Set(placeholders.map(\.id))
         Starts.shared.begin(Array(ids))
         withAnimation(.smooth) { for placeholder in placeholders.reversed() { place(placeholder) } }
-        Haptics.light()
+        Haptics.impact()
 
         let server = server
         sending = Task {

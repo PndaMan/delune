@@ -38,7 +38,7 @@ final class ReviewPlayer {
         current = wanted
         error = nil
         progress = 0
-        Haptics.light()
+        Haptics.impact()
         if DemoMode.isOn {
             // Nothing to stream in the demo: show it playing.
             playing = true
@@ -145,10 +145,11 @@ struct SpectrogramSheet: View {
                 } else if let error {
                     Text(error).font(.plex(.detail)).foregroundStyle(.danger)
                 } else {
+                    // The picture's own frame, breathing while the server draws it.
                     RoundedRectangle(cornerRadius: Radius.lg)
-                        .fill(Color.wash)
+                        .fill(Color.washMuted)
                         .aspectRatio(900.0 / 320.0, contentMode: .fit)
-                        .overlay { ProgressView() }
+                        .skeletonPulse()
                 }
             }
             if let cutoff = target.cutoffHz {
@@ -224,7 +225,7 @@ struct ImportAllCleanButton: View {
             Button { imports.run(app) } label: {
                 HStack(spacing: Spacing.xs) {
                     if imports.running {
-                        ProgressView().tint(.onBrand)
+                        InlineSpinner(tint: .onBrand)
                     } else {
                         Image(systemName: "tray.and.arrow.down")
                     }

@@ -1,5 +1,5 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { ArrowDownToLine, Bookmark, History, LoaderCircle, Undo2, X } from "lucide-react"
+import { ArrowDownToLine, Bookmark, History, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
@@ -22,6 +22,8 @@ import {
 import { SearchField, type SearchFieldHandle } from "@/components/search-field"
 import { WishlistSheet } from "@/components/wishlist-sheet"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { type Candidate, type Codec, PROVIDER_NAMES, type ResolvedLink, errorText } from "@/lib/api"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
 import { useHiddenUsers } from "@/lib/hidden-users"
@@ -542,7 +544,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
         disabled={fetchIt.isPending}
         onClick={() => fetchIt.mutate({ url, title: link.album ?? link.title, artist: link.artist })}
       >
-        {fetchIt.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Fetch with{" "}
+        {fetchIt.isPending ? <Spinner /> : <ArrowDownToLine />} Fetch with{" "}
         {source.data.name}
       </Button>
       {fetchIt.isError && <p className="mt-1 type-detail text-destructive">{errorText(fetchIt.error)}</p>}
@@ -690,18 +692,7 @@ function StatusLine({ search, visible, query }: { search: SearchState; visible: 
   )
 }
 
+/** Where the copies will be while Soulseek answers: rows in their shape. */
 function Waiting() {
-  return (
-    <div className="space-y-1" aria-hidden>
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex h-[70px] items-center gap-5 rounded-xl px-5" style={{ opacity: 1 - i * 0.14 }}>
-          <div className="h-9 w-24 rounded-lg bg-muted/70" />
-          <div className="flex-1 space-y-2">
-            <div className="h-4 w-1/3 rounded bg-muted/70" />
-            <div className="h-3 w-1/5 rounded bg-muted/50" />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
+  return <SkeletonRows count={6} art="large" />
 }

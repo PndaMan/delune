@@ -69,7 +69,7 @@ struct PairingView: View {
                                 connect(address)
                             } label: {
                                 Group {
-                                    if working { ProgressView().tint(.onBrand) } else { Image(systemName: "arrow.right") }
+                                    if working { InlineSpinner(tint: .onBrand) } else { Image(systemName: "arrow.right") }
                                 }
                                 .font(.glyph(.headline, weight: .semibold))
                                 .frame(width: 24, height: 24)

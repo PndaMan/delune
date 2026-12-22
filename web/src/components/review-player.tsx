@@ -3,6 +3,8 @@ import { AudioLines, LoaderCircle, Pause, Play, X } from "lucide-react"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { SPIN, Spinner } from "@/components/ui/spinner"
 import { formatTrackTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -124,7 +126,7 @@ export function ReviewPlayerProvider({ children }: { children: React.ReactNode }
               onClick={() => toggle(current)}
               aria-label={playing ? "Pause" : "Play"}
             >
-              {loading ? <LoaderCircle className="animate-spin" /> : playing ? <Pause /> : <Play />}
+              {loading ? <Spinner /> : playing ? <Pause /> : <Play />}
             </Button>
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
@@ -194,7 +196,7 @@ export function PlayButton({ track, label }: { track: Playable; label: React.Rea
         className={cn(
           "size-3.5",
           active ? "" : "hidden group-hover/play:block [@media(hover:none)]:block",
-          active && player.loading && "animate-spin",
+          active && player.loading && SPIN,
         )}
         fill={active && player.playing ? undefined : "currentColor"}
       />
@@ -253,11 +255,8 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
                   className={cn("size-full object-fill transition-opacity", ready ? "opacity-100" : "opacity-0")}
                 />
               )}
-              {!ready && failed !== src && (
-                <p className="absolute inset-0 flex items-center justify-center gap-2 type-detail text-white">
-                  <LoaderCircle className="size-4 animate-spin" /> Drawing it; long tracks take a few seconds
-                </p>
-              )}
+              {/* The picture's own frame, breathing while the server draws it. */}
+              {!ready && failed !== src && <Skeleton className="absolute inset-0 rounded-xl" aria-label="Drawing" />}
               {failed === src && (
                 <p className="absolute inset-0 flex items-center justify-center type-detail text-white">
                   This file couldn't be drawn.

@@ -58,7 +58,7 @@ private struct PasswordPicker: View {
 
     private func circle(_ systemImage: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button {
-            Haptics.light()
+            Haptics.impact()
             action()
         } label: {
             Image(systemName: systemImage)

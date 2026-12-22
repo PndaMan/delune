@@ -52,7 +52,7 @@ struct HuntRow: View {
                     .background(Color.warning, in: Circle())
                     .accessibilityLabel("\(hunt.options.count) copies to pick from")
             } else if hunt.isBusy, hunt.freeOffer == nil {
-                ProgressView().controlSize(.small).tint(.inkSecondary)
+                InlineSpinner(.small, tint: .inkSecondary)
             }
         }
         .padding(.vertical, Spacing.xs)
@@ -207,7 +207,7 @@ struct HuntDetailView: View {
                         }
                     } else {
                         Button {
-                            Haptics.light()
+                            Haptics.impact()
                             withAnimation(.smooth) { gettingAnyway = true }
                         } label: {
                             Label("Get anyway", systemImage: "arrow.down.to.line")
@@ -436,7 +436,7 @@ struct HuntDetailView: View {
     /// The sheet closes and the hunt shows as downloading at once; a refusal puts it back
     /// with the reason on its row.
     private func pick(_ option: HuntOption) {
-        Haptics.light()
+        Haptics.impact()
         act { try await app.hunts.pick(option, for: $0) }
         dismiss()
     }

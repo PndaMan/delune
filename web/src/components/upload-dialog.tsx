@@ -1,10 +1,11 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { useQueryClient } from "@tanstack/react-query"
-import { FileAudio, FolderOpen, FolderUp, LoaderCircle, Plus, Upload, X } from "lucide-react"
+import { FileAudio, FolderOpen, FolderUp, Plus, Upload, X } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { Spinner } from "@/components/ui/spinner"
 import { formatBytes, plural } from "@/lib/format"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
@@ -256,7 +257,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
               <div>
                 <div className="flex items-center justify-between type-detail text-muted-foreground">
                   <span className="flex items-center gap-2">
-                    <LoaderCircle className="size-4 animate-spin" />
+                    <Spinner className="size-4" />
                     {progress < 1 ? "Uploading" : "Checking what arrived"}
                   </span>
                   <span className="tabular-nums">{Math.round(progress * 100)}%</span>

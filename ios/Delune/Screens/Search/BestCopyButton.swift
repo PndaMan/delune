@@ -155,7 +155,7 @@ struct HuntStatusIcon: View {
             }
             .frame(width: 18, height: 18)
         } else if hunt.isBusy {
-            ProgressView().controlSize(.small).tint(.statusBusy)
+            InlineSpinner(.small, tint: .statusBusy)
         } else {
             Image(systemName: symbol)
                 .font(.glyph(.body, weight: .semibold))

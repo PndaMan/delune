@@ -45,7 +45,7 @@ struct WishlistView: View {
                                     Label("Remove", systemImage: "minus.circle")
                                 }
                                 Button {
-                                    Haptics.light()
+                                    Haptics.impact()
                                     Task { await model.setPaused(item, !item.paused) }
                                 } label: {
                                     Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")

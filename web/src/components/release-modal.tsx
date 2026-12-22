@@ -28,6 +28,7 @@ import { Cover } from "@/components/cover"
 import { useAlbumFollow, useArtistFollow } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -426,7 +427,7 @@ function DownloadAction({
           {done ? (
             <Check className="size-4 text-q-lossless" />
           ) : (
-            <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+            <Spinner className="size-4 text-muted-foreground" />
           )}
           <p className="min-w-0 flex-1 truncate type-detail">{describeJob(job)}</p>
           <Button
@@ -500,7 +501,7 @@ function DownloadAction({
           disabled={start.isPending || picked?.length === 0}
           onClick={() => begin(trackFiles)}
         >
-          {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />}
+          {start.isPending ? <Spinner /> : <ArrowDownToLine />}
           <span className="truncate">
             {picked
               ? picked.length === 0
@@ -603,7 +604,7 @@ function RequestAction({
         className="h-12 w-full rounded-xl type-body font-semibold"
         disabled={create.isPending || picked?.length === 0}
       >
-        {create.isPending ? <LoaderCircle className="animate-spin" /> : <MessageSquarePlus />}
+        {create.isPending ? <Spinner /> : <MessageSquarePlus />}
         {picked ? `Request ${plural(picked.length, "track")}` : "Request this album"}
       </Button>
       {create.isError && (
@@ -715,7 +716,13 @@ function ReleaseMenu({
           <span className="min-w-0 flex-1 truncate">{c.username}</span>
           {speed && <span className="type-footnote text-muted-foreground">{speed}</span>}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => (isHidden ? unhide(c.username) : hide(c.username))}>
+        <DropdownMenuItem
+          onClick={() => {
+            if (isHidden) return unhide(c.username)
+            hide(c.username)
+            toast(`Hiding ${c.username}`, "info", { label: "Undo", run: () => unhide(c.username) })
+          }}
+        >
           {isHidden ? <Eye /> : <EyeOff />}
           {isHidden ? `Show ${c.username}` : `Hide ${c.username}`}
         </DropdownMenuItem>

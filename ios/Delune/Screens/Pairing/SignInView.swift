@@ -64,7 +64,7 @@ struct SignInView: View {
 
                         Button(action: signIn) {
                             Group {
-                                if working { ProgressView().tint(.onBrand) } else { Text("Sign in") }
+                                if working { InlineSpinner(tint: .onBrand) } else { Text("Sign in") }
                             }
                             // As on the web: the button's words at body size, semibold.
                             .font(.plex(.body, weight: .semibold))

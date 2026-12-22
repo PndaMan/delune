@@ -31,14 +31,8 @@ struct ArtistView: View {
                     discography(info)
                     ArtistConcerts(artist: name)
                 } else {
-                    LazyVGrid(columns: columns, spacing: Spacing.xl) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: Radius.xl).fill(Color.washMuted.opacity(0.5))
-                                .aspectRatio(1, contentMode: .fit)
-                        }
-                    }
-                    .padding(.horizontal, Spacing.page)
-                    .padding(.top, Spacing.section)
+                    SkeletonTiles(count: 4)
+                        .padding(.top, Spacing.section)
                 }
             }
             .padding(.bottom, Spacing.end)
@@ -168,7 +162,7 @@ struct ArtistView: View {
             Button(action: getMissing) {
                 HStack(spacing: Spacing.xs) {
                     if gettingMissing {
-                        ProgressView().controlSize(.small).tint(.onBrand)
+                        InlineSpinner(.small, tint: .onBrand)
                     } else {
                         Image(systemName: "arrow.down.to.line")
                     }

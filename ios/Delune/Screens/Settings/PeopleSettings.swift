@@ -152,7 +152,7 @@ struct PersonSettings: View {
             } else if let problem {
                 ErrorState(problem, retry: { Task { await reload() } }).titleRow()
             } else {
-                LoadingState().titleRow()
+                LoadingState(inList: true).titleRow()
             }
         }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),

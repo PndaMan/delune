@@ -87,7 +87,7 @@ struct ServerAddressRows: View {
                 if access == .edit, draft != Draft(saved) {
                     Button { save(saved) } label: {
                         HStack(spacing: Spacing.xs) {
-                            if saving { ProgressView().controlSize(.small) }
+                            if saving { InlineSpinner(.small) }
                             Text("Save")
                         }
                         .font(.plex(.bodyMedium))

@@ -3,7 +3,10 @@ import { CircleAlert, X } from "lucide-react"
 import { dismiss, useToasts } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
-/** Messages from anywhere in the app, just above the bottom bar on phones. */
+/**
+ * Messages from anywhere in the app, just above the bottom bar on phones: failures, the few results
+ * worth saying, and Undo for what was just removed (`undoable` in lib/toast.ts).
+ */
 export function Toaster() {
   const toasts = useToasts()
   if (!toasts.length) return null
@@ -28,10 +31,11 @@ export function Toaster() {
             <button
               type="button"
               onClick={() => {
-                dismiss(t.id)
+                // The action first: Undo has to cancel the commit that closing would send.
                 t.action?.run()
+                dismiss(t.id)
               }}
-              className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-semibold text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
+              className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-semibold text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring active:bg-primary/20"
             >
               {t.action.label}
             </button>
@@ -40,7 +44,7 @@ export function Toaster() {
             type="button"
             onClick={() => dismiss(t.id)}
             aria-label="Dismiss"
-            className="-mr-1 rounded-md p-1 text-muted-foreground hover:text-foreground"
+            className="-mr-1 rounded-md p-1 text-muted-foreground hover:text-foreground active:opacity-70"
           >
             <X className="size-4" />
           </button>

@@ -112,7 +112,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
             ) : wishlist.isError && !wishlist.data ? (
               <ErrorState error={wishlist.error} retry={() => void wishlist.refetch()} className="py-14" />
             ) : empty && lists.some((list) => list.isPending) ? (
-              <LoadingState className="py-14" />
+              <LoadingState />
             ) : empty ? (
               <EmptyState illumination={0.15} title="Nothing on the wishlist" className="py-14" />
             ) : (

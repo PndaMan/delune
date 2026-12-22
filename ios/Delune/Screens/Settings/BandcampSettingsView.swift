@@ -54,7 +54,7 @@ struct BandcampSettingsView: View {
                 .textInputAutocapitalization(.never)
                 .onSubmit(linkAccount)
             Button(action: linkAccount) {
-                if busy { ProgressView().tint(.onBrand) } else { Text("Link") }
+                if busy { InlineSpinner(tint: .onBrand) } else { Text("Link") }
             }
             .font(.plex(.bodyMedium))
             .buttonStyle(.glassProminent)
@@ -153,7 +153,7 @@ struct BandcampSettingsView: View {
             Text("Ready to check").font(.plex(.footnote)).foregroundStyle(.warning)
         } else if purchase.downloadable, app.canDownload {
             Button { fetch(purchase) } label: {
-                if fetching.contains(purchase.id) { ProgressView().controlSize(.mini) } else { Text(job == nil ? "Get" : "Try again") }
+                if fetching.contains(purchase.id) { InlineSpinner(.mini) } else { Text(job == nil ? "Get" : "Try again") }
             }
             .font(.plex(.bodyMedium))
             .buttonStyle(.glass)

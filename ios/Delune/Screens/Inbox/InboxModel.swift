@@ -19,6 +19,8 @@ final class InboxModel {
     private var app: AppModel { AppModel.shared }
     /// Bumped by every local change, so an older answer from the server can't undo a newer one.
     private var generation = 0
+    /// Deleted here and waiting on Undo: a refresh meanwhile leaves them out.
+    private var hiding: Set<String> = []
 
     /// Grouped by when: today, yesterday, this week, earlier.
     var sections: [InboxSection] { InboxSection.group(items) }
@@ -62,21 +64,53 @@ final class InboxModel {
         await send { try await $0.markRead(nil) }
     }
 
-    /// Swiped away: gone here and on the server.
+    /// Swiped away: gone at once, with Undo; the server hears when the toast goes (Mail).
     func delete(_ item: InboxItem) async {
         guard items.contains(where: { $0.id == item.id }) else { return }
-        change { model in model.items.removeAll { $0.id == item.id } }
-        await send { try await $0.deleteNotification(item.id) }
+        let before = items
+        Toasts.shared.undoable(
+            "Deleted",
+            apply: {
+                hiding.insert(item.id)
+                change { model in model.items.removeAll { $0.id == item.id } }
+            },
+            revert: { [weak self] in self?.restore(before, unhiding: [item.id]) },
+            commit: { [weak self] in
+                guard let self else { return }
+                defer { self.hiding.remove(item.id) }
+                let inbox = try await self.app.api { try await $0.deleteNotification(item.id) }
+                self.apply(inbox)
+            }
+        )
     }
 
+    /// Clear: empty at once, with Undo, instead of asking.
     func clear() async {
         guard !items.isEmpty else { return }
-        change { $0.items = [] }
-        Haptics.light()
-        do {
-            try await app.api { try await $0.clearNotifications() }
-        } catch {
-            await refresh()
+        let before = items
+        let ids = Set(items.map(\.id))
+        Toasts.shared.undoable(
+            "Cleared",
+            apply: {
+                hiding.formUnion(ids)
+                change { $0.items = [] }
+            },
+            revert: { [weak self] in self?.restore(before, unhiding: ids) },
+            commit: { [weak self] in
+                guard let self else { return }
+                defer { self.hiding.subtract(ids) }
+                try await self.app.api { try await $0.clearNotifications() }
+            }
+        )
+    }
+
+    /// Undo, or a failed delete: the rows come back, and anything newer stays.
+    private func restore(_ before: [InboxItem], unhiding ids: Set<String>) {
+        hiding.subtract(ids)
+        change { model in
+            let newer = model.items.filter { item in !before.contains { $0.id == item.id } }
+            model.items = (newer + before.filter { ids.contains($0.id) || model.items.contains($0) })
+                .sorted { $0.at > $1.at }
         }
     }
 
@@ -103,8 +137,8 @@ final class InboxModel {
     }
 
     private func apply(_ inbox: Inbox) {
-        items = inbox.items.sorted { $0.at > $1.at }
-        unread = inbox.unread
+        items = inbox.items.filter { !hiding.contains($0.id) }.sorted { $0.at > $1.at }
+        unread = hiding.isEmpty ? inbox.unread : items.filter { !$0.read }.count
         loaded = true
         error = nil
         withdrawDelivered()
@@ -137,7 +171,9 @@ final class InboxModel {
         guard let hidden = defaults.stringArray(forKey: Self.legacyDismissedKey) else { return }
         defaults.removeObject(forKey: Self.legacyDismissedKey)
         for id in hidden where items.contains(where: { $0.id == id }) {
-            await delete(InboxItem(id: id, kind: "", at: 0, title: "", read: true))
+            // Swiped long ago: no toast, no Undo.
+            change { model in model.items.removeAll { $0.id == id } }
+            await send { try await $0.deleteNotification(id) }
         }
     }
 }

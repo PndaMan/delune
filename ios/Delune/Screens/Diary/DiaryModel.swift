@@ -100,7 +100,7 @@ final class DiaryModel {
     func delete(_ entry: DiaryEntry) async {
         guard let index = diary?.entries.firstIndex(of: entry) else { return }
         diary?.entries.remove(at: index)
-        Haptics.light()
+        Haptics.impact()
         do {
             try await app.api { try await $0.deleteDiaryEntry(entry.id) }
         } catch {

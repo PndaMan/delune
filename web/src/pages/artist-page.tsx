@@ -10,6 +10,7 @@ import { SoundcloudSection } from "@/components/soundcloud"
 import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { SkeletonTiles } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
@@ -107,11 +108,7 @@ export function ArtistPage({ name }: { name: string }) {
       )}
 
       {artist.isPending ? (
-        <div className="mt-section grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted/40" />
-          ))}
-        </div>
+        <SkeletonTiles count={4} className="mt-section" />
       ) : (
         <>
           {!!releases.length && (

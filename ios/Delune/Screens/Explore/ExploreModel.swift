@@ -166,7 +166,7 @@ final class ExploreModel {
     /// Not for me. The card leaves at once; `undismiss` brings it back.
     func dismiss(_ pick: Pick) async {
         dismissed.insert(pick.id)
-        Haptics.light()
+        Haptics.impact()
         try? await app.api { try await $0.dismissPick(pick.id) }
     }
 

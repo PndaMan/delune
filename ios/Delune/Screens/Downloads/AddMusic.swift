@@ -76,7 +76,7 @@ final class AddMusicModel {
         stop()
         let name = Self.name(for: urls)
         sending = Sending(name: name)
-        Haptics.light()
+        Haptics.impact()
         staging = Task { [weak self] in
             let store = UploadStore.standard
             let copied = await Task.detached(priority: .userInitiated) { Self.stage(urls, store: store) }.value

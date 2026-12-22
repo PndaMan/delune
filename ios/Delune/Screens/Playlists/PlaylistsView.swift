@@ -59,7 +59,7 @@ struct PlaylistsView: View {
             } else if let error = app.loadFailure(model.error) {
                 ErrorState(error) { Task { await model.refresh() } }.titleRow()
             } else {
-                LoadingState().titleRow()
+                LoadingState(inList: true).titleRow()
             }
             Color.clear.frame(height: Spacing.end).titleRow()
         }

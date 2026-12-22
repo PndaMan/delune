@@ -93,7 +93,7 @@ final class WishlistModel {
         let ids = placeholders.map(\.id)
         Starts.shared.begin(ids)
         withAnimation(.smooth) { place(placeholders) }
-        Haptics.light()
+        Haptics.impact()
         do {
             let added = try await server.api { try await $0.addToWishlist(requests) }
             Starts.shared.finish(ids)

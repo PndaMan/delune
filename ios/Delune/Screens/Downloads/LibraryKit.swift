@@ -98,7 +98,7 @@ struct StatusLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             if spinning {
-                ProgressView().controlSize(.mini).tint(color)
+                InlineSpinner(.mini, tint: color)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
             } else if let systemImage {
                 Image(systemName: systemImage).font(.glyph(.caption, weight: .semibold))

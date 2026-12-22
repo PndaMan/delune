@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Gem,
   Inbox,
-  LoaderCircle,
 } from "lucide-react"
 import { useState } from "react"
 
@@ -15,6 +14,7 @@ import { Cover } from "@/components/cover"
 import { FailedStarts } from "@/components/starting"
 import { OptionRow } from "@/components/hunts-section"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { formatTrackTime } from "@/lib/format"
 import { useHunts } from "@/lib/hunts"
 import {
@@ -53,7 +53,7 @@ export function StateIcon({ state, progress, className }: { state: MissingState;
     case "on-the-way":
       if (state === "review") return <Inbox aria-label="In Review" className={cn(base, "text-q-lossless")} />
       if (state === "downloading") return <Ring progress={progress ?? 0} className={base} />
-      return <LoaderCircle aria-label="Looking for FLAC" className={cn(base, "animate-spin text-muted-foreground")} />
+      return <Spinner aria-label="Looking for FLAC" className={cn(base, "text-muted-foreground")} />
     case "unavailable":
       return state === "not-found" ? (
         <CircleMinus aria-label="Not found" className={cn(base, "text-muted-foreground")} />
@@ -278,7 +278,7 @@ function StateLine({ album }: { album: SavedAlbum }) {
         : "text-muted-foreground"
   const body = (
     <>
-      {state === "looking" && <LoaderCircle className="size-3.5 animate-spin" />}
+      {state === "looking" && <Spinner className="size-3.5" />}
       {state === "downloading" && <Ring progress={album.progress ?? 0} className="size-3.5" />}
       {state === "free-flac" && <Gem className="size-3.5" />}
       {state === "downloading" ? `${Math.round(album.progress ?? 0)}%` : STATE_TEXT[state]}

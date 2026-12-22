@@ -70,7 +70,6 @@ struct DownloadsView: View {
                 }
         }
         .environment(\.reviewZoom, zoom)
-        .reviewDiscardDialog()
         .confirmDeleteDownload($confirmingRemove) { job in
             Task { await model.remove(job) }
         }
@@ -188,7 +187,7 @@ struct DownloadsView: View {
                             // Get sits beside the row's button, so each takes its own taps.
                             HStack(spacing: Spacing.xs) {
                                 Button {
-                                    Haptics.light()
+                                    Haptics.impact()
                                     navigation.openHunt = hunt
                                 } label: {
                                     HuntRow(hunt: hunt)
@@ -271,7 +270,7 @@ struct DownloadsView: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .refreshable {
-                Haptics.light()
+                Haptics.impact()
                 await model.refresh()
                 await app.hunts.refresh()
                 await app.wishlist.refresh()
@@ -359,7 +358,7 @@ struct JobActions: ViewModifier {
                 }
                 if job.isRunning {
                     Button {
-                        Haptics.light()
+                        Haptics.impact()
                         Task { await model.stop(job) }
                     } label: {
                         Label("Pause", systemImage: "pause.fill")
@@ -368,7 +367,7 @@ struct JobActions: ViewModifier {
                     .tint(.swipeNeutral)
                 } else if job.isStopped, !fetched {
                     Button {
-                        Haptics.light()
+                        Haptics.impact()
                         Task { await model.resume(job) }
                     } label: {
                         Label("Resume", systemImage: "play.fill")
@@ -666,7 +665,7 @@ struct JobSheet: View {
     private func action(_ title: String, _ systemImage: String, prominent: Bool = false, _ run: @escaping () -> Void) -> some View {
         if prominent {
             Button {
-                Haptics.light()
+                Haptics.impact()
                 run()
             } label: {
                 Label(title, systemImage: systemImage)
@@ -677,7 +676,7 @@ struct JobSheet: View {
             .font(.plex(.bodyMedium))
         } else {
             Button {
-                Haptics.light()
+                Haptics.impact()
                 run()
             } label: {
                 Label(title, systemImage: systemImage)

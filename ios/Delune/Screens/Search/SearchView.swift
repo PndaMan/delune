@@ -65,7 +65,6 @@ struct SearchView: View {
     private func submit(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         model.submit(text)
-        Haptics.light()
     }
 
     @ViewBuilder

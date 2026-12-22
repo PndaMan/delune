@@ -44,7 +44,7 @@ struct UploadsRows: View {
                 .listRowSeparator(.hidden)
                 .flatListRow()
         } else {
-            LoadingState().listRowSeparator(.hidden).flatListRow()
+            LoadingState(inList: true).listRowSeparator(.hidden).flatListRow()
         }
     }
 

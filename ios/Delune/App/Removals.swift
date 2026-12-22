@@ -10,9 +10,10 @@ import SwiftUI
 ///         try await app.api { try await $0.removeFromWishlist(item.id) }
 ///     }
 ///
-/// Confirm first only when it can't be undone (files leave the disk, a copy downloading is thrown
-/// away); clearing something from a list never asks. Deleting from a detail screen goes back to
-/// the list first and then calls this, so the row is seen leaving.
+/// `runWithUndo` is Mail's delete: the row goes, a toast offers Undo for six seconds, and the
+/// server hears when the toast goes, so nothing needs confirming first (round 9). Confirm only
+/// what can't be taken back at all. Deleting from a detail screen goes back to the list first and
+/// then calls this, so the row is seen leaving.
 @MainActor
 @Observable
 final class Removals {
@@ -27,7 +28,7 @@ final class Removals {
     var failure: Failure?
     /// Ids on their way out. Refreshes leave these out, so a list fetched just before the delete
     /// can't bring the row back.
-    private(set) var pending: Set<String> = []
+    fileprivate(set) var pending: Set<String> = []
 
     /// Long enough for a pop or a sheet to finish leaving.
     static let afterTransition: Duration = .milliseconds(450)
@@ -46,7 +47,7 @@ final class Removals {
         withAnimation(.smooth) { take() }
         do {
             try await call()
-            Haptics.light()
+            Haptics.impact()
             // A poll that set off before the delete may still land; keep it out a little longer.
             Task {
                 try? await Task.sleep(for: .seconds(3))
@@ -65,6 +66,41 @@ final class Removals {
             failure = Failure(title: failureTitle, message: error.localizedDescription)
             return false
         }
+    }
+}
+
+extension Removals {
+    /// The row goes at once with Undo in a toast; `call` runs when the toast goes without Undo.
+    /// A failure puts the row back and the toast says why. `then` runs after the call (a refresh).
+    func runWithUndo(
+        _ message: String, id: String,
+        take: () -> Void,
+        putBack: @escaping @MainActor () -> Void,
+        _ call: @escaping @MainActor () async throws -> Void,
+        then: (@MainActor () async -> Void)? = nil
+    ) {
+        pending.insert(id)
+        Toasts.shared.undoable(
+            message,
+            apply: take,
+            revert: { [weak self] in
+                self?.pending.remove(id)
+                putBack()
+            },
+            commit: { [weak self] in
+                do {
+                    try await call()
+                } catch {
+                    guard APIError.from(error).isNotFound else { throw error }
+                }
+                // A poll that set off before the delete may still land; keep it out a little longer.
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(3))
+                    self?.pending.remove(id)
+                }
+                await then?()
+            }
+        )
     }
 }
 

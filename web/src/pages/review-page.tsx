@@ -9,7 +9,6 @@ import {
   Disc3,
   Ellipsis,
   FolderInput,
-  LoaderCircle,
   Search,
   Trash2,
   TriangleAlert,
@@ -17,23 +16,23 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
-import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
 import { useAlbum } from "@/lib/music"
-import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
+import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Spinner } from "@/components/ui/spinner"
 import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
-import { useDownloads, useRemoveDownload } from "@/lib/downloads"
+import { useDownloads, useUndoableRemoveDownload } from "@/lib/downloads"
 import { useLibraryAlbum } from "@/lib/library"
 import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
-import { DELETE_DOWNLOAD } from "@/lib/removal"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -46,7 +45,7 @@ export function ReviewPage() {
     <ReviewPlayerProvider>
     <PageFrame title="Review" wide>
       {downloads.isPending ? (
-        <LoadingState />
+        <ReviewSkeleton />
       ) : downloads.isError && !downloads.data ? (
         <ErrorState error={downloads.error} retry={() => void downloads.refetch()} />
       ) : waiting.length === 0 ? (
@@ -84,6 +83,16 @@ export function ReviewPage() {
   )
 }
 
+/** A review card's shape: the cover, the title block and its action, then the tracks. */
+function ReviewSkeleton() {
+  return (
+    <div className="mt-4 pt-2">
+      <SkeletonHeader cover="size-24 sm:size-28" />
+      <SkeletonRows count={6} art="number" className="mt-group" />
+    </div>
+  )
+}
+
 function ImportedRow({ job }: { job: DownloadJob }) {
   const artwork = useArtwork(job.parent, job.title)
   const [open, setOpen] = useState(false)
@@ -118,7 +127,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
   const inLibrary = library.data?.state === "in-library" ? library.data : null
   // Navidrome lists the tracks once it has scanned; until then, the album's own tracklist.
   const album = useAlbum(open && !inLibrary?.tracks.length ? (job.parent ?? null) : null, open ? job.title : null)
-  const remove = useRemoveDownload()
+  const remove = useUndoableRemoveDownload("Removed")
   const requester = requesterLabel(me, job.requested_by)
   const artist = inLibrary?.artist ?? artwork.data?.artist ?? job.parent ?? null
   const title = inLibrary?.album ?? artwork.data?.album ?? job.title
@@ -243,7 +252,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                 onClick={() => {
                   // Close first, so the dialog leaves before its row does.
                   onClose()
-                  remove.mutate(job.id)
+                  remove(job.id)
                 }}
               >
                 Remove
@@ -309,8 +318,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       void client.invalidateQueries({ queryKey: ["review", job.id] })
     },
   })
-  const discard = useRemoveDownload()
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // Delete goes at once with Undo in a toast; nothing to confirm (Mail, round 9).
+  const discard = useUndoableRemoveDownload()
   const navigate = useNavigate()
   const album = report.data?.album ?? artwork.data?.album ?? job.title
   const primary = (
@@ -321,7 +330,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
       onClick={() => importRelease.mutate()}
     >
-      {importRelease.isPending ? <LoaderCircle className="animate-spin" /> : canImport && (requester ? <Check /> : <FolderInput />)}
+      {importRelease.isPending ? <Spinner /> : canImport && (requester ? <Check /> : <FolderInput />)}
       {!canImport ? "Waiting for approval" : faulty ? "Import anyway" : requester ? "Approve" : "Import"}
     </Button>
   )
@@ -342,7 +351,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
           <Search /> Find another copy
         </DropdownMenuItem>
         {canRemove(me, job.requested_by) && (
-          <DropdownMenuItem variant="destructive" onClick={() => setConfirmDiscard(true)}>
+          <DropdownMenuItem variant="destructive" onClick={() => discard(job.id)}>
             <Trash2 /> Delete
           </DropdownMenuItem>
         )}
@@ -399,18 +408,6 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
         <div className="hidden items-center gap-2 sm:flex">{actions}</div>
       </header>
 
-      {confirmDiscard && (
-        <ConfirmStrip
-          className="mt-4 rounded-xl border border-destructive/30"
-          question={DELETE_DOWNLOAD}
-          onCancel={() => setConfirmDiscard(false)}
-          onConfirm={() => {
-            setConfirmDiscard(false)
-            discard.mutate(job.id)
-          }}
-        />
-      )}
-
       {importRelease.isError && (
         <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 type-detail">
           {errorText(importRelease.error)}
@@ -427,10 +424,14 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       )}
       {report.data && <ReportBody report={report.data} jobId={job.id} />}
       {job.review !== "ready" && (
-        <p className="mt-4 flex items-center gap-2 type-detail text-muted-foreground">
-          <AudioWaveform className="size-4 animate-pulse" />
-          Checking every file
-        </p>
+        <>
+          <p className="mt-group flex items-center gap-2 type-detail text-muted-foreground">
+            <AudioWaveform className="size-4 animate-pulse motion-reduce:animate-none" />
+            Checking every file
+          </p>
+          {/* The tracklist's shape while each file is checked, so nothing jumps when it lands. */}
+          <SkeletonRows count={Math.min(job.files.length || 6, 8)} art="number" className="mt-3" />
+        </>
       )}
       {/* Phones: the decision stays in reach while scrolling a long tracklist. */}
       <div className="sticky bottom-[calc(var(--chrome-bottom)+var(--player-height,0px))] z-10 -mx-page flex items-center gap-2 bg-background/85 px-page py-3 backdrop-blur-md sm:hidden">
