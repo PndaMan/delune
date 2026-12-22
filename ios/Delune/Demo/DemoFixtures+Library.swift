@@ -63,7 +63,12 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty
                     ? .ok([Hunt]())
-                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) })
+                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) }.map {
+                        // A listener sees only their own (the server's `can_see`).
+                        var hunt = $0
+                        if !me.permissions.approve { hunt.requestedBy = me.username }
+                        return hunt
+                    })
             },
             // Starting: the answer is the album asked for, and it stays in the list.
             libraryRoute("POST", "/hunts") { request in
@@ -291,12 +296,14 @@ extension Router {
                 guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
                 ReviewNavigation.discardFromDetail(job)
             }
-        case .huntFree:
+        case .huntFree, .huntListener:
             go(.tab(.downloads))
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
-                DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: "hunt-free")
+                DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: screen == .huntFree ? "hunt-free" : "hunt-desire")
             }
+        case .downloadsListener:
+            go(.tab(.downloads))
         case .addMusic:
             go(.tab(.downloads))
             AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42))
