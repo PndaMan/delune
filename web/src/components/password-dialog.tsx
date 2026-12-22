@@ -95,7 +95,7 @@ function PasswordPicker({ choice, disabled }: { choice: ReturnType<typeof usePas
           value={choice.typed}
           disabled={disabled}
           onChange={(e) => choice.setTyped(e.target.value)}
-          className="h-10 font-mono"
+          className="h-10 pointer-coarse:h-11 font-mono"
         />
         <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => choice.setTyped(null)}>
           <RotateCw /> Use words
@@ -272,7 +272,7 @@ function Invite({ onClose, onJoined }: { onClose: () => void; onJoined: (name: s
         value={name}
         disabled={invite.isPending}
         onChange={(e) => setName(e.target.value)}
-        className="h-10"
+        className="h-10 pointer-coarse:h-11"
       />
       <Input
         aria-label="Username"
@@ -283,7 +283,7 @@ function Invite({ onClose, onJoined }: { onClose: () => void; onJoined: (name: s
         value={username}
         disabled={invite.isPending}
         onChange={(e) => setUsername(e.target.value)}
-        className="h-10"
+        className="h-10 pointer-coarse:h-11"
       />
       <PasswordPicker choice={choice} disabled={invite.isPending} />
       {invite.isError && <p className="type-footnote text-destructive">{errorText(invite.error)}</p>}

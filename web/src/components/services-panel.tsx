@@ -31,14 +31,14 @@ export function ServicesPanel() {
 
   if (services.isPending) {
     return (
-      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
+      <p className="flex items-center gap-2 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" />
       </p>
     )
   }
   if (services.isError) {
     return (
-      <div className="flex items-center gap-3 px-5 py-6">
+      <div className="flex items-center gap-3 py-6">
         <p className="min-w-0 flex-1 text-destructive">{errorText(services.error)}</p>
         <Button variant="outline" onClick={() => void services.refetch()}>
           Try again
@@ -73,7 +73,7 @@ export function ServicesPanel() {
         const line = serviceLine(service, result, formatAgo)
         const busy = testing === service.id
         return (
-          <li key={service.id} className="flex items-center gap-3 px-5 py-3">
+          <li key={service.id} className="flex items-center gap-3 py-3">
             <Icon className={cn("size-[18px] shrink-0", tone)} aria-label={label} />
             <div className="min-w-0 flex-1">
               <p className="type-body font-medium">{service.name}</p>

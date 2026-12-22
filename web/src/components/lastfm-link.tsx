@@ -97,7 +97,7 @@ export function LastfmLink() {
   const linked = account.data.username
   const busy = connect.isPending || waiting !== null
   return (
-    <div className="flex items-center gap-3 border-b px-1 py-3">
+    <div className="flex items-center gap-3 border-b py-3">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-lastfm type-caption font-semibold text-white">
         fm
       </span>

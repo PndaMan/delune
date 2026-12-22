@@ -59,13 +59,13 @@ export function RadarPage() {
           }
         />
       ) : (
-        <div className="mt-8 space-y-10 pb-24">
+        <div className="mt-group space-y-section pb-24">
           {GROUPS.map((title) => {
             const items = releases.filter((r) => group(r) === title)
             if (!items.length) return null
             return (
               <section key={title}>
-                <h2 className="mb-4 type-section">{title}</h2>
+                <h2 className="mb-3 type-section">{title}</h2>
                 <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
                   {items.map((release) => (
                     <ReleaseCard key={`${release.id}`} release={release} />
@@ -89,7 +89,7 @@ export function RadarStrip() {
   return (
     <section>
       <SectionHeader title="New releases" to="/radar" />
-      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {releases.map((release) => (
           <ReleaseCard key={release.id} release={release} compact />
         ))}
@@ -110,7 +110,7 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
   const canWish = !release.in_library && !release.downloading
 
   return (
-    <li className={compact ? "w-[132px] shrink-0 snap-start sm:w-[152px]" : "min-w-0"}>
+    <li className={compact ? "w-[152px] shrink-0 snap-start" : "min-w-0"}>
       <button
         type="button"
         onClick={() => views.openAlbum({ artist: release.artist, title: release.title })}

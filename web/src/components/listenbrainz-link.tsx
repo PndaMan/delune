@@ -48,7 +48,7 @@ export function ListenBrainzLink() {
 
   const linked = account.data.username
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b px-1 py-3">
+    <div className="flex flex-wrap items-center gap-3 border-b py-3">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-listenbrainz type-caption font-semibold text-white">
         LB
       </span>
@@ -79,7 +79,7 @@ export function ListenBrainzLink() {
             spellCheck={false}
             placeholder="User token"
             aria-label="ListenBrainz user token"
-            className="h-9 min-w-0 flex-1 basis-48 rounded-lg border bg-background/60 px-3 type-body outline-none focus:border-primary/50"
+            className="h-9 min-w-0 flex-1 basis-48 rounded-lg pointer-coarse:h-11 border bg-background/60 px-3 type-body outline-none focus:border-primary/50"
           />
           <a
             href="https://listenbrainz.org/settings/"

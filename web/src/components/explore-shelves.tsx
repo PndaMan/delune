@@ -24,7 +24,7 @@ function ShelfRow({ shelf }: { shelf: Shelf }) {
   return (
     <section>
       <SectionHeader title={shelf.title} to={`/shelf/${encodeURIComponent(shelf.id)}`} />
-      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {shelf.items.map((item) => (
           <li key={item.id} className="w-[152px] shrink-0 snap-start">
             <ShelfCard item={item} />

@@ -78,7 +78,7 @@ export function UploadsPage() {
   }
 
   return (
-    <div className="space-y-10 pb-24">
+    <div className="space-y-section pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="type-footnote text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
         <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
@@ -279,7 +279,7 @@ function Live({
             type="button"
             onClick={() => setShowQueue((v) => !v)}
             aria-expanded={showQueue}
-            className="flex w-full items-center gap-2 rounded-xl px-1 py-2 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 rounded-xl py-2 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronDown className={cn("size-4 transition-transform", showQueue && "rotate-180")} />
             {plural(queued.length, "file")} waiting, for {plural(waitingPeople, "person", "people")}
@@ -413,7 +413,7 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
       ) : (
         <ul className="space-y-1">
           {people.map((p) => (
-            <li key={p.username} className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/50">
+            <li key={p.username} className="group flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-muted-foreground">
                 {initial(p.username)}
               </span>
@@ -464,7 +464,7 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
   const artist = artistFromFolder(a.parent)
   const artwork = useArtwork(artist, a.title)
   return (
-    <li className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/50">
+    <li className="flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
       <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 rounded-lg" />
       <div className="min-w-0 flex-1">
         <p className="truncate type-body">{artwork.data?.album ?? albumFromFolder(a.title)}</p>

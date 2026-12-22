@@ -79,14 +79,14 @@ function Form({ settings }: { settings: AlertSettings }) {
 
   return (
     <div className="divide-y">
-      <section className="px-5 py-5">
+      <section className="py-group">
         <div className="flex items-center gap-4">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
             <Smartphone className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="type-body font-medium">Notifications on this device</p>
-            <p className="type-footnote text-muted-foreground">
+            <p className="mt-0.5 type-footnote text-muted-foreground">
               {pushSupported()
                 ? "Hear about finished downloads even when delune isn't open."
                 : iphone && !isStandalone()
@@ -109,7 +109,7 @@ function Form({ settings }: { settings: AlertSettings }) {
         {settings.devices.length > 0 && (
           <ul className="mt-4 space-y-1">
             {settings.devices.map((device) => (
-              <li key={device.id} className="flex items-center gap-3 rounded-lg px-2 py-2 type-body">
+              <li key={device.id} className="flex items-center gap-3 rounded-lg py-2 type-body">
                 <BellRing className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
                   {device.label}
@@ -131,10 +131,10 @@ function Form({ settings }: { settings: AlertSettings }) {
         )}
       </section>
 
-      <section className="space-y-4 px-5 py-5">
+      <section className="space-y-4 py-group">
         <div>
           <p className="type-body font-medium">Elsewhere</p>
-          <p className="type-footnote text-muted-foreground">
+          <p className="mt-0.5 type-footnote text-muted-foreground">
             Send them to an ntfy topic (the ntfy app on any phone), or a Discord channel's webhook.
           </p>
         </div>
@@ -144,7 +144,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             value={ntfy}
             onChange={(e) => setNtfy(e.target.value)}
             placeholder={me.permissions.settings ? "https://ntfy.sh/your-topic or http://ntfy.home/…" : "https://ntfy.sh/your-topic"}
-            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
+            className="mt-1 h-10 pointer-coarse:h-11 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
             inputMode="url"
             autoComplete="off"
           />
@@ -166,7 +166,7 @@ function Form({ settings }: { settings: AlertSettings }) {
             value={discord}
             onChange={(e) => setDiscord(e.target.value)}
             placeholder="https://discord.com/api/webhooks/…"
-            className="mt-1 h-10 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
+            className="mt-1 h-10 pointer-coarse:h-11 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
             inputMode="url"
             autoComplete="off"
           />
@@ -196,9 +196,9 @@ function Form({ settings }: { settings: AlertSettings }) {
         )}
       </section>
 
-      <section className="px-5 py-5">
+      <section className="py-group">
         <p className="type-body font-medium">What to send</p>
-        <p className="type-footnote text-muted-foreground">Everything still shows in delune's bell.</p>
+        <p className="mt-0.5 type-footnote text-muted-foreground">Everything still shows in delune's bell.</p>
         <ul className="mt-3 space-y-2">
           {digest.data && (
             <li className="flex items-center justify-between gap-3 pb-2">

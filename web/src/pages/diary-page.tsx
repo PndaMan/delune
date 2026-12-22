@@ -62,9 +62,9 @@ export function DiaryPage() {
         <EmptyState illumination={0.2} title="Nothing logged yet" />
       ) : (
         groupByMonth(diary.data.entries).map((group) => (
-          <section key={group.key} className="mt-8">
+          <section key={group.key} className="mt-section">
             <h2 className="type-section">{group.label}</h2>
-            <ol className="mt-2">
+            <ol className="mt-1">
               {group.entries.map((entry) => (
                 <DiaryRow key={entry.id} entry={entry} />
               ))}
@@ -114,7 +114,7 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
   if (album.isPending) return <LoadingState />
   if (album.isError) {
     return (
-      <div className="mx-auto max-w-[900px] px-5 sm:px-10">
+      <div className="mx-auto max-w-[900px] px-page sm:px-10">
         <BackToDiary />
         <ErrorState error={album.error} retry={() => void album.refetch()} />
       </div>
@@ -128,14 +128,14 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
   const rate = canRate ? (n: number) => rateAlbum.mutate(n) : undefined
 
   return (
-    <div className="mx-auto w-full max-w-[900px] px-5 pb-24 sm:px-10">
+    <div className="mx-auto w-full max-w-[900px] px-page pb-24 sm:px-10">
       <BackToDiary />
-      <div className="mt-4 flex flex-col items-center text-center">
+      <div className="mt-group flex flex-col items-center text-center">
         <Cover src={data.cover} alt={data.album} className="size-56 rounded-xl shadow-lg sm:size-64" />
-        <h1 className="type-title mt-6 text-balance">{data.album}</h1>
-        <p className="mt-1 type-headline font-normal text-muted-foreground">{data.artist ?? "Unknown artist"}</p>
+        <h1 className="type-title mt-group text-balance">{data.album}</h1>
+        <p className="mt-0.5 type-headline font-normal text-muted-foreground">{data.artist ?? "Unknown artist"}</p>
         {data.entry && <p className="mt-1 type-footnote text-muted-foreground">{loggedLine(data.entry.logged_at)}</p>}
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-group flex items-center gap-3">
           <Stars
             value={stars?.value ?? 0}
             faded={stars?.suggested}
@@ -152,7 +152,7 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
         {!canRate && <CantRate />}
       </div>
 
-      <ol className="mt-8">
+      <ol className="mt-section">
         {data.songs.map((song, i) => (
           <li key={song.id} className="flex items-center gap-4 border-b border-border/50 py-3 last:border-0">
             <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground tabular-nums">

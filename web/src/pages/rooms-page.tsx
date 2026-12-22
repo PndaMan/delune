@@ -17,7 +17,7 @@ export function RoomsPage() {
   const room = params.room
 
   return (
-    <div className="-mx-4 mb-2 flex min-h-0 flex-1 overflow-hidden sm:mx-0 md:mb-8 lg:rounded-3xl lg:border lg:bg-card/40">
+    <div className="-mx-page mb-2 flex min-h-0 flex-1 overflow-hidden sm:mx-0 md:mb-8 lg:rounded-3xl lg:border lg:bg-card/40">
       <aside className={cn("flex min-h-0 w-full flex-col lg:w-[300px] lg:shrink-0 lg:border-r", room && "hidden lg:flex")}>
         <RoomList active={room} />
       </aside>
@@ -52,7 +52,7 @@ function RoomList({ active }: { active?: string }) {
   return (
     <>
       <form
-        className="flex shrink-0 gap-2 border-b p-3"
+        className="flex shrink-0 gap-2 border-b px-page py-3 sm:px-3"
         onSubmit={(e) => {
           e.preventDefault()
           const name = filter.trim()
@@ -64,7 +64,7 @@ function RoomList({ active }: { active?: string }) {
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Find or create a room"
           aria-label="Room name"
-          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
+          className="h-10 pointer-coarse:h-11 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
         />
         <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => refresh.mutate()} aria-label="Refresh room list">
           <RefreshCw className={cn(refresh.isPending && "animate-spin")} />

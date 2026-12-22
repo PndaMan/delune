@@ -17,7 +17,7 @@ struct StatsView: View {
                     ErrorState(problem) { Task { await load(fresh: false) } }
                 } else if let stats {
                     LibraryHeadline(stats: stats)
-                        .padding(.top, Spacing.l)
+                        .padding(.top, Spacing.xs)
                     totals(stats)
                     sections(stats)
                 } else {

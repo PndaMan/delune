@@ -63,7 +63,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
   const canMessage = useMe().permissions.soulseek
 
   return (
-    <header className="flex flex-col gap-6 pt-10 pb-8 sm:flex-row sm:items-center sm:pt-14">
+    <header className="flex flex-col gap-group pb-section sm:flex-row sm:items-center">
       <div className="relative size-24 shrink-0 sm:size-28">
         {picture ? (
           <img src={picture} alt="" className="size-full rounded-3xl object-cover" />
@@ -91,7 +91,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
           <LoaderCircle aria-label="Loading" className="mt-3 size-5 animate-spin text-muted-foreground" />
         ) : user?.exists ? (
           <>
-            <p className="mt-1 type-headline font-normal text-foreground">
+            <p className="mt-0.5 type-headline font-normal text-foreground">
               {presence === "online" ? "Online" : presence === "away" ? "Away" : "Offline"}
               {user.country ? ` in ${countryName(user.country)}` : ""}
             </p>
@@ -111,14 +111,14 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
               </p>
             )}
             {user.profile?.description.trim() && (
-              <p className="mt-4 max-w-[70ch] type-body whitespace-pre-line text-muted-foreground">
+              <p className="mt-3 max-w-[70ch] type-body whitespace-pre-line text-muted-foreground">
                 {user.profile.description.trim()}
               </p>
             )}
             {canMessage && (
               <Button
                 variant="outline"
-                className="mt-5 rounded-full"
+                className="mt-group rounded-full"
                 nativeButton={false}
                 render={<Link to="/soulseek/messages/$username" params={{ username: user.username }} />}
               >
@@ -204,7 +204,7 @@ function Shares({ username }: { username: string }) {
 
   return (
     <section>
-      <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-3 px-4 py-3 backdrop-blur-xl supports-[backdrop-filter]:bg-background/40 sm:-mx-10 sm:px-10">
+      <div className="sticky top-0 z-10 -mx-page flex flex-wrap items-center gap-3 px-page py-3 backdrop-blur-xl supports-[backdrop-filter]:bg-background/40 sm:-mx-10 sm:px-10">
         <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-xl border bg-card/70 px-4 focus-within:border-primary/50">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Filter folders</span>
@@ -391,7 +391,7 @@ function AlbumRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate type-body font-medium">{title}</span>
-        <span className="block truncate type-footnote text-muted-foreground">
+        <span className="mt-0.5 block truncate type-footnote text-muted-foreground">
           {[artist, year].filter(Boolean).join(", ") || displayName(node.name)}
         </span>
       </span>

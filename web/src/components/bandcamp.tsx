@@ -133,12 +133,12 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
   const file = useRef<HTMLInputElement>(null)
   const a = account.data
 
-  if (account.isPending) return <div className="h-40 animate-pulse rounded-2xl border bg-card/40" />
+  if (account.isPending) return <div className="h-40 animate-pulse rounded-2xl bg-card/40" />
 
   if (a?.linked) {
     return (
-      <div className="overflow-hidden rounded-2xl border bg-card/50">
-        <div className="flex flex-wrap items-center gap-4 px-5 py-5">
+      <div>
+        <div className="flex flex-wrap items-center gap-4">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-bandcamp/15 text-brand-bandcamp">
             <BandcampGlyph className="size-6" />
           </span>
@@ -157,11 +157,11 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           </Button>
         </div>
         {a.problem && (
-          <p className="flex items-start gap-2 border-t bg-destructive/8 px-5 py-3 type-detail">
+          <p className="mt-group flex items-start gap-2 type-detail">
             <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" /> {a.problem}
           </p>
         )}
-        <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
+        <div className="mt-group flex items-center justify-between gap-2 border-t pt-3">
           <Button variant="ghost" size="sm" disabled={a.syncing || sync.isPending} onClick={() => sync.mutate()}>
             <RefreshCw className={cn(a.syncing && "animate-spin")} /> Check again
           </Button>
@@ -184,18 +184,18 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border bg-card/50">
-      <div className="px-5 pt-5">
+    <div>
+      <div>
         <p className="flex items-center gap-2 type-row-title font-semibold">
           <BandcampGlyph className="size-5 text-brand-bandcamp" /> Link your Bandcamp
         </p>
-        <p className="mt-1 max-w-[60ch] type-detail text-muted-foreground">
+        <p className="mt-0.5 max-w-[60ch] type-detail text-muted-foreground">
           See what you've bought, spot albums you already own, and let delune fetch the files for review. Your login
           stays on this server and is only ever sent to Bandcamp.
         </p>
       </div>
       <form
-        className="flex flex-col gap-2 px-5 pt-4 sm:flex-row"
+        className="mt-group flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault()
           submit(pasted)
@@ -214,8 +214,8 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           {link.isPending ? <LoaderCircle className="animate-spin" /> : null} Link
         </Button>
       </form>
-      {link.isError && <p className="px-5 pt-2 type-detail text-destructive">{errorText(link.error)}</p>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-3 pb-4 type-detail">
+      {link.isError && <p className="pt-2 type-detail text-destructive">{errorText(link.error)}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 type-detail">
         <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
           <FileUp /> Use a cookies.txt file
         </Button>
@@ -235,7 +235,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
         </Button>
       </div>
       {help && (
-        <ol className="list-decimal space-y-1 border-t bg-background/30 py-4 pr-5 pl-10 type-detail text-muted-foreground">
+        <ol className="mt-3 list-decimal space-y-1 pl-5 type-detail text-muted-foreground">
           <li>
             Sign in at{" "}
             <a

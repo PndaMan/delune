@@ -37,7 +37,7 @@ export function ShelfPage() {
   const glow = items[0]?.cover
 
   return (
-    <div className="relative mx-auto w-full max-w-[1100px] px-5 pb-16">
+    <div className="relative mx-auto w-full max-w-[1100px] px-page pb-16">
       {glow && (
         <img
           src={glow}
@@ -46,7 +46,7 @@ export function ShelfPage() {
           className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-80 w-full scale-125 object-cover opacity-30 blur-3xl [mask-image:linear-gradient(black,transparent)]"
         />
       )}
-      <h1 className="type-title mt-6 mb-5">{title}</h1>
+      <h1 className="type-title mt-group mb-group">{title}</h1>
       {pages.isError && !items.length && <p className="type-detail text-destructive">{errorText(pages.error)}</p>}
       <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {items.map((item) => (

@@ -170,7 +170,7 @@ function Card({
 }) {
   return (
     <section className={className}>
-      <div className="mb-2 flex items-baseline justify-between gap-3">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="type-section">{title}</h2>
         {note && <span className="type-footnote text-muted-foreground tabular-nums">{note}</span>}
       </div>
@@ -236,7 +236,7 @@ function Ranked({
 function Columns({ items }: { items: StatShare[] }) {
   const most = Math.max(1, ...items.map((i) => i.count))
   return (
-    <div className="flex h-44 items-end gap-2 sm:gap-2">
+    <div className="flex h-44 items-end gap-2">
       {items.map((item) => (
         <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
           <span className="type-footnote text-muted-foreground tabular-nums">{item.count}</span>

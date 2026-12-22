@@ -21,7 +21,7 @@ import { RadarStrip } from "@/pages/radar-page"
 export function HomeFeed() {
   const me = useMe()
   return (
-    <div className="mx-auto w-full max-w-[1100px] space-y-10 px-5 pb-16">
+    <div className="mx-auto w-full max-w-[1100px] space-y-section px-page pb-16">
       <ServerProblem />
       <RecentlyOpened />
       <OutNow />
@@ -42,11 +42,11 @@ function RecentlyOpened() {
   return (
     <section>
       <SectionHeader title="Recent" />
-      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {opened.map((item) => {
           const artist = item.kind === "artist"
           return (
-            <li key={`${item.kind}:${item.artist ?? ""}:${item.title}`} className="w-[150px] shrink-0 snap-start">
+            <li key={`${item.kind}:${item.artist ?? ""}:${item.title}`} className="w-[152px] shrink-0 snap-start">
               <button
                 type="button"
                 onClick={() =>
@@ -172,9 +172,9 @@ function RecentlyAdded() {
   return (
     <section>
       <SectionHeader title="Recently added" />
-      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {albums.map((album) => (
-          <li key={album.id} className="w-[132px] shrink-0 snap-start sm:w-[152px]">
+          <li key={album.id} className="w-[152px] shrink-0 snap-start">
             <button
               type="button"
               onClick={() => views.openAlbum({ artist: album.artist, title: album.title })}
