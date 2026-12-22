@@ -16,7 +16,7 @@ export function SignInPage() {
   const [password, setPassword] = useState("")
 
   return (
-    <main className="night-sky flex min-h-dvh items-center justify-center px-5 pt-[env(safe-area-inset-top)] pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <main className="night-sky flex min-h-dvh items-center justify-center px-page pt-[env(safe-area-inset-top)] pb-[max(2rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-[400px]">
         <div className="flex flex-col items-center text-center">
           <Moon illumination={Math.max(tonight.illumination, 0.12)} waxing={tonight.waxing} size={112} glow />

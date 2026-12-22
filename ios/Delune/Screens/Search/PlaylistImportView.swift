@@ -76,7 +76,7 @@ struct PlaylistImportView: View {
                     unmatched(playlist)
                 }
             }
-            .padding(.bottom, Spacing.xl)
+            .padding(.bottom, Spacing.end)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if app.canHunt, let playlist, !playlist.albums.isEmpty { getBar.bottomScrim() }
@@ -119,7 +119,7 @@ struct PlaylistImportView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(playlist?.title ?? link.title)
                 .font(.plex(size: 32, weight: .bold, relativeTo: .largeTitle))
                 .tracking(-0.9)
@@ -132,7 +132,7 @@ struct PlaylistImportView: View {
         }
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.m)
-        .padding(.bottom, Spacing.l)
+        .padding(.bottom, Spacing.group)
     }
 
     /// "Spotify playlist, 15 songs".
@@ -161,8 +161,8 @@ struct PlaylistImportView: View {
                 if skipped.contains(album.id) { skipped.remove(album.id) } else { skipped.insert(album.id) }
             }
         } label: {
-            HStack(spacing: Spacing.m) {
-                CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 64,
+            HStack(spacing: Spacing.inline) {
+                CoverArt.album(album.cover, artist: album.artist, album: album.album, size: CoverSize.row,
                                state: app.coverState(artist: album.artist, album: album.album, inLibrary: album.inLibrary))
                 VStack(alignment: .leading, spacing: Spacing.hair) {
                     // Owned or left out: tertiary ink, still readable, rather than a faded row.
@@ -196,7 +196,7 @@ struct PlaylistImportView: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
             }
-            .padding(.vertical, Spacing.s)
+            .padding(.vertical, Spacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

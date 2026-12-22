@@ -266,7 +266,7 @@ struct DownloadsView: View {
                     .padding(.top, Spacing.xs)
                 }
 
-                Color.clear.frame(height: Spacing.xxl).titleRow()
+                Color.clear.frame(height: Spacing.end).titleRow()
             }
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
@@ -460,7 +460,7 @@ struct DownloadRow: View {
             Spacer(minLength: Spacing.xs)
             trailing
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 

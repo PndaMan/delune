@@ -31,7 +31,7 @@ struct SignInView: View {
                         .padding(.top, Spacing.hair)
                         .padding(.bottom, Spacing.xl)
 
-                    VStack(alignment: .leading, spacing: Spacing.s) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         label("Username")
                         TextField("", text: $username)
                             .textContentType(.username)
@@ -41,7 +41,7 @@ struct SignInView: View {
                             .focused($field, equals: .username)
                             .onSubmit { field = .password }
                             .deluneField(focused: field == .username)
-                        label("Password").padding(.top, Spacing.xs)
+                        label("Password").padding(.top, Spacing.m)
                         SecureField("", text: $password)
                             .textContentType(.password)
                             .submitLabel(.go)
@@ -86,7 +86,7 @@ struct SignInView: View {
                         .padding(.top, Spacing.xl)
                 }
                 .padding(.horizontal, Spacing.page)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.end)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
                 .animation(.smooth, value: problem)

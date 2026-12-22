@@ -67,7 +67,7 @@ struct CheckingState: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+        .padding(.vertical, Spacing.section)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Checking")
     }

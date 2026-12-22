@@ -150,7 +150,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
 function Group({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   if (!count) return null
   return (
-    <section className="pt-5">
+    <section className="pt-group">
       <h3 className="px-3 pb-1 type-section">{title}</h3>
       <ul>{children}</ul>
     </section>
@@ -303,7 +303,7 @@ function WishRow({ item }: { item: WishlistItem }) {
   const under = item.track ? (shown.artist ?? shown.title) : shown.artist
 
   return (
-    <li className="flex items-center gap-4 rounded-xl px-3 py-2 hover:bg-accent/40">
+    <li className="flex items-center gap-inline rounded-xl px-3 py-2 hover:bg-accent/40">
       <button
         type="button"
         onClick={() => views.openAlbum({ artist: best?.parent ?? shown.artist, title: best?.title ?? shown.title })}

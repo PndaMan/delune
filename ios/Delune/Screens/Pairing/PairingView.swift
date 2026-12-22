@@ -33,8 +33,8 @@ struct PairingView: View {
                         .font(.plex(.body))
                         .foregroundStyle(.inkSecondary)
                         .multilineTextAlignment(.center)
-                        .padding(.top, Spacing.xs)
-                        .padding(.bottom, Spacing.m)
+                        .padding(.top, Spacing.xxs)
+                        .padding(.bottom, Spacing.group)
 
                     scanner
                         .frame(maxWidth: .infinity)
@@ -91,13 +91,14 @@ struct PairingView: View {
                             .labelStyle(.iconOnly)
                             .buttonBorderShape(.circle)
                             .tint(.surface)
+                            .hitTarget()
                         }
                     }
-                    .padding(.top, Spacing.m)
+                    .padding(.top, Spacing.group)
                     .animation(.smooth(duration: 0.2), value: address.isEmpty)
                 }
                 .padding(.horizontal, Spacing.page)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.end)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }

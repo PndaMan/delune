@@ -131,11 +131,9 @@ struct HistoryScreen: View {
             .nightSky()
             .animation(.smooth, value: filter)
             .navigationTitle("History")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+            // A sheet: no bar above the title, which sits a page margin under the grabber.
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .contentMargins(.top, Spacing.l, for: .scrollContent)
         }
         // A sheet, so no pull to refresh: it loads when it opens, and live updates do the rest.
         .task {
