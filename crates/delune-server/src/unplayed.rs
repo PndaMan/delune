@@ -250,10 +250,18 @@ async fn look_again(app: &AppState) -> Result<Found, Box<Response>> {
         at: Instant::now(),
         unix_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         albums: found,
-        // Kept even when the library changed while it ran: shown, and looked at again next time.
         stale: app.library_health.changes() != changes,
     };
-    *app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.clone());
+    let mut kept = app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner);
+    // The library changed while it ran (a remove or undo finished): the list as those left
+    // it is truer than this look. It's looked at again next time.
+    if found.stale
+        && let Some(kept) = kept.as_mut()
+    {
+        kept.stale = true;
+        return Ok(kept.clone());
+    }
+    *kept = Some(found.clone());
     Ok(found)
 }
 

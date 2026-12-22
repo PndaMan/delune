@@ -206,14 +206,23 @@ pub async fn recheck(State(app): State<AppState>, user: CurrentUser, Query(query
     let tagged = pick(&app).snapshot().value.and_then(|s| s.findings.into_iter().find(|f| f.id == id));
     let folder = crate::library_health::shown(&app).into_iter().find(|f| f.id == id);
     let fresh = tokio::task::spawn_blocking(move || {
-        (tagged.map(|f| (f.id.clone(), splits::recheck(&root, &f))), folder.map(|f| (health::still(&root, &f), f)))
+        let tagged = tagged.map(|f| (f.id.clone(), splits::recheck(&root, &f), f.folders));
+        (tagged, folder.map(|f| (health::still(&root, &f), f)))
     })
     .await
     .unwrap_or_default();
     match fresh {
-        (Some((old, now)), _) => pick(&app).update(|scan| {
+        (Some((old, None, folders)), _) => {
+            pick(&app).update(|scan| scan.findings.retain(|f| f.id != old));
+            // One album now: what the library check said about its folder is checked again too.
+            app.library_health
+                .health
+                .update(|scan| scan.findings.retain(|f| !f.folders.iter().any(|d| folders.contains(d))));
+            crate::library_health::after_change_in(&app, &folders);
+        }
+        (Some((old, Some(now), _)), _) => pick(&app).update(|scan| {
             scan.findings.retain(|f| f.id != old);
-            scan.findings.extend(now);
+            scan.findings.push(now);
         }),
         (None, Some((false, gone))) => {
             app.library_health.health.update(|scan| scan.findings.retain(|f| f.id != gone.id));

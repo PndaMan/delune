@@ -464,7 +464,11 @@ pub fn fix(app: &AppState, user: &CurrentUser, kind: LibraryJobKind, need: Need,
                 .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))?
         };
         let gone: std::collections::HashSet<&String> = fixes.ids.iter().collect();
-        app.library_health.health.update(|scan| scan.findings.retain(|f| !gone.contains(&f.id)));
+        // What the library check said about a folder a fix changed is checked again.
+        let touched: std::collections::HashSet<&String> = fixes.folders.iter().collect();
+        app.library_health.health.update(|scan| {
+            scan.findings.retain(|f| !gone.contains(&f.id) && !f.folders.iter().any(|d| touched.contains(d)));
+        });
         app.library_health.splits.update(|scan| scan.findings.retain(|f| !gone.contains(&f.id)));
         tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
         if fixes.done.fixed > 0 {
