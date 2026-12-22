@@ -73,7 +73,7 @@ import Testing
         ("/?wishlist=true", .wishlist),
         ("/", .tab(.search)),
         ("/settings", .settings),
-        ("/settings/health", .settings),
+        ("/settings/health", .settingsSection(.health)),
         ("/soulseek", .soulseek(.home)),
         ("/soulseek/users/vinylghost", .soulseek(.user("vinylghost"))),
         ("/soulseek/messages/VinylGhost", .soulseek(.conversation("VinylGhost"))),
