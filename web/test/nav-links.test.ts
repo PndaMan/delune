@@ -33,8 +33,14 @@ function routes(): string[] {
   return [...new Set([...found.keys()].map(full))]
 }
 
+/** A route as a regular expression: each `$param` is one path segment, the rest literal. */
 const pattern = (route: string) =>
-  new RegExp(`^${route.replace(/\$[A-Za-z]+/g, "[^/]+").replace(/\//g, "\\/")}\\/?$`)
+  new RegExp(
+    `^${route
+      .split("/")
+      .map((part) => (part.startsWith("$") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+      .join("/")}/?$`,
+  )
 
 describe("web routes and the iPhone's links", () => {
   test("router.tsx parses", () => {
