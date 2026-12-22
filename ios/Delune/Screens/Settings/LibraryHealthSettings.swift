@@ -78,9 +78,10 @@ struct LibraryHubSettings: View {
                 if running { InlineSpinner(.small, tint: .onBrand) }
                 Text(running ? "Tidying" : "Tidy all (\(tidyIDs.count))")
             }
+            .font(.plex(.rowTitle, weight: .semibold))
+            .foregroundStyle(Color.onBrand)
             .frame(maxWidth: .infinity)
         }
-        .font(.plex(.bodyMedium))
         .buttonStyle(.glassProminent)
         .tint(.brand)
         .controlSize(.large)
