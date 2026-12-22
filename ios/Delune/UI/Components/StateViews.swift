@@ -124,11 +124,27 @@ struct ErrorState: View {
     }
 }
 
+/// A section with nothing in it: one quiet line where its rows would be ("No tracklist"). The
+/// whole-screen version is `EmptyState`.
+struct EmptyLine: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.plex(.body))
+            .foregroundStyle(.inkSecondary)
+            .padding(.vertical, Spacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 #Preview("States") {
     ScrollView {
         EmptyState("Nothing downloading")
         EmptyState("All reviewed", illumination: 1, actionTitle: "Find an album") {}
         LoadingState()
+        EmptyLine("No tracklist").padding(.horizontal, Spacing.page)
         ErrorState("Can't reach your server.") {}
         ErrorState(APIError.server(status: 502, code: "http", message: "")) {}
     }

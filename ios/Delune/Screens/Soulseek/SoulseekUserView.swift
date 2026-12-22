@@ -32,8 +32,8 @@ struct SoulseekUserView: View {
         }
         .listStyle(.plain)
         .nightSky()
-        .navigationTitle(username)
-        .navigationBarTitleDisplayMode(.inline)
+        // The name is the hero; the bar only names the page for back (as Artist does).
+        .detailPage(username)
         .modifier(FolderFilter(active: !(tree?.folders.isEmpty ?? true), text: $filter, count: tree?.folders.count ?? 0))
         .refreshable { await load(force: true) }
         .task { await load(force: false) }
@@ -79,7 +79,7 @@ struct SoulseekUserView: View {
                 Button {
                     model.open(.conversation(username))
                 } label: {
-                    Label("Message", systemImage: "bubble.left.fill")
+                    Label("Message", systemImage: "bubble.left")
                         .font(.plex(.bodyMedium))
                         .padding(.horizontal, Spacing.xxs)
                 }
@@ -165,10 +165,7 @@ struct SoulseekUserView: View {
                     }
                     let rows = rows
                     if rows.isEmpty {
-                        Text("No folders match “\(filter)”")
-                            .font(.plex(.body))
-                            .foregroundStyle(.inkSecondary)
-                            .padding(.vertical, Spacing.xl)
+                        EmptyLine("No folders match “\(filter)”")
                             .listRowSeparator(.hidden)
                             .flatListRow()
                     }

@@ -128,7 +128,7 @@ private struct PersonRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            AvatarView(username: person.username, version: person.avatar, size: 44)
+            AvatarView(username: person.username, version: person.avatar, size: AvatarSize.row)
             VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(person.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Text(person.line).font(.plex(.footnote)).foregroundStyle(.inkSecondary)

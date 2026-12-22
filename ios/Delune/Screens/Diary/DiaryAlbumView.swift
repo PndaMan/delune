@@ -257,24 +257,27 @@ struct DiaryNoteSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            SheetHeader("Note")
-            TextField("", text: $text, axis: .vertical)
-                .font(.plex(.body))
-                .foregroundStyle(.ink)
-                .lineLimit(3...8)
-                .focused($focused)
-                .padding(.horizontal, Spacing.page)
-                .onChange(of: text) { _, next in
-                    if next.count > Self.limit { text = String(next.prefix(Self.limit)) }
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                SheetTitle("Note").padding(.horizontal, Spacing.page)
+                TextField("", text: $text, axis: .vertical)
+                    .font(.plex(.body))
+                    .foregroundStyle(.ink)
+                    .lineLimit(3...8)
+                    .focused($focused)
+                    .padding(.horizontal, Spacing.page)
+                    .onChange(of: text) { _, next in
+                        if next.count > Self.limit { text = String(next.prefix(Self.limit)) }
+                    }
+                StickyActionButton(title: "Save", isWorking: working) {
+                    Task { await save() }
                 }
-            StickyActionButton(title: "Save", isWorking: working) {
-                Task { await save() }
+                .padding(.horizontal, Spacing.page)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, Spacing.page)
-            Spacer(minLength: 0)
+            .nightSky()
+            .sheetBar("Note")
         }
-        .nightSky()
         .onAppear { focused = true }
     }
 

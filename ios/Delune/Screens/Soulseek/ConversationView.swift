@@ -50,20 +50,18 @@ struct ConversationView: View {
                 .accessibilityLabel("\(username), shares")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                MoreMenu {
                     Button { model.open(.user(username)) } label: {
                         Label("Shares", systemImage: "folder")
                     }
+                    Divider()
                     Button(role: .destructive) {
                         dismiss()
                         model.forgetConversationAfterTransition(username)
                     } label: {
                         Label("Delete conversation", systemImage: "trash")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
                 }
-                .accessibilityLabel("More")
             }
         }
         .task { await load() }
@@ -148,6 +146,7 @@ struct RoomChatView: View {
                         Button { showingPeople = true } label: {
                             Label("People here", systemImage: "person.2")
                         }
+                        Divider()
                         Button(role: .destructive) { Task { await leave() } } label: {
                             Label("Leave \(name)", systemImage: "rectangle.portrait.and.arrow.right")
                         }
@@ -230,23 +229,25 @@ private struct RoomPeople: View {
 
     var body: some View {
         NavigationStack {
-            List(sorted) { person in
-                Button { open(person.username) } label: {
-                    FlatRow(person.username, detail: "\(person.files.formatted()) files") {
-                        PeerAvatar(username: person.username, size: 36, presence: person.presence)
-                    } trailing: {
-                        if person.avgSpeed > 0 {
-                            Text(Format.speed(person.avgSpeed))
-                                .font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
+            List {
+                SheetTitle("People here").titleRow()
+                ForEach(sorted) { person in
+                    Button { open(person.username) } label: {
+                        FlatRow(person.username, detail: "\(person.files.formatted()) files") {
+                            PeerAvatar(username: person.username, size: AvatarSize.row, presence: person.presence)
+                        } trailing: {
+                            if person.avgSpeed > 0 {
+                                Text(Format.speed(person.avgSpeed))
+                                    .font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
+                            }
                         }
                     }
+                    .buttonStyle(.plain)
+                    .flatListRow()
                 }
-                .buttonStyle(.plain)
-                .flatListRow()
             }
             .flatList()
-            .navigationTitle("\(people.count.formatted()) in \(name)")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetBar("People here")
         }
     }
 }

@@ -14,10 +14,6 @@ import { join, relative } from "node:path"
  * down, and a file at zero loses its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Settings/AdminSettings.swift": 26,
-  "ios/Delune/Screens/Settings/LibraryCheck.swift": 6,
-  "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 14,
-  "ios/Delune/Screens/Settings/SettingsKit.swift": 6,
   "web/src/components/app-shell.tsx": 2,
   "web/src/components/best-copy.tsx": 2,
   "web/src/components/hunts-section.tsx": 10,

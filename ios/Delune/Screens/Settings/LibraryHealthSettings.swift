@@ -97,7 +97,7 @@ struct DuplicatesSettings: View {
             // One action for the screen: keep the best copy of everything.
             if let found = report?.duplicates, found.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keep best") { confirm = .all(found) }
+                    Button("Keep the best") { confirm = .all(found) }
                         .font(.plex(.bodyMedium))
                         .buttonStyle(.glassProminent)
                         .tint(.brand)
@@ -139,7 +139,7 @@ struct DuplicatesSettings: View {
                 AlbumLink(row: finding) {
                     HStack(spacing: Spacing.s) {
                         CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
-                        VStack(alignment: .leading, spacing: 1) {
+                        VStack(alignment: .leading, spacing: Spacing.hair) {
                             Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                             Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                         }
@@ -149,18 +149,11 @@ struct DuplicatesSettings: View {
                 if busy.contains(finding.id) {
                     InlineSpinner(.small)
                 } else {
-                    Menu {
+                    RowMoreMenu(subject: finding.title) {
                         Button("Keep the best", systemImage: "checkmark.circle", role: .destructive) {
                             confirm = .one(finding)
                         }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.ink)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("More for \(finding.title)")
                 }
             }
             .padding(.top, Spacing.m)
@@ -172,7 +165,7 @@ struct DuplicatesSettings: View {
     private func copyRow(_ copy: HealthCopy, kept: Bool) -> some View {
         HStack(spacing: Spacing.s) {
             Image(systemName: kept ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 20))
+                .font(.glyph(.section))
                 .foregroundStyle(kept ? Color.brand : .inkTertiary)
                 .frame(width: 26)
                 .accessibilityLabel(kept ? "Kept" : "Removed")
@@ -185,7 +178,7 @@ struct DuplicatesSettings: View {
             Text(Format.bytes(copy.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
         }
         .opacity(kept ? 1 : 0.6)
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         // The folder is there for anyone who needs it, not on every row.
         .contextMenu {
             Button("Copy folder", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.folder }
@@ -273,22 +266,15 @@ struct TagsSettings: View {
             if busy.contains(finding.id) {
                 InlineSpinner(.small).frame(width: 44, height: 44)
             } else {
-                Menu {
+                RowMoreMenu(subject: finding.album) {
                     Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("More for \(finding.album)")
                 .disabled(!busy.isEmpty)
             }
         }
         .opacity(busy.contains(finding.id) ? 0.6 : 1)
-        .padding(.vertical, 10)
-        .swipeActions(edge: .trailing) {
+        .padding(.vertical, Spacing.s)
+        .swipeActions(edge: .leading) {
             Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
                 .tint(.brand)
                 .disabled(!busy.isEmpty)
@@ -303,14 +289,14 @@ struct TagsSettings: View {
                 if finding.coverProblem == .missing {
                     // The cover it's getting, marked as new.
                     Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.glyph(.headline))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, Color.brand)
                         .offset(x: 5, y: 5)
                         .accessibilityLabel("New cover")
                 }
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                 if finding.coverProblem == .small {
@@ -318,18 +304,18 @@ struct TagsSettings: View {
                 }
                 ForEach(finding.changes) { change in changeLine(change) }
             }
-            .padding(.top, 2)
+            .padding(.top, Spacing.hair)
         }
     }
 
     private func changeLine(_ change: TagChange) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Spacing.xxs) {
             if !change.field.label.isEmpty {
                 Text(change.field.label).foregroundStyle(.inkSecondary)
             }
             if let from = change.from {
                 Text(from).strikethrough().foregroundStyle(.inkSecondary).lineLimit(1)
-                Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.inkSecondary)
+                Image(systemName: "arrow.right").font(.glyph(.caption, weight: .semibold)).foregroundStyle(.inkSecondary)
             }
             Text(change.to).foregroundStyle(.qualityLossless).lineLimit(1)
         }
@@ -386,7 +372,7 @@ struct StorageSettings: View {
                 if let total = storage.libraryBytes {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                         Text(Format.bytes(total))
-                            .font(.plex(size: 44, weight: .bold, relativeTo: .largeTitle))
+                            .font(.plex(.display, weight: .bold))
                             .tracking(-1)
                             .monospacedDigit()
                             .foregroundStyle(.ink)
@@ -397,7 +383,7 @@ struct StorageSettings: View {
                     .padding(.vertical, Spacing.xs)
                     .titleRow()
                     if let disk = storage.diskBytes, let free = storage.diskFreeBytes {
-                        VStack(alignment: .trailing, spacing: 6) {
+                        VStack(alignment: .trailing, spacing: Spacing.xxs) {
                             StorageBar(whole: disk, parts: [
                                 (total, .brand),
                                 (max(0, disk - free - total), .inkSecondary.opacity(0.45)),
@@ -416,7 +402,7 @@ struct StorageSettings: View {
                     let person = people?.people.first { $0.username == row.username }
                     HStack(spacing: Spacing.s) {
                         AvatarView(username: row.username, version: person?.avatar, size: 30)
-                        VStack(spacing: 6) {
+                        VStack(spacing: Spacing.xxs) {
                             HStack {
                                 Text(person?.firstName ?? row.username.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
                                 Spacer()
@@ -425,7 +411,7 @@ struct StorageSettings: View {
                             StorageBar(whole: library, parts: [(row.bytes, .brand)])
                         }
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.xs)
                     .flatListRow()
                 }
                 if !storage.biggest.isEmpty {
@@ -434,7 +420,7 @@ struct StorageSettings: View {
                             AlbumLink(row: album) {
                                 HStack(spacing: Spacing.s) {
                                     CoverArt.folder(artist: album.artist, album: album.album, size: 44)
-                                    VStack(alignment: .leading, spacing: 1) {
+                                    VStack(alignment: .leading, spacing: Spacing.hair) {
                                         Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                                         Text(album.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                                     }
@@ -442,7 +428,7 @@ struct StorageSettings: View {
                                     Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
                                 }
                             }
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Spacing.xs)
                             .flatListRow()
                         }
                     } header: {
@@ -529,13 +515,13 @@ struct ListenBrainzRow: View {
     @State private var busy = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Text("LB")
-                .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
+                .font(.plex(.caption, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Color.listenBrainz, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text("ListenBrainz").font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let name = account?.username {
                     Text(name).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
@@ -545,20 +531,16 @@ struct ListenBrainzRow: View {
             }
             Spacer()
             if account?.username != nil {
-                Button("Disconnect") { Task { await unlink() } }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                Button("Unlink") { Task { await unlink() } }
+                    .rowButton()
                     .disabled(busy)
             } else if account != nil {
                 Button("Connect") { asking = true }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.small)
+                    .rowButton(prominent: true)
                     .disabled(busy)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         .alert("ListenBrainz user token", isPresented: $asking) {
             SecureField("Token", text: $token)
             Button("Connect") { Task { await link() } }

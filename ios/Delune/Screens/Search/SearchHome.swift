@@ -71,7 +71,7 @@ struct SearchHome: View {
                         .contextMenu {
                             Button(role: .destructive) {
                                 withAnimation(.smooth) { recent.forget(item) }
-                            } label: { Label("Remove", systemImage: "trash") }
+                            } label: { Label("Remove", systemImage: "minus.circle") }
                         }
                 }
             }
@@ -193,7 +193,7 @@ struct ValueRow: View {
                 .lineLimit(1)
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.glyph(.footnote, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
             }
         }
@@ -227,7 +227,7 @@ private struct RecentTile: View {
                         .clipShape(.circle)
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     Text(item.title)
-                        .font(.plex(size: 14.5, weight: .medium, relativeTo: .subheadline))
+                        .font(.plex(.detail, weight: .medium))
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
@@ -267,7 +267,7 @@ struct RadarCard: View {
                 .overlay(alignment: .topLeading) {
                     if release.upcoming {
                         Label("Soon", systemImage: "calendar.badge.clock")
-                            .font(.plex(size: 11.5, weight: .medium, relativeTo: .caption))
+                            .font(.plex(.caption, weight: .medium))
                             .foregroundStyle(.ink)
                             .padding(.horizontal, Spacing.xs)
                             .padding(.vertical, Spacing.xxs)
@@ -278,7 +278,7 @@ struct RadarCard: View {
             }
             .buttonStyle(.plain)
             status
-                .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
+                .font(.plex(.footnote, weight: .medium))
                 .frame(minHeight: 32, alignment: .leading)
         }
         .frame(width: width, alignment: .leading)
@@ -333,14 +333,14 @@ struct LibraryHeadline: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(alignment: .lastTextBaseline, spacing: Spacing.xs) {
                 Text(SearchFormat.count(stats.albums))
-                    .font(.plex(size: compact ? 52 : 76, weight: .bold, relativeTo: .largeTitle))
+                    .font(.plex(.hero, weight: .bold))
                     .tracking(compact ? -1.6 : -2.6)
                     .monospacedDigit()
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(stats.albums == 1 ? "album" : "albums")
-                    .font(.plex(size: compact ? 20 : 24, weight: .semibold, relativeTo: .title2))
+                    .font(.plex(.section, weight: .semibold))
                     .foregroundStyle(.inkSecondary)
             }
             QualityBar(shares: stats.qualities)

@@ -305,7 +305,7 @@ struct NotificationSettings: View {
                     .titleRow()
                     if let results {
                         if results.isEmpty {
-                            Text("Nothing to send to yet").font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
+                            EmptyLine("Nothing to send to yet").titleRow()
                         }
                         ForEach(results) { result in
                             Label("\(result.channel), \(result.message)", systemImage: result.ok ? "checkmark" : "xmark")
@@ -578,7 +578,6 @@ struct ServerSettings: View {
 /// A one-time code for another phone: a QR it scans, or the code typed in.
 struct PairPhoneSheet: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var code: PairCode?
     @State private var address = ""
     @State private var problem: String?
@@ -589,6 +588,7 @@ struct PairPhoneSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Spacing.l) {
+                    SheetTitle("Pair a phone")
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let left = code.map { Int($0.expiresAt) - Int(context.date.timeIntervalSince1970) } ?? 0
                         VStack(spacing: Spacing.l) {
@@ -646,13 +646,7 @@ struct PairPhoneSheet: View {
                 .padding(.top, Spacing.s)
             }
             .nightSky()
-            .navigationTitle("Pair a phone")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                }
-            }
+            .sheetBar("Pair a phone")
         }
         .task { make(server: nil) }
     }

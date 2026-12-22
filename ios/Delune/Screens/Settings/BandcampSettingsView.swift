@@ -100,8 +100,7 @@ struct BandcampSettingsView: View {
             .disabled(account.syncing || busy)
             .accessibilityLabel("Check again")
             Button("Unlink") { confirmingUnlink = true }
-                .font(.plex(.bodyMedium))
-                .buttonStyle(.glass)
+                .rowButton()
                 .disabled(busy)
         }
         .padding(.vertical, Spacing.xs)

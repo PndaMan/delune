@@ -59,25 +59,45 @@ extension View {
     }
 }
 
-/// The top of a sheet: a title and a glass close button.
-struct SheetHeader: View {
-    var title: String
+/// A sheet's close button: an x at its top left, which also closes on a swipe down (HIG Sheets).
+/// Every sheet has one; Done or Save sits at the top right only when the sheet edits something.
+struct SheetCloseButton: View {
     @Environment(\.dismiss) private var dismiss
 
+    var body: some View {
+        Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+    }
+}
+
+extension View {
+    /// The close x at the top left of a sheet, on the root of the sheet's `NavigationStack`.
+    func sheetCloseButton() -> some View {
+        toolbar {
+            ToolbarItem(placement: .topBarLeading) { SheetCloseButton() }
+        }
+    }
+
+    /// A sheet's bar: the close x at the top left, and `title` naming it for back and VoiceOver
+    /// while `SheetTitle` shows it in the content.
+    func sheetBar(_ title: String) -> some View {
+        detailPage(title).sheetCloseButton()
+    }
+}
+
+/// A sheet's title: 28 pt in the content, as on the web's sheets (type scale: `title`). The bar
+/// keeps only the close x (`sheetBar`).
+struct SheetTitle: View {
+    var title: String
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        HStack {
-            Text(title).plexStyle(.headline).foregroundStyle(.ink)
-            Spacer()
-            Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        }
-        .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.l)
-        .padding(.bottom, Spacing.xs)
+        Text(title)
+            .plexStyle(.title)
+            .foregroundStyle(.ink)
+            .lineLimit(2)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.vertical, Spacing.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -87,9 +107,10 @@ struct SheetHeader: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .nightSky()
         .glassSheet(isPresented: $showing) {
-            VStack(alignment: .leading) {
-                SheetHeader("Wishlist")
-                Spacer()
+            NavigationStack {
+                List { SheetTitle("Wishlist").titleRow() }
+                    .flatList()
+                    .sheetBar("Wishlist")
             }
         }
 }

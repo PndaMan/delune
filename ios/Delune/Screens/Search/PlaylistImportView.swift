@@ -52,8 +52,8 @@ struct PlaylistImportView: View {
         }
         .task(id: url) { await load() }
         .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
-            Button("Yes") { makePlaylist() }
-            Button("No", role: .cancel) {}
+            Button("Make playlist") { makePlaylist() }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
@@ -121,12 +121,12 @@ struct PlaylistImportView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(playlist?.title ?? link.title)
-                .font(.plex(size: 32, weight: .bold, relativeTo: .largeTitle))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.9)
                 .foregroundStyle(.ink)
                 .lineLimit(2)
             Text(facts)
-                .font(.plex(size: 17, weight: .regular, relativeTo: .body))
+                .font(.plex(.headline, weight: .regular))
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
         }
@@ -167,7 +167,7 @@ struct PlaylistImportView: View {
                 VStack(alignment: .leading, spacing: Spacing.hair) {
                     // Owned or left out: tertiary ink, still readable, rather than a faded row.
                     Text(album.album)
-                        .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
+                        .font(.plex(.rowTitle, weight: .semibold))
                         .foregroundStyle(on ? Color.ink : .inkTertiary)
                         .lineLimit(1)
                     HStack(spacing: Spacing.xs) {
@@ -191,7 +191,7 @@ struct PlaylistImportView: View {
                         .foregroundStyle(.danger)
                 } else if selectable || (started != nil && on) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 24))
+                        .font(.glyph(.section))
                         .foregroundStyle(on ? Color.brand : Color.inkTertiary)
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -223,7 +223,7 @@ struct PlaylistImportView: View {
                     HStack(spacing: Spacing.xs) {
                         Text("\(Format.plural(playlist.unmatched.count, "song")) without an album")
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.glyph(.caption, weight: .semibold))
                             .rotationEffect(.degrees(showUnmatched ? 180 : 0))
                     }
                     .font(.plex(.detail))
@@ -286,9 +286,9 @@ struct PlaylistImportView: View {
                         } label: {
                             HStack(spacing: Spacing.xxs) {
                                 Text(quality.shortLabel)
-                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                                Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold))
                             }
-                            .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                            .font(.plex(.body, weight: .medium))
                             .foregroundStyle(.ink)
                             .padding(.vertical, Spacing.xs)
                         }

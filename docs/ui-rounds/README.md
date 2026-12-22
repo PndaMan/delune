@@ -15,6 +15,13 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 11, general check A: consistency (2026-12-22)
+
+- [iOS](round-11/ios.md): every iPhone screen for the same thing looking and behaving the same. One close at a
+  sheet's top left and one 28 pt sheet title, one ⋯ (`MoreMenu`, `RowMoreMenu`), one row button, one empty line,
+  one symbol per action, File naming saving as it changes like the web; a pattern library and a `bun test` check.
+  Consistency 7.38 → 8.24, overall 7.99 → 8.22.
+
 ## Round 10, navigation and information architecture (2026-12-22)
 
 - [Nav map](round-10/nav-map.md): every screen on web and iOS, how you reach and leave it, its title and link;

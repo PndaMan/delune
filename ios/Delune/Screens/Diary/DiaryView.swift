@@ -56,7 +56,7 @@ struct DiaryView: View {
                     .buttonStyle(.plain)
                     .flatListRow()
                     .swipeActions(edge: .trailing) {
-                        Button("Remove", systemImage: "trash", role: .destructive) {
+                        Button("Remove", systemImage: "minus.circle", role: .destructive) {
                             Task { await model.delete(entry) }
                         }
                     }

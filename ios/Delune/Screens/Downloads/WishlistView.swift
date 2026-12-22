@@ -14,14 +14,7 @@ struct WishlistView: View {
         // A sheet with its own stack: an album opens inside it, and back returns to the list.
         NavigationStack(path: $path) {
             List {
-                // A sheet's title is 28, as on the web's wishlist and every sheet.
-                Text("Wishlist")
-                    .plexStyle(.title)
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.vertical, Spacing.xs)
-                    .titleRow()
+                SheetTitle("Wishlist").titleRow()
                 // A list that didn't load can't take more: the error stands alone.
                 if model.error == nil || !model.items.isEmpty {
                     addField.titleRow().padding(.bottom, Spacing.xs)
@@ -62,6 +55,7 @@ struct WishlistView: View {
                             Button { Task { await model.setPaused(item, !item.paused) } } label: {
                                 Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
                             }
+                            Divider()
                             Button(role: .destructive) { model.removeWithUndo(item) } label: {
                                 Label("Remove", systemImage: "minus.circle")
                             }
@@ -72,14 +66,7 @@ struct WishlistView: View {
             .listStyle(.plain)
             .nightSky()
             .scrollDismissesKeyboard(.interactively)
-            // The title is in the list, at a sheet's 28; the bar only names it for back.
-            .detailPage("Wishlist")
-            .toolbar {
-                // A sheet closes at its top left, or by a swipe down (HIG Sheets).
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-                }
-            }
+            .sheetBar("Wishlist")
             .searchDestinations()
         }
         .task { await model.refresh() }

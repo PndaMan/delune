@@ -30,8 +30,7 @@ struct SongView: View {
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: song.cover, artist: song.artist, album: song.album ?? song.title) }
         .nightSky()
-        .backTitle(song.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage(song.title)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if !lines.isEmpty {
@@ -123,9 +122,7 @@ struct SongView: View {
                     }
                 }
             } else if lines.isEmpty {
-                Text("No words for this one yet")
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
+                EmptyLine("No words for this one yet")
             } else {
                 ForEach(Array(LyricsText.verses(lines).enumerated()), id: \.offset) { _, verse in
                     Text(verse.joined(separator: "\n"))

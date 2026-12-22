@@ -118,7 +118,6 @@ private struct NewFace: View {
 
 struct InviteSheet: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var cache = PeopleCache.shared
     @State private var name = ""
     @State private var username = ""
@@ -134,27 +133,18 @@ struct InviteSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // As in Contacts' new contact: Cancel on the leading edge before, Done on the trailing
-            // edge once they're in. The one filled action is Invite, then Share.
-            HStack {
-                if done != nil { Spacer() }
-                Button(done == nil ? "Cancel" : "Done") { dismiss() }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glass)
-                if done == nil { Spacer() }
+        // Closes at the top left like every sheet; the one filled action is Invite, then Share.
+        NavigationStack {
+            ScrollView {
+                if let done {
+                    result(done)
+                } else {
+                    form
+                }
             }
-            .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.l)
-
-            if let done {
-                result(done)
-            } else {
-                form
-            }
-            Spacer(minLength: 0)
+            .nightSky()
+            .sheetBar("Invite")
         }
-        .nightSky()
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .inviteDone, done == nil {
@@ -266,7 +256,6 @@ struct InviteSheet: View {
 struct ResetPasswordSheet: View {
     let person: Person
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var cache = PeopleCache.shared
     @State private var choice = PasswordChoice()
     @State private var working = false
@@ -274,58 +263,53 @@ struct ResetPasswordSheet: View {
     @State private var done: NewPassword?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            HStack {
-                Text("New password for \(person.firstName)")
-                    .plexStyle(.headline)
-                    .foregroundStyle(.ink)
-                Spacer()
-                Button(done == nil ? "Cancel" : "Done") { dismiss() }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glass)
-            }
-            .padding(.top, Spacing.l)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    SheetTitle("New password for \(person.firstName)")
 
-            if let done {
-                let message = ShareMessage.reset(
-                    name: person.firstName, username: done.username, password: done.password,
-                    addresses: cache.addresses, fallback: Handoff.fallback)
-                Text(done.password)
-                    .font(.mono(.section, weight: .semibold))
-                    .foregroundStyle(.ink)
-                    .textSelection(.enabled)
-                    .privacySensitive()
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
-                    .padding(.vertical, Spacing.l)
-                    .frame(maxWidth: .infinity)
-                HStack(spacing: Spacing.xs) {
-                    Button { Handoff.copy(done.password) } label: {
-                        Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
+                    if let done {
+                        let message = ShareMessage.reset(
+                            name: person.firstName, username: done.username, password: done.password,
+                            addresses: cache.addresses, fallback: Handoff.fallback)
+                        Text(done.password)
+                            .font(.mono(.section, weight: .semibold))
+                            .foregroundStyle(.ink)
+                            .textSelection(.enabled)
+                            .privacySensitive()
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                            .padding(.vertical, Spacing.l)
+                            .frame(maxWidth: .infinity)
+                        HStack(spacing: Spacing.xs) {
+                            Button { Handoff.copy(done.password) } label: {
+                                Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
+                            }
+                            .buttonStyle(.glass)
+                            ShareLink(item: message) {
+                                Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .tint(.brand)
+                        }
+                        .font(.plex(.headline))
+                        .controlSize(.large)
+                    } else {
+                        PasswordPicker(choice: $choice, disabled: working)
+                        if let problem {
+                            Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+                        }
+                        StickyActionButton(title: "Set password", isEnabled: choice.valid && !working, isWorking: working) {
+                            Task { await reset() }
+                        }
+                        .padding(.top, Spacing.s)
                     }
-                    .buttonStyle(.glass)
-                    ShareLink(item: message) {
-                        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
                 }
-                .font(.plex(.headline))
-                .controlSize(.large)
-            } else {
-                PasswordPicker(choice: $choice, disabled: working)
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
-                }
-                StickyActionButton(title: "Set password", isEnabled: choice.valid && !working, isWorking: working) {
-                    Task { await reset() }
-                }
-                .padding(.top, Spacing.s)
+                .padding(.horizontal, Spacing.page)
             }
-            Spacer(minLength: 0)
+            .nightSky()
+            .sheetBar("New password for \(person.firstName)")
         }
-        .padding(.horizontal, Spacing.page)
-        .nightSky()
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .resetPassword, done == nil { await reset() }

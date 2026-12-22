@@ -60,7 +60,8 @@ private struct TopBarModifier<More: View>: ViewModifier {
     }
 }
 
-/// The ⋯ button every screen uses for its secondary actions.
+/// The ⋯ button every screen uses for its secondary actions, in the bar. Order inside: what you
+/// do next, then where it leads, then a divider and anything destructive last.
 struct MoreMenu<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -71,6 +72,25 @@ struct MoreMenu<Content: View>: View {
             Image(systemName: "ellipsis")
         }
         .accessibilityLabel("More")
+    }
+}
+
+/// The same ⋯ at the end of a row: the row's own actions, with a 44 pt tap area.
+struct RowMoreMenu<Content: View>: View {
+    /// What the row is, for VoiceOver ("More for Punisher").
+    var subject: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.glyph(.body, weight: .semibold))
+                .foregroundStyle(.ink)
+                .hitTarget()
+        }
+        .accessibilityLabel("More for \(subject)")
     }
 }
 

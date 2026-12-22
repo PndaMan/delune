@@ -73,7 +73,7 @@ struct SearchResults: View {
                     model.undoFix()
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
-                        .font(.plex(size: 15, weight: .semibold, relativeTo: .body))
+                        .font(.plex(.body, weight: .semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.brand)
@@ -110,7 +110,7 @@ struct SearchResults: View {
             }
             .buttonStyle(.plain)
             Text(album.title)
-                .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                .font(.plex(.section, weight: .bold))
                 .tracking(-0.5)
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
@@ -123,7 +123,7 @@ struct SearchResults: View {
                         Text(String(year)).foregroundStyle(.inkSecondary)
                     }
                 }
-                .font(.plex(size: 17, weight: .medium, relativeTo: .body))
+                .font(.plex(.headline, weight: .medium))
                 .lineLimit(1)
             }
             .buttonStyle(.plain)
@@ -143,13 +143,13 @@ struct SearchResults: View {
                     .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
                 HStack(spacing: Spacing.xs) {
                     Text(artist.name)
-                        .font(.plex(size: 26, weight: .bold, relativeTo: .title))
+                        .font(.plex(.title, weight: .bold))
                         .tracking(-0.5)
                         .foregroundStyle(.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.glyph(.body, weight: .bold))
                         .foregroundStyle(.inkTertiary)
                 }
                 .padding(.top, Spacing.l)
@@ -170,14 +170,14 @@ struct SearchResults: View {
                     .padding(.bottom, Spacing.l)
             }
             Text(link.title)
-                .font(.plex(size: 24, weight: .bold, relativeTo: .title))
+                .font(.plex(.section, weight: .bold))
                 .tracking(-0.5)
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
             if let facts = linkFacts {
                 Text(facts)
-                    .font(.plex(size: 16, weight: .regular, relativeTo: .body))
+                    .font(.plex(.rowTitle, weight: .regular))
                     .foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, Spacing.xxs)
@@ -200,7 +200,7 @@ struct SearchResults: View {
     private var wordsHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(SearchModel.looksLikeLink(model.query ?? "") ? "Reading that link" : model.query ?? "")
-                .font(.plex(size: 30, weight: .bold, relativeTo: .largeTitle))
+                .font(.plex(.title, weight: .bold))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
@@ -296,7 +296,7 @@ struct SearchResults: View {
                     if let limit, model.tracks.count > limit {
                         Button { model.kind = .songs } label: {
                             Text("See all")
-                                .font(.plex(size: 15, weight: .medium, relativeTo: .body))
+                                .font(.plex(.body, weight: .medium))
                                 .foregroundStyle(.inkSecondary)
                         }
                         .buttonStyle(.plain)
@@ -343,9 +343,7 @@ struct SearchResults: View {
             nothingFound
         } else if model.visible.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("No copies match these filters")
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
+                EmptyLine("No copies match these filters")
                 ClearFiltersButton()
             }
             .padding(.horizontal, Spacing.page)
@@ -385,7 +383,7 @@ struct SearchResults: View {
     private func sectionTitle<Trailing: View>(_ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             Text(text)
-                .font(.plex(size: 20, weight: .bold, relativeTo: .title3))
+                .font(.plex(.section, weight: .bold))
                 .foregroundStyle(.ink)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
@@ -701,7 +699,7 @@ struct SharerMark: View {
 
     var body: some View {
         Text(username.first.map { String($0).uppercased() } ?? "?")
-            .font(.plex(size: size * 0.52, weight: .semibold, relativeTo: .caption2))
+            .font(.plex(size: size * 0.52, weight: .semibold, relativeTo: .caption2)) // type-scale: fixed
             .foregroundStyle(.ground)
             .frame(width: size, height: size)
             .background(Color.inkTertiary, in: .circle)

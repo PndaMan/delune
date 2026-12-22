@@ -61,7 +61,7 @@ struct HealthSettings: View {
                 .foregroundStyle(color)
                 .frame(width: 52, height: 52)
                 .background(color.opacity(0.15), in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(headline).plexStyle(.headline).foregroundStyle(.ink)
                 Text("delune \(diagnostics.version), checked \(When.short(diagnostics.checkedAt))")
                     .font(.plex(.footnote))
@@ -89,23 +89,21 @@ struct HealthSettings: View {
         }
         let needsYou = check.state == .problem || check.state == .warning
         return HStack(alignment: .top, spacing: Spacing.s) {
-            Image(systemName: icon).font(.glyph(.headline)).foregroundStyle(color).frame(width: 26).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
+            Image(systemName: icon).font(.glyph(.headline)).foregroundStyle(color).frame(width: 26).padding(.top, Spacing.hair)
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(check.title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Text(check.summary).font(.plex(.detail)).foregroundStyle(.inkSecondary)
                 if needsYou, let fix = check.fix {
-                    Text(fix).font(.plex(.detail)).foregroundStyle(.ink).padding(.top, 2)
+                    Text(fix).font(.plex(.detail)).foregroundStyle(.ink).padding(.top, Spacing.hair)
                 }
                 if needsYou, let link = check.link {
                     Button("Fix") { router.open(link: link) }
-                        .font(.plex(.bodyMedium))
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                        .padding(.top, 4)
+                        .rowButton()
+                        .padding(.top, Spacing.xxs)
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
     }
 }
 
@@ -295,7 +293,7 @@ struct SharingSettings: View {
                         .controlSize(.small)
                         .disabled(document.scanning || rescanning)
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.xs)
                     .flatListRow()
                 }
                 Section {
@@ -353,7 +351,7 @@ struct AutomationSettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(.inkSecondary)
-                .padding(.vertical, 6)
+                .padding(.vertical, Spacing.xs)
                 .flatListRow()
                 SettingsToggle(title: "Quality upgrades", isOn: binding(\.qualityUpgrades, settings)).flatListRow()
                 if settings.qualityUpgrades {
@@ -365,7 +363,7 @@ struct AutomationSettingsView: View {
                     }
                     .pickerStyle(.menu)
                     .tint(.inkSecondary)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Spacing.xs)
                     .flatListRow()
                 }
                 SettingsToggle(title: "Download what it finds", isOn: binding(\.autoDownload, settings)).flatListRow()
@@ -436,7 +434,7 @@ struct LibrarySettings: View {
                 }
                 .pickerStyle(.menu)
                 .tint(.inkSecondary)
-                .padding(.vertical, 6)
+                .padding(.vertical, Spacing.xs)
                 .flatListRow()
                 SettingsToggle(
                     title: "Cover art inside each track",
@@ -535,7 +533,7 @@ struct ConnectionSettings: View {
     }
 
     private func connection(_ title: String, _ icon: String, _ value: String, ok: Bool) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Image(systemName: icon)
                 .font(.glyph(.headline))
                 .foregroundStyle(.inkSecondary)
@@ -547,12 +545,12 @@ struct ConnectionSettings: View {
                         .overlay(Circle().stroke(.ground, lineWidth: 2))
                         .offset(x: 2, y: 2)
                 }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Text(value).font(.plex(.footnote)).foregroundStyle(.inkSecondary).lineLimit(1)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .flatListRow()
     }
 
@@ -583,7 +581,7 @@ struct SourcesSettings: View {
             SettingsLoad(value: sources, error: error, retry: { Task { await load() } }) { sources in
                 let ordered = sources.sorted { ($0.order ?? .max) < ($1.order ?? .max) }
                 ForEach(Array(ordered.enumerated()), id: \.element.id) { index, source in
-                    HStack(spacing: 14) {
+                    HStack(spacing: Spacing.s) {
                         Text("\(index + 1)")
                             .font(.plex(.detail))
                             .monospacedDigit()
@@ -601,7 +599,7 @@ struct SourcesSettings: View {
                             Text("Not available yet").font(.plex(.footnote)).foregroundStyle(.inkTertiary)
                         }
                     }
-                    .padding(.vertical, 12)
+                    .padding(.vertical, Spacing.s)
                     .flatListRow()
                 }
             }
@@ -663,22 +661,22 @@ struct ExternalSourceRows: View {
                         Text("Webhook").tag("webhook")
                     }
                     .pickerStyle(.segmented)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, Spacing.s)
                     .flatListRow()
                     if mode == "webhook" {
                         field("Address", text: $webhook, placeholder: "https://downloader.example.com/hook", url: true)
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Secret").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
                             SecureField(saved?.secretSet == true ? "Saved" : "None", text: $secret)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .deluneField(height: 44)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xxs)
                         .flatListRow()
                     } else {
                         field("Program", text: $program, placeholder: "yt-dlp")
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Arguments").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
                             TextField("{url}", text: $arguments, axis: .vertical)
                                 .lineLimit(3...8)
@@ -688,14 +686,14 @@ struct ExternalSourceRows: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .padding(.horizontal, Spacing.m)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, Spacing.s)
                                 .background(Color.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
                                         .strokeBorder(Color.fieldBorder, lineWidth: 1)
                                 )
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xxs)
                         .flatListRow()
                         field("Check with", text: $check, placeholder: "--version")
                     }
@@ -718,7 +716,7 @@ struct ExternalSourceRows: View {
         HStack(spacing: Spacing.s) {
             if dirty {
                 Button(action: save) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         if working { InlineSpinner(.small) }
                         Text("Save")
                     }
@@ -727,7 +725,7 @@ struct ExternalSourceRows: View {
                 .disabled(working)
             } else if saved?.enabled == true {
                 Button(action: test) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         if working { InlineSpinner(.small) }
                         Text("Test")
                     }
@@ -744,7 +742,7 @@ struct ExternalSourceRows: View {
             Spacer(minLength: 0)
         }
         .font(.plex(.bodyMedium))
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
         .titleRow()
         if let problem {
             Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
@@ -752,7 +750,7 @@ struct ExternalSourceRows: View {
     }
 
     private func field(_ title: String, text: Binding<String>, placeholder: String, url: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
             TextField(placeholder, text: text)
                 .keyboardType(url ? .URL : .default)
@@ -760,7 +758,7 @@ struct ExternalSourceRows: View {
                 .autocorrectionDisabled()
                 .deluneField(height: 44)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Spacing.xxs)
         .flatListRow()
     }
 
