@@ -224,25 +224,30 @@ export function OptionRow({ hunt, option }: { hunt: Hunt; option: HuntOption }) 
   const vars = { id: hunt.id, candidate_id: c.id }
   const failure = useStartOf(["hunts"], startKey(vars))
   return (
-    <li className="flex items-center gap-4 py-3">
+    <li className="flex items-center gap-3 py-3 sm:gap-4">
       <span className="relative size-5 shrink-0">
         <SharerAvatar username={c.username} className="inset-0 ring-0" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="type-detail sm:truncate">
+        {/* Two lines at most, phones too: the copy, then whose it is and what's wrong with it. */}
+        <p className="truncate type-detail tabular-nums">
           <span className={cn("font-semibold", TIER_TEXT[tierOf(c.quality)])}>{c.quality_label ?? "Unknown"}</span>
           <span className="text-muted-foreground">
-            , {option.matched} of {option.expected} tracks, from {c.username}
+            , {option.matched} of {option.expected} tracks
           </span>
         </p>
-        {option.problems.length > 0 && (
-          <p className="type-detail text-muted-foreground">{option.problems.join(". ")}</p>
-        )}
+        <p className="truncate type-detail text-muted-foreground" title={option.problems.join(". ") || undefined}>
+          {c.username}
+          {option.problems.length > 0 && (
+            <span className="text-warning">, {lowerFirst(option.problems.join(". "))}</span>
+          )}
+        </p>
         {failure.reason && <FailedLine reason={failure.reason} onRetry={() => pick.mutate(vars)} />}
       </div>
       {!failure.reason && (
-        <Button variant="outline" size="sm" onClick={() => pick.mutate(vars)}>
-          Get this one
+        <Button variant="outline" size="sm" aria-label="Get this one" onClick={() => pick.mutate(vars)}>
+          <span className="sm:hidden">Get</span>
+          <span className="max-sm:hidden">Get this one</span>
         </Button>
       )}
     </li>

@@ -16,8 +16,8 @@ extension MissingState {
 
     var tint: Color {
         switch self {
-        case .notStarted, .freeFlac, .bandcamp: .brand
-        case .review: .statusGood
+        // Ready to get is green, as on the web; the accent is for Get.
+        case .notStarted, .freeFlac, .bandcamp, .review: .statusGood
         case .noFlac, .noFullCopy: .statusWait
         case .looking, .downloading, .notFound, .unknown: .inkTertiary
         }

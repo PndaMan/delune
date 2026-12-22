@@ -235,7 +235,9 @@ function AlbumRow({
         {album.deezer_id !== null && <CatalogueMark className="right-1 bottom-1 scale-90" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15.5px] font-semibold">{album.album}</span>
+        <span className={cn("block truncate text-[15.5px] font-semibold", album.in_library && "text-tertiary-foreground")}>
+          {album.album}
+        </span>
         <span className="block truncate text-[13.5px] text-muted-foreground">
           {album.artist}
           {album.year ? <span className="text-tertiary-foreground"> {album.year}</span> : null}
@@ -274,7 +276,7 @@ function AlbumRow({
       )}
     </>
   )
-  const row = cn("-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-2xl px-2 py-2 text-left", album.in_library && "opacity-55")
+  const row = "-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-2xl px-2 py-2 text-left"
   if (!onToggle || hunt) return <div className={row}>{body}</div>
   return (
     <button

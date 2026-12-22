@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Hunt {
-    /// Gold when it needs you, sea green when it's ready, quiet otherwise (web: hunts-section).
+    /// Orange when it needs you, sea green when it's ready, quiet otherwise (web: hunts-section).
     var tone: Color {
         if freeOffer != nil { return .statusGood }
         return switch status {
@@ -404,18 +404,19 @@ struct HuntDetailView: View {
         return HStack(alignment: .center, spacing: Spacing.s) {
             SharerDot(username: candidate.username)
             VStack(alignment: .leading, spacing: 3) {
+                // Two lines, as on the web: the copy, then whose it is and what's wrong with it.
                 (Text(candidate.qualityText).foregroundStyle(candidate.tier.color).fontWeight(.semibold)
-                    + Text(", \(option.matched) of \(Format.plural(option.expected, "track")), from \(candidate.username)")
+                    + Text(", \(option.matched) of \(Format.plural(option.expected, "track"))")
                     .foregroundStyle(.inkSecondary))
                     .font(.plex(.body))
                     .monospacedDigit()
-                    .lineLimit(2)
-                if !option.problems.isEmpty {
-                    Text(option.problems.joined(separator: ". "))
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkTertiary)
-                        .lineLimit(3)
-                }
+                    .lineLimit(1)
+                (Text(candidate.username)
+                    + Text(option.problems.isEmpty ? "" : ", \(option.problems.joined(separator: ". ").lowercasedFirst)")
+                    .foregroundStyle(.warning))
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: Spacing.xs)
             Button {

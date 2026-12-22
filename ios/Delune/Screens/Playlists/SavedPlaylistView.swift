@@ -132,7 +132,8 @@ struct SavedPlaylistView: View {
                         }
                         .font(.plex(.bodyMedium))
                         .monospacedDigit()
-                        .foregroundStyle(.brand)
+                        // Missing is a warning, as on the web; the accent is for Get.
+                        .foregroundStyle(.warning)
                         .padding(.vertical, Spacing.xxs)
                         .contentShape(Rectangle())
                     }
@@ -221,18 +222,18 @@ struct SavedSongRow: View {
             .opacity(state == nil ? 1 : 0.5)
             VStack(alignment: .leading, spacing: 2) {
                 // 15 like every other tracklist, the web's too.
+                // Not in the library: tertiary ink, still readable, rather than a faded row.
                 Text(song.title)
                     .font(.plex(.bodyMedium))
-                    .foregroundStyle(.ink)
+                    .foregroundStyle(state == nil ? Color.ink : .inkTertiary)
                     .lineLimit(1)
                 if let artist = song.artist ?? album?.artist {
                     Text(artist)
                         .font(.plex(.detail))
-                        .foregroundStyle(.inkSecondary)
+                        .foregroundStyle(state == nil ? Color.inkSecondary : .inkTertiary)
                         .lineLimit(1)
                 }
             }
-            .opacity(state == nil ? 1 : 0.5)
             Spacer(minLength: Spacing.xs)
             if let state {
                 Image(systemName: state.symbol)

@@ -66,7 +66,7 @@ export function StateIcon({ state, progress, className }: { state: MissingState;
 function Ring({ progress, className }: { progress: number; className?: string }) {
   return (
     <svg viewBox="0 0 16 16" role="img" aria-label={`${Math.round(progress)}%`} className={cn("-rotate-90", className)}>
-      <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2" className="stroke-primary/25" />
+      <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2" className="stroke-border" />
       <circle
         cx="8"
         cy="8"
@@ -76,7 +76,7 @@ function Ring({ progress, className }: { progress: number; className?: string })
         strokeLinecap="round"
         pathLength={100}
         strokeDasharray={`${Math.max(4, Math.min(100, progress))} 100`}
-        className="stroke-primary transition-[stroke-dasharray] duration-500"
+        className="stroke-foreground transition-[stroke-dasharray] duration-500"
       />
     </svg>
   )
@@ -104,15 +104,24 @@ export function TrackList({ playlist, songs = playlist.songs }: { playlist: Save
         return (
           <li key={`${i}-${song.title}`} className="flex items-center gap-4 py-2">
             <Cover src={album?.cover} alt="" className={cn("size-11 rounded-lg", state && "opacity-40")} />
-            <span className={cn("min-w-0 flex-1", state && "opacity-50")}>
-              <span className="block truncate type-body font-medium">{song.title}</span>
-              {song.artist && <span className="block truncate type-detail text-muted-foreground">{song.artist}</span>}
+            {/* Not in the library: tertiary ink, still readable, rather than a faded row. */}
+            <span className="min-w-0 flex-1">
+              <span className={cn("block truncate type-body font-medium", state && "text-tertiary-foreground")}>
+                {song.title}
+              </span>
+              {song.artist && (
+                <span
+                  className={cn("block truncate type-detail", state ? "text-tertiary-foreground" : "text-muted-foreground")}
+                >
+                  {song.artist}
+                </span>
+              )}
             </span>
             {state && <StateIcon state={state} progress={album?.progress} />}
             <span
               className={cn(
-                "w-10 shrink-0 text-right type-footnote text-muted-foreground tabular-nums",
-                state && "opacity-50",
+                "w-10 shrink-0 text-right type-footnote tabular-nums",
+                state ? "text-tertiary-foreground" : "text-muted-foreground",
               )}
             >
               {formatTrackTime(song.duration_secs)}

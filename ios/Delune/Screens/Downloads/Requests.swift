@@ -162,10 +162,11 @@ struct RequestRow: View {
 
     private var statusColor: Color {
         switch request.status {
-        case .pending: .warning
-        case .declined, .failed: .danger
+        // Waiting on someone else is neutral; declined needs a new plan (orange); only a failure is red.
+        case .declined: .warning
+        case .failed: .danger
         case .available: .statusGood
-        default: .ink
+        default: .statusBusy
         }
     }
 }

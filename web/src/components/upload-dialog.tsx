@@ -207,7 +207,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
           {files.length > 0 && (
             <div className="mt-4 space-y-4">
               <div className="flex items-center gap-3 rounded-xl bg-accent/40 px-4 py-3">
-                <FolderUp className="size-5 shrink-0 text-primary" />
+                <FolderUp className="size-5 shrink-0 text-muted-foreground" />
                 <p className="min-w-0 flex-1 type-row-title tabular-nums">
                   {[
                     tracks && plural(tracks, "track"),
@@ -262,7 +262,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   <span className="tabular-nums">{Math.round(progress * 100)}%</span>
                 </div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full bg-primary transition-[width]" style={{ width: `${progress * 100}%` }} />
+                  <div className="h-full bg-foreground transition-[width]" style={{ width: `${progress * 100}%` }} />
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <p className="type-detail text-muted-foreground">Keep this open</p>

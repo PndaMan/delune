@@ -102,7 +102,7 @@ struct PlaylistRow: View {
     private var facts: Text {
         let songs = Format.plural(playlist.songs, "song")
         guard playlist.missing > 0 else { return Text(songs) }
-        return Text("\(songs), \(Text("\(playlist.missing) missing").foregroundStyle(Color.brand))")
+        return Text("\(songs), \(Text("\(playlist.missing) missing").foregroundStyle(Color.warning))")
     }
 }
 

@@ -257,7 +257,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
                 ,{" "}
                 <span
                   className={cn(
-                    job.status === "ready" && "text-q-lossless",
+                    job.status === "ready" && job.review !== "checking" && job.review !== "waiting" && "text-q-lossless",
                     job.status === "failed" && "text-destructive",
                     job.status === "downloading" && "text-foreground",
                   )}

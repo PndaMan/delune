@@ -46,6 +46,11 @@ struct Tone: Sendable, Equatable {
     var color: Color { Color(uiColor: uiColor) }
 }
 
+extension Tone {
+    /// A quiet swipe action's ground (see `swipeNeutral`).
+    static let swipeNeutral = Tone(light: 0x5C6184, dark: 0x4D5173)
+}
+
 /// Every colour for one theme and accent. `Palette.current` is the one in use.
 struct Palette: Sendable, Equatable {
     var ground, skyGlow, surface, surfaceHigh, wash, washMuted: Tone
@@ -198,6 +203,9 @@ extension ShapeStyle where Self == Color {
     static var statusBad: Color { danger }
     /// A downloading or waiting job: neutral, not the accent (the accent is for the primary action).
     static var statusBusy: Color { inkSecondary }
+    /// Behind a swipe action that isn't the row's main one (Pause, Try someone else): white labels on it
+    /// are 4.5:1 or more, light and dark, where the wash under them was not.
+    static var swipeNeutral: Color { Tone.swipeNeutral.color }
 
     /// Behind sheets and over bright artwork.
     static var scrim: Color { Color(hex: 0x05060F, opacity: 0.7) }

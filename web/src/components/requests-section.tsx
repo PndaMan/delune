@@ -67,8 +67,8 @@ function RequestRow({ request }: { request: MusicRequest }) {
                 <span
                   className={cn(
                     request.status === "available" && "text-q-lossless",
-                    (request.status === "declined" || request.status === "failed") && "text-destructive",
-                    request.status === "pending" && "text-warning",
+                    request.status === "declined" && "text-warning",
+                    request.status === "failed" && "text-destructive",
                   )}
                 >
                   {request.status === "declined" && request.decided_by
