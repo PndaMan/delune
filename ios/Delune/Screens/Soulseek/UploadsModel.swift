@@ -13,8 +13,6 @@ final class UploadsModel {
     private(set) var loaded = false
     private(set) var error: String?
     /// Someone about to be blocked, waiting on a confirmation.
-    var blocking: String?
-
     private var app: AppModel { AppModel.shared }
 
     var sending: [SoulseekUpload] {
@@ -111,15 +109,20 @@ final class UploadsModel {
         await loadLive()
     }
 
-    func block(_ username: String) async {
-        do {
-            try await app.api { try await $0.block(username) }
-            Haptics.success()
-        } catch {
-            Haptics.error()
-        }
-        await loadSharing()
-        await loadLive()
+    /// Blocking is undoable, so it doesn't ask: their uploads stop showing at once, Undo for six
+    /// seconds, and the server blocks them when the toast goes.
+    func block(_ username: String) {
+        let before = live
+        Toasts.shared.undoable(
+            "Blocked \(username)",
+            apply: { live.removeAll { $0.username == username } },
+            revert: { [weak self] in self?.live = before },
+            commit: { [weak self] in
+                try await AppModel.shared.api { try await $0.block(username) }
+                await self?.loadSharing()
+                await self?.loadLive()
+            }
+        )
     }
 }
 

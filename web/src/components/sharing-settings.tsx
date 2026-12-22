@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { LoaderCircle, RefreshCw } from "lucide-react"
+import { RefreshCw } from "lucide-react"
 import { useState } from "react"
 
+import { SaveError } from "@/components/save-state"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { plural } from "@/lib/format"
@@ -14,6 +15,8 @@ import {
 } from "@/lib/sharing"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 
 type Live = {
   status: SharingStatus
@@ -22,6 +25,8 @@ type Live = {
   set: (patch: Partial<SharingSettings>) => void
   setPort: (port: number) => void
   error: string | null
+  /** Sends the change that failed again. */
+  retry: () => void
 }
 
 /**
@@ -67,20 +72,19 @@ function useSharingLive(): Live | null {
     set: (patch) => save.mutate({ ...settings, ...patch }),
     setPort: (value) => port.mutate(value),
     error,
+    retry: () => {
+      if (save.isError && save.variables) save.mutate(save.variables)
+      else if (port.isError && port.variables !== undefined) port.mutate(port.variables)
+    },
   }
 }
 
-function ErrorLine({ error }: { error: string | null }) {
-  if (!error) return null
-  return (
-    <p role="alert" className="type-footnote text-destructive">
-      {error}
-    </p>
-  )
+function ErrorLine({ error, retry }: { error: string | null; retry?: () => void }) {
+  return <SaveError error={error} retry={retry} />
 }
 
 function loading() {
-  return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  return <SkeletonRows count={5} art="none" />
 }
 
 /**
@@ -222,7 +226,7 @@ export function TransfersPanel() {
 
   return (
     <div className="space-y-4">
-      <ErrorLine error={live.error} />
+      <ErrorLine error={live.error} retry={live.retry} />
       <div className="grid gap-x-6 gap-y-5 pt-2 sm:grid-cols-2">
         <Field label="Albums downloading at once">
           <NumberInput
@@ -272,7 +276,7 @@ export function SharingSettingsPanel() {
 
   return (
     <div className="max-w-2xl space-y-4">
-      <ErrorLine error={live.error} />
+      <ErrorLine error={live.error} retry={live.retry} />
       <div>
         <SwitchRow
           label="Share my library"
@@ -284,7 +288,7 @@ export function SharingSettingsPanel() {
           <div className="flex items-center gap-3 border-b py-3 type-body">
             {s.scanning ? (
               <span className="flex items-center gap-2 text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" /> Indexing
+                <Spinner className="size-4" /> Indexing
               </span>
             ) : s.error ? (
               <span className="text-destructive">{s.error}</span>
@@ -305,7 +309,7 @@ export function SharingSettingsPanel() {
               disabled={s.scanning || rescan.isPending}
               onClick={() => rescan.mutate()}
             >
-              <RefreshCw className={cn(rescan.isPending && "animate-spin")} />
+              <Spinner icon={RefreshCw} spinning={rescan.isPending} />
             </Button>
           </div>
         )}

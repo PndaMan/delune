@@ -10,7 +10,6 @@ struct ConversationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var messages: [ChatMessage]?
     @State private var failed: String?
-    @State private var confirmingDelete = false
 
     var body: some View {
         Group {
@@ -55,7 +54,10 @@ struct ConversationView: View {
                     Button { model.open(.user(username)) } label: {
                         Label("Shares", systemImage: "folder")
                     }
-                    Button(role: .destructive) { confirmingDelete = true } label: {
+                    Button(role: .destructive) {
+                        dismiss()
+                        model.forgetConversationAfterTransition(username)
+                    } label: {
                         Label("Delete conversation", systemImage: "trash")
                     }
                 } label: {
@@ -63,13 +65,6 @@ struct ConversationView: View {
                 }
                 .accessibilityLabel("More")
             }
-        }
-        .confirmationDialog("Delete this conversation?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                dismiss()
-                model.forgetConversationAfterTransition(username)
-            }
-            Button("Keep it", role: .cancel) {}
         }
         .task { await load() }
         .onChange(of: model.lastUpdate.seq) {

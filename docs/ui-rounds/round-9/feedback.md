@@ -14,6 +14,7 @@ action) and the HIG pages on Loading, Feedback and Playing haptics.
 | Something failed | `toast(errorText(e), "error")`, or the screen's `ErrorState` with Try again | `Toasts.shared.error(message)`, or `ErrorState(error) { retry }` |
 | A reversible removal | `undoable({...})` in `lib/toast.ts`; `useUndoableRemoval` in `lib/removal.ts`; `useUndoableRemoveDownload` | `Toasts.shared.undoable(...)`; `Removals.shared.runWithUndo(...)`; `DownloadsModel.removeWithUndo` |
 | A significant result elsewhere | `toast(message, "info", { label: "Open", run })` | `Toasts.shared.show(message, action: ("Open", run))` |
+| A setting changed (round 9 C) | `useAutosave` (`lib/autosave.ts`); `CommitField`, `SavedTick`, `SaveError` from `components/save-state.tsx` | `CommitTextField`, `SavedTick`, `SaveErrorRow` from `UI/Components/SaveState.swift` |
 | A row that opens something | the row's own hover and `active:` wash | `.buttonStyle(.row)`: Apple's list highlight while pressed, dimmed when disabled |
 | A physical moment | none | `Haptics` (below) |
 

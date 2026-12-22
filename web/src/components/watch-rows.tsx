@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowDownToLine, ArrowRight, ArrowUpCircle, Gem, LoaderCircle, Ticket } from "lucide-react"
+import { ArrowDownToLine, ArrowRight, ArrowUpCircle, Gem, Ticket } from "lucide-react"
 import { useState } from "react"
 
 import { AlbumLink } from "@/components/library-check-state"
@@ -16,6 +16,8 @@ import { useShownHuntFor } from "@/lib/hunt-view"
 import { startKey, useStartOf } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { upgradeTo } from "@/lib/upgrades"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import {
   type Concert,
   concertWhen,
@@ -175,7 +177,7 @@ export function UpgradesPanel() {
   const allFailure = useStartOf(["hunts"], "all")
   const [filter, setFilter] = useState<Filter>("all")
   if (upgrades.isError) return <p className="text-sm text-destructive">{errorText(upgrades.error)}</p>
-  if (!upgrades.data) return <div className="h-24 animate-pulse rounded-xl bg-muted/50" />
+  if (!upgrades.data) return <SkeletonRows count={2} art="cover" />
   const albums = upgrades.data.albums.filter((a) => filter === "all" || (filter === "lossy") === a.lossy)
   const mixed = upgrades.data.albums.some((a) => a.lossy) && upgrades.data.albums.some((a) => !a.lossy)
   const canHunt = me.permissions.search && me.permissions.download
@@ -250,7 +252,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
           nativeButton={false}
           render={<Link to={hunt.status === "review" ? "/review" : "/downloads"} />}
         >
-          {hunt.status === "review" ? <Gem className="text-warning" /> : <LoaderCircle className="animate-spin" />}
+          {hunt.status === "review" ? <Gem className="text-warning" /> : <Spinner />}
           {hunt.status === "review" ? "Ready to check" : huntLabel(hunt)}
         </Button>
       ) : (

@@ -6,6 +6,7 @@ import { useExplore } from "@/lib/watch"
 import { ArtistPage } from "@/pages/artist-page"
 import { AlbumPage, SongPage } from "@/pages/music-pages"
 import { SettingsPage } from "@/pages/settings-page"
+import { SkeletonTiles } from "@/components/ui/skeleton"
 
 // Pages that read their route's params, loaded with their route (see router.tsx).
 
@@ -41,7 +42,7 @@ export function ExplorePick() {
       void navigate({ to: "/", replace: true })
     }
   }, [settled, pick, explore.data, navigate])
-  return <div className="mx-auto mt-10 h-24 w-full max-w-[760px] animate-pulse rounded-xl bg-muted/50" />
+  return <SkeletonTiles count={4} className="mx-auto mt-10 w-full max-w-[760px] px-page" />
 }
 
 const songRoute = getRouteApi("/song/$artist/$title")

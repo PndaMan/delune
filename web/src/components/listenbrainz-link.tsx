@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { LoaderCircle } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
 import type { ListenBrainzAccount } from "@/lib/api.generated"
 import { toast } from "@/lib/toast"
+import { Spinner } from "@/components/ui/spinner"
 
 const KEY = ["session", "listenbrainz"]
 
@@ -90,7 +90,7 @@ export function ListenBrainzLink() {
             Find it
           </a>
           <Button type="submit" size="sm" disabled={!token.trim() || link.isPending}>
-            {link.isPending && <LoaderCircle className="animate-spin" />}
+            {link.isPending && <Spinner />}
             Link
           </Button>
         </form>

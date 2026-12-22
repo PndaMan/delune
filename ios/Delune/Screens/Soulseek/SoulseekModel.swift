@@ -189,23 +189,26 @@ final class SoulseekModel {
 
     // MARK: Conversations
 
-    func forgetConversation(_ username: String) async {
+    /// Mail's delete: the row goes with Undo in a toast, and the server forgets the conversation
+    /// when the toast goes.
+    func forgetConversation(_ username: String) {
         let before = overview
-        await Removals.shared.run(
-            "Couldn't delete", id: "chat-\(username)",
+        Removals.shared.runWithUndo(
+            "Conversation deleted", id: "chat-\(username)",
             take: { overview?.conversations.removeAll { $0.username == username } },
-            putBack: { overview = before }
-        ) {
+            putBack: { [weak self] in self?.overview = before }
+        ) { [app] in
             try await app.api { try await $0.forgetConversation(with: username) }
+        } then: { [weak self] in
+            await self?.loadOverview()
         }
-        await loadOverview()
     }
 
     /// From the conversation itself: back to Messages first, then its row leaves.
     func forgetConversationAfterTransition(_ username: String) {
         Task {
             try? await Task.sleep(for: Removals.afterTransition)
-            await forgetConversation(username)
+            forgetConversation(username)
         }
     }
 

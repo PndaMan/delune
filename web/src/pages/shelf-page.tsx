@@ -1,10 +1,10 @@
 import { useParams } from "@tanstack/react-router"
-import { LoaderCircle } from "lucide-react"
 import { useEffect, useRef } from "react"
 
 import { ShelfCard } from "@/components/explore-shelves"
+import { ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
-import { errorText } from "@/lib/api"
+import { Skeleton, SkeletonTiles } from "@/components/ui/skeleton"
 import { useExplore, useShelfPages } from "@/lib/watch"
 
 /** A whole shelf, page after page: the next one is asked for well before the end shows. */
@@ -46,8 +46,12 @@ export function ShelfPage() {
           className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-80 w-full scale-125 object-cover opacity-30 blur-3xl [mask-image:linear-gradient(black,transparent)]"
         />
       )}
-      <h1 className="type-title mt-group mb-group">{title}</h1>
-      {pages.isError && !items.length && <p className="type-detail text-destructive">{errorText(pages.error)}</p>}
+      {title ? (
+        <h1 className="type-title mt-group mb-group">{title}</h1>
+      ) : (
+        <Skeleton className="mt-group mb-group h-8 w-48" />
+      )}
+      {pages.isError && !items.length && <ErrorState error={pages.error} retry={() => void pages.refetch()} className="py-16" />}
       <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {items.map((item) => (
           <li key={item.id}>
@@ -57,7 +61,10 @@ export function ShelfPage() {
       </ul>
       <div ref={end} className="flex justify-center py-8">
         {isFetchingNextPage || (pages.isPending && !items.length) ? (
-          <LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />
+          <SkeletonTiles
+            count={items.length ? 6 : 12}
+            className="w-full grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+          />
         ) : (
           pages.isError &&
           !!items.length && (

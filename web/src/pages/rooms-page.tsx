@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
-import { ChevronLeft, LoaderCircle, LogOut, MessageSquarePlus, RefreshCw, Users } from "lucide-react"
+import { ChevronLeft, LogOut, MessageSquarePlus, RefreshCw, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { chatApi, chatKeys, type RoomSummary, useChatOverview } from "@/lib/chat"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
+import { Spinner } from "@/components/ui/spinner"
 
 /** Chat rooms: the ones delune is in, and the busiest public ones to join. */
 export function RoomsPage() {
@@ -67,7 +68,7 @@ function RoomList({ active }: { active?: string }) {
           className="h-10 pointer-coarse:h-11 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
         />
         <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => refresh.mutate()} aria-label="Refresh room list">
-          <RefreshCw className={cn(refresh.isPending && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={refresh.isPending} />
         </Button>
       </form>
       <div className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
@@ -180,7 +181,7 @@ function Room({ name }: { name: string }) {
             action={
               <div className="flex flex-col items-center gap-3">
                 <Button onClick={() => join.mutate()} disabled={join.isPending || status.data?.state !== "online"}>
-                  {join.isPending && <LoaderCircle className="animate-spin" />} Join
+                  {join.isPending && <Spinner />} Join
                 </Button>
                 {join.isError && <p className="type-footnote text-destructive">{errorText(join.error)}</p>}
               </div>

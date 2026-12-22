@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { CircleAlert, CircleCheck, FolderOpen, Link2, LoaderCircle, Lock, RefreshCw, Server, Waves } from "lucide-react"
+import { CircleAlert, CircleCheck, FolderOpen, Link2, Lock, RefreshCw, Server, Waves } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import {
 } from "@/lib/setup"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
+import { Spinner } from "@/components/ui/spinner"
 
 /**
  * The three things delune connects to: the music folder, Navidrome and Soulseek.
@@ -428,7 +429,7 @@ function Actions({
     <div className="space-y-3 pt-1">
       {applying ? (
         <p className="flex items-center gap-2 type-footnote text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" /> Applying, and reconnecting when delune is back
+          Applying, and reconnecting when delune is back
         </p>
       ) : error ? (
         <p className="flex items-start gap-2 type-footnote text-destructive">
@@ -455,7 +456,7 @@ function Actions({
           disabled={!changed || busy || applying}
           onClick={onCheck}
         >
-          {busy && !applying ? <LoaderCircle className="animate-spin" /> : <Link2 />} Test
+          {busy && !applying ? <Spinner /> : <Link2 />} Test
         </Button>
         <Button
           type="button"
@@ -463,7 +464,7 @@ function Actions({
           disabled={!changed || busy || applying || !canRestart}
           onClick={onSave}
         >
-          {applying ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Save and apply
+          {applying ? <Spinner /> : <RefreshCw />} Save and apply
         </Button>
       </div>
     </div>

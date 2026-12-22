@@ -1,8 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { BellRing, Check, LoaderCircle, Smartphone, Trash2, X } from "lucide-react"
+import { BellRing, Check, Smartphone, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
-import { ErrorState, LoadingState } from "@/components/empty-state"
+import { ErrorState } from "@/components/empty-state"
+import { CommitField, SavedTick, SaveError } from "@/components/save-state"
+import { SkeletonRows } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -28,11 +31,10 @@ import { errorText } from "@/lib/api"
 export function AlertsPanel() {
   const settings = useAlertSettings()
   if (settings.isPending) {
-    return <LoadingState className="py-10" />
+    return <SkeletonRows count={5} art="none" className="py-group" />
   }
   if (!settings.data) return <ErrorState error={settings.error} retry={() => void settings.refetch()} className="py-10" />
-  // Keyed so the form starts from what's saved.
-  return <Form key={`${settings.data.ntfy}|${settings.data.discord}`} settings={settings.data} />
+  return <Form settings={settings.data} />
 }
 
 function Form({ settings }: { settings: AlertSettings }) {
@@ -42,8 +44,7 @@ function Form({ settings }: { settings: AlertSettings }) {
   const test = useTestAlerts()
   const digest = useWeeklyDigest()
   const setDigest = useSetWeeklyDigest()
-  const [ntfy, setNtfy] = useState(settings.ntfy ?? "")
-  const [discord, setDiscord] = useState(settings.discord ?? "")
+  const [field, setField] = useState<"ntfy" | "discord" | null>(null)
   const [busy, setBusy] = useState(false)
   const [pushError, setPushError] = useState<string | null>(null)
   const here = thisDeviceId()
@@ -51,11 +52,15 @@ function Form({ settings }: { settings: AlertSettings }) {
   const setSettings = (next: AlertSettings) => client.setQueryData(["notifications", "settings"], next)
 
   const persist = (change: Partial<{ ntfy: string; discord: string; muted: typeof settings.muted }>) =>
-    save.mutate({
-      ntfy: (change.ntfy ?? ntfy) || null,
-      discord: (change.discord ?? discord) || null,
+    save.save({
+      ntfy: (change.ntfy ?? settings.ntfy ?? "") || null,
+      discord: (change.discord ?? settings.discord ?? "") || null,
       muted: change.muted ?? settings.muted,
     })
+  const commitField = (key: "ntfy" | "discord", value: string) => {
+    setField(key)
+    persist({ [key]: value })
+  }
 
   const togglePush = async (on: boolean) => {
     setBusy(true)
@@ -75,7 +80,6 @@ function Form({ settings }: { settings: AlertSettings }) {
   }
 
   const iphone = /iPhone|iPad/.test(navigator.userAgent)
-  const dirty = ntfy !== (settings.ntfy ?? "") || discord !== (settings.discord ?? "")
 
   return (
     <div className="divide-y">
@@ -86,24 +90,21 @@ function Form({ settings }: { settings: AlertSettings }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="type-body font-medium">Notifications on this device</p>
-            <p className="mt-0.5 type-footnote text-muted-foreground">
-              {pushSupported()
-                ? "Hear about finished downloads even when delune isn't open."
-                : iphone && !isStandalone()
+            {!pushSupported() && (
+              <p className="mt-0.5 type-footnote text-muted-foreground">
+                {iphone && !isStandalone()
                   ? "On iPhone, add delune to your home screen (Share → Add to Home Screen), then open it from there."
                   : "This browser can't show push notifications."}
-            </p>
+              </p>
+            )}
           </div>
-          {busy ? (
-            <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
-          ) : (
-            <Switch
-              checked={onThisDevice}
-              disabled={!pushSupported()}
-              onCheckedChange={(on) => void togglePush(on)}
-              aria-label="Notifications on this device"
-            />
-          )}
+          {busy && <Spinner className="size-4 text-muted-foreground" />}
+          <Switch
+            checked={onThisDevice !== busy}
+            disabled={!pushSupported() || busy}
+            onCheckedChange={(on) => void togglePush(on)}
+            aria-label="Notifications on this device"
+          />
         </div>
         {pushError && <p className="mt-2 type-footnote text-destructive">{pushError}</p>}
         {settings.devices.length > 0 && (
@@ -132,21 +133,18 @@ function Form({ settings }: { settings: AlertSettings }) {
       </section>
 
       <section className="space-y-4 py-group">
-        <div>
-          <p className="type-body font-medium">Elsewhere</p>
-          <p className="mt-0.5 type-footnote text-muted-foreground">
-            Send them to an ntfy topic (the ntfy app on any phone), or a Discord channel's webhook.
-          </p>
-        </div>
+        <p className="type-body font-medium">Elsewhere</p>
         <label className="block">
           <span className="type-footnote text-muted-foreground">ntfy topic</span>
-          <input
-            value={ntfy}
-            onChange={(e) => setNtfy(e.target.value)}
+          <CommitField
+            value={settings.ntfy ?? ""}
+            onCommit={(value) => commitField("ntfy", value)}
             placeholder={me.permissions.settings ? "https://ntfy.sh/your-topic or http://ntfy.home/…" : "https://ntfy.sh/your-topic"}
-            className="mt-1 h-10 pointer-coarse:h-11 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
+            className="h-10 pointer-coarse:h-11 bg-background/50 type-body"
+            wrapClassName="mt-1"
             inputMode="url"
             autoComplete="off"
+            tick={<SavedTick at={field === "ntfy" ? save.savedAt : 0} pending={field === "ntfy" && save.pending} />}
           />
         </label>
         {settings.ntfy && (
@@ -155,29 +153,28 @@ function Form({ settings }: { settings: AlertSettings }) {
             <Switch
               checked={settings.app_links}
               onCheckedChange={(app_links) =>
-                save.mutate({ ntfy: settings.ntfy, discord: settings.discord, muted: settings.muted, app_links })
+                save.save({ ntfy: settings.ntfy, discord: settings.discord, muted: settings.muted, app_links })
               }
             />
           </label>
         )}
         <label className="block">
           <span className="type-footnote text-muted-foreground">Discord webhook</span>
-          <input
-            value={discord}
-            onChange={(e) => setDiscord(e.target.value)}
+          <CommitField
+            value={settings.discord ?? ""}
+            onCommit={(value) => commitField("discord", value)}
             placeholder="https://discord.com/api/webhooks/…"
-            className="mt-1 h-10 pointer-coarse:h-11 w-full rounded-lg border bg-background/50 px-3 type-body outline-none focus-visible:border-ring"
+            className="h-10 pointer-coarse:h-11 bg-background/50 type-body"
+            wrapClassName="mt-1"
             inputMode="url"
             autoComplete="off"
+            tick={<SavedTick at={field === "discord" ? save.savedAt : 0} pending={field === "discord" && save.pending} />}
           />
         </label>
-        {save.isError && <p className="type-footnote text-destructive">{errorText(save.error)}</p>}
+        <SaveError error={save.error} retry={save.retry} />
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => persist({})} disabled={!dirty || save.isPending}>
-            {save.isPending ? <LoaderCircle className="animate-spin" /> : null} Save
-          </Button>
-          <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending || dirty}>
-            {test.isPending ? <LoaderCircle className="animate-spin" /> : null} Send a test
+          <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending || save.pending}>
+            {test.isPending && <Spinner />} Send a test
           </Button>
         </div>
         {test.data && (
@@ -198,7 +195,6 @@ function Form({ settings }: { settings: AlertSettings }) {
 
       <section className="py-group">
         <p className="type-body font-medium">What to send</p>
-        <p className="mt-0.5 type-footnote text-muted-foreground">Everything still shows in delune's bell.</p>
         <ul className="mt-3 space-y-2">
           {digest.data && (
             <li className="flex items-center justify-between gap-3 pb-2">
@@ -226,7 +222,11 @@ function Form({ settings }: { settings: AlertSettings }) {
             )
           })}
         </ul>
-        {setDigest.isError && <p className="mt-2 type-footnote text-destructive">{errorText(setDigest.error)}</p>}
+        <SaveError
+          error={setDigest.isError ? errorText(setDigest.error) : null}
+          retry={() => setDigest.variables !== undefined && setDigest.mutate(setDigest.variables)}
+          className="mt-2"
+        />
       </section>
     </div>
   )

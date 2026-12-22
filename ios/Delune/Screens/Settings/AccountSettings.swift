@@ -234,17 +234,15 @@ struct NotificationSettings: View {
     @State private var push = PushManager.shared
     @State private var weekly: Bool?
     @State private var settings: AlertSettings?
-    @State private var ntfy = ""
-    @State private var discord = ""
-    @State private var saving = false
+    @State private var loadFailed: String?
+    /// Which field is saving, and when each last landed, for its tick.
+    @State private var saving: String?
+    @State private var savedAt: [String: Date] = [:]
     @State private var testing = false
     @State private var results: [AlertTestResult]?
     @State private var problem: String?
-
-    private var dirty: Bool {
-        guard let settings else { return false }
-        return ntfy != (settings.ntfy ?? "") || discord != (settings.discord ?? "")
-    }
+    /// The change that failed, for Try again.
+    @State private var failed: (() -> Void)?
 
     var body: some View {
         SettingsPage("Notifications") {
@@ -266,10 +264,7 @@ struct NotificationSettings: View {
                 if let weekly {
                     SettingsToggle(
                         title: "Weekly digest",
-                        isOn: Binding(get: { weekly }, set: { on in
-                            self.weekly = on
-                            Task { try? await app.api { try await $0.setWeeklyDigest(on) } }
-                        })
+                        isOn: Binding(get: { weekly }, set: { on in setWeekly(on) })
                     )
                     .flatListRow()
                 }
@@ -293,24 +288,17 @@ struct NotificationSettings: View {
                 }
 
                 Section {
-                    field("ntfy topic", text: $ntfy, placeholder: "https://ntfy.sh/your-topic")
-                    field("Discord webhook", text: $discord, placeholder: "https://discord.com/api/webhooks/…")
+                    field("ntfy topic", key: "ntfy", value: settings.ntfy ?? "", placeholder: "https://ntfy.sh/your-topic")
+                    field("Discord webhook", key: "discord", value: settings.discord ?? "",
+                          placeholder: "https://discord.com/api/webhooks/…")
                     HStack(spacing: Spacing.xs) {
-                        Button(action: save) {
-                            Group { if saving { InlineSpinner(tint: .onBrand) } else { Text("Save") } }
-                                .font(.plex(.bodyMedium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(.brand)
-                        .disabled(!dirty || saving)
                         Button(action: test) {
                             Group { if testing { InlineSpinner() } else { Text("Send a test") } }
                                 .font(.plex(.bodyMedium))
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
-                        .disabled(dirty || testing)
+                        .disabled(testing || saving != nil)
                     }
                     .controlSize(.large)
                     .padding(.vertical, Spacing.xs)
@@ -330,29 +318,49 @@ struct NotificationSettings: View {
                     SettingsHeader("Elsewhere")
                 }
             }
+            if settings == nil {
+                if let loadFailed {
+                    ErrorState(loadFailed) { Task { await loadSettings() } }.titleRow()
+                } else {
+                    LoadingState(count: 4, inList: true).titleRow()
+                }
+            }
             if let problem {
-                Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                SaveErrorRow(message: problem, retry: failed).titleRow()
             }
         }
         .task {
             await push.refreshAuthorization()
             weekly = try? await app.api { try await $0.weeklyDigest() }
-            if let loaded = try? await app.api({ try await $0.alertSettings() }) {
-                settings = loaded
-                ntfy = loaded.ntfy ?? ""
-                discord = loaded.discord ?? ""
-            }
+            await loadSettings()
         }
     }
 
-    private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+    private func loadSettings() async {
+        do {
+            settings = try await app.api { try await $0.alertSettings() }
+            loadFailed = nil
+        } catch {
+            if settings == nil { loadFailed = APIError.message(error) }
+        }
+    }
+
+    private func field(_ title: String, key: String, value: String, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-            TextField(placeholder, text: text)
+            HStack(spacing: Spacing.xs) {
+                CommitTextField(placeholder, value: value) { typed in
+                    guard let settings else { return }
+                    var update = AlertSettingsUpdate(ntfy: settings.ntfy, discord: settings.discord, muted: settings.muted)
+                    if key == "ntfy" { update.ntfy = typed } else { update.discord = typed }
+                    save(update, key: key)
+                }
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .deluneField(height: 44)
+                SavedTick(at: savedAt[key], saving: saving == key)
+            }
         }
         .padding(.vertical, Spacing.xxs)
         .titleRow()
@@ -362,36 +370,43 @@ struct NotificationSettings: View {
         guard var next = settings else { return }
         next.muted.removeAll { $0 == kind.rawValue }
         if muted { next.muted.append(kind.rawValue) }
-        settings = next
-        let update = AlertSettingsUpdate(ntfy: next.ntfy, discord: next.discord, muted: next.muted)
+        save(AlertSettingsUpdate(ntfy: next.ntfy, discord: next.discord, muted: next.muted), key: "muted", showing: next)
+    }
+
+    private func setWeekly(_ on: Bool) {
+        let before = weekly
+        weekly = on
+        problem = nil
         Task {
             do {
-                settings = try await app.api { try await $0.saveAlertSettings(update) }
+                try await app.api { try await $0.setWeeklyDigest(on) }
             } catch {
-                problem = APIError.from(error).localizedDescription
+                weekly = before
+                Haptics.error()
+                problem = APIError.message(error)
+                failed = { setWeekly(on) }
             }
         }
     }
 
-    private func save() {
-        guard let settings else { return }
-        saving = true
+    /// One change, shown at once (`showing`) and sent now; a refusal puts the old settings back
+    /// and leaves the reason with Try again.
+    private func save(_ update: AlertSettingsUpdate, key: String, showing: AlertSettings? = nil) {
+        let before = settings
+        if let showing { settings = showing }
+        saving = key
         problem = nil
-        let update = AlertSettingsUpdate(
-            ntfy: ntfy.trimmingCharacters(in: .whitespaces), discord: discord.trimmingCharacters(in: .whitespaces),
-            muted: settings.muted)
         Task {
-            defer { saving = false }
             do {
-                let saved = try await app.api { try await $0.saveAlertSettings(update) }
-                self.settings = saved
-                ntfy = saved.ntfy ?? ""
-                discord = saved.discord ?? ""
-                Haptics.success()
+                settings = try await app.api { try await $0.saveAlertSettings(update) }
+                savedAt[key] = .now
             } catch {
+                settings = before
                 Haptics.error()
-                problem = APIError.from(error).localizedDescription
+                problem = APIError.message(error)
+                failed = { save(update, key: key, showing: showing) }
             }
+            if saving == key { saving = nil }
         }
     }
 
@@ -655,7 +670,10 @@ struct PairPhoneSheet: View {
                     .opacity(expired ? 0.1 : 1)
                     .blur(radius: expired ? 6 : 0)
             } else {
-                ProgressView()
+                // The code's own square breathes until it's drawn.
+                RoundedRectangle(cornerRadius: Radius.xxl, style: .continuous)
+                    .fill(Color.washMuted)
+                    .skeletonPulse()
             }
             if expired {
                 Button { make(server: code?.server) } label: {

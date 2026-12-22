@@ -16,7 +16,26 @@ final class PeopleCache {
     func person(_ username: String) -> Person? { people?.people.first { $0.username == username } }
 
     func load(_ app: AppModel) async throws {
-        people = try await app.api { try await $0.people() }
+        var fresh = try await app.api { try await $0.people() }
+        // Someone being removed stays gone while their Undo is up.
+        fresh.people.removeAll { !Removals.shared.keeps("person-\($0.username)") }
+        people = fresh
+    }
+
+    /// Mail's delete for a person: they leave the list at once with Undo, and Navidrome hears when
+    /// the toast goes.
+    func remove(_ person: Person, app: AppModel) {
+        let name = person.username
+        let before = people
+        Removals.shared.runWithUndo(
+            "Removed \(person.firstName)", id: "person-\(name)",
+            take: { people?.people.removeAll { $0.username == name } },
+            putBack: { [weak self] in self?.people = before }
+        ) {
+            _ = try await app.api { try await $0.removePerson(name) }
+        } then: { [weak self] in
+            try? await self?.load(app)
+        }
     }
 
     /// For the share text. Anyone who sees People may read them; quiet when they can't.
@@ -129,16 +148,17 @@ struct PersonSettings: View {
     @State private var problem: String?
     @State private var busy = false
     @State private var confirm: Confirm?
+    /// The change that failed, for Try again.
+    @State private var lastChange: (@Sendable (any DeluneAPI, String) async throws -> People)?
     @State private var resetting = DemoMode.screen == .resetPassword
 
     private enum Confirm: Identifiable {
-        case makeAdmin, demote(Role), signOut, remove
+        case makeAdmin, demote(Role), signOut
         var id: String {
             switch self {
             case .makeAdmin: "admin"
             case .demote(let role): "demote-\(role.rawValue)"
             case .signOut: "sign-out"
-            case .remove: "remove"
             }
         }
     }
@@ -169,10 +189,6 @@ struct PersonSettings: View {
                 }
             case .signOut:
                 Button("Sign out", role: .destructive) { run { try await $0.signOutPerson($1) } }
-            case .remove:
-                Button("Remove", role: .destructive) {
-                    run({ try await $0.removePerson($1) }, then: { dismiss() })
-                }
             }
         }
         .glassSheet(isPresented: $resetting, detents: [.large]) {
@@ -188,7 +204,6 @@ struct PersonSettings: View {
         case .makeAdmin: return "Make \(name) an admin?"
         case .demote: return "Stop \(name) being an admin?"
         case .signOut: return "Sign \(name) out everywhere?"
-        case .remove: return "Remove \(name) from Navidrome?"
         case nil: return ""
         }
     }
@@ -275,7 +290,15 @@ struct PersonSettings: View {
                     .flatListRow()
                 }
                 if adminControl {
-                    Button { confirm = .remove } label: {
+                    Button {
+                        // Back to People first, so the row is seen leaving.
+                        dismiss()
+                        let app = app
+                        Task {
+                            try? await Task.sleep(for: Removals.afterTransition)
+                            PeopleCache.shared.remove(person, app: app)
+                        }
+                    } label: {
                         SettingsLabel(title: "Remove from Navidrome", systemImage: "person.badge.minus", tint: .danger)
                             .foregroundStyle(.danger)
                     }
@@ -288,7 +311,7 @@ struct PersonSettings: View {
         }
 
         if let problem {
-            Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+            SaveErrorRow(message: problem, retry: lastChange.map { change -> () -> Void in { run(change) } }).titleRow()
         }
     }
 
@@ -332,12 +355,13 @@ struct PersonSettings: View {
     ) {
         let name = username
         problem = nil
+        lastChange = change
         busy = true
         Task {
             defer { busy = false }
             do {
+                // Silent: the control already shows the change.
                 cache.people = try await app.api { try await change($0, name) }
-                Haptics.success()
                 then()
             } catch {
                 Haptics.error()
@@ -425,7 +449,6 @@ struct MemberDefaultsSettings: View {
             do {
                 let next = try await app.api { try await $0.setMemberDefaults(update) }
                 cache.people?.defaults = next
-                Haptics.success()
             } catch {
                 Haptics.error()
                 problem = APIError.message(error)

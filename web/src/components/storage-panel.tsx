@@ -3,10 +3,13 @@ import { useQuery } from "@tanstack/react-query"
 import { AlbumLink } from "@/components/library-check-state"
 import { Avatar } from "@/components/profile-menu"
 import { api, toApiError } from "@/lib/api"
-import type { LibraryStorage } from "@/lib/api.generated"
 import { avatarUrl } from "@/lib/appearance"
 import { formatBytes, plural } from "@/lib/format"
 import { firstName } from "@/lib/roles"
+import { SkeletonRows } from "@/components/ui/skeleton"
+import { SaveError } from "@/components/save-state"
+import { errorText } from "@/lib/api"
+import { readLibraryStorage } from "@/lib/library-reads"
 
 export function useLibraryStorage() {
   return useQuery({
@@ -14,7 +17,7 @@ export function useLibraryStorage() {
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/v1/library/storage", { signal })
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as LibraryStorage
+      return readLibraryStorage(await res.json())
     },
     staleTime: 5 * 60_000,
     retry: false,
@@ -55,9 +58,12 @@ export function Bar({ parts, whole }: { parts: { bytes: number; className: strin
 export function StoragePanel() {
   const storage = useLibraryStorage()
   const people = useQuery({ queryKey: ["people"], queryFn: ({ signal }) => api.people(signal) })
-  if (storage.isError) return <p className="type-detail text-destructive">{storage.error.message}</p>
-  if (!storage.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  if (storage.isError) return <SaveError error={errorText(storage.error)} retry={() => void storage.refetch()} />
+  if (!storage.data) return <SkeletonRows count={4} art="avatar" />
   const data = storage.data
+  if (data.library_bytes == null && data.people.length === 0 && data.biggest.length === 0) {
+    return <p className="py-3 type-body text-muted-foreground">Nothing measured yet</p>
+  }
   const person = (username: string) => people.data?.people.find((p) => p.username === username)
   const library = data.library_bytes ?? Math.max(0, ...data.people.map((p) => p.bytes))
   const disk = data.disk_bytes

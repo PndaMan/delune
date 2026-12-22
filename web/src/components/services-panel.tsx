@@ -1,11 +1,13 @@
 import { useState } from "react"
-import { CircleAlert, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react"
+import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { errorText } from "@/lib/api"
 import { formatAgo } from "@/lib/format"
 import { serviceLine, useServices, useTestService, type ServiceState, type ServiceStatus } from "@/lib/services"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 
 const GLYPH: Record<ServiceState, { icon: typeof CircleCheck; tone: string; label: string }> = {
   connected: { icon: CircleCheck, tone: "text-q-lossless", label: "Connected" },
@@ -31,9 +33,7 @@ export function ServicesPanel() {
 
   if (services.isPending) {
     return (
-      <p className="flex items-center gap-2 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" />
-      </p>
+      <SkeletonRows count={4} art="none" />
     )
   }
   if (services.isError) {
@@ -90,7 +90,7 @@ export function ServicesPanel() {
             </div>
             {state !== "not-set-up" && (
               <Button variant="ghost" size="sm" onClick={() => run(service.id)} disabled={busy}>
-                {busy && <LoaderCircle className="animate-spin" />}
+                {busy && <Spinner />}
                 Test
               </Button>
             )}

@@ -2,14 +2,20 @@ import SwiftUI
 
 /// Settings → Server: delune's, Navidrome's and the iPhone app's addresses (what invites send) and
 /// how long the trash keeps files. `settings` changes them; `people` alone only sees them. An address
-/// set by `DELUNE_PUBLIC_URL` is shown, not edited.
+/// set by `DELUNE_PUBLIC_URL` is shown, not edited. Each field saves when you leave it, the trash
+/// with every step; a tick says it landed, a line with Try again says it didn't.
 struct ServerAddressRows: View {
     let access: PeopleRules.ServerAccess
     @Environment(AppModel.self) private var app
     @State private var saved: ServerAddresses?
     @State private var draft = Draft()
     @State private var error: String?
-    @State private var saving = false
+    /// The load failed (nothing to show), as opposed to a change that didn't save.
+    @State private var loadError: String?
+    @State private var saving: String?
+    @State private var savedAt: [String: Date] = [:]
+    @State private var last: (update: ServerAddressesUpdate, key: String)?
+    @State private var generation = 0
 
     struct Draft: Equatable {
         var publicUrl = ""
@@ -50,15 +56,19 @@ struct ServerAddressRows: View {
                     if access == .edit, !locked {
                         HStack(spacing: Spacing.m) {
                             Text(field.title).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                            TextField(field.placeholder, text: $draft[dynamicMember: field.key])
-                                .keyboardType(.URL)
-                                .textContentType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .multilineTextAlignment(.trailing)
-                                .font(.plex(.detail))
-                                .foregroundStyle(.inkSecondary)
-                                .disabled(saving)
+                            CommitTextField(field.placeholder, value: saved[keyPath: field.saved] ?? "") { typed in
+                                var update = ServerAddressesUpdate()
+                                update[keyPath: Self.updateKey(field.title)] = typed
+                                commit(update, key: field.title)
+                            }
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                            SavedTick(at: savedAt[field.title], saving: saving == field.title)
                         }
                         .padding(.vertical, Spacing.s)
                         .flatListRow()
@@ -84,27 +94,13 @@ struct ServerAddressRows: View {
                     }
                 }
                 trash(saved)
-                if access == .edit, draft != Draft(saved) {
-                    Button { save(saved) } label: {
-                        HStack(spacing: Spacing.xs) {
-                            if saving { InlineSpinner(.small) }
-                            Text("Save")
-                        }
-                        .font(.plex(.bodyMedium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Spacing.xxs)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                    .disabled(saving)
-                    .padding(.vertical, Spacing.xs)
-                    .flatListRow()
-                }
-            } else if error == nil {
-                ProgressView().frame(maxWidth: .infinity).padding().flatListRow()
+            } else if let loadError {
+                SaveErrorRow(message: loadError) { Task { await load() } }.flatListRow()
+            } else {
+                SkeletonRows(count: 3, art: .none, inset: false).flatListRow()
             }
             if let error {
-                Text(error).font(.plex(.footnote)).foregroundStyle(.danger).flatListRow()
+                SaveErrorRow(message: error, retry: retry).flatListRow()
             }
         } header: {
             SettingsHeader("Addresses")
@@ -130,13 +126,14 @@ struct ServerAddressRows: View {
                 .foregroundStyle(access == .edit ? Color.ink : .inkSecondary)
                 .contentTransition(.numericText())
             if access == .edit {
+                SavedTick(at: savedAt["trash"], saving: saving == "trash")
                 HStack(spacing: 0) {
-                    Button { withAnimation(.snappy) { draft.trashDays = max(1, draft.trashDays - 1) } } label: {
+                    Button { stepTrash(by: -1) } label: {
                         Image(systemName: "minus").hitTarget()
                     }
                     .disabled(draft.trashDays <= 1)
                     .accessibilityLabel("Fewer days")
-                    Button { withAnimation(.snappy) { draft.trashDays = min(365, draft.trashDays + 1) } } label: {
+                    Button { stepTrash(by: 1) } label: {
                         Image(systemName: "plus").hitTarget()
                     }
                     .disabled(draft.trashDays >= 365)
@@ -146,49 +143,65 @@ struct ServerAddressRows: View {
                 .font(.glyph(.detail, weight: .semibold))
                 .foregroundStyle(.ink)
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .disabled(saving)
             }
         }
         .padding(.vertical, Spacing.s)
         .flatListRow()
     }
 
-    private func load() async {
-        do {
-            let fresh = try await app.api { try await $0.serverAddresses() }
-            // Keep anything typed while the fresh copy was on its way.
-            let typing = saved.map { draft != Draft($0) } ?? false
-            if !typing { draft = Draft(fresh) }
-            saved = fresh
-            PeopleCache.shared.addresses = fresh
-            error = nil
-        } catch {
-            self.error = APIError.message(error)
+    private static func updateKey(_ title: String) -> WritableKeyPath<ServerAddressesUpdate, String?> {
+        switch title {
+        case "delune": \.publicUrl
+        case "Navidrome": \.navidromeUrl
+        default: \.iosAppUrl
         }
     }
 
-    private func save(_ saved: ServerAddresses) {
-        func changed(_ mine: String, _ theirs: String?) -> String? {
-            let trimmed = mine.trimmingCharacters(in: .whitespaces)
-            return trimmed == (theirs ?? "") ? nil : trimmed
+    /// Sends the change that failed again.
+    private var retry: (() -> Void)? {
+        guard let last else { return nil }
+        return { commit(last.update, key: last.key) }
+    }
+
+    private func stepTrash(by step: Int) {
+        let days = min(365, max(1, draft.trashDays + step))
+        withAnimation(.snappy) { draft.trashDays = days }
+        commit(ServerAddressesUpdate(trashDays: days), key: "trash")
+    }
+
+    private func load() async {
+        do {
+            let fresh = try await app.api { try await $0.serverAddresses() }
+            draft = Draft(fresh)
+            saved = fresh
+            PeopleCache.shared.addresses = fresh
+            loadError = nil
+        } catch {
+            if saved == nil { loadError = APIError.message(error) }
         }
-        let update = ServerAddressesUpdate(
-            publicUrl: saved.publicUrlLocked ? nil : changed(draft.publicUrl, saved.publicUrl),
-            navidromeUrl: changed(draft.navidromeUrl, saved.navidromeUrl),
-            iosAppUrl: changed(draft.iosAppUrl, saved.iosAppUrl),
-            trashDays: draft.trashDays == saved.trashDays ? nil : draft.trashDays)
-        saving = true
+    }
+
+    /// One change, sent now. The latest answer wins, so quick steps on the trash can't land out of order.
+    private func commit(_ update: ServerAddressesUpdate, key: String) {
+        generation += 1
+        let mine = generation
+        saving = key
         error = nil
+        last = (update, key)
         Task {
-            defer { saving = false }
             do {
                 let fresh = try await app.api { try await $0.setServerAddresses(update) }
-                self.saved = fresh
+                guard mine == generation else { return }
+                saved = fresh
                 draft = Draft(fresh)
                 PeopleCache.shared.addresses = fresh
-                Haptics.success()
+                savedAt[key] = .now
+                saving = nil
             } catch {
+                guard mine == generation else { return }
+                saving = nil
                 Haptics.error()
+                if let saved { draft = Draft(saved) }
                 self.error = APIError.message(error)
             }
         }

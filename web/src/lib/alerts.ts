@@ -1,3 +1,4 @@
+import { useAutosave } from "@/lib/autosave"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
@@ -46,12 +47,18 @@ export function useAlertSettings() {
   return useQuery({ queryKey: KEY, queryFn: () => settingsCall("GET", "/notifications/settings") })
 }
 
+/** Saved as it changes: the switch or field shows the change at once, and snaps back if refused. */
 export function useSaveAlertSettings() {
-  const client = useQueryClient()
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: (update: AlertSettingsUpdate) => settingsCall("PUT", "/notifications/settings", update),
-    onSuccess: (settings) => client.setQueryData(KEY, settings),
+  return useAutosave({
+    queryKey: KEY,
+    save: (update: AlertSettingsUpdate) => settingsCall("PUT", "/notifications/settings", update),
+    optimistic: (before: AlertSettings, update) => ({
+      ...before,
+      ntfy: update.ntfy,
+      discord: update.discord,
+      muted: update.muted,
+      app_links: update.app_links ?? before.app_links,
+    }),
   })
 }
 

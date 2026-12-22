@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
-import { ArrowRight, LoaderCircle, X } from "lucide-react"
+import { ArrowRight, X } from "lucide-react"
 import { useState } from "react"
 
 import { EmptyState } from "@/components/empty-state"
@@ -15,6 +15,7 @@ import { useRecentList } from "@/lib/recent"
 import { useSoulseekStats } from "@/lib/sharing"
 import { initial, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
 
 /**
  * The Soulseek network beyond search: people and their shares, and, for the people
@@ -199,7 +200,7 @@ function Favourites({ onOpen }: { onOpen: (username: string) => void }) {
               f.saved_at ? (
                 `${f.files.toLocaleString()} files`
               ) : (
-                <LoaderCircle className="size-3.5 animate-spin" aria-label="Saving their shares" />
+                <Spinner className="size-3.5" aria-label="Saving their shares" />
               )
             }
             trailing={<FavouriteStar username={f.username} className="size-10 border-transparent bg-transparent" />}

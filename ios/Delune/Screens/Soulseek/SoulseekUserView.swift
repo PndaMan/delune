@@ -92,9 +92,13 @@ struct SoulseekUserView: View {
                     .foregroundStyle(.danger)
                     .padding(.top, Spacing.xs)
             } else if user == nil {
-                ProgressView()
-                    .controlSize(.small)
-                    .padding(.top, Spacing.s)
+                // Where the presence and share counts will be, as lines of text.
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    SkeletonBlock(width: 120, height: 16)
+                    SkeletonBlock(width: 180, height: 14)
+                }
+                .skeletonPulse()
+                .padding(.top, Spacing.xs)
             }
         }
         .padding(.top, Spacing.m)
@@ -180,9 +184,8 @@ struct SoulseekUserView: View {
                 }
             }
         } else if user?.exists == true {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.xl)
+            // Their folders, as the rows they'll be.
+            SkeletonRows(count: 6, art: .none, inset: false)
             .listRowSeparator(.hidden)
             .flatListRow()
         }

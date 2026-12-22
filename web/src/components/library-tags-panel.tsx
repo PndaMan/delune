@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, ImageOff, LoaderCircle, RefreshCw } from "lucide-react"
+import { ArrowRight, ImageOff, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
-import type { LibraryTags, TagChange, TagFinding, TagFixed } from "@/lib/api.generated"
+import type { TagChange, TagFinding, TagFixed } from "@/lib/api.generated"
 import { plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { toast } from "@/lib/toast"
-import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+import { readLibraryTags } from "@/lib/library-reads"
 
 const FIELD: Record<TagChange["field"], string> = { year: "Year", "album-artist": "Album artist", title: "Title" }
 
@@ -20,7 +21,7 @@ function useLibraryTags() {
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/v1/library/tags", { signal })
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as LibraryTags
+      return readLibraryTags(await res.json())
     },
     // Reads every album's tags and asks Deezer: only when asked.
     staleTime: 5 * 60_000,
@@ -67,7 +68,7 @@ export function LibraryTagsPanel() {
     mutationFn: async () => {
       const res = await fetch("/api/v1/library/tags/check", { method: "POST" })
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as LibraryTags
+      return readLibraryTags(await res.json())
     },
     onSuccess: (data) => client.setQueryData(["library", "tags"], data),
     onError: (e) => toast(errorText(e), "error"),
@@ -93,7 +94,7 @@ export function LibraryTagsPanel() {
           onClick={() => recheck.mutate()}
           disabled={tags.isFetching || all.isPending || recheck.isPending || tags.data.checking}
         >
-          <RefreshCw className={cn((tags.isFetching || recheck.isPending || tags.data.checking) && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={tags.isFetching || recheck.isPending || tags.data.checking} />
         </Button>
         {findings.length > 1 && (
           <Button
@@ -109,7 +110,7 @@ export function LibraryTagsPanel() {
               all.mutate(findings)
             }}
           >
-            {all.isPending && <LoaderCircle className="animate-spin" />}
+            {all.isPending && <Spinner />}
             {confirmAll ? `Tap again: ${plural(findings.length, "album")}` : "Fix all"}
           </Button>
         )}
@@ -166,7 +167,7 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
         )}
       </div>
       <Button variant="outline" size="sm" onClick={() => fix.mutate()} disabled={fix.isPending || busy}>
-        {fix.isPending && <LoaderCircle className="animate-spin" />}
+        {fix.isPending && <Spinner />}
         Fix
       </Button>
     </li>

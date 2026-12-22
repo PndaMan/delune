@@ -1,10 +1,8 @@
-import { useState } from "react"
-
 import { AlbumLink } from "@/components/library-check-state"
-import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
+import { ErrorState } from "@/components/empty-state"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
-import { errorText } from "@/lib/api"
 import type { UnplayedAlbum } from "@/lib/api.generated"
 import { formatBytes } from "@/lib/format"
 import { useRemoveUnplayed, useUnplayed } from "@/lib/unplayed"
@@ -12,48 +10,25 @@ import { useRemoveUnplayed, useUnplayed } from "@/lib/unplayed"
 const added = (at: number | null) =>
   at == null ? null : new Date(at * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })
 
-/** Albums nobody has played, biggest first, each one tap (and a yes) from the trash. */
+/** Albums nobody has played, biggest first, each one tap from the trash, with Undo in the toast. */
 export function UnplayedPanel() {
   const unplayed = useUnplayed()
   const remove = useRemoveUnplayed()
-  const [asking, setAsking] = useState<string | null>(null)
 
-  if (unplayed.isError) return <p className="type-detail text-destructive">{errorText(unplayed.error)}</p>
-  if (!unplayed.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  if (unplayed.isError) return <ErrorState error={unplayed.error} retry={() => void unplayed.refetch()} className="py-10" />
+  if (!unplayed.data) return <SkeletonRows count={4} art="large" className="border-y" />
   const albums = unplayed.data.albums
   if (albums.length === 0) return <p className="py-3 type-body text-muted-foreground">Everything gets played</p>
   return (
     <ul className="divide-y border-y">
       {albums.map((album) => (
-        <Row
-          key={album.id}
-          album={album}
-          asking={asking === album.id}
-          onAsk={() => setAsking(album.id)}
-          onCancel={() => setAsking(null)}
-          onRemove={() => {
-            setAsking(null)
-            remove.mutate(album)
-          }}
-        />
+        <Row key={album.id} album={album} onRemove={() => remove.mutate(album)} />
       ))}
     </ul>
   )
 }
 
-function Row({
-  album,
-  asking,
-  onAsk,
-  onCancel,
-  onRemove,
-}: {
-  album: UnplayedAlbum
-  asking: boolean
-  onAsk: () => void
-  onCancel: () => void
-  onRemove: () => void
-}) {
+function Row({ album, onRemove }: { album: UnplayedAlbum; onRemove: () => void }) {
   const when = added(album.added_at)
   return (
     <li>
@@ -66,18 +41,10 @@ function Row({
           </span>
         </AlbumLink>
         <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(album.bytes)}</span>
-        <Button variant="ghost" size="sm" onClick={onAsk} disabled={asking}>
+        <Button variant="ghost" size="sm" onClick={onRemove}>
           Remove
         </Button>
       </div>
-      {asking && (
-        <ConfirmStrip
-          question={`Move ${album.album} to the trash?`}
-          action="Remove"
-          onCancel={onCancel}
-          onConfirm={onRemove}
-        />
-      )}
     </li>
   )
 }

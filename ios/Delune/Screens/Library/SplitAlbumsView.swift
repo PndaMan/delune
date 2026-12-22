@@ -101,7 +101,7 @@ struct SplitAlbumRow: View {
             }
             Spacer(minLength: Spacing.xs)
             if starts.isStarting(finding.id) {
-                ProgressView().controlSize(.small)
+                InlineSpinner(.small)
             }
         }
         .padding(.vertical, Spacing.xs)

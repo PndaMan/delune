@@ -190,7 +190,7 @@ struct ConcertSettings: View {
                         Task { await save(typed) }
                     } label: {
                         HStack(spacing: Spacing.xs) {
-                            if saving { ProgressView().controlSize(.small).tint(.onBrand) }
+                            if saving { InlineSpinner(.small, tint: .onBrand) }
                             Text("Turn on")
                         }
                         .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))

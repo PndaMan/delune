@@ -7,7 +7,6 @@ import {
   CircleCheck,
   ExternalLink,
   FileUp,
-  LoaderCircle,
   RefreshCw,
   X,
 } from "lucide-react"
@@ -32,6 +31,8 @@ import { isStarting, reasonOf, useStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/api"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 
 /** Bandcamp's mark: a leaning parallelogram. */
 // `strokeWidth` is accepted so the mark can stand in for an icon; it has no strokes.
@@ -133,7 +134,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
   const file = useRef<HTMLInputElement>(null)
   const a = account.data
 
-  if (account.isPending) return <div className="h-40 animate-pulse rounded-2xl bg-card/40" />
+  if (account.isPending) return <SkeletonRows count={2} art="none" />
 
   if (a?.linked) {
     return (
@@ -163,7 +164,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
         )}
         <div className="mt-group flex items-center justify-between gap-2 border-t pt-3">
           <Button variant="ghost" size="sm" disabled={a.syncing || sync.isPending} onClick={() => sync.mutate()}>
-            <RefreshCw className={cn(a.syncing && "animate-spin")} /> Check again
+            <Spinner icon={RefreshCw} spinning={a.syncing} /> Check again
           </Button>
           <Button
             variant="ghost"
@@ -211,7 +212,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           className="h-11 w-full min-w-0 rounded-xl border bg-background/60 px-4 type-body outline-none focus:border-primary/50 sm:flex-1"
         />
         <Button type="submit" size="lg" className="h-11 rounded-xl px-5" disabled={!pasted.trim() || link.isPending}>
-          {link.isPending ? <LoaderCircle className="animate-spin" /> : null} Link
+          {link.isPending ? <Spinner /> : null} Link
         </Button>
       </form>
       {link.isError && <p className="pt-2 type-detail text-destructive">{errorText(link.error)}</p>}
@@ -363,11 +364,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 </Button>
               </div>
             ) : purchases.isPending || account.isPending ? (
-              <div className="space-y-2 p-3">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="h-16 animate-pulse rounded-xl bg-muted/40" />
-                ))}
-              </div>
+              <SkeletonRows count={4} art="large" />
             ) : list.length ? (
               <ul>
                 {list.map((p) => (
@@ -427,7 +424,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
           ) : isStarting(p) ? (
             <Starting />
           ) : (
-            <LoaderCircle className="animate-spin" />
+            <Spinner />
           )}{" "}
           {state}
         </Button>
