@@ -6,7 +6,7 @@ import Foundation
 
 enum HealthKind: String, Decodable, Sendable {
     case splitAlbum = "split-album", duplicateTracks = "duplicate-tracks", mixedAlbum = "mixed-album"
-    case duplicateAlbum = "duplicate-album", unknown
+    case duplicateAlbum = "duplicate-album", mixedQuality = "mixed-quality", unknown
     init(from decoder: any Decoder) throws {
         self = HealthKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -58,6 +58,7 @@ struct LibraryHealthReport: Decodable, Sendable, Equatable, BackgroundCheck {
     var progress: CheckProgress?
 
     var duplicates: [HealthFinding] { findings.filter { $0.kind == .duplicateAlbum } }
+    var mixedQuality: [HealthFinding] { findings.filter { $0.kind == .mixedQuality } }
 }
 
 struct HealthFixed: Decodable, Sendable, Equatable {

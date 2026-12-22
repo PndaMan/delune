@@ -21,7 +21,7 @@ struct LibraryCheckSettings: View {
                 if let problem {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
-                ForEach(health.findings) { finding in
+                ForEach(health.fixable) { finding in
                     findingRow(finding).flatListRow()
                 }
                 if health.ignored > 0 {
@@ -78,12 +78,12 @@ struct LibraryCheckSettings: View {
     }
 
     private func header(_ health: LibraryCheckReport) -> some View {
-        let tidy = health.findings.isEmpty
+        let tidy = health.fixable.isEmpty
         return HStack(spacing: Spacing.s) {
             Image(systemName: tidy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.glyph(.headline))
                 .foregroundStyle(tidy ? Color.statusGood : .qualityHiRes)
-            Text(tidy ? "Looks tidy" : "\(Format.plural(health.findings.count, "thing")) to tidy")
+            Text(tidy ? "Looks tidy" : "\(Format.plural(health.fixable.count, "thing")) to tidy")
                 .plexStyle(.headline)
                 .foregroundStyle(.ink)
             Spacer()

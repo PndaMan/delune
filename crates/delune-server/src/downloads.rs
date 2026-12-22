@@ -23,6 +23,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use delune_core::Quality;
 use delune_core::api::{
     ApiError, BulkResult, Candidate, ClearDownloads, ClearWhich, DownloadJob, DownloadJobRequest, FileStatus, JobFile,
     JobStatus, RequestedFile, ReviewState,
@@ -74,6 +75,15 @@ struct Entry {
     cancel: watch::Sender<bool>,
     checked: Option<Checked>,
     slot: Slot,
+    /// Held while the job's files are being fetched, so its files only change once the
+    /// last run has let go of them (see [`fill`]).
+    run: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Entry {
+    fn new(job: DownloadJob, cancel: watch::Sender<bool>) -> Self {
+        Self { job, cancel, checked: None, slot: Slot::None, run: Arc::default() }
+    }
 }
 
 /// Where a job stands with the limit on downloads at once.
@@ -120,7 +130,7 @@ impl Downloads {
                     job.review = ReviewState::Waiting;
                 }
                 job.waiting_for_slot = None;
-                Entry { job, cancel: watch::channel(false).0, checked: None, slot: Slot::None }
+                Entry::new(job, watch::channel(false).0)
             })
             .collect::<Vec<_>>();
         if !entries.is_empty() {
@@ -342,12 +352,9 @@ impl Downloads {
     #[cfg(test)]
     pub(crate) fn insert_checked(&self, job: DownloadJob, checked: Option<Checked>) {
         let review = if checked.is_some() { ReviewState::Ready } else { ReviewState::Failed };
-        self.lock().push(Entry {
-            job: DownloadJob { review, ..job },
-            cancel: watch::channel(false).0,
-            checked,
-            slot: Slot::None,
-        });
+        let mut entry = Entry::new(DownloadJob { review, ..job }, watch::channel(false).0);
+        entry.checked = checked;
+        self.lock().push(entry);
     }
 
     fn set_review(&self, id: &str, state: ReviewState, checked: Option<Checked>) {
@@ -520,7 +527,7 @@ pub fn begin_with(
         finding_another: false,
     };
     let (cancel, cancel_rx) = watch::channel(false);
-    app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
+    app.downloads.lock().push(Entry::new(job.clone(), cancel));
     app.downloads.changed();
     tracing::info!(%id, username = %request.username, folder = %request.folder, files = job.files.len(), "download job created");
     crate::events::changed(app, crate::events::Topic::Downloads);
@@ -583,7 +590,7 @@ pub(crate) fn begin_fetch(
         finding_another: false,
     };
     let (cancel, cancelled) = watch::channel(false);
-    app.downloads.lock().push(Entry { job: job.clone(), cancel, checked: None, slot: Slot::None });
+    app.downloads.lock().push(Entry::new(job.clone(), cancel));
     app.downloads.changed();
     (job, cancelled)
 }
@@ -713,14 +720,17 @@ fn start(app: &AppState, client: delune_soulseek::Client, job: &DownloadJob, can
     let downloads = app.downloads.clone();
     let (id, username, files) = (job.id.clone(), job.username.clone(), job.files.clone());
     let app = app.clone();
+    let run = downloads.lock().iter().find(|e| e.job.id == id).map(|e| e.run.clone()).unwrap_or_default();
     tokio::spawn(async move {
         let mut cancel = cancel;
+        let held = run.lock().await;
         if !downloads.wait_for_slot(&id, &mut cancel).await {
             downloads.update(&id, |job| job.status = JobStatus::Cancelled);
             return;
         }
         run_job(&downloads, client, &id, username, files, staging.clone(), cancel).await;
         downloads.release_slot(&id);
+        drop(held);
         let ready = downloads.review(&id).is_some_and(|(status, ..)| status == JobStatus::Ready);
         if ready {
             check_job(&app, &id, staging, context).await;
@@ -759,10 +769,14 @@ pub fn resume(app: &AppState) {
 /// Finished jobs are kept this long after they finish, then forgotten.
 const KEEP_FINISHED: u64 = 60 * 24 * 60 * 60;
 
-/// Forget long-finished jobs, and delete staging folders no job owns any more.
+/// Forget long-finished jobs, and what album hunts left behind: a hunt that's over
+/// needs none of its stopped copies, one still going only its last, and of that only
+/// the tracks that arrived whole. Then sweep the staging folder: anything no job owns
+/// is left from before, older than every job that's still live.
 fn tidy(app: &AppState) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let kept: std::collections::HashSet<String> = {
+    let hunts = app.hunts.snapshot();
+    let (kept, trimmed) = {
         let mut jobs = app.downloads.lock();
         let before = jobs.len();
         jobs.retain(|e| {
@@ -773,22 +787,71 @@ fn tidy(app: &AppState) {
         if jobs.len() != before {
             tracing::info!(forgotten = before - jobs.len(), "forgot long-finished downloads");
         }
-        jobs.iter().map(|e| e.job.id.clone()).collect()
+        let before = jobs.len();
+        jobs.retain(|e| !left_by_hunt(&e.job, &hunts));
+        if jobs.len() != before {
+            tracing::info!(forgotten = before - jobs.len(), "forgot what album hunts left behind");
+        }
+        let trimmed: Vec<(String, Vec<String>)> = jobs
+            .iter()
+            .filter(|e| e.job.hunt_id.is_some() && matches!(e.job.status, JobStatus::Failed | JobStatus::Cancelled))
+            .map(|e| {
+                let unfinished = e.job.files.iter().filter(|f| f.status != FileStatus::Done).map(|f| f.name.clone());
+                (e.job.id.clone(), unfinished.collect())
+            })
+            .collect();
+        (jobs.iter().map(|e| e.job.id.clone()).collect::<std::collections::HashSet<String>>(), trimmed)
     };
     app.downloads.changed();
     let staging = app.data_dir.join("staging");
-    tokio::task::spawn_blocking(move || {
-        let Ok(entries) = std::fs::read_dir(&staging) else { return };
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !kept.contains(&name)
-                && entry.file_type().is_ok_and(|t| t.is_dir())
-                && let Err(error) = std::fs::remove_dir_all(entry.path())
-            {
-                tracing::warn!(%error, folder = %name, "couldn't remove a leftover staging folder");
-            }
+    tokio::task::spawn_blocking(move || sweep(&staging, &kept, &trimmed));
+}
+
+/// Whether a stopped job is one an album hunt has no more use for.
+fn left_by_hunt(job: &DownloadJob, hunts: &[delune_core::api::Hunt]) -> bool {
+    use delune_core::api::HuntStatus;
+    let Some(hunt_id) = &job.hunt_id else { return false };
+    if !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled) {
+        return false;
+    }
+    let Some(hunt) = hunts.iter().find(|h| &h.id == hunt_id) else { return true };
+    match hunt.status {
+        HuntStatus::Done => true,
+        // Stopped from Downloads: kept, like any stopped download, until someone clears it.
+        HuntStatus::Cancelled => false,
+        _ => hunt
+            .attempts
+            .iter()
+            .rev()
+            .find(|a| !a.job_id.is_empty() && a.free.is_none())
+            .is_none_or(|a| a.job_id != job.id),
+    }
+}
+
+/// Delete what's in `staging` that no job in `kept` owns, and the named unfinished
+/// files of the stopped hunt copies in `trimmed`.
+fn sweep(staging: &Path, kept: &std::collections::HashSet<String>, trimmed: &[(String, Vec<String>)]) {
+    let Ok(entries) = std::fs::read_dir(staging) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if kept.contains(&name) {
+            continue;
         }
-    });
+        let path = entry.path();
+        let removed = if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(error) = removed {
+            tracing::warn!(%error, entry = %name, "couldn't remove something left in staging");
+        }
+    }
+    for (id, names) in trimmed {
+        for name in names {
+            remove_staged(&staging.join(id), name);
+        }
+    }
 }
 
 /// Check a finished job again, for example after the naming template changed.
@@ -886,6 +949,9 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
     if let Some(refused) = own_restart_refusal(&app, &user, &id) {
         return refused;
     }
+    if app.downloads.get(&id).is_some_and(|job| crate::hunts::looks_after(&app, &job)) {
+        return error(StatusCode::CONFLICT, "hunting", "Its album hunt is on it.");
+    }
     let restarted = {
         let mut jobs = app.downloads.lock();
         let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref()))
@@ -953,6 +1019,9 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
     if !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled) {
         return error(StatusCode::CONFLICT, "not-stopped", "That download is already running or finished.");
     }
+    if crate::hunts::looks_after(&app, job) {
+        return error(StatusCode::CONFLICT, "hunting", "Its album hunt is on it.");
+    }
     let Some(client) = app.soulseek.clone() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "soulseek-not-configured", "Soulseek isn't set up.");
     };
@@ -1019,6 +1088,18 @@ async fn find_another(
     let typical = u32::try_from(job.files.len()).unwrap_or(u32::MAX);
     found.sort_by(|a, b| Candidate::compare_in(a, b, typical));
 
+    // Tracks that arrived whole stay: someone else's copy only brings the rest.
+    let (data_dir, stopped) = (app.data_dir.clone(), job.clone());
+    let needed = tokio::task::spawn_blocking(move || still_needed(&data_dir, &stopped)).await;
+    if let Ok(Some((missing, kept))) = needed
+        && let Some((from, files)) =
+            crate::hunts::pick_fill(&missing, kept, &found, &std::collections::HashSet::<(String, String)>::new())
+    {
+        match fill(app, id, &from.username, &from.folder, &files).await {
+            Ok(job) => return Ok(job),
+            Err(reason) => tracing::info!(%id, %reason, "couldn't finish the download; starting a whole copy"),
+        }
+    }
     let Some(best) = found.first() else {
         return Err("Nobody else is sharing this right now. Try again in a while.".into());
     };
@@ -1184,6 +1265,171 @@ pub(crate) async fn discard(app: &AppState, id: &str) {
     };
     if let Some(entry) = removed {
         forget(app, entry).await;
+    }
+}
+
+/// What a stopped download still needs from someone: the tracks that didn't arrive,
+/// and the one quality of those that did. `None` when nothing whole arrived, every
+/// track did, or the ones here aren't all one quality, so there's nothing to finish.
+/// Reads the staged files; call from a blocking thread.
+#[must_use]
+pub(crate) fn still_needed(data_dir: &Path, job: &DownloadJob) -> Option<(Vec<album_check::ExpectedTrack>, Quality)> {
+    let staging = staging_dir(data_dir, &job.id);
+    let (here, missing): (Vec<&JobFile>, Vec<&JobFile>) =
+        job.files.iter().partition(|f| f.status == FileStatus::Done && staging.join(&f.name).is_file());
+    if here.is_empty() || missing.is_empty() {
+        return None;
+    }
+    let qualities = here
+        .iter()
+        .map(|f| delune_library::inspect::properties(&staging.join(&f.name)).ok().map(|(q, _)| q))
+        .collect::<Option<Vec<Quality>>>()?;
+    if !album_check::same_quality(qualities.iter().copied()) {
+        return None;
+    }
+    let tracks = missing
+        .iter()
+        .map(|f| {
+            let track = crate::hunts::offered_file(&job.folder, &f.path, None, None);
+            let (disc, position) = match (track.disc, track.number) {
+                (Some(disc), n) => (disc, n.unwrap_or(0)),
+                (None, Some(n)) if n > 100 => (n / 100, n % 100),
+                (None, n) => (1, n.unwrap_or(0)),
+            };
+            album_check::ExpectedTrack { disc, position, title: track.title, duration_secs: None }
+        })
+        .collect();
+    Some((tracks, qualities[0]))
+}
+
+/// Finish stopped download `id` from `username`'s `folder`: keep every file that
+/// arrived whole, throw away the rest (partial bytes too, since they came from someone
+/// else), and fetch `files` in their place. Waits for the job's last run to let go.
+/// `Err` says why not, in a line.
+pub(crate) async fn fill(
+    app: &AppState,
+    id: &str,
+    username: &str,
+    folder: &str,
+    files: &[RequestedFile],
+) -> Result<DownloadJob, String> {
+    let Some(client) = app.soulseek.clone() else { return Err("Soulseek isn't set up.".into()) };
+    let (job, cancel) = app.downloads.refill(&app.data_dir, id, username, folder, files).await?;
+    app.downloads.changed();
+    crate::events::changed(app, crate::events::Topic::Downloads);
+    tracing::info!(%id, from = %username, files = files.len(), "finishing a download from someone else");
+    start(app, client, &job, cancel);
+    Ok(job)
+}
+
+impl Downloads {
+    /// [`fill`]'s bookkeeping: the job as it now is, queued, and its new cancel switch.
+    pub(crate) async fn refill(
+        &self,
+        data_dir: &Path,
+        id: &str,
+        username: &str,
+        folder: &str,
+        files: &[RequestedFile],
+    ) -> Result<(DownloadJob, watch::Receiver<bool>), String> {
+        if files.is_empty() || files.iter().any(|f| !within(folder_of(&f.path), folder)) {
+            return Err("Those files aren't one folder.".into());
+        }
+        let run = self.lock().iter().find(|e| e.job.id == id).map(|e| e.run.clone());
+        let Some(run) = run else { return Err("That download is gone.".into()) };
+        let _stopped = run.lock().await;
+        let staging = staging_dir(data_dir, id);
+        let (job, cancel, dropped) = {
+            let mut jobs = self.lock();
+            let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id) else {
+                return Err("That download is gone.".into());
+            };
+            if is_external(&entry.job) || !matches!(entry.job.status, JobStatus::Failed | JobStatus::Cancelled) {
+                return Err("That download is running or finished.".into());
+            }
+            let whole = |f: &JobFile| f.status == FileStatus::Done && staging.join(&f.name).is_file();
+            let kept: Vec<JobFile> = entry.job.files.iter().filter(|f| whole(f)).cloned().collect();
+            let names: Vec<String> = files.iter().map(|f| staging_name(folder, &f.path)).collect();
+            let clash =
+                names.iter().enumerate().any(|(i, n)| names[..i].contains(n) || kept.iter().any(|k| &k.name == n));
+            if clash {
+                return Err("Those files would land on ones already here.".into());
+            }
+            let dropped: Vec<String> = entry.job.files.iter().filter(|f| !whole(f)).map(|f| f.name.clone()).collect();
+            entry.job.files = kept;
+            entry.job.files.extend(files.iter().zip(names).map(|(f, name)| JobFile {
+                path: f.path.clone(),
+                name,
+                size: f.size,
+                status: FileStatus::Waiting,
+                bytes: 0,
+                place_in_queue: None,
+                error: None,
+            }));
+            username.clone_into(&mut entry.job.username);
+            folder.clone_into(&mut entry.job.folder);
+            entry.job.status = JobStatus::Queued;
+            entry.job.review = ReviewState::Waiting;
+            entry.job.error = None;
+            entry.job.finding_another = false;
+            entry.job.refresh();
+            entry.checked = None;
+            let (cancel, cancel_rx) = watch::channel(false);
+            entry.cancel = cancel;
+            (entry.job.clone(), cancel_rx, dropped)
+        };
+        for name in &dropped {
+            remove_staged(&staging, name);
+        }
+        Ok((job, cancel))
+    }
+
+    /// Once stopped download `id` has let go of its files, throw away what didn't
+    /// arrive whole: partial files only ever pile up otherwise.
+    pub(crate) async fn trim(&self, data_dir: &Path, id: &str) {
+        let run = self.lock().iter().find(|e| e.job.id == id).map(|e| e.run.clone());
+        let Some(run) = run else { return };
+        let _stopped = run.lock().await;
+        let unfinished: Vec<String> = self
+            .lock()
+            .iter()
+            .find(|e| e.job.id == id && matches!(e.job.status, JobStatus::Failed | JobStatus::Cancelled))
+            .map(|e| e.job.files.iter().filter(|f| f.status != FileStatus::Done).map(|f| f.name.clone()).collect())
+            .unwrap_or_default();
+        let staging = staging_dir(data_dir, id);
+        for name in &unfinished {
+            remove_staged(&staging, name);
+        }
+    }
+}
+
+/// Remove a staged file and its partial download, if they're there.
+fn remove_staged(staging: &Path, name: &str) {
+    let path = staging.join(name);
+    let mut part = path.clone().into_os_string();
+    part.push(".part");
+    for path in [path, PathBuf::from(part)] {
+        if let Err(error) = std::fs::remove_file(&path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, path = %path.display(), "couldn't remove a staged file");
+        }
+    }
+}
+
+/// Remove album hunt `hunt_id`'s downloads that stopped or failed, and their staged
+/// files, except `keep`: what a hunt leaves when it ends or moves on.
+pub(crate) async fn forget_stopped(app: &AppState, hunt_id: &str, keep: Option<&str>) {
+    let stopped: Vec<String> = app
+        .downloads
+        .lock()
+        .iter()
+        .filter(|e| e.job.hunt_id.as_deref() == Some(hunt_id) && Some(e.job.id.as_str()) != keep)
+        .filter(|e| matches!(e.job.status, JobStatus::Failed | JobStatus::Cancelled))
+        .map(|e| e.job.id.clone())
+        .collect();
+    for id in stopped {
+        discard(app, &id).await;
     }
 }
 
@@ -1568,7 +1814,165 @@ mod tests {
             cancel: watch::channel(false).0,
             checked: None,
             slot: Slot::None,
+            run: Arc::default(),
         }
+    }
+
+    fn stopped_job(id: &str, files: &[(&str, FileStatus)]) -> Entry {
+        let mut entry = waiting_job(id, 1);
+        entry.job.status = JobStatus::Failed;
+        entry.job.folder = "@@a\\Untrue".into();
+        entry.job.files = files
+            .iter()
+            .map(|(name, status)| JobFile {
+                path: format!("@@a\\Untrue\\{name}"),
+                name: (*name).into(),
+                size: 10,
+                status: *status,
+                bytes: 0,
+                place_in_queue: None,
+                error: None,
+            })
+            .collect();
+        entry
+    }
+
+    #[tokio::test]
+    async fn finishing_a_download_keeps_whole_tracks_and_fetches_only_the_rest() {
+        let data_dir = std::env::temp_dir().join(format!("delune-refill-{}", std::process::id()));
+        let staging = staging_dir(&data_dir, "j");
+        std::fs::create_dir_all(&staging).unwrap();
+        delune_library::testing::flac_at(&staging.join("01 - Untitled.flac"), &[], 16, 44_100);
+        delune_library::testing::flac_at(&staging.join("02 - Archangel.flac"), &[], 16, 44_100);
+        std::fs::write(staging.join("03 - Near Dark.flac.part"), "half of someone else's file").unwrap();
+        let whole = std::fs::read(staging.join("01 - Untitled.flac")).unwrap();
+        let downloads = Downloads::default();
+        downloads.lock().push(stopped_job(
+            "j",
+            &[
+                ("01 - Untitled.flac", FileStatus::Done),
+                ("02 - Archangel.flac", FileStatus::Done),
+                ("03 - Near Dark.flac", FileStatus::Failed),
+                // Said done, but its file is gone: it's fetched again too.
+                ("04 - Ghost Hardware.flac", FileStatus::Done),
+            ],
+        ));
+
+        let job = downloads.get("j").unwrap();
+        let (missing, kept) = still_needed(&data_dir, &job).expect("two tracks to finish");
+        let titles: Vec<(u32, &str)> = missing.iter().map(|t| (t.position, t.title.as_str())).collect();
+        assert_eq!(titles, [(3, "Near Dark"), (4, "Ghost Hardware")]);
+        assert_eq!(kept.to_string(), "FLAC 16/44.1");
+
+        let files = |names: &[&str]| -> Vec<RequestedFile> {
+            names.iter().map(|n| RequestedFile { path: format!("@@b\\Burial - Untrue\\{n}"), size: 20 }).collect()
+        };
+        // A file that would land on a kept track is refused, and nothing changes.
+        let clash =
+            downloads.refill(&data_dir, "j", "sam", "@@b\\Burial - Untrue", &files(&["01 - Untitled.flac"])).await;
+        assert!(clash.is_err());
+        assert_eq!(downloads.get("j").unwrap().files.len(), 4);
+        assert!(staging.join("03 - Near Dark.flac.part").exists());
+
+        let wanted = files(&["03 - Near Dark.flac", "04 - Ghost Hardware.flac"]);
+        let (job, _) = downloads.refill(&data_dir, "j", "sam", "@@b\\Burial - Untrue", &wanted).await.unwrap();
+        let shown: Vec<(&str, FileStatus)> = job.files.iter().map(|f| (f.name.as_str(), f.status)).collect();
+        assert_eq!(
+            shown,
+            [
+                ("01 - Untitled.flac", FileStatus::Done),
+                ("02 - Archangel.flac", FileStatus::Done),
+                ("03 - Near Dark.flac", FileStatus::Waiting),
+                ("04 - Ghost Hardware.flac", FileStatus::Waiting),
+            ]
+        );
+        assert_eq!((job.username.as_str(), job.status), ("sam", JobStatus::Downloading), "on its way again");
+        assert_eq!(std::fs::read(staging.join("01 - Untitled.flac")).unwrap(), whole, "kept as it was");
+        assert!(!staging.join("03 - Near Dark.flac.part").exists(), "another person's bytes never join these");
+        // Running now: it isn't changed under itself.
+        assert!(downloads.refill(&data_dir, "j", "kim", "@@c\\Untrue", &wanted).await.is_err());
+
+        // Tracks here at two qualities: nothing to finish, a whole copy is needed.
+        delune_library::testing::flac_at(&staging.join("02 - Archangel.flac"), &[], 24, 96_000);
+        let mut mixed = downloads.get("j").unwrap();
+        mixed.files[2].status = FileStatus::Failed;
+        assert!(still_needed(&data_dir, &mixed).is_none());
+        std::fs::remove_dir_all(&data_dir).unwrap();
+    }
+
+    #[test]
+    fn the_startup_sweep_keeps_only_what_live_jobs_and_hunts_need() {
+        use delune_core::api::{AttemptOutcome, Hunt, HuntAttempt, HuntStatus};
+        let hunt = |id: &str, status, jobs: &[&str]| {
+            let mut hunt: Hunt = serde_json::from_value(serde_json::json!({
+                "id": id, "artist": "Burial", "album": "Untrue", "year": null, "cover": null, "tracks": [],
+                "requested_by": "sam", "created_at": 1, "status": "searching", "min_quality": "any",
+                "attempts": [], "options": [], "download_id": null, "playlist": null, "message": null,
+                "last_searched": null, "no_flac": false, "deezer_id": null,
+            }))
+            .unwrap();
+            hunt.status = status;
+            hunt.attempts = jobs
+                .iter()
+                .map(|j| HuntAttempt {
+                    username: "u".into(),
+                    folder: "f".into(),
+                    quality_label: None,
+                    job_id: (*j).into(),
+                    outcome: AttemptOutcome::Failed,
+                    reason: None,
+                    picked: false,
+                    started_at: 1,
+                    free: None,
+                })
+                .collect();
+            hunt
+        };
+        let hunts = [
+            hunt("going", HuntStatus::Watching, &["older", "last"]),
+            hunt("done", HuntStatus::Done, &["d"]),
+            hunt("stopped", HuntStatus::Cancelled, &["s"]),
+        ];
+        let of = |id: &str, hunt: Option<&str>, status| {
+            let mut job = stopped_job(id, &[]).job;
+            job.hunt_id = hunt.map(str::to_owned);
+            job.status = status;
+            job
+        };
+        let left = |job: &DownloadJob| left_by_hunt(job, &hunts);
+        assert!(!left(&of("last", Some("going"), JobStatus::Failed)), "the copy a hunt may finish");
+        assert!(left(&of("older", Some("going"), JobStatus::Failed)));
+        assert!(left(&of("d", Some("done"), JobStatus::Cancelled)));
+        assert!(left(&of("x", Some("gone"), JobStatus::Failed)), "its hunt is gone");
+        assert!(!left(&of("s", Some("stopped"), JobStatus::Cancelled)), "stopped by hand, kept to resume");
+        assert!(!left(&of("r", Some("done"), JobStatus::Ready)), "waiting in Review");
+        assert!(!left(&of("p", None, JobStatus::Failed)), "not a hunt's");
+
+        let root = std::env::temp_dir().join(format!("delune-sweep-{}", std::process::id()));
+        for (dir, file) in [("live", "01.flac"), ("last", "01.flac"), ("last", "02.flac.part"), ("orphan", "01.flac")] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join(file), "x").unwrap();
+        }
+        std::fs::write(root.join("stray.part"), "x").unwrap();
+        let kept: std::collections::HashSet<String> = ["live".to_owned(), "last".to_owned()].into();
+        sweep(&root, &kept, &[("last".to_owned(), vec!["02.flac".to_owned()])]);
+        let mut found: Vec<String> = walk(&root);
+        found.sort();
+        assert_eq!(found, ["last/01.flac", "live/01.flac"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn walk(root: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(root).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(walk(&path).into_iter().map(|p| format!("{}/{p}", entry.file_name().to_string_lossy())));
+            } else {
+                out.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        out
     }
 
     #[test]

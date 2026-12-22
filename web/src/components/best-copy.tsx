@@ -17,10 +17,14 @@ type Album = Partial<HuntRequest> & { artist: string; album: string }
 export function BestCopyButton({
   album,
   variant = "outline",
+  size = "default",
+  label = "Get best copy",
   className,
 }: {
   album: Album
   variant?: "default" | "outline"
+  size?: "default" | "sm"
+  label?: string
   className?: string
 }) {
   const me = useMe()
@@ -32,6 +36,7 @@ export function BestCopyButton({
     return (
       <Button
         variant="outline"
+        size={size}
         className={cn("justify-start", className)}
         nativeButton={false}
         render={<Link to={hunt.status === "review" ? "/review" : "/downloads"} />}
@@ -51,11 +56,12 @@ export function BestCopyButton({
     <div className={className}>
       <Button
         variant={variant}
+        size={size}
         className="w-full"
         disabled={start.isPending}
         onClick={() => start.mutate(huntRequest(album))}
       >
-        {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Get best copy
+        {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} {label}
       </Button>
       {start.isError &&
         (start.error instanceof ApiError && start.error.code === "in-library" ? (

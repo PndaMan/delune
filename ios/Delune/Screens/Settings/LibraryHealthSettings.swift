@@ -20,6 +20,7 @@ struct LibraryHubSettings: View {
             }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
+                link(.mixedQuality, "Mixed quality", "waveform", value: Self.count(health) { $0.mixedQuality.count })
                 link(.tags, "Tags and covers", "tag", value: nil)
                 link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
                 link(.libraryCheck, "Library check", "checkmark.seal", value: nil)

@@ -446,3 +446,38 @@ async fn a_check_of_a_folder_that_cant_be_read_says_so() {
         assert!(body["checked_at"].is_null(), "{uri}: {body}");
     }
 }
+
+#[tokio::test]
+async fn an_album_at_two_qualities_is_listed_and_a_fix_refuses_it() {
+    let world = world(None);
+    let dir = world.library.join("Burial/Untrue");
+    std::fs::remove_file(dir.join("01 - Untitled.flac")).unwrap();
+    let tags = [("ALBUM", "Untrue"), ("ALBUMARTIST", "Burial")];
+    delune_library::testing::flac_at(&dir.join("01 - Untitled.flac"), &tags, 16, 44_100);
+    delune_library::testing::flac_at(&dir.join("02 - Archangel.flac"), &tags, 24, 96_000);
+    let before = bytes_of(&dir);
+
+    // The first answer may come while the check runs; wait for the finished one.
+    let health = loop {
+        let (status, health, _) = world.call("GET", "/api/v1/library/health", &world.admin, None).await;
+        assert_eq!(status, StatusCode::OK, "{health}");
+        assert!(health["error"].is_null(), "{health}");
+        if health["checking"] != true {
+            break health;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    let findings = health["findings"].as_array().unwrap();
+    let mixed: Vec<&Value> = findings.iter().filter(|f| f["kind"] == "mixed-quality").collect();
+    assert_eq!(mixed.len(), 1, "{health}");
+    assert_eq!(mixed[0]["folders"], json!(["Burial/Untrue"]));
+    let labels: Vec<&str> =
+        mixed[0]["copies"].as_array().unwrap().iter().filter_map(|c| c["quality_label"].as_str()).collect();
+    assert_eq!(labels, ["FLAC 24/96", "FLAC 16/44.1"]);
+
+    let id = mixed[0]["id"].clone();
+    let (status, refused, _) =
+        world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("flag-only")));
+    assert_eq!(bytes_of(&dir), before, "only flagged, never changed");
+}

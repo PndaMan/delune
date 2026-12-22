@@ -37,6 +37,9 @@ pub enum Kind {
     /// One album whole in several folders: the first has every track the others have,
     /// at least as good, so the others can go.
     DuplicateAlbum,
+    /// One folder whose tracks aren't all one quality (see
+    /// [`crate::album_check::same_quality`]). Only flagged: nothing here fixes it.
+    MixedQuality,
 }
 
 /// One copy of a duplicate album.
@@ -66,7 +69,8 @@ pub struct Finding {
     /// For a mixed album: the album its tracks are made to agree on.
     #[serde(default)]
     pub album: Option<crate::tidy::Look>,
-    /// For a duplicate album: each copy, the one kept first.
+    /// For a duplicate album: each copy, the one kept first. For mixed quality: each
+    /// quality its tracks are at, the most tracks first.
     #[serde(default)]
     pub copies: Vec<Copy>,
 }
@@ -97,6 +101,8 @@ pub enum FixError {
     Changed,
     #[error("That would move {0} files, more than one fix is allowed to.")]
     TooBig(usize),
+    #[error("Nothing here changes it. Get a better copy instead.")]
+    FlagOnly,
     #[error("{0}")]
     Io(#[from] io::Error),
 }
@@ -225,6 +231,7 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
     let mut groups: HashMap<(String, String), Vec<PathBuf>> = HashMap::new();
     let mut looks: Vec<(PathBuf, crate::tidy::Look)> = Vec::new();
     let mut doubles: Vec<Finding> = Vec::new();
+    let mut mixed: Vec<(PathBuf, Vec<Copy>)> = Vec::new();
     for (read, (artist, album, dir)) in dirs.iter().enumerate() {
         progress(read, dirs.len());
         let files = audio_files(dir);
@@ -241,6 +248,11 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
             looks.push((dir.clone(), look));
         }
         let duplicates = duplicates_in(dir);
+        if duplicates.is_empty()
+            && let Some(qualities) = mixed_quality(&files)
+        {
+            mixed.push((dir.clone(), qualities));
+        }
         if !duplicates.is_empty() {
             let folders = vec![dir.clone()];
             let relative_folders = vec![relative(root, dir)];
@@ -328,7 +340,51 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
         });
     }
     result.findings.extend(doubles);
+    // A merge or fix above may settle it; those come first.
+    for (dir, copies) in mixed.into_iter().filter(|(dir, _)| !merging.contains(&dir)) {
+        let folders = vec![dir.clone()];
+        let relative_folders = vec![relative(root, &dir)];
+        result.findings.push(Finding {
+            id: fingerprint(Kind::MixedQuality, &folders),
+            key: key_of(Kind::MixedQuality, &relative_folders),
+            kind: Kind::MixedQuality,
+            folders: relative_folders.clone(),
+            duplicates: Vec::new(),
+            files: 0,
+            album: look_of(&dir),
+            copies: copies.into_iter().map(|c| Copy { folder: relative_folders[0].clone(), ..c }).collect(),
+        });
+    }
     result
+}
+
+/// The qualities a folder's tracks are at, when there's more than one: one entry
+/// each, the most tracks first. Tracks that can't be read don't count.
+fn mixed_quality(files: &[PathBuf]) -> Option<Vec<Copy>> {
+    let mut groups: Vec<Copy> = Vec::new();
+    for file in files {
+        let Ok((quality, _)) = crate::inspect::properties(file) else { continue };
+        let bytes = fs::metadata(file).map_or(0, |m| m.len());
+        let same = |c: &&mut Copy| c.quality.is_some_and(|q| crate::album_check::same_quality([q, quality]));
+        match groups.iter_mut().find(same) {
+            Some(group) => {
+                group.tracks += 1;
+                group.bytes += bytes;
+                // The group's worst track speaks for it.
+                if group.quality.is_some_and(|q| quality.rank() < q.rank()) {
+                    group.quality = Some(quality);
+                }
+            }
+            None => groups.push(Copy { folder: String::new(), quality: Some(quality), tracks: 1, bytes }),
+        }
+    }
+    if groups.len() < 2 {
+        return None;
+    }
+    groups.sort_by(|a, b| {
+        b.tracks.cmp(&a.tracks).then_with(|| b.quality.map_or(0, |q| q.rank()).cmp(&a.quality.map_or(0, |q| q.rank())))
+    });
+    Some(groups)
 }
 
 /// Split folders that share a name into groups of one edition each. A folder whose
@@ -459,6 +515,9 @@ fn rank(path: &Path) -> (u32, u64) {
 /// is gone), [`FixError::TooBig`] past [`MAX_FIX_FILES`], or an I/O error part way,
 /// after which the batch is undone.
 pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
+    if finding.kind == Kind::MixedQuality {
+        return Err(FixError::FlagOnly);
+    }
     let folders: Vec<PathBuf> = finding.folders.iter().map(|f| root.join(f)).collect();
     if folders.iter().any(|f| !f.starts_with(root) || f.components().any(|c| c.as_os_str() == "..")) {
         return Err(FixError::Changed);
@@ -489,6 +548,7 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
         Kind::DuplicateTracks => format!("Kept the best copy of each track in {name}"),
         Kind::MixedAlbum => format!("Made {name} one album"),
         Kind::DuplicateAlbum => format!("Kept the best copy of {name}"),
+        Kind::MixedQuality => return Err(FixError::FlagOnly),
     };
     trash::describe(root, &batch, &label);
     let result = match finding.kind {
@@ -508,6 +568,7 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
             .iter()
             .try_fold(0, |n, folder| trash_folder(root, folder, &batch).map(|trashed| n + trashed))
             .map(|trashed| Fixed { trashed, batch: batch.clone(), ..Fixed::default() }),
+        Kind::MixedQuality => Err(io::Error::other("flagged only")),
         Kind::MixedAlbum => crate::tidy::tidy(root, &folders[0], &batch).map(|tidied| Fixed {
             moved: tidied.moved_out,
             retagged: tidied.retagged,
@@ -613,6 +674,36 @@ mod tests {
         for (name, body) in files {
             fs::write(dir.join(name), body).unwrap();
         }
+    }
+
+    #[test]
+    fn an_album_at_two_qualities_is_flagged_and_never_changed() {
+        use crate::testing::flac_at;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mixed = root.join("Burial/Untrue (2007)");
+        flac_at(&mixed.join("01 - Untitled.flac"), &[("ALBUM", "Untrue")], 16, 44_100);
+        flac_at(&mixed.join("02 - Archangel.flac"), &[("ALBUM", "Untrue")], 16, 44_100);
+        flac_at(&mixed.join("03 - Near Dark.flac"), &[("ALBUM", "Untrue")], 24, 96_000);
+        let even = root.join("Burial/Rival Dealer (2013)");
+        flac_at(&even.join("01 - Rival Dealer.flac"), &[("ALBUM", "Rival Dealer")], 24, 96_000);
+        flac_at(&even.join("02 - Hiders.flac"), &[("ALBUM", "Rival Dealer")], 24, 96_000);
+
+        let scan = scan(root);
+        let found: Vec<&Finding> = scan.findings.iter().filter(|f| f.kind == Kind::MixedQuality).collect();
+        assert_eq!(found.len(), 1, "{:?}", scan.findings);
+        let finding = found[0];
+        assert_eq!(finding.folders, ["Burial/Untrue (2007)"]);
+        assert_eq!(finding.files, 0);
+        let qualities: Vec<(String, usize)> =
+            finding.copies.iter().map(|c| (c.quality.map(|q| q.to_string()).unwrap_or_default(), c.tracks)).collect();
+        assert_eq!(qualities, [("FLAC 16/44.1".to_owned(), 2), ("FLAC 24/96".to_owned(), 1)]);
+
+        let before: Vec<Vec<u8>> = audio_files(&mixed).iter().map(|f| fs::read(f).unwrap()).collect();
+        assert!(matches!(fix(root, finding), Err(FixError::FlagOnly)));
+        let after: Vec<Vec<u8>> = audio_files(&mixed).iter().map(|f| fs::read(f).unwrap()).collect();
+        assert_eq!(before, after, "flagging never touches the files");
+        assert!(crate::trash::batches(root).is_empty());
     }
 
     #[test]

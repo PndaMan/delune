@@ -250,6 +250,7 @@ struct SettingsView: View {
         case .sources: SourcesSettings()
         case .libraryHub: LibraryHubSettings()
         case .duplicates: DuplicatesSettings()
+        case .mixedQuality: MixedQualitySettings()
         case .tags: TagsSettings()
         case .splitAlbums: SplitAlbumsView()
         case .splitAlbum(let id): SplitAlbumView(id: id)

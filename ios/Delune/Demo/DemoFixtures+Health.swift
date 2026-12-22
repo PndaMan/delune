@@ -44,8 +44,20 @@ extension DemoFixtures {
         #"{"id":"\#(id)","key":"k-\#(id)","kind":"duplicate-album","folders":[],"duplicates":[],"files":10,"album":"\#(album)","album_artist":"\#(artist)","retag":0,"strays":[],"copies":[\#(copies.joined(separator: ","))]}"#
     }
 
+    private static func mixed(_ id: String, _ artist: String, _ album: String, _ qualities: [String]) -> String {
+        #"{"id":"\#(id)","key":"k-\#(id)","kind":"mixed-quality","folders":["\#(artist)/\#(album)"],"duplicates":[],"files":0,"album":"\#(album)","album_artist":"\#(artist)","retag":0,"strays":[],"copies":[\#(qualities.joined(separator: ","))]}"#
+    }
+
     static var libraryHealthJSON: String {
         let findings = [
+            mixed("mixed-in-rainbows", "Radiohead", "In Rainbows", [
+                copy("Radiohead/In Rainbows", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 8, bytes: 240_000_000),
+                copy("Radiohead/In Rainbows", "mp3", nil, nil, 320, "MP3 320", tracks: 2, bytes: 21_000_000),
+            ]),
+            mixed("mixed-blonde", "Frank Ocean", "Blonde", [
+                copy("Frank Ocean/Blonde", "flac", 24, 48_000, nil, "FLAC 24/48", tracks: 15, bytes: 1_020_000_000),
+                copy("Frank Ocean/Blonde", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 2, bytes: 61_000_000),
+            ]),
             duplicate("dup-kid-a", "Radiohead", "Kid A", [
                 copy("Radiohead/Kid A (2000)", "flac", 24, 96_000, nil, "FLAC 24/96", tracks: 10, bytes: 812_000_000),
                 copy("Radiohead/Kid A", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 10, bytes: 402_000_000),

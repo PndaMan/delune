@@ -68,7 +68,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          accountSources = "account-sources", devices
     case huntFree = "hunt-free"
     // Profile › Library (DemoFixtures+Health.swift).
-    case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryTags = "library-tags",
+    case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
+         libraryTags = "library-tags",
          libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
          libraryUnplayed = "library-unplayed"
     // The album diary (DemoFixtures+Diary.swift).

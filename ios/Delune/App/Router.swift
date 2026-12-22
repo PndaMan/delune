@@ -359,10 +359,12 @@ final class Router {
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources, .devices:
             openPeopleDemoScreen(screen)
-        case .libraryHub, .libraryDuplicates, .libraryTags, .libraryStorage, .librarySplits, .librarySplit, .libraryUnplayed:
+        case .libraryHub, .libraryDuplicates, .libraryMixedQuality, .libraryTags, .libraryStorage, .librarySplits, .librarySplit,
+             .libraryUnplayed:
             go(.settings)
             let route: [SettingsRoute] = switch screen {
             case .libraryDuplicates: [.libraryHub, .duplicates]
+            case .libraryMixedQuality: [.libraryHub, .mixedQuality]
             case .libraryTags: [.libraryHub, .tags]
             case .libraryStorage: [.libraryHub, .storage]
             case .librarySplits: [.libraryHub, .splitAlbums]

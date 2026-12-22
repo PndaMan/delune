@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
+import { BestCopyButton } from "@/components/best-copy"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
@@ -145,6 +146,13 @@ function wording(finding: HealthFinding) {
         action: finding.copies.length > 2 ? `Remove ${finding.copies.length - 1}` : "Remove 1",
         effect: "",
       }
+    case "mixed-quality":
+      return {
+        icon: AudioLines,
+        title: `${finding.album ?? album} by ${finding.album_artist ?? artist}, mixed quality`,
+        action: "",
+        effect: "",
+      }
     case "mixed-album":
       return {
         icon: Disc3,
@@ -255,6 +263,18 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
+        {finding.kind === "mixed-quality" && (
+          <ul className="mt-2 space-y-0.5 type-footnote" title={finding.folders[0]}>
+            {finding.copies.map((copy) => (
+              <li key={copy.quality_label ?? "unknown"} className="flex min-w-0 gap-2">
+                <span className={cn("shrink-0 font-medium", QUALITY_TEXT[tierOf(copy.quality)])}>
+                  {copy.quality_label ?? "Unknown"}
+                </span>
+                <span className="text-muted-foreground tabular-nums">{plural(copy.tracks, "track")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {finding.kind === "mixed-album" && (
           <p className="mt-1 truncate type-footnote text-muted-foreground" title={finding.folders[0]}>
             {finding.folders[0]}
@@ -291,10 +311,23 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
         >
           <EyeOff />
         </Button>
-        <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending}>
-          {fix.isPending && <LoaderCircle className="animate-spin" />}
-          {confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
-        </Button>
+        {finding.kind === "mixed-quality" ? (
+          // Only flagged: a better copy goes through Review like any other.
+          <BestCopyButton
+            album={{
+              artist: finding.album_artist ?? parts(finding.folders[0]).artist,
+              album: finding.album ?? parts(finding.folders[0]).album,
+              again: true,
+            }}
+            size="sm"
+            label="Find a better copy"
+          />
+        ) : (
+          <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending}>
+            {fix.isPending && <LoaderCircle className="animate-spin" />}
+            {confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
+          </Button>
+        )}
       </div>
     </li>
   )
