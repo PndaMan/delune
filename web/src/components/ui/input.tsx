@@ -16,4 +16,10 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   )
 }
 
-export { Input }
+/**
+ * A field that leads a page or sits beside a page's action buttons (round 11): the same 48 height
+ * as `size="action"` buttons, so a field and its button line up (Soulseek, Messages, Rooms).
+ */
+const FIELD = "h-12 flex-1 rounded-xl px-4 type-body md:type-body"
+
+export { FIELD, Input }

@@ -2,6 +2,8 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import { ArrowRight, X } from "lucide-react"
 import { useState } from "react"
 
+import { FIELD, Input } from "@/components/ui/input"
+import { segment, TRACK } from "@/components/segmented"
 import { Avatar } from "@/components/profile-menu"
 import { EmptyState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
@@ -65,44 +67,20 @@ function Tabs() {
       : path.startsWith("/soulseek/uploads")
         ? "uploads"
         : "people"
-  const tab = (active: boolean) =>
-    cn(
-      "relative flex h-10 flex-1 items-center justify-center gap-2 rounded-xl px-2 type-detail whitespace-nowrap transition-colors sm:flex-none sm:px-4",
-      active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-    )
+  const sections = [
+    { id: "people", to: "/soulseek", label: "People", unread: 0 },
+    { id: "messages", to: "/soulseek/messages", label: "Messages", unread: unreadMessages },
+    { id: "rooms", to: "/soulseek/rooms", label: "Rooms", unread: unreadRooms },
+    { id: "uploads", to: "/soulseek/uploads", label: "Uploads", unread: 0 },
+  ] as const
+  // The app's one segmented look (components/segmented.tsx), as links: each section has its own URL.
   return (
-    <nav
-      aria-label="Soulseek"
-      className="flex w-full gap-0.5 rounded-2xl border bg-card/50 p-1 sm:w-auto sm:gap-1"
-    >
-      <Link
-        to="/soulseek"
-        className={tab(section === "people")}
-        aria-current={section === "people" ? "page" : undefined}
-      >
-        People
-      </Link>
-      <Link
-        to="/soulseek/messages"
-        className={tab(section === "messages")}
-        aria-current={section === "messages" ? "page" : undefined}
-      >
-        Messages {unreadMessages > 0 && <Count n={unreadMessages} />}
-      </Link>
-      <Link
-        to="/soulseek/rooms"
-        className={tab(section === "rooms")}
-        aria-current={section === "rooms" ? "page" : undefined}
-      >
-        Rooms {unreadRooms > 0 && <Count n={unreadRooms} />}
-      </Link>
-      <Link
-        to="/soulseek/uploads"
-        className={tab(section === "uploads")}
-        aria-current={section === "uploads" ? "page" : undefined}
-      >
-        Uploads
-      </Link>
+    <nav aria-label="Soulseek" className={TRACK}>
+      {sections.map((s) => (
+        <Link key={s.id} to={s.to} className={segment(section === s.id)} aria-current={section === s.id ? "page" : undefined}>
+          {s.label} {s.unread > 0 && <Count n={s.unread} />}
+        </Link>
+      ))}
     </nav>
   )
 }
@@ -237,17 +215,17 @@ export function PeopleTab() {
       >
         <label className="min-w-0 flex-1">
           <span className="sr-only">Soulseek username</span>
-          <input
+          <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Soulseek username"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="h-12 w-full rounded-xl border bg-card/70 px-4 type-row-title outline-none focus:border-primary/50"
+            className={FIELD}
           />
         </label>
-        <Button type="submit" size="lg" className="h-12 rounded-xl px-5" disabled={!name.trim()}>
+        <Button type="submit" size="action" disabled={!name.trim()}>
           Browse <ArrowRight />
         </Button>
       </form>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronLeft, MessagesSquare, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { FIELD, Input } from "@/components/ui/input"
 import { ChatThread } from "@/components/chat-thread"
 import { EmptyLine, ErrorState } from "@/components/empty-state"
 import { Avatar } from "@/components/profile-menu"
@@ -50,7 +51,7 @@ function Conversations({ active }: { active?: string }) {
           setName("")
         }}
       >
-        <input
+        <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Message someone"
@@ -58,9 +59,9 @@ function Conversations({ active }: { active?: string }) {
           autoCorrect="off"
           spellCheck={false}
           aria-label="Soulseek username to message"
-          className="h-10 pointer-coarse:h-11 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
+          className={FIELD}
         />
-        <Button type="submit" variant="outline" className="h-10 rounded-xl" disabled={!name.trim()} aria-label="Start conversation">
+        <Button type="submit" variant="outline" size="icon-action" disabled={!name.trim()} aria-label="Start conversation">
           <PenSquare />
         </Button>
       </form>

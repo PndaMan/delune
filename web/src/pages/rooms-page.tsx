@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronLeft, LogOut, MessageSquarePlus, RefreshCw, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
+import { FIELD, Input } from "@/components/ui/input"
 import { ChatThread } from "@/components/chat-thread"
 import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
@@ -60,14 +61,14 @@ function RoomList({ active }: { active?: string }) {
           if (name) void navigate({ to: "/soulseek/rooms/$room", params: { room: name } })
         }}
       >
-        <input
+        <Input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Find or create a room"
           aria-label="Room name"
-          className="h-10 pointer-coarse:h-11 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
+          className={FIELD}
         />
-        <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => refresh.mutate()} aria-label="Refresh room list">
+        <Button type="button" variant="outline" size="icon-action" onClick={() => refresh.mutate()} aria-label="Refresh room list">
           <Spinner icon={RefreshCw} spinning={refresh.isPending} />
         </Button>
       </form>

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, X } from "lucide-react"
 import { useMemo, useState } from "react"
 
+import { Segmented } from "@/components/segmented"
 import { Avatar } from "@/components/profile-menu"
 import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
@@ -98,20 +99,12 @@ export function UploadsPage() {
     <div className="space-y-section pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="type-footnote text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
-        <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
-          {PERIODS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={period === p.id}
-              onClick={() => setPeriod(p.id)}
-              className="h-8 rounded-full px-4 type-detail text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Period"
+          value={period}
+          onChange={setPeriod}
+          options={PERIODS.map((p) => ({ value: p.id, label: p.label }))}
+        />
       </div>
 
       {h ? (
