@@ -49,13 +49,13 @@ function RequestRow({ request }: { request: MusicRequest }) {
 
   return (
     <li className="border-b last:border-b-0">
-      <StartingRow starting={isStarting(request)} className="flex items-center gap-4 py-3">
+      <StartingRow starting={isStarting(request)} className="flex items-center gap-inline py-row">
         <AlbumRowLink artist={request.artist} title={request.title}>
         <Cover
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
           alt=""
-          className="size-14 shrink-0 rounded-xl sm:size-16"
+          className="cover-row"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{request.title}</p>

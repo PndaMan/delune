@@ -425,7 +425,7 @@ function AlbumRow({
       className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="relative">
-        <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-12 rounded-lg" />
+        <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="cover-small" />
         {loading && (
           <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60">
             <Spinner className="size-5 text-muted-foreground" />

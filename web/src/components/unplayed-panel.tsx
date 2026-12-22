@@ -33,7 +33,7 @@ function Row({ album, onRemove }: { album: UnplayedAlbum; onRemove: () => void }
   return (
     <li>
       <div className="flex items-center gap-3 py-3" title={album.folder}>
-        <Cover src={album.cover} alt="" className="size-12 rounded-lg" />
+        <Cover src={album.cover} alt="" className="cover-small" />
         <AlbumLink artist={album.artist} title={album.album} className="min-w-0 flex-1">
           <span className="block truncate type-body">{album.album}</span>
           <span className="block truncate type-footnote text-muted-foreground">

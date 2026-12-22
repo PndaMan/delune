@@ -394,6 +394,24 @@
   font-size: 12px;
 }
 
+/*
+ * Cover sizes in rows (round 11), the same as iOS `CoverSize`: `cover-row` (56) leads a list row,
+ * `cover-small` (48) sits in a compact one (a song, a folder, a finding). Both have the small-cover
+ * radius (iOS `Radius.lg`). People use the same sizes, round.
+ */
+@utility cover-row {
+  width: calc(var(--spacing) * 14);
+  height: calc(var(--spacing) * 14);
+  flex-shrink: 0;
+  border-radius: var(--radius-lg);
+}
+@utility cover-small {
+  width: calc(var(--spacing) * 12);
+  height: calc(var(--spacing) * 12);
+  flex-shrink: 0;
+  border-radius: var(--radius-lg);
+}
+
 @layer utilities {
   /*
    * Scrollbars match the theme and stay out of sight until you scroll or point

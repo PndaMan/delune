@@ -266,8 +266,8 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
   const already = (wishlist.data ?? []).find((item) => item.query.toLowerCase() === query.toLowerCase())
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2">
-      <AlbumRowLink artist={album.artist} title={album.title} className="gap-3">
-        <Cover src={album.cover ?? undefined} alt="" className="size-11 shrink-0 rounded-lg" />
+      <AlbumRowLink artist={album.artist} title={album.title}>
+        <Cover src={album.cover ?? undefined} alt="" className="cover-small" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-row-title font-medium">{album.title}</span>
           <span className="block truncate type-detail text-muted-foreground">
@@ -310,11 +310,11 @@ function WishRow({ item }: { item: WishlistItem }) {
 
   return (
     <li className="flex items-center gap-inline rounded-xl px-3 py-2 hover:bg-accent/40">
-      <AlbumRowLink artist={best?.parent ?? shown.artist} title={best?.title ?? shown.title} className="gap-inline">
+      <AlbumRowLink artist={best?.parent ?? shown.artist} title={best?.title ?? shown.title}>
         <Cover
           src={item.cover ?? undefined}
           alt=""
-          className={cn("size-14 shrink-0 rounded-lg transition-[filter]", item.paused && "grayscale")}
+          className={cn("cover-row transition-[filter]", item.paused && "grayscale")}
         />
         <div className="min-w-0 flex-1">
         <p className={cn("truncate type-row-title font-medium", item.paused && "text-tertiary-foreground")}>{item.track ?? shown.title}</p>
@@ -411,8 +411,8 @@ function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
         : "Checking"
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <AlbumRowLink artist={follow.artist} title={follow.title} className="gap-3">
-        <Cover src={follow.cover ?? undefined} alt="" className="size-14 shrink-0 rounded-lg" />
+      <AlbumRowLink artist={follow.artist} title={follow.title}>
+        <Cover src={follow.cover ?? undefined} alt="" className="cover-row" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-row-title font-medium">{follow.title}</span>
           <span className="block truncate type-detail text-muted-foreground">

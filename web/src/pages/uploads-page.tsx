@@ -464,7 +464,7 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
   const artwork = useArtwork(artist, a.title)
   return (
     <li className="flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
-      <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 rounded-lg" />
+      <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="cover-small" />
       <div className="min-w-0 flex-1">
         <p className="truncate type-body">{artwork.data?.album ?? albumFromFolder(a.title)}</p>
         <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? artist ?? "Unknown artist"}</p>

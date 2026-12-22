@@ -84,7 +84,7 @@ function DiaryRow({ entry }: { entry: DiaryEntry }) {
           <span className="type-section font-semibold tabular-nums">{day}</span>
           <span className="mt-1 type-footnote text-muted-foreground">{weekday}</span>
         </span>
-        <Cover src={entry.cover} alt="" className="size-14 rounded-lg" />
+        <Cover src={entry.cover} alt="" className="cover-row" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body font-medium">{entry.album}</span>
           <span className="block truncate type-footnote text-muted-foreground">

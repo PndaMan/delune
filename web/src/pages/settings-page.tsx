@@ -32,6 +32,7 @@ import {
 } from "lucide-react"
 import { createContext, useContext, useEffect, useRef, useState } from "react"
 
+import { SectionError } from "@/components/empty-state"
 import { AlertsPanel } from "@/components/alerts-panel"
 import { Choice } from "@/components/choice"
 import { ConfirmStrip } from "@/components/confirm-strip"
@@ -1035,14 +1036,7 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
 
 /** A settings panel whose data didn't load, with a way to try again. */
 function LoadFailed({ error, retry }: { error: Error; retry: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 px-5 py-4">
-      <p className="min-w-0 flex-1 type-body">{errorText(error)}</p>
-      <Button variant="outline" size="sm" onClick={retry}>
-        Try again
-      </Button>
-    </div>
-  )
+  return <SectionError error={error} retry={retry} />
 }
 
 /** Where you're signed in. Folded away: most people never need it. */

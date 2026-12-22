@@ -145,7 +145,7 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
             <ArrowRight className="size-3.5 text-muted-foreground" />
           </>
         )}
-        <Cover src={finding.cover} alt="" className="size-12 rounded-lg" />
+        <Cover src={finding.cover} alt="" className="cover-small" />
       </div>
       <div className="min-w-0 flex-1">
         <AlbumLink artist={finding.artist} title={finding.album} className="block truncate type-body font-medium">

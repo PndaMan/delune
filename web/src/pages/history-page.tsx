@@ -193,13 +193,13 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   })
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-inline py-2">
-        <AlbumRowLink artist={artwork.data?.artist ?? entry.artist} title={entry.title} className="gap-inline">
+      <div className="flex items-center gap-inline py-row">
+        <AlbumRowLink artist={artwork.data?.artist ?? entry.artist} title={entry.title}>
           <Cover
             src={entry.cover ?? artwork.data?.thumb}
             pending={!entry.cover && artwork.isPending}
             alt=""
-            className="size-14 shrink-0 rounded-xl"
+            className="cover-row"
           />
           {/* The album, then its artist and what happened, in the outcome's colour: two lines, as on the wishlist. */}
           <div className="min-w-0 flex-1">

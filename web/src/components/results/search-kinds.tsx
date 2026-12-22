@@ -2,12 +2,14 @@ import { Link } from "@tanstack/react-router"
 import { ChevronRight, Disc3, Layers, Mic2, Music2 } from "lucide-react"
 import { memo, useMemo } from "react"
 
+import { AlbumTile, ArtistTile, TileGrid, TileRow, TileRowItem } from "@/components/album-tile"
 import { Cover } from "@/components/cover"
+import { EmptyLine } from "@/components/empty-state"
+import { SectionHeader } from "@/components/section-header"
 import { Button } from "@/components/ui/button"
 import { CatalogueMark } from "@/components/source-marks"
 import type { Candidate } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
-import { albumParams } from "@/lib/library-checks"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
 import { type AlbumHit, type ArtistHit, useArtist } from "@/lib/music"
 import type { TrackHit } from "@/lib/search-kinds"
@@ -93,26 +95,15 @@ export function ArtistBubble({ artist }: { artist: ArtistHit }) {
 
 /** Every artist the search could mean. */
 export function ArtistGrid({ artists }: { artists: ArtistHit[] }) {
-  if (!artists.length) return <p className="px-1 py-10 text-muted-foreground">No artists</p>
+  if (!artists.length) return <EmptyLine>No artists</EmptyLine>
   return (
-    <ul className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
+    <TileGrid>
       {artists.map((artist) => (
         <li key={artist.name} className="min-w-0">
-          <Link
-            to="/artist/$name"
-            params={{ name: artist.name }}
-            className="group block rounded-xl text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Cover
-              src={artist.picture ?? undefined}
-              alt=""
-              className="mx-auto aspect-square w-full rounded-full shadow-md transition-transform group-hover:scale-[1.03]"
-            />
-            <span className="mt-2 block truncate type-detail font-medium">{artist.name}</span>
-          </Link>
+          <ArtistTile name={artist.name} picture={artist.picture} />
         </li>
       ))}
-    </ul>
+    </TileGrid>
   )
 }
 
@@ -121,28 +112,20 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
   if (!albums.length) return null
   return (
     <section>
-      <h2 className="mb-3 type-section">{title}</h2>
-      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin] sm:-mx-10 sm:scroll-px-10 sm:px-10">
+      <SectionHeader title={title} />
+      <TileRow className="sm:-mx-10 sm:scroll-px-10 sm:px-10">
         {albums.map((album) => (
-          <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
-            <Link
-              to="/album/$artist/$title"
-              params={albumParams(album.artist, album.title)}
-              className="group block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="relative block transition-transform group-hover:scale-[1.03]">
-                <Cover src={album.cover ?? undefined} alt="" className="aspect-square w-full rounded-xl shadow-md" />
-                <CatalogueMark />
-              </span>
-              <span className="mt-2 block truncate type-detail font-medium">{album.title}</span>
-              <span className="flex gap-2 type-footnote text-muted-foreground">
-                <span className="truncate">{album.artist}</span>
-                {album.year && <span className="shrink-0 text-tertiary-foreground">{album.year}</span>}
-              </span>
-            </Link>
-          </li>
+          <TileRowItem key={`${album.artist}${album.title}`}>
+            <AlbumTile
+              artist={album.artist}
+              title={album.title}
+              cover={album.cover}
+              detail={[album.artist, album.year].filter(Boolean).join(", ")}
+              badge={<CatalogueMark />}
+            />
+          </TileRowItem>
         ))}
-      </ul>
+      </TileRow>
     </section>
   )
 }
@@ -197,7 +180,7 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
         onClick={() => onOpen(hit.candidate)}
         className="flex w-full items-center gap-3 px-3 py-3 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent"
       >
-        <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 shrink-0 rounded-lg" />
+        <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="cover-small" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body font-medium">{hit.title}</span>
           <span className="block truncate type-footnote text-muted-foreground" title={`Shared by ${album.username}`}>

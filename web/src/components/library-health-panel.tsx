@@ -230,7 +230,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           {words.title}
         </AlbumLink>
         {finding.kind === "split-album" && (
-          <ul className="mt-1.5 space-y-0.5 type-footnote">
+          <ul className="mt-1 space-y-0.5 type-footnote">
             {finding.folders.map((folder, i) => (
               <li key={folder} className="flex min-w-0 gap-2">
                 <span className={cn("shrink-0", i === 0 ? "text-q-lossless" : "text-muted-foreground")}>
@@ -244,7 +244,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-album" && (
-          <ul className="mt-1.5 space-y-1 type-footnote">
+          <ul className="mt-1 space-y-1 type-footnote">
             {finding.copies.map((copy, i) => (
               <li key={copy.folder} className="flex min-w-0 items-center gap-2" title={copy.folder}>
                 <span
@@ -292,7 +292,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-tracks" && (
-          <ul className="mt-1.5 space-y-0.5 type-footnote text-muted-foreground">
+          <ul className="mt-1 space-y-0.5 type-footnote text-muted-foreground">
             {finding.duplicates.map((copies) => (
               <li key={copies[0]} className="truncate" title={copies.join("\n")}>
                 {copies.map(file).join(", ")}
@@ -300,7 +300,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
-        {words.effect && <p className="mt-1.5 type-footnote text-pretty text-muted-foreground">{words.effect}</p>}
+        {words.effect && <p className="mt-1 type-footnote text-pretty text-muted-foreground">{words.effect}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button
@@ -408,7 +408,7 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
         <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
           Show {plural(batch.changes.length, "file")}
         </summary>
-        <ul className="mt-1.5 space-y-1 border-l pl-3">
+        <ul className="mt-1 space-y-1 border-l pl-3">
           {batch.changes.map((change) => (
             <li key={`${change.kind}:${change.path}`} className="min-w-0">
               <span className="text-muted-foreground">{CHANGE_WORDS[change.kind] ?? change.kind}: </span>

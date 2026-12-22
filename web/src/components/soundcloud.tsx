@@ -142,7 +142,7 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
       >
-        <Cover src={track.artwork} alt="" className="size-11 shrink-0 rounded-lg" />
+        <Cover src={track.artwork} alt="" className="cover-small" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body">{track.title}</span>
           {meta && <span className="block type-footnote text-muted-foreground">{meta}</span>}

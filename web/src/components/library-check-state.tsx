@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
+import { SectionError } from "@/components/empty-state"
 import { Spinner } from "@/components/ui/spinner"
 import type { CheckProgress } from "@/lib/api.generated"
 import { albumParams, progressText } from "@/lib/library-checks"
@@ -19,14 +19,7 @@ export function CheckingLine({ label, progress }: { label: string; progress?: Ch
 
 /** What went wrong, with Try again. */
 export function CheckFailed({ reason, onRetry }: { reason: string; onRetry: () => void }) {
-  return (
-    <div className="flex items-center gap-3 px-1 py-6">
-      <p className="min-w-0 flex-1 text-destructive">{reason}</p>
-      <Button variant="outline" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
-  )
+  return <SectionError message={reason} retry={onRetry} />
 }
 
 /** The newest check failed; what's shown is from the one before. */

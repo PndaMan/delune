@@ -3,9 +3,10 @@ import { ArrowDownToLine, ArrowRight, ArrowUpCircle, Gem, Ticket } from "lucide-
 import { useState } from "react"
 
 import { AlbumLink } from "@/components/library-check-state"
+import { AlbumTile, TileRow, TileRowItem } from "@/components/album-tile"
 import { Choice } from "@/components/choice"
+import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
-import { useMusicViews } from "@/components/music-views"
 import { FailedLine } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,32 +34,19 @@ import {
 /** New albums from artists you follow or play: covers, each opening its album. */
 export function OutNow() {
   const me = useMe()
-  const views = useMusicViews()
   const explore = useExplore(me.permissions.search || me.permissions.request)
   const releases = explore.data?.new_releases ?? []
   if (!releases.length) return null
   return (
     <section>
-      <h2 className="type-title mb-3 text-[20px]">Out now</h2>
-      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
+      <SectionHeader title="Out now" />
+      <TileRow>
         {releases.map((release) => (
-          <li key={release.id} className="w-[152px] shrink-0 snap-start">
-            <button
-              type="button"
-              onClick={() => views.openAlbum({ artist: release.artist, title: release.album })}
-              className="group w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Cover
-                src={release.cover ?? undefined}
-                alt=""
-                className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
-              />
-              <span className="mt-2 block truncate text-[14px] font-medium">{release.album}</span>
-              <span className="block truncate text-[12.5px] text-muted-foreground">{release.artist}</span>
-            </button>
-          </li>
+          <TileRowItem key={release.id}>
+            <AlbumTile artist={release.artist} title={release.album} cover={release.cover} />
+          </TileRowItem>
         ))}
-      </ul>
+      </TileRow>
     </section>
   )
 }
@@ -71,7 +59,7 @@ export function ConcertsRow({ artist }: { artist?: string }) {
   const shown = data.concerts.slice(0, artist ? 6 : 8)
   return (
     <section className={artist ? "mt-10" : undefined}>
-      <h2 className="type-title mb-2 text-[20px]">Concerts near {data.city}</h2>
+      <SectionHeader title={`Concerts near ${data.city}`} />
       <ul className="divide-y">
         {shown.map((concert) => (
           <ConcertLine key={concert.id} concert={concert} showArtist={!artist} />
@@ -84,10 +72,10 @@ export function ConcertsRow({ artist }: { artist?: string }) {
 function ConcertLine({ concert, showArtist }: { concert: Concert; showArtist: boolean }) {
   const date = new Date(`${concert.date}T12:00:00`)
   return (
-    <li className="flex items-center gap-4 py-3">
+    <li className="flex items-center gap-inline py-row">
       <span className="w-11 shrink-0 text-center leading-none">
-        <span className="block text-[22px] font-semibold tabular-nums">{date.getDate()}</span>
-        <span className="mt-1 block text-[12px] text-muted-foreground">
+        <span className="block type-section font-semibold tabular-nums">{date.getDate()}</span>
+        <span className="mt-1 block type-caption text-muted-foreground">
           {date.toLocaleDateString(undefined, { month: "short" })}
         </span>
       </span>
@@ -96,14 +84,14 @@ function ConcertLine({ concert, showArtist }: { concert: Concert; showArtist: bo
           <Link
             to="/artist/$name"
             params={{ name: concert.artist }}
-            className="block truncate text-[15px] font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            className="block truncate type-body font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
             {concert.artist}
           </Link>
         ) : (
-          <span className="block truncate text-[15px] font-medium">{concert.venue ?? concertWhen(concert)}</span>
+          <span className="block truncate type-body font-medium">{concert.venue ?? concertWhen(concert)}</span>
         )}
-        <span className="block truncate text-[13px] text-muted-foreground">
+        <span className="block truncate type-footnote text-muted-foreground">
           {showArtist ? [concertWhen(concert), concert.venue].filter(Boolean).join(", ") : concertWhen(concert)}
         </span>
       </span>
@@ -137,10 +125,10 @@ export function ConcertCityRow() {
           if (typed.trim()) save.mutate(typed.trim(), { onSuccess: () => setTyped("") })
         }}
       >
-        <span className="min-w-0 flex-1 text-[15px]">Concerts</span>
+        <span className="min-w-0 flex-1 type-body">Concerts</span>
         {data.city ? (
           <>
-            <span className="truncate text-[15px] text-muted-foreground">{data.city}</span>
+            <span className="truncate type-body text-muted-foreground">{data.city}</span>
             <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => save.mutate(null)}>
               Turn off
             </Button>
@@ -161,7 +149,7 @@ export function ConcertCityRow() {
           </>
         )}
       </form>
-      {save.isError && <p className="mt-2 text-sm text-destructive">{errorText(save.error)}</p>}
+      {save.isError && <p className="mt-2 type-detail text-destructive">{errorText(save.error)}</p>}
     </div>
   )
 }
@@ -176,14 +164,14 @@ export function UpgradesPanel() {
   // Upgrade all shows every album looking at once; if the server says no, why.
   const allFailure = useStartOf(["hunts"], "all")
   const [filter, setFilter] = useState<Filter>("all")
-  if (upgrades.isError) return <p className="text-sm text-destructive">{errorText(upgrades.error)}</p>
+  if (upgrades.isError) return <p className="type-detail text-destructive">{errorText(upgrades.error)}</p>
   if (!upgrades.data) return <SkeletonRows count={2} art="cover" />
   const albums = upgrades.data.albums.filter((a) => filter === "all" || (filter === "lossy") === a.lossy)
   const mixed = upgrades.data.albums.some((a) => a.lossy) && upgrades.data.albums.some((a) => !a.lossy)
   const canHunt = me.permissions.search && me.permissions.download
   if (!upgrades.data.albums.length) {
     return (
-      <p className="text-[15px] text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {upgrades.data.checked_at ? "Nothing to upgrade" : "Looking through the library"}
       </p>
     )
@@ -191,7 +179,7 @@ export function UpgradesPanel() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="min-w-0 flex-1 text-[15px]">{plural(albums.length, "album")}</span>
+        <span className="min-w-0 flex-1 type-body">{plural(albums.length, "album")}</span>
         {mixed && (
           <Choice
             value={filter}
@@ -231,13 +219,13 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
   const to = upgradeTo(album)
   return (
     <li className="flex items-center gap-3 py-3">
-      <Cover src={album.cover ?? undefined} alt="" className="size-12 shrink-0 rounded-lg" />
+      <Cover src={album.cover ?? undefined} alt="" className="cover-small" />
       <span className="min-w-0 flex-1">
-        <AlbumLink artist={album.artist} title={album.title} className="block truncate text-[15px] font-medium">
+        <AlbumLink artist={album.artist} title={album.title} className="block truncate type-body font-medium">
           {album.title}
         </AlbumLink>
-        <span className="block truncate text-[13px] text-muted-foreground">{album.artist}</span>
-        <span className="mt-0.5 flex items-center gap-2 text-[12.5px]">
+        <span className="block truncate type-footnote text-muted-foreground">{album.artist}</span>
+        <span className="mt-0.5 flex items-center gap-2 type-footnote">
           <span className={album.lossy ? "text-muted-foreground" : "text-q-lossless"}>{album.quality}</span>
           <ArrowRight className="size-3 text-muted-foreground" />
           <span className={to.tier === "hires" ? "text-q-hires" : "text-q-lossless"}>{to.label}</span>

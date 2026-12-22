@@ -214,7 +214,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
 
   return (
     <li className="border-b last:border-b-0">
-      <StartingRow starting={starting} className="flex items-center gap-4 py-3">
+      <StartingRow starting={starting} className="flex items-center gap-inline py-row">
         {/* Cover and title open the album, as every album row does; the row's buttons sit beside. */}
         <AlbumRowLink artist={artwork.data?.artist ?? job.parent} title={artwork.data?.album ?? job.title}>
           {/* Progress is a ring over the cover, as on the iPhone, not a bar under the row. */}
@@ -223,7 +223,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
             pending={artwork.isPending}
             alt=""
             status={running ? { kind: "downloading", progress } : undefined}
-            className="size-14 shrink-0 rounded-xl sm:size-16"
+            className="cover-row"
           />
         {/* Two lines, as on History and the wishlist: the album, then its artist and where it's at, in its colour. */}
         <div className="min-w-0 flex-1">

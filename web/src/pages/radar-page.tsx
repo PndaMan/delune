@@ -3,10 +3,9 @@ import { Link } from "@tanstack/react-router"
 import { Bookmark } from "lucide-react"
 import { useState } from "react"
 
-import { Cover } from "@/components/cover"
+import { AlbumTile, TileGrid, TileRow } from "@/components/album-tile"
 import { SectionHeader } from "@/components/section-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
-import { useMusicViews } from "@/components/music-views"
 import { FailedLine } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { type RadarRelease, useRadar } from "@/lib/alerts"
@@ -43,9 +42,9 @@ export function RadarPage() {
   const releases = radar.data ?? []
 
   return (
-    <PageFrame title="New releases" wide>
+    <PageFrame title="New releases" wide back={{ to: "/", label: "Search" }}>
       {radar.isPending ? (
-        <LoadingState />
+        <LoadingState shape="tiles" />
       ) : radar.isError && !radar.data ? (
         <ErrorState error={radar.error} retry={() => void radar.refetch()} />
       ) : releases.length === 0 ? (
@@ -65,12 +64,12 @@ export function RadarPage() {
             if (!items.length) return null
             return (
               <section key={title}>
-                <h2 className="mb-3 type-section">{title}</h2>
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                <SectionHeader title={title} />
+                <TileGrid>
                   {items.map((release) => (
                     <ReleaseCard key={`${release.id}`} release={release} />
                   ))}
-                </ul>
+                </TileGrid>
               </section>
             )
           })}
@@ -89,17 +88,16 @@ export function RadarStrip() {
   return (
     <section>
       <SectionHeader title="New releases" to="/radar" />
-      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
+      <TileRow>
         {releases.map((release) => (
           <ReleaseCard key={release.id} release={release} compact />
         ))}
-      </ul>
+      </TileRow>
     </section>
   )
 }
 
 function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: boolean }) {
-  const views = useMusicViews()
   const add = useAddToWishlist()
   const client = useQueryClient()
   const query = `${release.artist} ${release.title}`
@@ -110,27 +108,19 @@ function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: bo
   const canWish = !release.in_library && !release.downloading
 
   return (
-    <li className={compact ? "w-[152px] shrink-0 snap-start" : "min-w-0"}>
-      <button
-        type="button"
-        onClick={() => views.openAlbum({ artist: release.artist, title: release.title })}
-        className="group block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Cover
-          src={release.cover ?? undefined}
-          alt=""
-          status={
-            release.in_library
-              ? { kind: "in-library" }
-              : release.downloading
-                ? { kind: "downloading", progress: 0 }
-                : undefined
-          }
-          className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
-        />
-        <span className="mt-2 block truncate type-detail font-medium">{release.title}</span>
-        <span className="block truncate type-footnote text-muted-foreground">{release.artist}</span>
-      </button>
+    <li className={compact ? "w-37 shrink-0 snap-start" : "min-w-0"}>
+      <AlbumTile
+        artist={release.artist}
+        title={release.title}
+        cover={release.cover}
+        status={
+          release.in_library
+            ? { kind: "in-library" }
+            : release.downloading
+              ? { kind: "downloading", progress: 0 }
+              : undefined
+        }
+      />
       <div className="flex min-h-8 items-center justify-between gap-1">
         <span className="truncate type-footnote text-muted-foreground">{when(release)}</span>
         {canWish && (

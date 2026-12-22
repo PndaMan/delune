@@ -14,7 +14,7 @@ import {
 import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyState, ErrorState, SectionError } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -106,7 +106,7 @@ function ImportedRow({ job }: { job: DownloadJob }) {
         params={albumParams(artist, title)}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
       >
-        <Cover src={artwork.data?.thumb} alt="" className="size-10 rounded-lg" />
+        <Cover src={artwork.data?.thumb} alt="" className="cover-row" />
         <div className="min-w-0 flex-1">
           <p className="truncate type-body">{title}</p>
           <p className="truncate type-footnote text-muted-foreground">
@@ -283,18 +283,13 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       </header>
 
       {importRelease.isError && (
-        <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 type-detail">
+        <p role="alert" className="mt-4 type-detail text-destructive">
           {errorText(importRelease.error)}
         </p>
       )}
 
       {report.isError && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
-          <p className="min-w-0 flex-1 type-detail">{errorText(report.error)}</p>
-          <Button variant="outline" size="sm" onClick={() => void report.refetch()} disabled={report.isFetching}>
-            Try again
-          </Button>
-        </div>
+        <SectionError error={report.error} retry={() => void report.refetch()} busy={report.isFetching} />
       )}
       {report.data && <ReportBody report={report.data} jobId={job.id} />}
       {job.review !== "ready" && (

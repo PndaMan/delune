@@ -117,7 +117,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
           <div className="mb-group flex min-h-12 flex-wrap items-center justify-end gap-3 border-b pb-3">
             {asking ? (
               <>
-                <span className="min-w-0 flex-1 text-[15px] font-medium">Make it a Navidrome playlist?</span>
+                <span className="min-w-0 flex-1 type-body font-medium">Make it a Navidrome playlist?</span>
                 <Button
                   variant="outline"
                   size="sm"
@@ -133,7 +133,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
                 </Button>
               </>
             ) : (
-              <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px]">
+              <p className="flex min-w-0 flex-1 items-center gap-2 type-body">
                 {mirror.isPending && <Spinner className="size-4 shrink-0 text-muted-foreground" />}
                 {mirror.data && (
                   <>
@@ -229,30 +229,30 @@ function AlbumRow({
   const body = (
     <>
       <span className="relative shrink-0">
-        <Cover src={album.cover} alt="" className={cn("size-14 rounded-xl", album.in_library && "grayscale")} />
+        <Cover src={album.cover} alt="" className={cn("cover-row", album.in_library && "grayscale")} />
         {album.deezer_id !== null && <CatalogueMark className="right-1 bottom-1 scale-90" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate text-[15.5px] font-semibold", album.in_library && "text-tertiary-foreground")}>
+        <span className={cn("block truncate type-row-title font-semibold", album.in_library && "text-tertiary-foreground")}>
           {album.album}
         </span>
-        <span className="block truncate text-[13.5px] text-muted-foreground">
+        <span className="block truncate type-detail text-muted-foreground">
           {album.artist}
           {album.year ? <span className="text-tertiary-foreground"> {album.year}</span> : null}
         </span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{album.songs.join(", ")}</span>
+        <span className="mt-0.5 block truncate type-footnote text-muted-foreground">{album.songs.join(", ")}</span>
       </span>
       {album.in_library ? (
-        <span className="shrink-0 text-[13px] text-q-lossless">In your library</span>
+        <span className="shrink-0 type-footnote text-q-lossless">In your library</span>
       ) : album.owned_tracks > 0 && album.track_count ? (
-        <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">
           {album.owned_tracks}/{album.track_count}
         </span>
       ) : null}
       {hunt ? (
         <span
           className={cn(
-            "flex shrink-0 items-center gap-2 text-[13px] text-muted-foreground",
+            "flex shrink-0 items-center gap-2 type-footnote text-muted-foreground",
             isStarting(hunt) && "animate-pulse motion-reduce:animate-none",
           )}
         >
@@ -297,12 +297,12 @@ function Unmatched({ songs }: { songs: string[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-2 type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {plural(songs.length, "song")} without an album
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <p className="mt-2 text-[13.5px] text-muted-foreground">{songs.join(", ")}</p>}
+      {open && <p className="mt-2 type-detail text-muted-foreground">{songs.join(", ")}</p>}
     </div>
   )
 }

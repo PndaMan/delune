@@ -15,8 +15,6 @@ const BASELINE: Record<string, number> = {
   "ios/Delune/Screens/Search/SearchHome.swift": 6,
   "ios/Delune/Screens/Search/SearchResults.swift": 11,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 7,
-  "web/src/components/playlist-import.tsx": 10,
-  "web/src/components/watch-rows.tsx": 18,
 }
 
 const repo = join(import.meta.dir, "../..")

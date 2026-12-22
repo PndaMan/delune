@@ -103,7 +103,7 @@ export function TrackList({ playlist, songs = playlist.songs }: { playlist: Save
         const album = song.album === null ? null : playlist.albums[song.album]
         return (
           <li key={`${i}-${song.title}`} className="flex items-center gap-inline py-2">
-            <Cover src={album?.cover} alt="" className={cn("size-11 rounded-lg", state && "opacity-40")} />
+            <Cover src={album?.cover} alt="" className={cn("cover-small", state && "opacity-40")} />
             {/* Not in the library: tertiary ink, still readable, rather than a faded row. */}
             <span className="min-w-0 flex-1">
               <span className={cn("block truncate type-body font-medium", state && "text-tertiary-foreground")}>
@@ -177,7 +177,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
               ))}
               {extra.map((song, i) => (
                 <li key={`song-${i}`} className="flex items-center gap-inline py-2">
-                  <Cover src={null} alt="" className="size-14 rounded-xl opacity-60" />
+                  <Cover src={null} alt="" className="cover-row opacity-60" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate type-row-title font-medium">{song.title}</span>
                     <span className="block truncate type-detail text-muted-foreground">
@@ -213,7 +213,7 @@ function MissingAlbumRow({
   return (
     <li>
       <div className="flex items-center gap-inline py-2">
-        <Cover src={album.cover} alt="" className="size-14 rounded-xl" />
+        <Cover src={album.cover} alt="" className="cover-row" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-row-title font-medium">{album.album}</span>
           {/* The artist, then where the album has got to, on one line. */}
