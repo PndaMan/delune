@@ -1,5 +1,5 @@
 import { useRouter, useRouterState } from "@tanstack/react-router"
-import { useCallback, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useSyncExternalStore } from "react"
 
 // Back, the iOS way: a pushed page's back button names the page it came from and
 // returns to it as it was (browser history, so scroll and filters come back too).
@@ -81,7 +81,12 @@ export function noteNavigation(from: Location, to: Location, action: string) {
   const toKey = keyOf(to)
   const fromKey = keyOf(from)
   if (!toKey || toKey === fromKey || cameFrom.has(toKey)) return
-  const label = action === "PUSH" ? labelOf(from) : action === "REPLACE" && fromKey ? cameFrom.get(fromKey) : undefined
+  const label =
+    action === "PUSH"
+      ? ((fromKey && named.get(fromKey)) ?? labelOf(from))
+      : action === "REPLACE" && fromKey
+        ? cameFrom.get(fromKey)
+        : undefined
   if (!label) return
   cameFrom.set(toKey, label)
   // A tab's worth is plenty; the oldest go first.
@@ -106,9 +111,29 @@ export function trackBack(history: {
   })
 }
 
+/** Titles pages gave themselves, by history entry, when their path doesn't say (a playlist's). */
+const named = new Map<string, string>()
+
+/** Name this page in the next page's back button: its title, not its section. */
+export function nameForBack(location: Location, title: string) {
+  const key = keyOf(location)
+  if (!key || !title) return
+  named.set(key, title)
+  while (named.size > 200) named.delete(named.keys().next().value as string)
+}
+
+/** `nameForBack` for the page on screen. */
+export function useNameForBack(title: string | undefined) {
+  const location = useRouterState({ select: (state) => state.location })
+  useEffect(() => {
+    if (title) nameForBack(location as unknown as Location, title)
+  }, [location, title])
+}
+
 /** Only for tests. */
 export function forgetNavigation() {
   cameFrom.clear()
+  named.clear()
 }
 
 export function cameFromLabel(location: Location): string | null {

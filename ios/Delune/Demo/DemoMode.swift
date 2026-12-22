@@ -77,6 +77,7 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // Round 3: what the iPhone used to send to the web (DemoFixtures+Round3.swift).
     case libraryCheck = "library-check", fileNaming = "file-naming", transferSettings = "transfer-settings",
          sharingSettings = "sharing-settings", follows, bandcamp, readyToCheck = "ready-to-check",
+         importedAlbum = "imported-album",
          reviewPlaying = "review-playing", reviewSpectrogram = "review-spectrogram"
     // Identify (DemoFixtures+Identify.swift) and the widgets, drawn in the app.
     case identify, identifyMatch = "identify-match", identifyOwned = "identify-owned", identifyNone = "identify-none",

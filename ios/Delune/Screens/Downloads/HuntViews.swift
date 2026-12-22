@@ -137,6 +137,8 @@ struct JobArtwork: View {
 struct HuntDetailView: View {
     let huntID: String
     let fallback: Hunt
+    /// Pushes the album in the stack behind the sheet (Downloads, or Profile for a playlist's).
+    var openAlbum: ((AlbumHit) -> Void)? = nil
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -248,8 +250,9 @@ struct HuntDetailView: View {
             .listSectionSeparator(.hidden)
             .nightSky()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                // A sheet closes at its top left, or by a swipe down (HIG Sheets).
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark", role: .close) { dismiss() }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -307,7 +310,26 @@ struct HuntDetailView: View {
         }
     }
 
+    /// The cover and title open the album, pushed in Downloads behind the sheet (every album row
+    /// opens the album).
+    @ViewBuilder
     private var header: some View {
+        if let openAlbum {
+            Button {
+                let album = AlbumHit(title: hunt.album, artist: hunt.artist, year: hunt.year)
+                dismiss()
+                openAlbum(album)
+            } label: {
+                headerContent.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the album")
+        } else {
+            headerContent
+        }
+    }
+
+    private var headerContent: some View {
         HStack(alignment: .center, spacing: Spacing.m) {
             HuntArtwork(hunt: hunt, size: 112, progress: job?.isRunning == true ? job?.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)

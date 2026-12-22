@@ -12,7 +12,6 @@ enum AppSheet: String, Identifiable, Sendable {
     /// The bell in the top bar.
     case inbox
     case wishlist
-    case history
     /// Profile and settings, from the avatar in the top bar.
     case profile
     var id: String { rawValue }
@@ -58,8 +57,8 @@ enum Destination: Equatable, Sendable {
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
     /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, other `settings` and
-    /// `profile` → Profile, `wishlist` → the
-    /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox,
+    /// `profile` → Profile, `wishlist` or `?wishlist` on any page → the
+    /// wishlist, `history` → History in Downloads, `radar` → new releases, `notifications` → the inbox,
     /// `diary` → the Diary and `diary/<album id>` that album, `album/<artist>/<title>`,
     /// `song/<artist>/<title>`, `stats`, `playlists/<id>`, `shelf/<id>` and `/?q=` → those pages
     /// (the web's own routes, so a web link opens the same page here), anything else → Search.
@@ -84,6 +83,8 @@ enum Destination: Equatable, Sendable {
         let original = path
         path = path.lowercased()
         if matches(path, "/identify") { return .identify }
+        // `?wishlist` opens the wishlist over whichever page the web link names (`/downloads?wishlist=true`).
+        if URLComponents(string: original)?.queryItems?.contains(where: { $0.name == "wishlist" }) == true { return .wishlist }
         if let linked = linkedPage(original) { return linked }
         if matches(path, "/review") { return .review }
         if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
@@ -265,7 +266,7 @@ final class Router {
             sheet = nil
             tab = .downloads
             DownloadsNavigation.shared.openJob = nil
-            DownloadsNavigation.shared.path = []
+            DownloadsNavigation.shared.path = NavigationPath()
             pendingReview = true
             reviewAlbum = nil
             reviewFocus += 1
@@ -276,13 +277,18 @@ final class Router {
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
             sheet = .profile
         case .wishlist:
-            // The web opens it over Search.
-            tab = .search
+            // Over whichever tab is showing, as on the web.
             sheet = .wishlist
         case .inbox:
             sheet = .inbox
         case .history:
-            sheet = .history
+            // Content, so a page in Downloads (from its ⋯), not a sheet.
+            sheet = nil
+            identify = nil
+            tab = .downloads
+            DownloadsNavigation.shared.openJob = nil
+            DownloadsNavigation.shared.openHunt = nil
+            DownloadsNavigation.shared.show(.history)
         case .radar:
             openInSearch(.radar)
         case .stats:
@@ -349,7 +355,7 @@ final class Router {
     func openReview(_ jobID: String) {
         go(.review)
         reviewOpened()
-        DownloadsNavigation.shared.path = [.review(jobID)]
+        DownloadsNavigation.shared.show(.review(jobID))
     }
 
     /// A saved playlist, in Profile.
@@ -437,7 +443,7 @@ final class Router {
             }
             SettingsNavigation.shared.path = NavigationPath(route)
         case .diary, .diaryAlbum: openDiaryDemoScreen(screen)
-        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck,
+        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck, .importedAlbum,
              .reviewPlaying, .reviewSpectrogram:
             openRound3DemoScreen(screen)
         case .identify, .identifyMatch, .identifyOwned, .identifyNone, .identifyFailed:

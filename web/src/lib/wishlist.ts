@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 
 import { type Candidate, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
@@ -132,4 +133,10 @@ export function useRemoveFromWishlist() {
     remove: (id: string) => call<void>("DELETE", `/${encodeURIComponent(id)}`),
     drop: withoutId<WishlistItem>(),
   })
+}
+
+/** Opens the wishlist over the page you're on (`?wishlist`, held by the app's shell). */
+export function useOpenWishlist() {
+  const navigate = useNavigate()
+  return () => void navigate({ to: ".", search: (old: Record<string, unknown>) => ({ ...old, wishlist: true }) } as never)
 }

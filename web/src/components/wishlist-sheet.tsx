@@ -1,12 +1,12 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowDownToLine, Check, CircleCheck, CircleMinus, Ellipsis, Pause, Play, Search, X } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumRowLink } from "@/components/album-row-link"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
-import { useMusicViews } from "@/components/music-views"
 import { SoundcloudGlyph } from "@/components/soundcloud"
 import { FailedStarts, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
@@ -46,6 +46,23 @@ const QUALITIES = Object.keys(MIN_QUALITY_LABELS) as MinQuality[]
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 /**
+ * The wishlist over whichever page `?wishlist` is on: one sheet for the whole app, from
+ * Search's bookmark, Downloads' ⋯ or a link. Closing it leaves the page as it was.
+ */
+export function WishlistOverPage() {
+  const open = useSearch({ strict: false, select: (search) => !!(search as { wishlist?: boolean }).wishlist })
+  const navigate = useNavigate()
+  return (
+    <WishlistSheet
+      open={open}
+      onClose={() =>
+        void navigate({ to: ".", search: (old: Record<string, unknown>) => ({ ...old, wishlist: undefined }) } as never)
+      }
+    />
+  )
+}
+
+/**
  * Everything delune is watching for, in one place: search for an artist or album,
  * add it, and see how the hunt is going. Opened from the search bar.
  */
@@ -69,14 +86,15 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-[min(88dvh,820px)] sm:w-[min(94vw,680px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
-            <div className="flex items-center gap-3">
-              <Dialog.Title className="flex-1 type-title">Wishlist</Dialog.Title>
+            {/* A sheet closes at its top left (HIG Sheets), as on the iPhone; Escape and a tap outside too. */}
+            <div className="flex items-center gap-2">
               <Dialog.Close
                 aria-label="Close"
-                className="flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="-ml-2 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-4" />
+                <X className="size-5" />
               </Dialog.Close>
+              <Dialog.Title className="flex-1 type-title">Wishlist</Dialog.Title>
             </div>
             <div className="relative mt-4">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -126,7 +144,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
                 </Group>
                 <Group title="Artists" count={follows.data?.length ?? 0}>
                   {(follows.data ?? []).map((follow) => (
-                    <FollowRow key={follow.deezer_id} follow={follow} onClose={onClose} />
+                    <FollowRow key={follow.deezer_id} follow={follow} />
                   ))}
                 </Group>
                 <Group title="Kept complete" count={albumFollows.data?.length ?? 0}>
@@ -136,7 +154,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
                 </Group>
                 <Group title="SoundCloud" count={soundcloud.data?.length ?? 0}>
                   {(soundcloud.data ?? []).map((follow) => (
-                    <SoundcloudFollowRow key={follow.id} follow={follow} onClose={onClose} />
+                    <SoundcloudFollowRow key={follow.id} follow={follow} />
                   ))}
                 </Group>
               </>
@@ -244,26 +262,20 @@ function ArtistResult({ artist }: { artist: ArtistHit }) {
 function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void }) {
   const add = useAddToWishlist()
   const wishlist = useWishlist()
-  const views = useMusicViews()
   const query = `${album.artist} ${album.title}`
   const already = (wishlist.data ?? []).find((item) => item.query.toLowerCase() === query.toLowerCase())
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2">
-      <button
-        type="button"
-        onClick={() => views.openAlbum({ artist: album.artist, title: album.title })}
-        aria-label={`About ${album.title}`}
-        className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Cover src={album.cover ?? undefined} alt="" className="size-11 rounded-lg" />
-      </button>
-      <div className="min-w-0 flex-1">
-        <p className="truncate type-row-title font-medium">{album.title}</p>
-        <p className="truncate type-detail text-muted-foreground">
-          {album.artist}
-          {album.track_count ? `, ${plural(album.track_count, "track")}` : ""}
-        </p>
-      </div>
+      <AlbumRowLink artist={album.artist} title={album.title} className="gap-3">
+        <Cover src={album.cover ?? undefined} alt="" className="size-11 shrink-0 rounded-lg" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate type-row-title font-medium">{album.title}</span>
+          <span className="block truncate type-detail text-muted-foreground">
+            {album.artist}
+            {album.track_count ? `, ${plural(album.track_count, "track")}` : ""}
+          </span>
+        </span>
+      </AlbumRowLink>
       {already && isStarting(already) ? (
         <Starting className="pr-2">On the list</Starting>
       ) : already ? (
@@ -291,7 +303,6 @@ function WishRow({ item }: { item: WishlistItem }) {
   const me = useMe()
   const update = useUpdateWishlist()
   const remove = useRemoveFromWishlist()
-  const views = useMusicViews()
   const best = item.best
   const shown = wishDisplay(item)
   const starting = isStarting(item)
@@ -299,19 +310,13 @@ function WishRow({ item }: { item: WishlistItem }) {
 
   return (
     <li className="flex items-center gap-inline rounded-xl px-3 py-2 hover:bg-accent/40">
-      <button
-        type="button"
-        onClick={() => views.openAlbum({ artist: best?.parent ?? shown.artist, title: best?.title ?? shown.title })}
-        aria-label={`About ${item.query}`}
-        className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
+      <AlbumRowLink artist={best?.parent ?? shown.artist} title={best?.title ?? shown.title} className="gap-inline">
         <Cover
           src={item.cover ?? undefined}
           alt=""
-          className={cn("size-14 rounded-lg transition-[filter]", item.paused && "grayscale")}
+          className={cn("size-14 shrink-0 rounded-lg transition-[filter]", item.paused && "grayscale")}
         />
-      </button>
-      <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
         <p className={cn("truncate type-row-title font-medium", item.paused && "text-tertiary-foreground")}>{item.track ?? shown.title}</p>
         {/* Two lines, as on Apple Music: the artist, then where the hunt is, in its colour. */}
         {starting ? (
@@ -324,7 +329,8 @@ function WishRow({ item }: { item: WishlistItem }) {
             </span>
           </p>
         )}
-      </div>
+        </div>
+      </AlbumRowLink>
       {item.download_id && (
         <Button
           variant="ghost"
@@ -375,20 +381,13 @@ function WishRow({ item }: { item: WishlistItem }) {
   )
 }
 
-function FollowRow({
-  follow,
-  onClose,
-}: {
-  follow: { artist: string; picture: string | null; deezer_id: number; seen: number[] }
-  onClose: () => void
-}) {
+function FollowRow({ follow }: { follow: { artist: string; picture: string | null; deezer_id: number; seen: number[] } }) {
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
       <Cover src={follow.picture ?? undefined} alt="" className="size-14 rounded-full" />
       <Link
         to="/artist/$name"
         params={{ name: follow.artist }}
-        onClick={onClose}
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <p className="truncate type-row-title font-medium underline-offset-4 hover:underline">{follow.artist}</p>
@@ -402,7 +401,6 @@ function FollowRow({
 }
 
 function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
-  const views = useMusicViews()
   const asked = follow.queued.filter((q) => q !== "*album*").length
   const status = follow.queued.includes("*album*")
     ? "Whole album wanted"
@@ -413,23 +411,21 @@ function AlbumFollowRow({ follow }: { follow: AlbumFollow }) {
         : "Checking"
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <Cover src={follow.cover ?? undefined} alt="" className="size-14 rounded-lg" />
-      <button
-        type="button"
-        onClick={() => views.openAlbum({ artist: follow.artist, title: follow.title })}
-        className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <p className="truncate type-row-title font-medium">{follow.title}</p>
-        <p className="truncate type-detail text-muted-foreground">
-          {follow.artist}, {status.toLowerCase()}
-        </p>
-      </button>
+      <AlbumRowLink artist={follow.artist} title={follow.title} className="gap-3">
+        <Cover src={follow.cover ?? undefined} alt="" className="size-14 shrink-0 rounded-lg" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate type-row-title font-medium">{follow.title}</span>
+          <span className="block truncate type-detail text-muted-foreground">
+            {follow.artist}, {status.toLowerCase()}
+          </span>
+        </span>
+      </AlbumRowLink>
       <FollowButton artist={follow.artist} album={follow.title} size="small" />
     </li>
   )
 }
 
-function SoundcloudFollowRow({ follow, onClose }: { follow: SoundcloudFollow; onClose: () => void }) {
+function SoundcloudFollowRow({ follow }: { follow: SoundcloudFollow }) {
   const unfollow = useSetSoundcloudFollow()
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
@@ -437,7 +433,6 @@ function SoundcloudFollowRow({ follow, onClose }: { follow: SoundcloudFollow; on
       <Link
         to="/artist/$name"
         params={{ name: follow.name }}
-        onClick={onClose}
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <p className="flex items-center gap-2 truncate type-row-title font-medium underline-offset-4 hover:underline">

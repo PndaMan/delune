@@ -61,7 +61,6 @@ struct MainTabs: View {
             switch sheet {
             case .inbox: InboxView()
             case .wishlist: WishlistView()
-            case .history: HistoryScreen()
             case .profile: SettingsView()
             }
         }

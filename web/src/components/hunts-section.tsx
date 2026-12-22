@@ -1,6 +1,7 @@
 import { ArrowDownToLine, ChevronDown, ExternalLink, RotateCw, X } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumRowLink } from "@/components/album-row-link"
 import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
 import { SharerAvatar } from "@/components/source-marks"
@@ -76,13 +77,14 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         starting={starting}
         className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap"
       >
+        {/* Phones: cover and words on one line, the buttons under them. They open the album. */}
+        <AlbumRowLink artist={hunt.artist} title={hunt.album}>
         <Cover
           src={hunt.cover ?? artwork.data?.thumb}
           pending={!hunt.cover && artwork.isPending}
           alt=""
-          className="size-14 rounded-xl sm:size-16"
+          className="size-14 shrink-0 rounded-xl sm:size-16"
         />
-        {/* Phones: cover and words on one line, the buttons under them. */}
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{hunt.album}</p>
           {/* The artist, then where the hunt is, in its colour: one line, as on the wishlist. */}
@@ -105,6 +107,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           {/* A sentence from the server (why it's waiting): yours to read, so it may take two lines. */}
           {hunt.message && !offer && <p className="line-clamp-2 type-detail text-muted-foreground">{hunt.message}</p>}
         </div>
+        </AlbumRowLink>
         {!placeholder && canRemove(me, hunt.requested_by) && (
           <Button
             variant="ghost"

@@ -97,6 +97,7 @@
     "review-playing": ["@review"],
     "review-spectrogram": ["@review"],
     "ready-to-check": ["@review"],
+    "imported-album": ["@review", "@search"],
     "soulseek": ["@soulseek"],
     "soulseek-offline": ["@soulseek"],
     "soulseek-messages": ["@soulseek"],

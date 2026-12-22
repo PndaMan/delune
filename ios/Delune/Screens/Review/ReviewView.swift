@@ -79,11 +79,16 @@ final class ReviewReports {
 @MainActor
 enum ReviewNavigation {
     static func open(_ jobID: String) {
-        DownloadsNavigation.shared.path.append(.review(jobID))
+        DownloadsNavigation.shared.path.append(DownloadsRoute.review(jobID))
     }
 
+    /// Back to the page under this check, with whatever it pushed (an album) going too. The stack
+    /// holds Search's pages as well, so it can't be searched by value: each check notes its depth.
     static func close(_ jobID: String) {
-        DownloadsNavigation.shared.path.removeAll { $0 == .review(jobID) }
+        let navigation = DownloadsNavigation.shared
+        let depth = navigation.reviewDepth.removeValue(forKey: jobID) ?? navigation.path.count
+        guard depth >= 1, navigation.path.count >= depth else { return }
+        navigation.path.removeLast(navigation.path.count - depth + 1)
     }
 
     /// Back to the list, then the download goes (and its row with it, animated).
@@ -398,8 +403,10 @@ private struct ImportedRow: View {
         .buttonStyle(.plain)
     }
 
+    /// Pushed here in Downloads, not in the Search tab: inside the app, a page opens in the stack
+    /// you're in.
     private func open() {
-        Router.shared.go(.album(AlbumHit(title: Format.albumName(job.title), artist: job.parent ?? "")))
+        DownloadsNavigation.shared.openAlbum(title: Format.albumName(job.title), artist: job.parent)
     }
 
     private var importedLine: String {
@@ -450,6 +457,8 @@ struct ReviewDetailView: View {
         .onChange(of: live == nil) { _, gone in
             if gone, app.downloads.loaded { ReviewNavigation.close(jobID) }
         }
+        // On top whenever it shows, so this is how deep it sits.
+        .onAppear { DownloadsNavigation.shared.reviewDepth[jobID] = DownloadsNavigation.shared.path.count }
     }
 }
 
