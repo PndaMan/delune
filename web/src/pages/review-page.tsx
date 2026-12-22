@@ -68,9 +68,9 @@ export function ReviewPage() {
       )}
 
       {imported.length > 0 && (
-        <section className="mt-14 pb-24">
+        <section className="mt-section">
           <h2 className="type-section">Recently imported</h2>
-          <ul className="mt-2 divide-y divide-border/60">
+          <ul className="mt-3 divide-y divide-border/60">
             {imported.map((job) => (
               <ImportedRow key={job.id} job={job} />
             ))}
@@ -92,14 +92,14 @@ function ImportedRow({ job }: { job: DownloadJob }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-4 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
+        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
       >
         <Cover src={artwork.data?.thumb} alt="" className="size-10 rounded-lg" />
         <div className="min-w-0 flex-1">
           <p className="truncate type-body">{artwork.data?.album ?? job.title}</p>
           <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? job.parent}</p>
         </div>
-        <span className="flex items-center gap-1.5 type-footnote text-q-lossless">
+        <span className="flex items-center gap-2 type-footnote text-q-lossless">
           <Check className="size-4" /> <span className="hidden sm:inline">In your library</span>
         </span>
         <ChevronRight className="size-4 text-muted-foreground" />
@@ -189,7 +189,7 @@ function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolea
                     onClick={() =>
                       views.openTrack({ artist, title: track.title, album: title, durationSecs: track.durationSecs })
                     }
-                    className="flex w-full items-center gap-4 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
+                    className="flex w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                   >
                     <span className="w-7 shrink-0 text-right type-footnote text-tertiary-foreground">{track.number}</span>
                     <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
@@ -361,7 +361,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
 
   return (
     <li className="py-6 first:pt-2">
-      <header className="flex flex-wrap items-center gap-5">
+      <header className="flex flex-wrap items-center gap-4">
         <button
           type="button"
           onClick={() => views.openAlbum({ artist: artistName, title: report.data?.album ?? job.title })}
@@ -433,7 +433,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
         </p>
       )}
       {/* Phones: the decision stays in reach while scrolling a long tracklist. */}
-      <div className="sticky bottom-[calc(var(--chrome-bottom)+var(--player-height,0px))] z-10 -mx-4 flex items-center gap-2 bg-background/85 px-4 py-3 backdrop-blur-md sm:hidden">
+      <div className="sticky bottom-[calc(var(--chrome-bottom)+var(--player-height,0px))] z-10 -mx-page flex items-center gap-2 bg-background/85 px-page py-3 backdrop-blur-md sm:hidden">
         {actions}
       </div>
     </li>
@@ -487,7 +487,7 @@ function ReportBody({ report, jobId }: { report: ReviewReport; jobId: string }) 
   return (
     <div className="mt-4">
       {(report.faults.length > 0 || report.warnings.length > 0 || report.conflicts.length > 0) && (
-        <ul className="space-y-1.5 pb-2 type-detail">
+        <ul className="space-y-1 pb-2 type-detail">
           {report.faults.map((fault) => (
             <li key={fault} className="flex gap-2">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" /> {fault}

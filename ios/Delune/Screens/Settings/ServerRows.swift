@@ -93,7 +93,7 @@ struct ScheduleSection: View {
             Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
         }
         .environment(\.timeZone, model.scheduleZone)
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
         .flatListRow()
     }
 }
@@ -118,7 +118,7 @@ struct SharingProfileSection: View {
             .lineLimit(2...6)
             .font(.plex(.body))
             .foregroundStyle(.ink)
-            .padding(.vertical, 12)
+            .padding(.vertical, Spacing.s)
             .flatListRow()
         } header: {
             SettingsHeader("Profile")
@@ -134,7 +134,7 @@ struct SharingProfileSection: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, Spacing.xs)
                 .flatListRow()
             }
             HStack(spacing: Spacing.s) {
@@ -149,7 +149,7 @@ struct SharingProfileSection: View {
                     .controlSize(.small)
                     .disabled(blocking.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, Spacing.xs)
             .flatListRow()
         } header: {
             SettingsHeader("Blocked people")

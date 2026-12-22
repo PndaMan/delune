@@ -52,7 +52,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
   return (
     <label
       className={cn(
-        "flex h-10 items-center gap-2 rounded-xl border border-input bg-card/60 px-3 focus-within:border-primary/50",
+        "flex h-11 items-center gap-2 rounded-xl border border-input bg-card/60 px-3 focus-within:border-primary/50",
         className,
       )}
     >
@@ -112,9 +112,9 @@ function MobileFilters(props: Props) {
   const { tier, onTier, counts, readyOnly, onReadyOnly, sort, onSort, formats, selectedFormats, onToggleFormat } = props
   const narrowed = readyOnly || selectedFormats.size > 0 || sort !== DEFAULT_SORT
   return (
-    <div className="space-y-2.5 md:hidden">
+    <div className="space-y-3 md:hidden">
       <TextFilter text={props.text} onText={props.onText} />
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="-mx-page flex gap-2 overflow-x-auto px-page pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip active={tier === "all"} onClick={() => onTier("all")}>
           All <span className="font-normal">{counts.all}</span>
         </Chip>
@@ -172,7 +172,7 @@ function Chip({ active, children, onClick }: { active: boolean; children: React.
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 type-detail whitespace-nowrap transition-colors",
+        "flex h-9 shrink-0 items-center gap-2 rounded-full border px-4 type-detail whitespace-nowrap transition-colors",
         active ? "border-transparent bg-foreground text-background" : "bg-card/60 text-muted-foreground",
       )}
     >
@@ -198,7 +198,7 @@ function DesktopFilters(props: Props) {
           ))}
         </Segmented>
 
-        <label className="flex cursor-pointer items-center gap-2.5 type-detail text-muted-foreground select-none">
+        <label className="flex cursor-pointer items-center gap-3 type-detail text-muted-foreground select-none">
           <Switch checked={readyOnly} onCheckedChange={onReadyOnly} />
           Ready to send now
         </label>

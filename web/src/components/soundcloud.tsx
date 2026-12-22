@@ -75,7 +75,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
         <div className="flex flex-wrap items-center gap-4 px-5 py-4">
           <Cover src={a.avatar} alt="" className="size-14 shrink-0 rounded-full" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 truncate type-row-title font-semibold">
+            <p className="flex items-center gap-2 truncate type-row-title font-semibold">
               {a.name}
               {a.verified && <BadgeCheck className="size-4 shrink-0 text-brand-soundcloud" aria-label="Verified" />}
             </p>
@@ -110,7 +110,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
           </div>
         </div>
         {tracks.length > 0 && (
-          <ul className="border-t p-1.5">
+          <ul className="border-t p-2">
             {tracks.map((track) => (
               <TrackRow key={track.id} track={track} artist={a.name} />
             ))}
@@ -140,7 +140,7 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+        className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
       >
         <Cover src={track.artwork} alt="" className="size-11 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">
@@ -168,7 +168,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
   const fetchable = free && free === detail.data?.url && external.data?.enabled
 
   return (
-    <div className="flex flex-wrap items-center gap-2 px-2.5 pt-1 pb-3 pl-[4.25rem]">
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-3 pl-17">
       <Button
         size="sm"
         variant="outline"
@@ -185,7 +185,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
         <Search /> Soulseek
       </Button>
       {detail.isPending ? (
-        <span className="flex items-center gap-1.5 px-2 type-footnote text-muted-foreground">
+        <span className="flex items-center gap-2 px-2 type-footnote text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin" /> Checking for a free download
         </span>
       ) : free ? (

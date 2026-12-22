@@ -149,7 +149,7 @@ struct SoulseekField: View {
     var submit: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.glyph(.body, weight: .medium))
@@ -162,7 +162,7 @@ struct SoulseekField: View {
                 .submitLabel(.go)
                 .onSubmit(submit)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Spacing.m)
         .frame(height: 46)
         .background(Color.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(.fieldBorder))

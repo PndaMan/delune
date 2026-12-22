@@ -36,7 +36,7 @@ struct SeedShelf: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
-                .padding(.top, 1)
+                .padding(.top, Spacing.hair)
         }
         .frame(width: 104, alignment: .leading)
         .opacity(seed.leftOut ? 0.4 : 1)

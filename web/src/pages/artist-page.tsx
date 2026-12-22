@@ -55,7 +55,7 @@ export function ArtistPage({ name }: { name: string }) {
   return (
     <ArtistFrame>
       {/* Apple Music's order: the picture, the name, the one action, then the albums. */}
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-7">
+      <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:gap-8">
         <Cover
           src={info?.picture ?? undefined}
           pending={artist.isPending}
@@ -66,7 +66,7 @@ export function ArtistPage({ name }: { name: string }) {
           <h1 className="type-display text-balance break-words">
             {info?.name ?? name}
           </h1>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-6 flex flex-wrap items-center gap-3">
             <FollowButton artist={info?.name ?? name} />
             <Tooltip>
               <TooltipTrigger
@@ -107,7 +107,7 @@ export function ArtistPage({ name }: { name: string }) {
       )}
 
       {artist.isPending ? (
-        <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="mt-section grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted/40" />
           ))}
@@ -134,13 +134,13 @@ export function ArtistPage({ name }: { name: string }) {
 
 /** PageFrame's width and gutters, with the name under the picture instead of above it. */
 function ArtistFrame({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto w-full max-w-[1100px] px-5 pt-10 pb-12 sm:px-10 sm:pt-14">{children}</div>
+  return <div className="mx-auto w-full max-w-[1100px] px-page pt-6 pb-16 sm:px-10 sm:pt-10">{children}</div>
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mt-10">
-      <h2 className="mb-4 type-section">{title}</h2>
+    <section className="mt-section">
+      <h2 className="mb-3 type-section">{title}</h2>
       {children}
     </section>
   )
@@ -156,7 +156,7 @@ function Discography({
   onOpen: (album: { artist: string; title: string }) => void
 }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-6 pb-6 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
       {albums.map((album) => (
         <AlbumTile
           key={`${album.title}-${album.year}`}

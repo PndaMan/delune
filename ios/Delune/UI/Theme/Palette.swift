@@ -232,9 +232,9 @@ extension QualityTier {
         ("qualityLossless", .qualityLossless), ("qualityLossy", .qualityLossy), ("qualityUnknown", .qualityUnknown),
     ]
     return ScrollView {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             ForEach(swatches, id: \.0) { name, color in
-                HStack(spacing: 14) {
+                HStack(spacing: Spacing.s) {
                     RoundedRectangle(cornerRadius: Radius.sm).fill(color).frame(width: 44, height: 44)
                         .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(.hairline))
                     Text(name).font(.plex(.body)).foregroundStyle(.ink)
@@ -247,7 +247,7 @@ extension QualityTier {
 }
 
 #Preview("Palette, blue hour") {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: Spacing.xs) {
         Text("Paranoid Android").font(.plex(.body)).foregroundStyle(.ink)
         Text("Radiohead").font(.plex(.body)).foregroundStyle(.inkSecondary)
         Text("FLAC").font(.plex(.body)).foregroundStyle(.qualityLossless)

@@ -129,12 +129,12 @@ struct SectionSwitcher: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 2) {
+            HStack(spacing: Spacing.hair) {
                 ForEach(SoulseekSection.allCases) { section in
                     segment(section)
                 }
             }
-            .padding(4)
+            .padding(Spacing.xxs)
             .glassEffect(.regular, in: .capsule)
         }
         .scrollIndicators(.hidden)
@@ -148,21 +148,21 @@ struct SectionSwitcher: View {
         return Button {
             withAnimation(.smooth(duration: 0.32)) { selection = section }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 Text(section.title)
                 if count > 0 {
                     Text(count > 99 ? "99+" : "\(count)")
                         .font(.plex(.caption, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.onBrand)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, Spacing.xs)
                         .frame(minWidth: 20, minHeight: 20)
                         .background(Capsule().fill(.brand))
                 }
             }
             .font(.plex(.detail, weight: selected ? .semibold : .regular))
             .foregroundStyle(selected ? Color.ink : Color.inkSecondary)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Spacing.s)
             .frame(height: 36)
             .background {
                 if selected {

@@ -33,7 +33,7 @@ struct ReleaseView: View {
                 actionBar
                 tracklist
             }
-            .padding(.bottom, Spacing.xl)
+            .padding(.bottom, Spacing.end)
         }
         .scrollIndicators(.hidden)
         .background { ReleaseGlow(artist: candidate.parent, album: candidate.title, context: context) }
@@ -95,7 +95,7 @@ struct ReleaseView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
             }
         }
         .padding(.horizontal, Spacing.page)
@@ -111,7 +111,7 @@ struct ReleaseView: View {
             .compactMap { $0 }
         let quality = (candidate.qualityLabel ?? "Unknown quality") + (candidate.mixedQuality ? " or better" : "")
         let availability = candidate.freeSlot ? "Ready" : "\(candidate.queueLength) ahead"
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+        return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             if peerMostlyFailed, let peer = candidate.peer {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.danger)
@@ -308,7 +308,7 @@ struct ReleaseView: View {
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.l)
+        .padding(.top, Spacing.group)
     }
 
     private var downloadTitle: String {
@@ -395,8 +395,10 @@ private struct RequestAction: View {
                 TextField("Add a note", text: $note)
                     .font(.plex(.body))
                     .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, Spacing.s)
                     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Radius.xl))
+                    // Glass alone is under 3:1 against the page; the field edge says it's a field.
+                    .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(.fieldBorder))
                 StickyActionButton(title: "Request this album", systemImage: "text.bubble", isWorking: sending, action: ask)
                 if let problem {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)

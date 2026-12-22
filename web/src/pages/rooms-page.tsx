@@ -75,7 +75,7 @@ function RoomList({ active }: { active?: string }) {
           <Link
             to="/soulseek/rooms/$room"
             params={{ room: filter.trim() }}
-            className="mb-2 flex items-center gap-3 rounded-xl px-3 py-2.5 type-body transition-colors hover:bg-accent/60"
+            className="mb-2 flex items-center gap-3 rounded-xl px-3 py-3 type-body transition-colors hover:bg-accent/60"
           >
             <MessageSquarePlus className="size-[18px] text-primary" /> Open “{filter.trim()}”
           </Link>
@@ -92,7 +92,7 @@ function RoomGroup({ title, rooms, active }: { title: string; rooms: RoomSummary
   if (!rooms.length) return null
   return (
     <section className="mb-3">
-      <h2 className="px-3 pt-2 pb-1.5 type-footnote text-muted-foreground">{title}</h2>
+      <h2 className="px-3 pt-2 pb-2 type-footnote text-muted-foreground">{title}</h2>
       <ul>
         {rooms.map((r) => (
           <li key={r.name}>
@@ -106,7 +106,7 @@ function RoomGroup({ title, rooms, active }: { title: string; rooms: RoomSummary
             >
               <span className={cn("min-w-0 flex-1 truncate type-body", r.unread > 0 && "font-semibold")}>{r.name}</span>
               {r.unread > 0 ? (
-                <span className="rounded-full bg-primary px-1.5 type-caption leading-5 font-semibold text-primary-foreground">
+                <span className="rounded-full bg-primary px-2 type-caption leading-5 font-semibold text-primary-foreground">
                   {r.unread > 99 ? "99+" : r.unread}
                 </span>
               ) : (
@@ -143,8 +143,8 @@ function Room({ name }: { name: string }) {
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2.5 sm:px-5">
-          <Link to="/soulseek/rooms" className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground lg:hidden" aria-label="All rooms">
+        <header className="flex shrink-0 items-center gap-2 border-b px-3 py-3 sm:px-5">
+          <Link to="/soulseek/rooms" className="rounded-lg p-2 text-muted-foreground hover:text-foreground lg:hidden" aria-label="All rooms">
             <ChevronLeft className="size-5" />
           </Link>
           <div className="min-w-0 flex-1">
@@ -199,7 +199,7 @@ function Room({ name }: { name: string }) {
                 <Link
                   to="/soulseek/users/$username"
                   params={{ username: m.username }}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 type-body hover:bg-accent/60"
+                  className="flex items-center gap-2 rounded-lg px-2 py-2 type-body hover:bg-accent/60"
                 >
                   <span
                     className={cn("size-2 shrink-0 rounded-full", m.presence === "online" ? "bg-q-lossless" : m.presence === "away" ? "bg-warning" : "bg-tertiary-foreground")}

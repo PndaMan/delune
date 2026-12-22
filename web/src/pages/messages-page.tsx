@@ -75,7 +75,7 @@ function Conversations({ active }: { active?: string }) {
               to="/soulseek/messages/$username"
               params={{ username: c.username }}
               className={cn(
-                "flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent/60",
+                "flex items-center gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-accent/60",
                 active === c.username && "bg-accent",
               )}
             >
@@ -128,8 +128,8 @@ function Conversation({ username }: { username: string }) {
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-3 border-b px-3 py-2.5 sm:px-5">
-        <Link to="/soulseek/messages" className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground lg:hidden" aria-label="All conversations">
+      <header className="flex shrink-0 items-center gap-3 border-b px-3 py-3 sm:px-5">
+        <Link to="/soulseek/messages" className="rounded-lg p-2 text-muted-foreground hover:text-foreground lg:hidden" aria-label="All conversations">
           <ChevronLeft className="size-5" />
         </Link>
         <Link

@@ -37,7 +37,7 @@ export function KindToggle({
     <div
       role="tablist"
       aria-label="What to show"
-      className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
+      className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
     >
       {KINDS.map(({ id, label, icon: Icon }) => {
         const active = kind === id
@@ -50,7 +50,7 @@ export function KindToggle({
             aria-selected={active}
             onClick={() => onKind(id)}
             className={cn(
-              "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 type-detail font-medium outline-none transition-colors sm:px-3.5",
+              "flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 type-detail font-medium outline-none transition-colors sm:px-4",
               "focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "border-transparent bg-foreground text-background"
@@ -123,7 +123,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
   return (
     <section>
       <h2 className="mb-3 type-section">{title}</h2>
-      <ul className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin] sm:-mx-8 sm:scroll-px-8 sm:px-8">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin] sm:-mx-10 sm:scroll-px-10 sm:px-10">
         {albums.map((album) => (
           <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
             <button
@@ -135,8 +135,8 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
                 <Cover src={album.cover ?? undefined} alt="" className="aspect-square w-full rounded-xl shadow-md" />
                 <CatalogueMark />
               </span>
-              <span className="mt-1.5 block truncate type-detail font-medium">{album.title}</span>
-              <span className="flex gap-1.5 type-footnote text-muted-foreground">
+              <span className="mt-2 block truncate type-detail font-medium">{album.title}</span>
+              <span className="flex gap-2 type-footnote text-muted-foreground">
                 <span className="truncate">{album.artist}</span>
                 {album.year && <span className="shrink-0 text-tertiary-foreground">{album.year}</span>}
               </span>
@@ -196,7 +196,7 @@ const TrackRow = memo(function TrackRow({ hit, onOpen }: { hit: TrackHit; onOpen
       <button
         type="button"
         onClick={() => onOpen(hit.candidate)}
-        className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent"
+        className="flex w-full items-center gap-3 px-3 py-3 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent"
       >
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 shrink-0 rounded-lg" />
         <span className="min-w-0 flex-1">

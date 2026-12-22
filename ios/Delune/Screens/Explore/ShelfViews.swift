@@ -47,7 +47,7 @@ struct ShelfCard: View {
                     .buttonStyle(.plain)
                     if let link {
                         Button { openURL(link) } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: Spacing.xs) {
                                 Image(systemName: "play.fill").font(.glyph(.caption, weight: .bold))
                                 Text("Play").lineLimit(1)
                             }
@@ -102,7 +102,7 @@ struct ShelfCard: View {
                 .font(.plex(.footnote))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

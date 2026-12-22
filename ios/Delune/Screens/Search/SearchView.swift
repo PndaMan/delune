@@ -211,7 +211,7 @@ struct SearchSuggestions: View {
                         .font(.glyph(.footnote, weight: .semibold))
                         .foregroundStyle(.inkTertiary)
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, Spacing.s)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

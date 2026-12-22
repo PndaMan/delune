@@ -96,7 +96,7 @@ struct StatusLine: View {
     var role: TypeRole = .footnote
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             if spinning {
                 ProgressView().controlSize(.mini).tint(color)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }

@@ -25,7 +25,7 @@ struct StatsView: View {
                 }
             }
             .padding(.horizontal, Spacing.page)
-            .padding(.bottom, 80)
+            .padding(.bottom, Spacing.end)
         }
         .nightSky()
         .navigationBarTitleDisplayMode(.inline)
@@ -200,7 +200,7 @@ private struct StatLine: View {
     var share: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             AdaptiveRow {
                 Text(label)
                     .font(.plex(.rowTitle))
@@ -214,7 +214,7 @@ private struct StatLine: View {
             }
             if let share { ShareBar(share: share, colour: labelColor == .ink ? .inkSecondary : labelColor) }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, Spacing.xs)
     }
 }
 
@@ -251,7 +251,7 @@ private struct RankedLine: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
                 .frame(minWidth: 24, alignment: .leading)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
                 AdaptiveRow {
                     Text(label)
                         .font(.plex(.rowTitle))
@@ -266,7 +266,7 @@ private struct RankedLine: View {
                 if let share { ShareBar(share: share, colour: rank == 1 ? .ink : .inkTertiary) }
             }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 }
@@ -278,9 +278,9 @@ private struct ColumnChart: View {
 
     var body: some View {
         let top = max(1, shares.map(\.count).max() ?? 1)
-        HStack(alignment: .bottom, spacing: 6) {
+        HStack(alignment: .bottom, spacing: Spacing.xs) {
             ForEach(shares, id: \.label) { share in
-                VStack(spacing: 4) {
+                VStack(spacing: Spacing.xxs) {
                     Text(SearchFormat.count(share.count))
                         .font(.plex(.footnote))
                         .monospacedDigit()

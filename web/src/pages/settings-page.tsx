@@ -303,7 +303,7 @@ export function SettingsPage({ section }: { section?: string }) {
                       className="flex items-center gap-4 rounded-xl outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                     >
                       <group.icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
-                      <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3.5 group-last:border-b-0">
+                      <span className="flex min-w-0 flex-1 items-center gap-2 border-b py-3 group-last:border-b-0">
                         <span className="flex-1 type-row-title">{group.title}</span>
                         <ChevronRight className="size-4 shrink-0 text-tertiary-foreground" />
                       </span>
@@ -482,13 +482,13 @@ function Sources() {
   return (
     <ol className="overflow-hidden rounded-2xl border bg-card/50">
       {ordered.map((s) => (
-        <li key={s.provider} className="flex items-center gap-4 border-b px-5 py-3.5 last:border-b-0">
+        <li key={s.provider} className="flex items-center gap-4 border-b px-5 py-3 last:border-b-0">
           <span className={cn("w-5 type-body tabular-nums", s.enabled ? "text-foreground" : "text-tertiary-foreground")}>
             {s.order ?? ""}
           </span>
           <span className={cn("flex-1 type-body", !s.enabled && "text-muted-foreground")}>{s.name}</span>
           {s.role === "peer-to-peer" ? (
-            <span className="flex items-center gap-1.5 type-footnote text-q-lossless">
+            <span className="flex items-center gap-2 type-footnote text-q-lossless">
               <Lock className="size-3.5" /> Always searched first
             </span>
           ) : (
@@ -562,7 +562,7 @@ function AvatarPicker() {
   const setAvatar = useSetAvatar()
   const input = useRef<HTMLInputElement>(null)
   return (
-    <div className="flex flex-col items-center gap-1.5">
+    <div className="flex flex-col items-center gap-2">
       <button
         type="button"
         onClick={() => input.current?.click()}
@@ -867,7 +867,7 @@ function PreferencesRows() {
             {sources.map((choice, i) => {
               const label = PROVIDER_NAMES[choice.source]
               return (
-                <li key={choice.source} className="flex items-center gap-2 px-1 py-2.5">
+                <li key={choice.source} className="flex items-center gap-2 px-1 py-3">
                   <span className={cn("min-w-0 flex-1 type-body", !choice.enabled && "text-muted-foreground")}>
                     {label}
                   </span>
@@ -1058,7 +1058,7 @@ function Devices() {
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left type-footnote text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronRight className={cn("size-4 transition-transform", open && "rotate-90")} />
           Signed in on {plural(devices.data.length, "device")}
@@ -1071,7 +1071,7 @@ function Devices() {
       </div>
       <ul className={cn("mt-2 space-y-1", !open && "hidden")}>
         {devices.data.map((device) => (
-          <li key={device.id} className="flex items-center gap-3 rounded-lg py-1.5 type-footnote">
+          <li key={device.id} className="flex items-center gap-3 rounded-lg py-2 type-footnote">
             <span className="min-w-0 flex-1 truncate">
               {device.device}
               <span className="text-muted-foreground">

@@ -119,7 +119,7 @@ function CheckRow({ check }: { check: DiagnosticCheck }) {
   const { icon: Icon, tone } = LOOK[check.state]
   const attention = check.state === "problem" || check.state === "warning"
   return (
-    <li className={cn("flex gap-3 rounded-xl px-2 py-2.5", attention && "bg-accent/40")}>
+    <li className={cn("flex gap-3 rounded-xl px-2 py-3", attention && "bg-accent/40")}>
       <Icon className={cn("mt-0.5 size-[18px] shrink-0", tone)} />
       <div className="min-w-0 flex-1">
         <p className="type-body font-medium">{check.title}</p>

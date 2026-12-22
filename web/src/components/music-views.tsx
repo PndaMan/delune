@@ -129,7 +129,7 @@ export function AlbumBody({
 
   return (
     <>
-      <div className="flex shrink-0 flex-col items-center gap-5 border-b p-5 text-center sm:flex-row sm:items-end sm:gap-6 sm:p-6 sm:text-left">
+      <div className="flex shrink-0 flex-col items-center gap-6 border-b p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
         <Cover
           src={cover}
           pending={info.isPending}
@@ -149,11 +149,11 @@ export function AlbumBody({
               {artist}
             </Link>
           )}
-          <p className="mt-1 flex items-center justify-center gap-1.5 type-detail text-muted-foreground sm:justify-start">
+          <p className="mt-1 flex items-center justify-center gap-2 type-detail text-muted-foreground sm:justify-start">
             {owned && <CircleCheck className="size-4 text-q-lossless" aria-label="In library" />}
             {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
-          <div className="mt-4 flex items-start justify-center gap-2 sm:justify-start">
+          <div className="mt-6 flex items-start justify-center gap-3 sm:justify-start">
             {artist && !owned && (
               <BestCopyButton
                 album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
@@ -204,7 +204,7 @@ export function AlbumBody({
                       durationSecs: track.duration_secs,
                     })
                   }
-                  className="flex min-h-11 w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                 >
                   <span className="w-6 shrink-0 text-right type-footnote text-tertiary-foreground tabular-nums">
                     {track.position}
@@ -301,7 +301,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-6">
         {lyrics.isPending ? (
-          <div className="mx-auto max-w-[42ch] space-y-2.5">
+          <div className="mx-auto max-w-[42ch] space-y-3">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
               <div
                 key={i}

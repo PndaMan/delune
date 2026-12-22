@@ -24,13 +24,13 @@ struct LastfmRow: View {
     }
 
     private var row: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Text("fm")
                 .font(.plex(.caption, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Color.lastfm, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text("Last.fm").font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let name = account?.username {
                     Text(name).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
@@ -53,7 +53,7 @@ struct LastfmRow: View {
                     .disabled(busy)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     private func connect() async {

@@ -205,7 +205,7 @@ function Shares({ username }: { username: string }) {
   return (
     <section>
       <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-3 px-4 py-3 backdrop-blur-xl supports-[backdrop-filter]:bg-background/40 sm:-mx-10 sm:px-10">
-        <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border bg-card/70 px-3.5 focus-within:border-primary/50">
+        <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-xl border bg-card/70 px-4 focus-within:border-primary/50">
           <Search className="size-4 text-muted-foreground" aria-hidden />
           <span className="sr-only">Filter folders</span>
           <input
@@ -216,7 +216,7 @@ function Shares({ username }: { username: string }) {
           />
         </label>
         {tree.data.private_folders > 0 && (
-          <span className="flex items-center gap-1.5 type-footnote text-muted-foreground">
+          <span className="flex items-center gap-2 type-footnote text-muted-foreground">
             <Lock className="size-3.5" /> {plural(tree.data.private_folders, "private folder")} hidden
           </span>
         )}
@@ -316,7 +316,7 @@ function TreeRows({
               <button
                 type="button"
                 onClick={() => expandable && onToggle(node.path)}
-                className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {expanded && expandable ? (
                   <FolderOpen className="size-4 shrink-0 text-muted-foreground" />

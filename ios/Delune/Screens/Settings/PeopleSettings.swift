@@ -110,12 +110,12 @@ private struct PersonRow: View {
     var body: some View {
         HStack(spacing: Spacing.s) {
             AvatarView(username: person.username, version: person.avatar, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(person.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 Text(person.line).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
     }
 }
 
@@ -202,7 +202,7 @@ struct PersonSettings: View {
         // Account page: the page title already says their name, so nothing is centred twice.
         HStack(spacing: Spacing.m) {
             AvatarView(username: person.username, version: person.avatar, size: 72)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(person.username).plexStyle(.headline).foregroundStyle(.ink).lineLimit(1)
                 Text(person.lastLogin == 0 ? "Not signed in yet" : "Signed in \(When.short(person.lastLogin))")
                     .font(.plex(.footnote))
@@ -480,7 +480,7 @@ struct LimitRows: View {
         let value = shown[kind]
         // At accessibility sizes the name sits above its controls, so neither is squeezed.
         return AdaptiveRow(alignment: .center, spacing: Spacing.xs) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let now {
                     Text(now).font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
@@ -504,12 +504,12 @@ struct LimitRows: View {
                 if editable {
                     HStack(spacing: 0) {
                         Button { change(kind, to: Quota.step(value, kind, by: -1)) } label: {
-                            Image(systemName: "minus").frame(width: 34, height: 30)
+                            Image(systemName: "minus").hitTarget()
                         }
                         .disabled(value == nil || value == 1)
                         .accessibilityLabel("Fewer")
                         Button { change(kind, to: Quota.step(value, kind, by: 1)) } label: {
-                            Image(systemName: "plus").frame(width: 34, height: 30)
+                            Image(systemName: "plus").hitTarget()
                         }
                         .disabled(value == Quota.most)
                         .accessibilityLabel("More")
@@ -521,7 +521,7 @@ struct LimitRows: View {
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
     }
 
     private func change(_ kind: Quota.Kind, to value: Int?) {

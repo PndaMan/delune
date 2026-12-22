@@ -83,7 +83,7 @@ const fieldClass = cn(
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block type-detail text-muted-foreground">{label}</span>
+      <span className="mb-2 block type-detail text-muted-foreground">{label}</span>
       {children}
     </label>
   )

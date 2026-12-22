@@ -64,7 +64,7 @@ struct SoulseekUserView: View {
                 Text(statusLine(user))
                     .font(.plex(.rowTitle, weight: .medium))
                     .foregroundStyle(.ink)
-                    .padding(.top, 2)
+                    .padding(.top, Spacing.hair)
                 facts(user)
                     .padding(.top, Spacing.s)
                 if let description = user.profile?.description.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -109,7 +109,7 @@ struct SoulseekUserView: View {
     }
 
     private func facts(_ user: SoulseekUser) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Spacing.hair) {
             Text("\(user.files.formatted()) files in \(user.folders.formatted()) folders")
                 .foregroundStyle(.inkSecondary)
             HStack(spacing: 0) {
@@ -189,7 +189,7 @@ struct SoulseekUserView: View {
     }
 
     private func sharesHeader(_ tree: ShareTree) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Spacing.hair) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Shares").plexStyle(.section).foregroundStyle(.ink)
                 Spacer()
@@ -198,7 +198,7 @@ struct SoulseekUserView: View {
                 }
             }
             if let saved = tree.savedAt, loadingTree {
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     ProgressView().controlSize(.mini)
                     Text("Saved \(Format.ago(saved))")
                 }
@@ -228,7 +228,7 @@ struct SoulseekUserView: View {
                 if open.contains(node.path) { open.remove(node.path) } else { open.insert(node.path) }
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Spacing.xs) {
                 Image(systemName: "chevron.right")
                     .font(.glyph(.caption, weight: .semibold))
                     .foregroundStyle(.inkTertiary)
@@ -285,7 +285,7 @@ struct SoulseekUserView: View {
                         }
                     }
                     .zoomSource(id: "\(username)\u{1F}\(node.path)", in: zoom)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     Text(title)
                         .font(.plex(.rowTitle))
                         .foregroundStyle(.ink)
@@ -298,7 +298,7 @@ struct SoulseekUserView: View {
                     }
                 }
                 Spacer(minLength: Spacing.xs)
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: .trailing, spacing: Spacing.hair) {
                     QualityMark(label: folder.qualityLabel ?? "Unknown", tier: tier)
                     if state == .inLibrary {
                         Text("In library").foregroundStyle(.qualityLossless)
@@ -312,7 +312,7 @@ struct SoulseekUserView: View {
                 .monospacedDigit()
             }
             .padding(.leading, indent(node))
-            .padding(.vertical, 6)
+            .padding(.vertical, Spacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

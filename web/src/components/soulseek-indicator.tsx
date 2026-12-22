@@ -47,7 +47,7 @@ export function SoulseekIndicator({ showLabel = false, className }: { showLabel?
           <div
             tabIndex={0}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg p-2 type-detail text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex items-center gap-3 rounded-lg p-2 type-detail text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
               className,
             )}
             aria-label={text}

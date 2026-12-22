@@ -227,11 +227,11 @@ struct InviteSheet: View {
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 20))
             HStack(spacing: Spacing.xs) {
                 Button { Handoff.copy(message) } label: {
-                    Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                 }
                 .buttonStyle(.glass)
                 ShareLink(item: message) {
-                    Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
@@ -301,11 +301,11 @@ struct ResetPasswordSheet: View {
                     .frame(maxWidth: .infinity)
                 HStack(spacing: Spacing.xs) {
                     Button { Handoff.copy(done.password) } label: {
-                        Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                     }
                     .buttonStyle(.glass)
                     ShareLink(item: message) {
-                        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(.brand)

@@ -129,7 +129,7 @@ struct OfflineBanner: View {
         .font(.plex(.footnote))
         .foregroundStyle(.ink)
         .padding(.horizontal, Spacing.m)
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .glassEffect(.regular, in: .capsule)
         .padding(.top, Spacing.xxs)
     }

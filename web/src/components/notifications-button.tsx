@@ -76,7 +76,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent side={side} align="end" sideOffset={12} className="w-[min(22rem,calc(100vw-2rem))] p-0">
-        <div className="flex items-center gap-2 border-b px-4 py-3">
+        <div className="flex items-center gap-2 border-b px-5 py-3">
           <p className="flex-1 type-body font-semibold">Notifications</p>
           {/* One button, no question: Clear empties it. */}
           {items.length > 0 && (
@@ -85,7 +85,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
             </Button>
           )}
         </div>
-        <div className="max-h-[min(28rem,70vh)] overflow-y-auto p-1.5">
+        <div className="max-h-[min(28rem,70vh)] overflow-y-auto p-2">
           {items.length === 0 ? (
             <p className="px-3 py-6 text-center type-detail text-muted-foreground">
               All quiet
@@ -100,7 +100,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                     if (!n.read) markRead.mutate([n.id])
                     if (n.link) void navigate({ to: n.link })
                   }}
-                  className="items-start gap-3 rounded-lg px-2.5 py-2.5"
+                  className="items-start gap-3 rounded-lg px-3 py-3"
                 >
                   <Icon
                     className={cn(
@@ -128,7 +128,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                   {n.kind === "free-flac" && n.hunt ? (
                     <FreeGet notification={n} onDone={() => !n.read && markRead.mutate([n.id])} />
                   ) : (
-                    !n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
+                    !n.read && <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
                   )}
                 </DropdownMenuItem>
               )
@@ -148,7 +148,7 @@ function FreeGet({ notification, onDone }: { notification: Notification; onDone:
   const hunt = hunts.data?.find((h) => h.id === notification.hunt)
   const offered = hunt?.free_offer?.source === "internet-archive" && mayGetFree(me, hunt)
   if (!offered && !getFree.isPending) {
-    return notification.read ? null : <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
+    return notification.read ? null : <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />
   }
   return (
     <Button

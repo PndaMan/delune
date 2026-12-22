@@ -208,7 +208,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
           type="password"
           autoComplete="off"
           spellCheck={false}
-          className="h-11 w-full min-w-0 rounded-xl border bg-background/60 px-3.5 type-body outline-none focus:border-primary/50 sm:flex-1"
+          className="h-11 w-full min-w-0 rounded-xl border bg-background/60 px-4 type-body outline-none focus:border-primary/50 sm:flex-1"
         />
         <Button type="submit" size="lg" className="h-11 rounded-xl px-5" disabled={!pasted.trim() || link.isPending}>
           {link.isPending ? <LoaderCircle className="animate-spin" /> : null} Link
@@ -235,7 +235,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
         </Button>
       </div>
       {help && (
-        <ol className="list-decimal space-y-1.5 border-t bg-background/30 py-4 pr-5 pl-10 type-detail text-muted-foreground">
+        <ol className="list-decimal space-y-1 border-t bg-background/30 py-4 pr-5 pl-10 type-detail text-muted-foreground">
           <li>
             Sign in at{" "}
             <a
@@ -322,7 +322,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter purchases"
-                className="h-10 min-w-0 flex-1 basis-40 rounded-xl border bg-background/60 px-3.5 type-body outline-none focus:border-primary/50"
+                className="h-10 min-w-0 flex-1 basis-40 rounded-xl border bg-background/60 px-4 type-body outline-none focus:border-primary/50"
               />
               <div role="radiogroup" aria-label="Format" className="flex rounded-xl border bg-background/40 p-0.5">
                 {FORMATS.map((f) => (
@@ -333,7 +333,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                     aria-checked={format === f.id}
                     onClick={() => setFormat(f.id)}
                     className={cn(
-                      "rounded-[10px] px-2.5 py-1.5 type-footnote whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "rounded-[10px] px-3 py-2 type-footnote whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       format === f.id && "bg-accent text-foreground",
                     )}
                   >
@@ -405,7 +405,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
     : null
 
   return (
-    <li className="flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-accent/40">
+    <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
       <Cover src={p.art} alt="" className="size-14 shrink-0 rounded-lg" />
       <div className="min-w-0 flex-1">
         <p className="truncate type-body">{p.title}</p>

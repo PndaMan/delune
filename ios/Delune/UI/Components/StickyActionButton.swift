@@ -20,7 +20,7 @@ struct StickyActionButton: View {
             }
             .font(.plex(.headline))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, Spacing.xs)
         }
         .buttonStyle(.glassProminent)
         .controlSize(.large)

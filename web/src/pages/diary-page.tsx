@@ -39,7 +39,7 @@ function BackToDiary() {
   return (
     <Link
       to="/diary"
-      className="-ml-1.5 inline-flex items-center gap-0.5 pt-8 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:pt-10"
+      className="-ml-2 inline-flex items-center gap-0.5 pt-8 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:pt-10"
     >
       <ChevronLeft className="size-4" /> Diary
     </Link>
@@ -84,7 +84,7 @@ function DiaryRow({ entry }: { entry: DiaryEntry }) {
       <Link
         to="/diary/$albumId"
         params={{ albumId: entry.album_id }}
-        className="-mx-3 flex items-center gap-4 rounded-2xl px-3 py-2.5 outline-none transition-colors hover:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring"
+        className="-mx-3 flex items-center gap-4 rounded-2xl px-3 py-3 outline-none transition-colors hover:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex w-9 shrink-0 flex-col items-center leading-none">
           <span className="type-section font-semibold tabular-nums">{day}</span>
@@ -154,7 +154,7 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
 
       <ol className="mt-8">
         {data.songs.map((song, i) => (
-          <li key={song.id} className="flex items-center gap-4 border-b border-border/50 py-2.5 last:border-0">
+          <li key={song.id} className="flex items-center gap-4 border-b border-border/50 py-3 last:border-0">
             <span className="w-6 shrink-0 text-right type-footnote text-muted-foreground tabular-nums">
               {song.track ?? i + 1}
             </span>

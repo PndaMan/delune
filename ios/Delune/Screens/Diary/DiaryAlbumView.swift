@@ -85,13 +85,13 @@ struct DiaryAlbumView: View {
                     .font(.plex(.headline, weight: .regular))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                    .padding(.top, 4)
+                    .padding(.top, Spacing.xxs)
             }
             if let entry {
                 Text("Logged \(entry.loggedDate.formatted(.dateTime.day().month(.abbreviated)))")
                     .font(.plex(.footnote, weight: .medium))
                     .foregroundStyle(.inkTertiary)
-                    .padding(.top, 4)
+                    .padding(.top, Spacing.xxs)
             }
 
             AlbumStars(album: album, size: 30) { rating in rate(rating) }
@@ -152,7 +152,7 @@ struct DiaryAlbumView: View {
                         .accessibilityLabel(song.title)
                         .accessibilityValue(song.rating.map { $0 == 1 ? "1 star" : "\($0) stars" } ?? "Not rated")
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Spacing.xxs)
                 .frame(minHeight: 48)
                 .padding(.horizontal, Spacing.page)
                 .overlay(alignment: .bottom) {

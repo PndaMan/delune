@@ -38,7 +38,7 @@ struct PeopleRows: View {
         let waiting = state == .connecting || state == .reconnecting || state == .unknown
         return HStack(spacing: Spacing.s) {
             MoonView(illumination: online ? 1 : (waiting ? 0.4 : 0.08), size: 34, glow: online)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(online ? (status?.username ?? "Online") : Self.word(state))
                     .font(.plex(.rowTitle, weight: .semibold))
                     .foregroundStyle(online ? Color.ink : (state == .stopped ? Color.statusBad : Color.inkSecondary))
@@ -243,7 +243,7 @@ private struct GlyphRow: View {
             }
         }
         .font(.glyph(.headline))
-        .padding(.vertical, 11)
+        .padding(.vertical, Spacing.s)
         .accessibilityElement(children: .combine)
         .flatListRow()
     }

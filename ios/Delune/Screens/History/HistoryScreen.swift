@@ -154,7 +154,7 @@ struct HistoryScreen: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Spacing.xxs) {
                 Text(whose.map { $0 == me ? "You" : $0.firstName } ?? "Everyone")
                 Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold))
             }
@@ -164,11 +164,11 @@ struct HistoryScreen: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             if let folder = entry.folder {
                 CoverArt.album(entry.cover, artist: folder.artist, album: folder.album, size: CoverSize.row)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 // The album, then its artist and what happened in the outcome's colour: two lines, as on the web.
                 Text(entry.title)
                     .font(.plex(.rowTitle))
@@ -185,7 +185,7 @@ struct HistoryScreen: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     private func whatLine(_ entry: Entry) -> String {

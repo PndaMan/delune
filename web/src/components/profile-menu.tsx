@@ -48,7 +48,7 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
           side={side}
           align="end"
           sideOffset={12}
-          className="w-72 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
+          className="w-72 p-2 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
         >
           <DropdownMenuItem onClick={() => void navigate({ to: "/settings" })} className="pt-2 pb-3">
             <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} />
@@ -59,7 +59,7 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
               </p>
             </div>
           </DropdownMenuItem>
-          <p className="flex items-center gap-2.5 border-t px-2.5 py-3 type-footnote text-muted-foreground">
+          <p className="flex items-center gap-3 border-t px-3 py-3 type-footnote text-muted-foreground">
             <Moon
               illumination={soulseek.illumination}
               size={16}

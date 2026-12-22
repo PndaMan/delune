@@ -126,9 +126,9 @@ struct InboxRow: View {
     var showsDot = true
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: Spacing.s) {
             InboxArtwork(item: item)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     Text(InboxText.headline(item))
                         .font(.plex(.body, weight: item.read ? .medium : .semibold))
@@ -153,7 +153,7 @@ struct InboxRow: View {
                     .opacity(item.read ? 0 : 1)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(InboxText.spoken(item))

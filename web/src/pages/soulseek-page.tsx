@@ -61,7 +61,7 @@ function Tabs() {
         : "people"
   const tab = (active: boolean) =>
     cn(
-      "relative flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 type-detail whitespace-nowrap transition-colors sm:flex-none sm:px-4",
+      "relative flex h-10 flex-1 items-center justify-center gap-2 rounded-xl px-2 type-detail whitespace-nowrap transition-colors sm:flex-none sm:px-4",
       active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
     )
   return (
@@ -103,7 +103,7 @@ function Tabs() {
 
 function Count({ n }: { n: number }) {
   return (
-    <span className="min-w-5 rounded-full bg-primary px-1.5 text-center type-caption leading-5 font-semibold text-primary-foreground">
+    <span className="min-w-5 rounded-full bg-primary px-2 text-center type-caption leading-5 font-semibold text-primary-foreground">
       {n > 99 ? "99+" : n}
     </span>
   )
@@ -168,7 +168,7 @@ function PersonRow({
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary font-semibold text-muted-foreground">
           {initial(username)}

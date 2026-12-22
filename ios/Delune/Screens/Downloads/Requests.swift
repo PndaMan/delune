@@ -93,9 +93,9 @@ struct RequestRow: View {
     private var canDecide: Bool { app.canApprove && request.status == .pending }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: Spacing.s) {
             CoverArt.album(request.cover, artist: request.artist, album: request.title, size: CoverSize.row)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(request.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -117,7 +117,7 @@ struct RequestRow: View {
             Spacer(minLength: Spacing.xs)
             if canDecide { decideButtons }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
         .opacity(model.deciding.contains(request.id) ? 0.6 : 1)
         .animation(.smooth, value: request.status)

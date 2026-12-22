@@ -167,7 +167,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-60 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
+            className="w-60 p-2 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
           >
             {playlist.navidrome_link && (
               <DropdownMenuItem onClick={() => window.open(playlist.navidrome_link ?? "", "_blank", "noreferrer")}>

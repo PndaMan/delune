@@ -80,9 +80,9 @@ struct PlaylistRow: View {
 
     var body: some View {
         // Two lines: the name, then its songs and, in the brand colour, how many are missing.
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             PlaylistMosaic(covers: playlist.covers, size: CoverSize.row)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(playlist.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -95,7 +95,7 @@ struct PlaylistRow: View {
             }
             Spacer(minLength: Spacing.xs)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 

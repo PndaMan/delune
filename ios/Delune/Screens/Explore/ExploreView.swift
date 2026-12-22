@@ -249,7 +249,7 @@ private struct HeroPick: View {
             }
 
             HStack(alignment: .center, spacing: Spacing.s) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     Text(pick.album)
                         .font(.plex(.section, weight: .bold))
                         .tracking(-0.3)
@@ -318,7 +318,7 @@ struct PickCard: View {
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
-                        .padding(.top, 2)
+                        .padding(.top, Spacing.hair)
                 }
                 .contentShape(Rectangle())
             }
@@ -346,7 +346,7 @@ struct PickButton: View {
     private var hunt: Hunt? { app.hunts.hunt(artist: pick.artist, album: pick.album) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Group {
                 if let hunt {
                     status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel : hunt.label,
@@ -391,7 +391,7 @@ struct PickButton: View {
         return Button {
             _ = model.begin(pick)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 if starting {
                     StartingMark(size: compact ? 13 : 16)
                 } else {
@@ -401,8 +401,8 @@ struct PickButton: View {
             }
             .font(font)
             .frame(maxWidth: compact ? .infinity : nil)
-            .padding(.horizontal, compact ? 0 : 6)
-            .padding(.vertical, compact ? 0 : 4)
+            .padding(.horizontal, compact ? 0 : Spacing.xs)
+            .padding(.vertical, compact ? 0 : Spacing.xxs)
         }
         .buttonStyle(.glassProminent)
         .controlSize(compact ? .regular : .large)
@@ -411,14 +411,14 @@ struct PickButton: View {
 
     private func status(icon: AnyView, text: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 icon.frame(width: 18, height: 18)
                 Text(text).foregroundStyle(color).lineLimit(1)
             }
             .font(font)
             .frame(maxWidth: compact ? .infinity : nil)
-            .padding(.horizontal, compact ? 0 : 6)
-            .padding(.vertical, compact ? 0 : 4)
+            .padding(.horizontal, compact ? 0 : Spacing.xs)
+            .padding(.vertical, compact ? 0 : Spacing.xxs)
         }
         .buttonStyle(.glass)
         .controlSize(compact ? .regular : .large)

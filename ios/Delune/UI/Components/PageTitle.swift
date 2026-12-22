@@ -41,12 +41,12 @@ struct SectionHeader: View {
         Group {
             if let action {
                 Button(action: action) {
-                    HStack(alignment: .center, spacing: 6) {
+                    HStack(alignment: .center, spacing: Spacing.xs) {
                         label
                         Image(systemName: "chevron.right")
                             .font(.glyph(.body, weight: .bold))
                             .foregroundStyle(.inkTertiary)
-                            .padding(.top, 2)
+                            .padding(.top, Spacing.hair)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())

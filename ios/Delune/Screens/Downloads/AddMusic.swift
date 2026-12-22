@@ -230,11 +230,11 @@ struct AddMusicRow: View {
     private var model: AddMusicModel { .shared }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: Spacing.s) {
             CoverArt.album(nil, artist: nil, album: sending.name, size: CoverSize.row,
                            progress: sending.failure == nil ? sending.progress : nil)
                 .opacity(sending.failure == nil ? 1 : 0.55)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(sending.name)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -260,7 +260,7 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { model.cancel() } label: {

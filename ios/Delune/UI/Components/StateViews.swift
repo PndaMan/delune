@@ -25,7 +25,7 @@ struct StateLayout<Actions: View>: View {
                 .controlSize(.large)
         }
         .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, 56)
+        .padding(.vertical, Spacing.section)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
     }
@@ -70,7 +70,7 @@ struct LoadingState: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: full)
             .onAppear { full = true }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 56)
+            .padding(.vertical, Spacing.section)
             .accessibilityElement()
             .accessibilityLabel("Loading")
     }

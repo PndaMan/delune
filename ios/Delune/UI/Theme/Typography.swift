@@ -155,7 +155,7 @@ enum Typography {
 
 #Preview("Type scale") {
     ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             ForEach(TypeRole.allCases, id: \.self) { role in
                 Text("Paranoid Android 6:23").plexStyle(role).foregroundStyle(.ink)
             }

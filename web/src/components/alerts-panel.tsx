@@ -109,7 +109,7 @@ function Form({ settings }: { settings: AlertSettings }) {
         {settings.devices.length > 0 && (
           <ul className="mt-4 space-y-1">
             {settings.devices.map((device) => (
-              <li key={device.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5 type-body">
+              <li key={device.id} className="flex items-center gap-3 rounded-lg px-2 py-2 type-body">
                 <BellRing className="size-4 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
                   {device.label}

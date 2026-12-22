@@ -160,7 +160,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
               <h2 className="type-section">{group.title}</h2>
               {group.id === "available" && getAll && (
                 // The page's one filled button; each row's Get is outlined.
-                <Button size="sm" className="rounded-full px-3.5" onClick={() => get.mutate([])}>
+                <Button size="sm" className="rounded-full px-4" onClick={() => get.mutate([])}>
                   <ArrowDownToLine /> Get all
                 </Button>
               )}
@@ -217,7 +217,7 @@ function MissingAlbumRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate type-row-title font-medium">{album.album}</span>
           {/* The artist, then where the album has got to, on one line. */}
-          <span className="flex min-w-0 items-center gap-1.5 type-detail text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-2 type-detail text-muted-foreground">
             <span className="truncate">
               {album.artist}
               {album.state && album.state !== "not-started" && ","}
@@ -226,7 +226,7 @@ function MissingAlbumRow({
           </span>
         </span>
         {mayGet && getsAll(album) && (
-          <Button size="sm" variant="outline" className="rounded-full px-3.5" onClick={onGet}>
+          <Button size="sm" variant="outline" className="rounded-full px-4" onClick={onGet}>
             <ArrowDownToLine /> Get
           </Button>
         )}
@@ -234,7 +234,7 @@ function MissingAlbumRow({
           <Button
             size="sm"
             variant="outline"
-            className="rounded-full px-3.5"
+            className="rounded-full px-4"
             nativeButton={false}
             render={<a href={album.free_url} target="_blank" rel="noreferrer" />}
           >
@@ -248,7 +248,7 @@ function MissingAlbumRow({
           <Button
             size="sm"
             variant="outline"
-            className="rounded-full px-3.5"
+            className="rounded-full px-4"
             aria-expanded={picking}
             onClick={() => setPicking((p) => !p)}
           >
@@ -257,7 +257,7 @@ function MissingAlbumRow({
         )}
       </div>
       {choosable && picking && hunt && (
-        <ul className="mb-3 ml-[4.5rem] divide-y divide-border/60">
+        <ul className="mb-3 ml-18 divide-y divide-border/60">
           {options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
           ))}
@@ -284,7 +284,7 @@ function StateLine({ album }: { album: SavedAlbum }) {
       {state === "downloading" ? `${Math.round(album.progress ?? 0)}%` : STATE_TEXT[state]}
     </>
   )
-  const line = cn("flex shrink-0 items-center gap-1.5 whitespace-nowrap tabular-nums", tone)
+  const line = cn("flex shrink-0 items-center gap-2 whitespace-nowrap tabular-nums", tone)
   if (state === "review") {
     return (
       <Link to="/review" className={cn(line, "w-fit underline-offset-4 hover:underline")}>

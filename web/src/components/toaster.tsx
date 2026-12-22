@@ -31,7 +31,7 @@ export function Toaster() {
                 dismiss(t.id)
                 t.action?.run()
               }}
-              className="-my-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-semibold text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
+              className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-semibold text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t.action.label}
             </button>

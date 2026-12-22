@@ -60,7 +60,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
       />
 
       {/* Phones: an album card. One quality line for the whole folder. */}
-      <span className="flex h-full items-center gap-3.5 pr-3 pl-3.5 md:hidden">
+      <span className="flex h-full items-center gap-4 pr-3 pl-4 md:hidden">
         <span className="relative shrink-0">
           <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-[68px] rounded-xl" />
           <SharerAvatar username={c.username} className="-right-1 -bottom-1" />
@@ -68,7 +68,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 type-body leading-snug font-medium">{title}</span>
           <span className="block truncate type-footnote text-muted-foreground">{artist ?? c.username}</span>
-          <span className="mt-1 flex items-center gap-2.5 type-footnote whitespace-nowrap">
+          <span className="mt-1 flex items-center gap-3 type-footnote whitespace-nowrap">
             <span className={cn("font-semibold", TIER_TEXT[tier])}>{c.quality_label ?? "Unknown"}</span>
             <span className="text-muted-foreground">
               <MatchSummary match={linkMatch} fallback={plural(c.audio_files, "track")} />
@@ -117,7 +117,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
         <span className="type-detail text-muted-foreground">{formatBytes(c.total_bytes)}</span>
         <span>
           {c.free_slot ? (
-            <span className="flex items-center gap-1.5 type-detail text-q-lossless">
+            <span className="flex items-center gap-2 type-detail text-q-lossless">
               <span className="size-1.5 rounded-full bg-q-lossless" aria-hidden />
               Ready
             </span>

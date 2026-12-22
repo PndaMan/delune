@@ -24,7 +24,7 @@ struct ReasonLine: View {
     var retry: (() -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.glyph(.caption, weight: .semibold))
             Text(reason)

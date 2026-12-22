@@ -61,7 +61,7 @@ struct ServicesSettings: View {
                 .foregroundStyle(color)
                 .frame(width: 26)
                 .accessibilityLabel(label)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(service.name).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let line {
                     Text(line)
@@ -86,6 +86,6 @@ struct ServicesSettings: View {
                 .disabled(testing == service.id)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
     }
 }
