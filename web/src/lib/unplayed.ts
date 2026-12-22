@@ -21,9 +21,19 @@ export type UnplayedApi = {
 }
 
 export const unplayedApi: UnplayedApi & { list: (signal?: AbortSignal) => Promise<UnplayedAlbums> } = {
-  list: (signal) => call<UnplayedAlbums>("GET", "/library/unplayed", signal),
+  list: async (signal) => readUnplayed(await call<unknown>("GET", "/library/unplayed", signal)),
   remove: (id) => call<UnplayedRemoved>("DELETE", `/library/unplayed/${encodeURIComponent(id)}`),
   undo: (batch) => call<TrashRestored>("POST", `/library/unplayed/undo/${encodeURIComponent(batch)}`),
+}
+
+/** What the server sent, read so a missing list or a broken album is left out instead of crashing the page. */
+export function readUnplayed(raw: unknown): UnplayedAlbums {
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const albums = Array.isArray(value.albums) ? (value.albums as UnplayedAlbum[]) : []
+  return {
+    albums: albums.filter((a) => a && typeof a.id === "string" && typeof a.folder === "string" && typeof a.bytes === "number"),
+    measured_at: typeof value.measured_at === "number" ? value.measured_at : 0,
+  }
 }
 
 export function useUnplayed() {
