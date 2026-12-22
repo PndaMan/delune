@@ -104,7 +104,7 @@ Worst left 1 and 2 above, and the baseline files no open PR holds now (#133, #12
 | iOS Library health | 6→9 | 7→8 | 8→8 | 7→7.5 | a removed copy's circle was `inkSecondary` at 50%, now tertiary ink; the ListenBrainz chip uses its token |
 
 `AppearanceTests.textIsReadableEverywhere` and `colour-tokens.test.ts` hold the 3:1 edge in every
-theme. Baseline left: `Diary/Stars.swift` and `settings-page.tsx`, both in #138 (area C).
+theme. The baseline is empty now that #138 (area C) has cleared the last two files.
 
 | Before | After |
 |---|---|
