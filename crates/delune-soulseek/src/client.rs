@@ -481,14 +481,11 @@ impl Client {
     /// Share these files: answer browsing and searches from them, and upload them to
     /// whoever asks. An empty index shares nothing.
     pub fn set_share_index(&self, index: ShareIndex) {
-        let (folders, files) = (index.folder_count(), index.file_count());
+        let counts = share_counts(&index);
         self.inner.shared.uploads.set_index(Arc::new(index));
         // Tell the server, so other people see our share counts.
         if let Some(server) = self.inner.shared.server() {
-            let _ = server.try_send(ServerRequest::SharedFoldersFiles {
-                folders: u32::try_from(folders).unwrap_or(u32::MAX),
-                files: u32::try_from(files).unwrap_or(u32::MAX),
-            });
+            let _ = server.try_send(counts);
         }
     }
 
@@ -848,12 +845,9 @@ async fn run_session(
         }
     };
 
-    let sharing = shared.uploads.index();
+    let sharing = share_counts(&shared.uploads.index());
     let mut greeting = vec![
-        ServerRequest::SharedFoldersFiles {
-            folders: u32::try_from(sharing.folder_count()).unwrap_or(u32::MAX),
-            files: u32::try_from(sharing.file_count()).unwrap_or(u32::MAX),
-        },
+        sharing.clone(),
         ServerRequest::SetStatus(status(shared.away.load(std::sync::atomic::Ordering::Relaxed))),
         ServerRequest::RoomList,
         // Our own stats: the server's measure of our upload speed goes in search results.
@@ -879,7 +873,15 @@ async fn run_session(
 
     // Connection and transfer tasks talk to the server through this outbox.
     let (server_out, mut server_out_rx) = mpsc::channel::<ServerRequest>(256);
-    shared.set_server(Some(server_out));
+    shared.set_server(Some(server_out.clone()));
+    // The share index may have been set while we were signing in, when there was no
+    // outbox to tell the server through: the server would show the old counts until
+    // the next rescan, hours later.
+    let now_sharing = share_counts(&shared.uploads.index());
+    if now_sharing != sharing {
+        let _ = server_out.try_send(now_sharing);
+    }
+    drop(server_out);
     let mut ping = tokio::time::interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
 
     loop {
@@ -910,6 +912,14 @@ async fn run_session(
         if let Err(e) = server.send(outgoing.encode()).await {
             return lost(format!("server connection error: {e}"));
         }
+    }
+}
+
+/// Our share counts, as the server shows them to others.
+fn share_counts(index: &ShareIndex) -> ServerRequest {
+    ServerRequest::SharedFoldersFiles {
+        folders: u32::try_from(index.folder_count()).unwrap_or(u32::MAX),
+        files: u32::try_from(index.file_count()).unwrap_or(u32::MAX),
     }
 }
 

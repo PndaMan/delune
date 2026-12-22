@@ -41,6 +41,11 @@ const OFFSET_TIMEOUT: Duration = Duration::from_secs(30);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
 const KEEP_FINISHED: usize = 200;
+/// An upload whose downloader couldn't be reached goes back in the queue and is
+/// tried again after this long, as Nicotine+ does with its timed-out uploads.
+const RETRY_AFTER: Duration = Duration::from_secs(3 * 60);
+/// Tries before an unreachable downloader's upload is given up on.
+const MAX_ATTEMPTS: u32 = 5;
 
 /// How generous to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +114,30 @@ struct Entry {
     info: UploadInfo,
     disk_path: PathBuf,
     cancel: watch::Sender<bool>,
+    /// Times we tried to reach the downloader and couldn't.
+    attempts: u32,
+    /// Queued, but not to be tried again before this.
+    retry_at: Option<Instant>,
+}
+
+impl Entry {
+    /// Queued and due: the next free slot could go to it.
+    fn ready(&self, now: Instant) -> bool {
+        self.info.state == UploadState::Queued && self.retry_at.is_none_or(|at| at <= now)
+    }
+}
+
+/// How one upload attempt went wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// We couldn't reach them, or they didn't answer: worth trying again later.
+    Unreachable(String),
+    /// They said no (they cancelled it, or already have it).
+    Declined(String),
+    /// It broke once under way: they're told, so their client asks again.
+    Broken(String),
+    /// They share nothing, and we refuse people who don't.
+    Leecher,
 }
 
 #[derive(Debug, Default)]
@@ -265,12 +294,27 @@ impl Uploads {
         self.lock().entries.iter().map(|e| e.info.clone()).collect()
     }
 
-    /// Whether a new request would start straight away, and how many are waiting.
+    /// Whether a new person's request would start straight away, and how many files
+    /// are waiting.
+    ///
+    /// Uploads run one per person, so someone queueing a whole album takes one slot,
+    /// not all of them: the slot is free while the people uploading and the people
+    /// due next leave one over. Counting every queued file instead showed "no free
+    /// slot" for as long as anyone had an album waiting, and searchers rank, and
+    /// often filter out, people without a free slot.
     pub fn availability(&self) -> (bool, u32) {
         let inner = self.lock();
-        let running = inner.entries.iter().filter(|e| is_running(&e.info.state)).count();
+        let now = Instant::now();
+        let running: HashSet<&str> =
+            inner.entries.iter().filter(|e| is_running(&e.info.state)).map(|e| e.info.username.as_str()).collect();
+        let next: HashSet<&str> = inner
+            .entries
+            .iter()
+            .filter(|e| e.ready(now) && !running.contains(e.info.username.as_str()))
+            .map(|e| e.info.username.as_str())
+            .collect();
         let waiting = inner.entries.iter().filter(|e| e.info.state == UploadState::Queued).count();
-        (running < inner.limits.slots && waiting == 0, u32::try_from(waiting).unwrap_or(u32::MAX))
+        (running.len() + next.len() < inner.limits.slots, u32::try_from(waiting).unwrap_or(u32::MAX))
     }
 
     pub fn cancel(&self, id: u64) -> bool {
@@ -356,7 +400,13 @@ impl Uploads {
             queued_at,
             speed: 0,
         };
-        inner.entries.push_back(Entry { info, disk_path, cancel: watch::channel(false).0 });
+        inner.entries.push_back(Entry {
+            info,
+            disk_path,
+            cancel: watch::channel(false).0,
+            attempts: 0,
+            retry_at: None,
+        });
         drop(inner);
         self.touch();
         self.wake.notify_one();
@@ -371,13 +421,15 @@ impl Uploads {
             inner.entries.iter().filter(|e| is_running(&e.info.state)).map(|e| e.info.username.clone()).collect();
         let mut free = slots.saturating_sub(busy.len());
         let mut ready = Vec::new();
+        let now = Instant::now();
         for entry in &mut inner.entries {
             if free == 0 {
                 break;
             }
-            if entry.info.state != UploadState::Queued || busy.contains(&entry.info.username) {
+            if !entry.ready(now) || busy.contains(&entry.info.username) {
                 continue;
             }
+            entry.retry_at = None;
             entry.info.state = UploadState::Connecting;
             let (cancel, rx) = watch::channel(false);
             entry.cancel = cancel;
@@ -386,6 +438,49 @@ impl Uploads {
             ready.push((entry.info.clone(), entry.disk_path.clone(), rx));
         }
         ready
+    }
+}
+
+impl Uploads {
+    /// Record how an upload attempt ended. Returns the message the downloader should
+    /// get, if any, and whether the upload has finished for good.
+    ///
+    /// A downloader we couldn't reach goes back in the queue to be tried again, a
+    /// few times, instead of failing at once: people go offline for a moment, or are
+    /// behind a firewall the first time, and some clients (slskd among them) never
+    /// ask again for a download they think is still queued. A decline needs no
+    /// answer, and a transfer that broke under way gets `UploadFailed`, which makes
+    /// Nicotine+ and slskd queue it again.
+    pub(crate) fn finish(&self, id: u64, outcome: Result<u64, Failure>) -> (Option<PeerMessage>, bool) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.entries.iter_mut().find(|e| e.info.id == id) else { return (None, true) };
+        let filename = entry.info.filename.clone();
+        let (state, message) = match outcome {
+            Ok(bytes) => (UploadState::Completed { bytes }, None),
+            Err(Failure::Unreachable(reason)) => {
+                entry.attempts += 1;
+                if entry.attempts < MAX_ATTEMPTS && entry.info.state != UploadState::Cancelled {
+                    tracing::debug!(username = %entry.info.username, %reason, attempts = entry.attempts, "upload waits to try again");
+                    entry.info.state = UploadState::Queued;
+                    entry.retry_at = Some(Instant::now() + RETRY_AFTER);
+                    drop(inner);
+                    self.touch();
+                    return (None, false);
+                }
+                (UploadState::Failed { reason }, Some(PeerMessage::UploadFailed { filename }))
+            }
+            Err(Failure::Declined(reason)) => (UploadState::Failed { reason }, None),
+            Err(Failure::Broken(reason)) => {
+                (UploadState::Failed { reason }, Some(PeerMessage::UploadFailed { filename }))
+            }
+            Err(Failure::Leecher) => (
+                UploadState::Failed { reason: LEECHER_REASON.to_owned() },
+                Some(PeerMessage::UploadDenied { filename, reason: "Banned".into() }),
+            ),
+        };
+        drop(inner);
+        self.set_state(id, state, None);
+        (message, true)
     }
 }
 
@@ -497,20 +592,20 @@ pub(crate) async fn schedule(shared: Arc<Shared>) {
             tokio::spawn(async move {
                 let id = info.id;
                 let outcome = run(&shared, &info, &disk_path, cancel).await;
-                tracing::info!(username = %info.username, file = %info.filename, ?outcome, "upload finished");
-                if let UploadState::Failed { reason } = &outcome
+                tracing::info!(username = %info.username, file = %info.filename, ?outcome, "upload attempt ended");
+                let (message, finished) = if let Some(outcome) = outcome {
+                    shared.uploads.finish(id, outcome)
+                } else {
+                    shared.uploads.set_state(id, UploadState::Cancelled, None);
+                    (None, true)
+                };
+                if let Some(message) = message
                     && let Ok(Ok(peer)) =
                         timeout(Duration::from_secs(10), connection::connect_peer(&shared, &info.username)).await
                 {
-                    let message = if reason == LEECHER_REASON {
-                        PeerMessage::UploadDenied { filename: info.filename.clone(), reason: "Banned".into() }
-                    } else {
-                        PeerMessage::UploadFailed { filename: info.filename.clone() }
-                    };
                     let _ = peer.send(message.encode()).await;
                 }
-                shared.uploads.set_state(id, outcome, None);
-                if let Some(done) = shared.uploads.snapshot().into_iter().find(|u| u.id == id) {
+                if finished && let Some(done) = shared.uploads.snapshot().into_iter().find(|u| u.id == id) {
                     let _ = shared.finished_uploads.send(done);
                 }
                 shared.uploads.wake.notify_one();
@@ -526,21 +621,23 @@ pub(crate) async fn schedule(shared: Arc<Shared>) {
 /// Why an upload was refused to someone who shares nothing.
 const LEECHER_REASON: &str = "They don't share anything";
 
+/// One attempt at an upload. `None` when it was cancelled.
 async fn run(
     shared: &Arc<Shared>,
     info: &UploadInfo,
     disk_path: &Path,
     mut cancel: watch::Receiver<bool>,
-) -> UploadState {
+) -> Option<Result<u64, Failure>> {
     let work = async {
         if shared.uploads.lock().limits.refuse_leechers
             && let Ok(presence) = connection::presence(shared, &info.username).await
             && presence.exists
             && presence.files == 0
         {
-            return Err(LEECHER_REASON.to_owned());
+            return Err(Failure::Leecher);
         }
-        let peer = connection::connect_peer(shared, &info.username).await.map_err(|e| e.to_string())?;
+        let peer =
+            connection::connect_peer(shared, &info.username).await.map_err(|e| Failure::Unreachable(e.to_string()))?;
         let token = shared.next_token();
         let (answer_tx, answer_rx) = oneshot::channel();
         shared.uploads.lock().responses.insert(token, answer_tx);
@@ -550,27 +647,25 @@ async fn run(
             filename: info.filename.clone(),
             size: Some(info.size),
         };
-        peer.send(request.encode()).await.map_err(|_| "they disconnected".to_owned())?;
+        peer.send(request.encode()).await.map_err(|_| Failure::Unreachable("they disconnected".into()))?;
         let answer = timeout(RESPONSE_TIMEOUT, answer_rx).await;
         shared.uploads.lock().responses.remove(&token);
         match answer {
             Ok(Ok((true, _))) => {}
-            Ok(Ok((false, reason))) => return Err(reason.unwrap_or_else(|| "they declined".into())),
-            _ => return Err("they didn't answer".into()),
+            Ok(Ok((false, reason))) => return Err(Failure::Declined(reason.unwrap_or_else(|| "they declined".into()))),
+            _ => return Err(Failure::Unreachable("they didn't answer".into())),
         }
 
-        let (mut stream, buffered) = open_file_connection(shared, &info.username).await?;
-        stream.write_all(&token.to_le_bytes()).await.map_err(|e| e.to_string())?;
-        let offset = read_offset(&mut stream, buffered).await?;
-        send_file(shared, info, disk_path, &mut stream, offset).await
+        let (mut stream, buffered) =
+            open_file_connection(shared, &info.username).await.map_err(Failure::Unreachable)?;
+        stream.write_all(&token.to_le_bytes()).await.map_err(|e| Failure::Broken(e.to_string()))?;
+        let offset = read_offset(&mut stream, buffered).await.map_err(Failure::Broken)?;
+        send_file(shared, info, disk_path, &mut stream, offset).await.map_err(Failure::Broken)
     };
 
     tokio::select! {
-        result = work => match result {
-            Ok(bytes) => UploadState::Completed { bytes },
-            Err(reason) => UploadState::Failed { reason },
-        },
-        _ = cancel.wait_for(|c| *c) => UploadState::Cancelled,
+        result = work => Some(result),
+        _ = cancel.wait_for(|c| *c) => None,
     }
 }
 
@@ -690,12 +785,23 @@ async fn send_file(
     let mut rest = [0u8; 64];
     let _ = timeout(Duration::from_secs(30), stream.read(&mut rest)).await;
 
-    let speed = ((sent - offset) as f64 / elapsed) as u32;
-    shared.uploads.record_speed(speed);
-    if let Some(server) = shared.server() {
-        let _ = server.try_send(ServerRequest::SendUploadSpeed { speed });
+    if let Some(speed) = upload_speed(sent - offset, elapsed) {
+        shared.uploads.record_speed(speed);
+        if let Some(server) = shared.server() {
+            let _ = server.try_send(ServerRequest::SendUploadSpeed { speed });
+        }
     }
     Ok(sent)
+}
+
+/// The speed to report for an upload that sent `bytes` in `seconds`, if any. The
+/// server averages every speed it's sent, and that average goes in our search
+/// results, so an upload that resumed at the very end (nothing to send) reports
+/// nothing rather than dragging the average to 0, as Nicotine+ does.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "approximate")]
+fn upload_speed(bytes: u64, seconds: f64) -> Option<u32> {
+    let speed = (bytes as f64 / seconds.max(0.001)) as u32;
+    (speed > 0).then_some(speed)
 }
 
 #[cfg(test)]
@@ -799,6 +905,69 @@ mod tests {
             replies(&mut rx),
             vec![PeerMessage::UploadDenied { filename: r"Music\gone.flac".into(), reason: "File not shared.".into() }]
         );
+    }
+
+    #[test]
+    fn one_person_queueing_an_album_leaves_slots_free_for_others() {
+        let uploads = Uploads::default();
+        uploads.set_index(index());
+        uploads.set_limits(UploadLimits { slots: 2, ..UploadLimits::default() });
+        assert_eq!(uploads.availability(), (true, 0));
+        uploads.enqueue("ana", TWOISM);
+        uploads.enqueue("ana", GEOGADDI);
+        assert_eq!(uploads.startable().len(), 1, "one upload per person");
+        assert_eq!(uploads.availability(), (true, 1), "ana's second file waits for ana, not for a slot");
+
+        // Someone else due next takes the last slot: a newcomer would wait.
+        uploads.enqueue("kim", TWOISM);
+        assert_eq!(uploads.availability(), (false, 2));
+        assert_eq!(uploads.startable().len(), 1);
+        assert_eq!(uploads.availability(), (false, 1), "both slots are busy");
+    }
+
+    #[test]
+    fn an_unreachable_downloader_is_tried_again_later_then_given_up_on() {
+        let uploads = Uploads::default();
+        uploads.set_index(index());
+        uploads.enqueue("ana", TWOISM);
+        let unreachable = || Err(Failure::Unreachable("couldn't connect".into()));
+        for _ in 1..MAX_ATTEMPTS {
+            let id = uploads.startable()[0].0.id;
+            assert_eq!(uploads.finish(id, unreachable()), (None, false));
+            assert_eq!(uploads.snapshot()[0].state, UploadState::Queued);
+            assert!(uploads.startable().is_empty(), "not again straight away");
+            assert_eq!(uploads.availability(), (true, 1), "a retry waiting its turn doesn't block a slot");
+            uploads.lock().entries[0].retry_at = Some(Instant::now());
+        }
+        let id = uploads.startable()[0].0.id;
+        assert_eq!(
+            uploads.finish(id, unreachable()),
+            (Some(PeerMessage::UploadFailed { filename: TWOISM.into() }), true)
+        );
+        assert!(matches!(uploads.snapshot()[0].state, UploadState::Failed { .. }));
+    }
+
+    #[test]
+    fn declines_get_no_reply_and_broken_transfers_are_reported() {
+        let uploads = Uploads::default();
+        uploads.set_index(index());
+        uploads.enqueue("ana", TWOISM);
+        uploads.enqueue("kim", GEOGADDI);
+        let started = uploads.startable();
+        let declined = uploads.finish(started[0].0.id, Err(Failure::Declined("Cancelled".into())));
+        assert_eq!(declined, (None, true));
+        let broken = uploads.finish(started[1].0.id, Err(Failure::Broken("they disconnected".into())));
+        assert_eq!(broken, (Some(PeerMessage::UploadFailed { filename: GEOGADDI.into() }), true));
+        uploads.enqueue("ana", GEOGADDI);
+        let id = uploads.startable()[0].0.id;
+        assert_eq!(uploads.finish(id, Ok(10)), (None, true));
+        assert_eq!(uploads.snapshot()[2].state, UploadState::Completed { bytes: 10 });
+    }
+
+    #[test]
+    fn uploads_with_nothing_sent_report_no_speed() {
+        assert_eq!(upload_speed(0, 2.0), None);
+        assert_eq!(upload_speed(4_000_000, 2.0), Some(2_000_000));
     }
 
     #[test]

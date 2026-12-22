@@ -263,7 +263,16 @@ pub fn refresh(app: &AppState) {
             match scanned {
                 // Sharing was turned off while this scan ran: don't share it after all.
                 Ok(Ok(_)) if !inner.settings.enabled => {}
-                Ok(Ok(files)) => {
+                Ok(Ok((files, skipped))) => {
+                    if skipped.folders > 0 || skipped.links > 0 {
+                        // Not shared, and otherwise invisible: a folder delune can't read
+                        // (permissions on a network share) silently hides whole albums.
+                        tracing::warn!(
+                            unreadable_folders = skipped.folders,
+                            symlinks = skipped.links,
+                            "some of the library isn't shared"
+                        );
+                    }
                     let index = ShareIndex::new(files);
                     inner.files = u32::try_from(index.file_count()).unwrap_or(u32::MAX);
                     inner.folders = u32::try_from(index.folder_count()).unwrap_or(u32::MAX);
@@ -317,8 +326,18 @@ pub fn start(app: &AppState) {
     });
 }
 
+/// What a scan left out that might have been meant to be shared.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Skipped {
+    /// Folders that couldn't be read.
+    folders: usize,
+    /// Symbolic links, which aren't followed so nothing outside the library is shared.
+    links: usize,
+}
+
 /// Walk the library and describe every shareable file.
-fn scan(root: &Path, share_name: &str, cache_path: Option<&Path>) -> std::io::Result<Vec<IndexedFile>> {
+fn scan(root: &Path, share_name: &str, cache_path: Option<&Path>) -> std::io::Result<(Vec<IndexedFile>, Skipped)> {
+    let mut skipped = Skipped::default();
     let old: HashMap<String, Cached> = cache_path
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -332,7 +351,11 @@ fn scan(root: &Path, share_name: &str, cache_path: Option<&Path>) -> std::io::Re
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(error) if dir == root => return Err(error),
-            Err(_) => continue,
+            Err(error) => {
+                tracing::debug!(dir = %dir.display(), %error, "can't read a library folder");
+                skipped.folders += 1;
+                continue;
+            }
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -344,6 +367,10 @@ fn scan(root: &Path, share_name: &str, cache_path: Option<&Path>) -> std::io::Re
             let path = entry.path();
             if kind.is_dir() {
                 stack.push(path);
+                continue;
+            }
+            if kind.is_symlink() {
+                skipped.links += 1;
                 continue;
             }
             if !kind.is_file() {
@@ -406,7 +433,7 @@ fn scan(root: &Path, share_name: &str, cache_path: Option<&Path>) -> std::io::Re
     {
         let _ = std::fs::write(path, json);
     }
-    Ok(files)
+    Ok((files, skipped))
 }
 
 /// A path segment as other people see it: backslashes would split it, so they go.
@@ -938,8 +965,9 @@ mod tests {
         std::os::unix::fs::symlink("/etc", root.join("outside")).unwrap();
 
         let cache = root.with_extension("cache.json");
-        let mut paths: Vec<String> =
-            scan(&root, "Shared", Some(&cache)).unwrap().into_iter().map(|f| f.file.path).collect();
+        let (files, skipped) = scan(&root, "Shared", Some(&cache)).unwrap();
+        assert_eq!(skipped, Skipped { folders: 0, links: usize::from(cfg!(unix)) }, "links are counted, not followed");
+        let mut paths: Vec<String> = files.into_iter().map(|f| f.file.path).collect();
         paths.sort();
         assert_eq!(
             paths,
