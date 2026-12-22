@@ -59,7 +59,7 @@ export function LibraryTagsPanel() {
       }
       return done
     },
-    onSuccess: (done) => toast(`Fixed ${plural(done, "album")}. Undo is under Recent changes.`),
+    onSuccess: (done) => toast(`Fixed ${plural(done, "album")}`),
     onError: (e) => toast(errorText(e), "error"),
     onSettled: refresh,
   })
@@ -130,7 +130,7 @@ export function LibraryTagsPanel() {
 function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => void; busy: boolean }) {
   const fix = useMutation({
     mutationFn: () => fixOne(finding.id),
-    onSuccess: () => toast(`Fixed ${finding.album}. Undo is under Recent changes.`),
+    onSuccess: () => toast(`Fixed ${finding.album}`),
     onError: (e) => toast(errorText(e), "error"),
     onSettled: onDone,
   })

@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronLeft, LogOut, MessageSquarePlus, RefreshCw, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { FIELD, Input } from "@/components/ui/input"
 import { ChatThread } from "@/components/chat-thread"
-import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyLine, EmptyState, ErrorState, SectionError } from "@/components/empty-state"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { chatApi, chatKeys, type RoomSummary, useChatOverview } from "@/lib/chat"
@@ -79,12 +80,18 @@ function RoomList({ active }: { active?: string }) {
             params={{ room: filter.trim() }}
             className="mb-2 flex items-center gap-3 rounded-xl px-3 py-3 type-body transition-colors hover:bg-accent/60"
           >
-            <MessageSquarePlus className="size-[18px] text-primary" /> Open “{filter.trim()}”
+            <MessageSquarePlus className="size-5 text-primary" /> Open “{filter.trim()}”
           </Link>
         )}
         {joined.length > 0 && <RoomGroup title="Joined" rooms={joined} active={active} />}
         <RoomGroup title="Public rooms" rooms={available} active={active} />
-        {rooms.length === 0 && <EmptyLine className="px-3">No rooms yet</EmptyLine>}
+        {overview.isPending ? (
+          <SkeletonRows art="none" count={6} className="px-3" />
+        ) : overview.isError && !overview.data ? (
+          <SectionError error={overview.error} retry={() => void overview.refetch()} className="px-3" />
+        ) : (
+          rooms.length === 0 && <EmptyLine className="px-3">No rooms yet</EmptyLine>
+        )}
       </div>
     </>
   )

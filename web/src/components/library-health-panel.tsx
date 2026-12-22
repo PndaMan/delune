@@ -189,7 +189,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
       ]
         .filter(Boolean)
         .join(", ")
-      toast(done ? `Done: ${done}. You can undo it below.` : "Nothing needed changing.")
+      toast(done ? `Done: ${done}` : "Nothing to change")
       onDone()
     },
     onError: (e) => {
@@ -200,7 +200,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
   const ignore = useMutation({
     mutationFn: () => call("POST", "/library/health/ignore", { key: finding.key }),
     onSuccess: () => {
-      toast("Ignored. It won't come up again.")
+      toast("Ignored")
       onDone()
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -360,7 +360,7 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
       toast(
         result.left.length
           ? `Undone, except ${plural(result.left.length, "file")} whose place is taken again`
-          : "Undone: everything is back as it was",
+          : "Undone",
       )
       onDone()
     },

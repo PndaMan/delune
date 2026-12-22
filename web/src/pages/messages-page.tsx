@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ChevronLeft, MessagesSquare, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { FIELD, Input } from "@/components/ui/input"
 import { ChatThread } from "@/components/chat-thread"
-import { EmptyLine, ErrorState } from "@/components/empty-state"
+import { EmptyLine, ErrorState, SectionError } from "@/components/empty-state"
 import { Avatar } from "@/components/profile-menu"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
@@ -66,8 +67,20 @@ function Conversations({ active }: { active?: string }) {
         </Button>
       </form>
       <ul className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
-        {overview.data?.conversations.length === 0 && (
-          <li><EmptyLine className="px-3">No messages yet</EmptyLine></li>
+        {overview.isPending ? (
+          <li>
+            <SkeletonRows art="avatar" count={5} className="px-3" />
+          </li>
+        ) : overview.isError && !overview.data ? (
+          <li>
+            <SectionError error={overview.error} retry={() => void overview.refetch()} className="px-3" />
+          </li>
+        ) : (
+          overview.data?.conversations.length === 0 && (
+            <li>
+              <EmptyLine className="px-3">No messages yet</EmptyLine>
+            </li>
+          )
         )}
         {overview.data?.conversations.map((c) => (
           <li key={c.username}>

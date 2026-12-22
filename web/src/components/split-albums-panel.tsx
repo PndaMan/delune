@@ -88,7 +88,7 @@ export function SplitAlbumsPanel() {
     label: (finding) => finding.album,
     quiet: true,
     alsoRefresh: [{ queryKey: ["library", "health"] }],
-    onSuccess: (_, finding) => toast(`${finding.album} is one album again. Undo is under Recent changes.`),
+    onSuccess: (_, finding) => toast(`${finding.album} is one album again`),
   })
   const starts = useStarts<LibrarySplits>([...KEY])
 
