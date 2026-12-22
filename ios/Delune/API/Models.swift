@@ -677,6 +677,12 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         me.map { $0.permissions.search && $0.permissions.download } ?? true
     }
 
+    /// The Downloads tab's badge: albums ready to review, and picks only for someone who may make
+    /// them (an admin picks a listener's).
+    static func badgeCount(readyForReview: Int, hunts: [Hunt], me: Me?) -> Int {
+        readyForReview + hunts.filter { $0.controls(for: me).waitsOnYou }.count
+    }
+
     /// The controls this person gets on the hunt: none they'd be refused (web: hunts.ts huntControls).
     func controls(for me: Me?) -> HuntControls {
         let picks = Hunt.mayPickCopies(me)

@@ -50,3 +50,32 @@ import Testing
         #expect(hunt(.review).label(for: admin) == "Ready to review")
     }
 }
+
+// MARK: - Downloads badge: picks count only for someone who may make them
+
+@Suite struct DownloadsBadgeTests {
+    private func me(_ role: Role) -> Me {
+        Me(username: "sam", admin: role == .admin, permissions: role.permissions ?? .all, role: role,
+           canImport: role != .listener, mode: .navidrome, avatar: nil, token: nil)
+    }
+
+    private func hunt(_ id: String, _ status: HuntStatus) -> Hunt {
+        var hunt = Hunt.placeholder(for: HuntRequest(artist: "Mitski", album: id), by: "sam")
+        hunt.id = id
+        hunt.status = status
+        return hunt
+    }
+
+    private var hunts: [Hunt] { [hunt("a", .needsPick), hunt("b", .needsPick), hunt("c", .downloading)] }
+
+    @Test func picksCountForPeopleWhoMayPick() {
+        for role in [Role.admin, .manager, .member] {
+            #expect(Hunt.badgeCount(readyForReview: 1, hunts: hunts, me: me(role)) == 3)
+        }
+    }
+
+    @Test func aListenersWaitingPicksDontCount() {
+        #expect(Hunt.badgeCount(readyForReview: 0, hunts: hunts, me: me(.listener)) == 0)
+        #expect(Hunt.badgeCount(readyForReview: 1, hunts: hunts, me: me(.listener)) == 1)
+    }
+}

@@ -152,3 +152,21 @@ export function serverSettingsAccess(me: Me): "edit" | "read" | null {
   if (me.permissions.people) return "read"
   return null
 }
+
+/**
+ * Whether Review is for `permissions`: the server imports only for someone with approve, or
+ * their own downloads, which need download. A listener's albums are picked and imported for them.
+ */
+export function mayReview(permissions: Permissions): boolean {
+  return permissions.approve || permissions.download
+}
+
+/** The rail's pages for someone with `permissions`, in order. */
+export function railEntries(permissions: Permissions): string[] {
+  return [
+    "/",
+    "/downloads",
+    ...(mayReview(permissions) ? ["/review"] : []),
+    ...(permissions.soulseek ? ["/soulseek"] : []),
+  ]
+}

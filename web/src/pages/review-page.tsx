@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { Cover } from "@/components/cover"
+import { NotFound } from "@/components/not-found"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
 import { EmptyState, ErrorState, SectionError } from "@/components/empty-state"
@@ -23,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads, useUndoableRemoveDownload } from "@/lib/downloads"
-import { canRemove } from "@/lib/roles"
+import { canRemove, mayReview } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
@@ -32,6 +33,12 @@ import { albumParams } from "@/lib/library-checks"
 import { PageFrame } from "@/pages/placeholder-pages"
 
 export function ReviewPage() {
+  const me = useMe()
+  // Only people the server imports for; anyone else gets what a missing page shows.
+  return mayReview(me.permissions) ? <Review /> : <NotFound />
+}
+
+function Review() {
   const downloads = useDownloads()
   const waiting = (downloads.data ?? []).filter((job) => job.status === "ready")
   const imported = (downloads.data ?? []).filter((job) => job.status === "imported").slice(0, 5)

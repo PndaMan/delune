@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/components/app-shell"
+import { NotFound } from "@/components/not-found"
 import { RouteError } from "@/components/route-error"
 import { trackBack } from "@/lib/back"
 import { pickParam } from "@/lib/explore-links"
@@ -260,6 +261,8 @@ export const router = createRouter({
   scrollRestoration: true,
   // A page that throws keeps the shell and offers Try again, instead of a blank screen.
   defaultErrorComponent: RouteError,
+  // An address that isn't a page, inside the shell; pages someone lacks show the same.
+  defaultNotFoundComponent: NotFound,
 })
 
 declare module "@tanstack/react-router" {
