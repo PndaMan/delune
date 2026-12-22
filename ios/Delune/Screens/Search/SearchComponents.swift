@@ -51,7 +51,24 @@ extension View {
 
 // MARK: - Follows
 
-/// Artists followed and albums kept complete, shared by every follow button.
+/// What a follow switch is for: an artist (their new releases go on the wishlist) or one album
+/// kept complete.
+enum FollowTarget: Equatable, Sendable {
+    case artist(String)
+    case album(artist: String, title: String)
+
+    /// The `Starts` id while it's on its way, and for why it didn't go.
+    var startID: String {
+        switch self {
+        case .artist(let name): StartKey.id("follow", name)
+        case .album(let artist, let title): StartKey.id("keep", artist, title)
+        }
+    }
+}
+
+/// Artists followed and albums kept complete, shared by every follow switch. A switch flips the
+/// moment it's tapped; the server is asked in the background, and if it says no the switch goes
+/// back and `reason` says why.
 @MainActor
 @Observable
 final class FollowsModel {
@@ -59,20 +76,28 @@ final class FollowsModel {
 
     private(set) var artists: [Follow] = []
     private(set) var albums: [AlbumFollow] = []
+    /// What a tap asked for, shown until the server answers.
+    private(set) var asked: [String: Bool] = [:]
     @ObservationIgnored private var lastLoad: Date = .distantPast
+    private let server: ServerRoute
 
-    private var app: AppModel { AppModel.shared }
+    init(server: ServerRoute = .app) {
+        self.server = server
+    }
 
     /// At most once a minute, unless something changed.
     func refreshIfStale() async {
         guard Date().timeIntervalSince(lastLoad) > 60 else { return }
         lastLoad = Date()
-        if let artists = try? await app.api({ try await $0.follows() }) { self.artists = artists }
-        if let albums = try? await app.api({ try await $0.albumFollows() }) { self.albums = albums }
+        if let artists = try? await server.api({ try await $0.follows() }) { self.artists = artists }
+        if let albums = try? await server.api({ try await $0.albumFollows() }) { self.albums = albums }
     }
 
+    /// Deezer's spelling may differ from the one asked for ("Beyonce", "Beyoncé"), so names
+    /// compare by letters and digits only.
     func artist(_ name: String) -> Follow? {
-        artists.first { $0.artist.lowercased() == name.lowercased() }
+        let key = SearchModel.key(name)
+        return artists.first { SearchModel.key($0.artist) == key }
     }
 
     func album(artist: String, title: String) -> AlbumFollow? {
@@ -80,140 +105,78 @@ final class FollowsModel {
         return albums.first { SearchModel.key($0.artist) == a && SearchModel.key($0.title) == t }
     }
 
+    /// On, as the server last said.
+    func saved(_ target: FollowTarget) -> Bool {
+        switch target {
+        case .artist(let name): artist(name) != nil
+        case .album(let artist, let title): album(artist: artist, title: title) != nil
+        }
+    }
+
+    /// On, as the last tap left it: what was asked while the server answers, then the server's word.
+    func isOn(_ target: FollowTarget) -> Bool {
+        asked[target.startID] ?? saved(target)
+    }
+
+    func reason(_ target: FollowTarget) -> String? { Starts.shared.reason(target.startID) }
+
+    /// Turn `target` on or off. Shows at once; goes back if the server says no.
+    @discardableResult
+    func set(_ target: FollowTarget, on: Bool) -> Task<Result<Void, APIError>, Never>? {
+        let id = target.startID
+        guard on != isOn(target), !Starts.shared.isStarting(id) else { return nil }
+        let call: @MainActor @Sendable () async throws -> Void
+        switch target {
+        case .artist(let name):
+            if on {
+                call = { try await self.follow(artist: name) }
+            } else if let follow = artist(name) {
+                call = { try await self.unfollow(follow) }
+            } else {
+                return nil
+            }
+        case .album(let artist, let title):
+            if on {
+                call = { try await self.keep(artist: artist, album: title) }
+            } else if let follow = album(artist: artist, title: title) {
+                call = { try await self.stopKeeping(follow) }
+            } else {
+                return nil
+            }
+        }
+        return Starts.shared.run(id, show: { self.asked[id] = on }, call,
+                                 done: { _ in
+                                     self.asked[id] = nil
+                                     Haptics.success()
+                                 },
+                                 failed: { _ in self.asked[id] = nil })
+    }
+
     func follow(artist: String) async throws {
-        let follow = try await app.api { try await $0.follow(artist: artist) }
+        let follow = try await server.api { try await $0.follow(artist: artist) }
         artists.removeAll { $0.deezerId == follow.deezerId }
         artists.append(follow)
     }
 
     func unfollow(_ follow: Follow) async throws {
-        try await app.api { try await $0.unfollow(follow) }
+        try await server.api { try await $0.unfollow(follow) }
         artists.removeAll { $0.deezerId == follow.deezerId }
     }
 
     func keep(artist: String, album: String) async throws {
-        let follow = try await app.api { try await $0.followAlbum(artist: artist, album: album) }
+        let follow = try await server.api { try await $0.followAlbum(artist: artist, album: album) }
         albums.removeAll { $0.id == follow.id }
         albums.append(follow)
     }
 
     func stopKeeping(_ follow: AlbumFollow) async throws {
-        try await app.api { try await $0.unfollowAlbum(follow) }
+        try await server.api { try await $0.unfollowAlbum(follow) }
         albums.removeAll { $0.id == follow.id }
     }
 }
 
-/// Follow an artist (new albums and EPs go on the wishlist) or keep one album complete.
-/// Stopping takes a second tap, so a stray touch doesn't undo it.
-struct FollowButton: View {
-    enum Target: Equatable {
-        case artist(String)
-        case album(artist: String, title: String)
-    }
-
-    let target: Target
-    @Environment(AppModel.self) private var app
-    @State private var confirming = false
-    @State private var wiggle = 0
-    /// What the last tap asked for, shown until the server answers.
-    @State private var asked: Bool?
-    private var follows: FollowsModel { FollowsModel.shared }
-
-    /// On, as the server last said.
-    private var saved: Bool {
-        switch target {
-        case .artist(let name): follows.artist(name) != nil
-        case .album(let artist, let title): follows.album(artist: artist, title: title) != nil
-        }
-    }
-
-    /// On, as the tap left it: the server's word once it answers (back as it was if it says no).
-    private var isOn: Bool {
-        if Starts.shared.isStarting(startID), let asked { return asked }
-        return saved
-    }
-
-    private var startID: String {
-        switch target {
-        case .artist(let name): StartKey.id("follow", name)
-        case .album(let artist, let title): StartKey.id("keep", artist, title)
-        }
-    }
-
-    private var label: String {
-        switch target {
-        case .artist: confirming ? "Tap to unfollow" : (isOn ? "Following" : "Follow")
-        case .album: confirming ? "Tap to stop" : (isOn ? "Keeping complete" : "Keep complete")
-        }
-    }
-
-    private var symbol: String {
-        switch target {
-        case .artist: isOn ? "person.fill.checkmark" : "person.badge.plus"
-        case .album: isOn ? "checklist" : "text.badge.plus"
-        }
-    }
-
-    var body: some View {
-        if app.canHunt {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Button(action: tap) {
-                    HStack(spacing: 6) {
-                        Image(systemName: symbol)
-                            .symbolEffect(.wiggle, value: wiggle)
-                        Text(label)
-                            .contentTransition(.interpolate)
-                    }
-                    .font(.plex(.detail, weight: .medium))
-                    .foregroundStyle(isOn ? Color.brand : Color.ink)
-                }
-                .buttonStyle(.glass)
-                .animation(.smooth, value: label)
-                if let reason = Starts.shared.reason(startID) {
-                    ReasonLine(reason: reason)
-                }
-            }
-            .task { await follows.refreshIfStale() }
-        }
-    }
-
-    private func tap() {
-        if isOn && !confirming {
-            confirming = true
-            Haptics.light()
-            Task {
-                try? await Task.sleep(for: .seconds(3))
-                confirming = false
-            }
-            return
-        }
-        confirming = false
-        guard !Starts.shared.isStarting(startID) else { return }
-        // Flips at once; the server is asked in the background.
-        let follows = follows
-        let call: @MainActor @Sendable () async throws -> Void
-        switch target {
-        case .artist(let name):
-            if let follow = follows.artist(name) {
-                call = { try await follows.unfollow(follow) }
-            } else {
-                call = { try await follows.follow(artist: name) }
-            }
-        case .album(let artist, let title):
-            if let follow = follows.album(artist: artist, title: title) {
-                call = { try await follows.stopKeeping(follow) }
-            } else {
-                call = { try await follows.keep(artist: artist, album: title) }
-            }
-        }
-        let turningOn = !saved
-        asked = turningOn
-        if turningOn { wiggle += 1 }
-        Starts.shared.run(startID, call)
-    }
-}
-
-/// Follow the artist and keep the album complete, as ⋯ menu items that show a tick when on.
+/// Follow the artist and keep the album complete, as ⋯ menu items that show a tick when on. They
+/// flip at once and go back if the server says no.
 struct FollowMenuItems: View {
     let artist: String
     var album: String?
@@ -233,34 +196,8 @@ struct FollowMenuItems: View {
         }
     }
 
-    private func binding(_ target: FollowButton.Target) -> Binding<Bool> {
-        Binding(
-            get: {
-                switch target {
-                case .artist(let name): follows.artist(name) != nil
-                case .album(let artist, let title): follows.album(artist: artist, title: title) != nil
-                }
-            },
-            set: { on in
-                Task {
-                    do {
-                        switch target {
-                        case .artist(let name):
-                            if on { try await follows.follow(artist: name) } else if let follow = follows.artist(name) {
-                                try await follows.unfollow(follow)
-                            }
-                        case .album(let artist, let title):
-                            if on { try await follows.keep(artist: artist, album: title) } else if let follow = follows.album(artist: artist, title: title) {
-                                try await follows.stopKeeping(follow)
-                            }
-                        }
-                        Haptics.success()
-                    } catch {
-                        Haptics.error()
-                    }
-                }
-            }
-        )
+    private func binding(_ target: FollowTarget) -> Binding<Bool> {
+        Binding(get: { follows.isOn(target) }, set: { on in _ = follows.set(target, on: on) })
     }
 }
 

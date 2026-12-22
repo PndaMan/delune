@@ -723,7 +723,10 @@ import Testing
         #expect(gateway.localizedDescription == "Can't reach your server.")
         #expect(APIClient.failure(status: 500, data: Data()).localizedDescription == "Something went wrong on your server.")
         #expect(APIClient.failure(status: 403, data: Data()).localizedDescription == "You don't have permission for that.")
-        #expect(APIClient.failure(status: 404, data: Data()).localizedDescription == "That isn't there any more.")
+        // No body: a route an older server doesn't have.
+        #expect(APIClient.failure(status: 404, data: Data()).localizedDescription == "Update your server to use this.")
+        let missing = APIClient.failure(status: 404, data: Data(#"{"code":"not-found","message":"Not found."}"#.utf8))
+        #expect(missing.localizedDescription == "Not found.")
         for status in [400, 403, 404, 500, 502] {
             let line = APIClient.failure(status: status, data: Data()).localizedDescription
             #expect(!line.contains(String(status)))

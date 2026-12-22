@@ -1,0 +1,61 @@
+{
+  "albums": 4,
+  "checked_at": 1797830630,
+  "checking": false,
+  "findings": [
+    {
+      "album": "Wish You Were Here 50 [Explicit]",
+      "artist": "Pink Floyd",
+      "blocked": null,
+      "changes": [
+        {
+          "changes": [
+            {
+              "from": [
+                "2011-09-26"
+              ],
+              "tag": "date",
+              "to": [
+                "2025-12-12"
+              ]
+            },
+            {
+              "from": [
+                "2011"
+              ],
+              "tag": "year",
+              "to": [
+                "2025"
+              ]
+            }
+          ],
+          "file": "Pink Floyd/Wish You Were Here 50 [Explicit]/03.flac"
+        },
+        {
+          "changes": [
+            {
+              "from": [
+                "x"
+              ],
+              "tag": "release-id",
+              "to": []
+            }
+          ],
+          "file": "Pink Floyd/Wish You Were Here 50 [Explicit]/04.flac"
+        }
+      ],
+      "differs": [
+        "date",
+        "year",
+        "release-id"
+      ],
+      "folders": [
+        "Pink Floyd/Wish You Were Here 50 [Explicit]"
+      ],
+      "id": "885a42c94f624cac2462122a",
+      "pieces": 3,
+      "tracks": 4
+    }
+  ],
+  "tracks": 8
+}

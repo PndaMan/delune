@@ -8,8 +8,8 @@ import Foundation
 struct LibraryCheckReport: Codable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
     var tracks: Int
-    var findings: [CheckFinding]
-    var trash: [TrashBatch]
+    @Lossy var findings: [CheckFinding]
+    @Lossy var trash: [TrashBatch]
     var trashDays: Int
     var ignored: Int
     var checking: Bool?

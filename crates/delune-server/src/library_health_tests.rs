@@ -291,3 +291,110 @@ async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 3);
 }
+
+/// Where the iPhone app's tests read what the server sends.
+fn fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ios/DeluneTests/Fixtures")
+}
+
+/// Where `live` and `saved` differ in shape: a key added or gone, or a value of
+/// another kind. Nulls and empty lists stand for anything.
+fn shape_differences(live: &Value, saved: &Value, at: &str, out: &mut Vec<String>) {
+    match (live, saved) {
+        (Value::Null, _)
+        | (_, Value::Null)
+        | (Value::Bool(_), Value::Bool(_))
+        | (Value::String(_), Value::String(_)) => {}
+        (Value::Array(a), Value::Array(b)) => {
+            for x in a {
+                for y in b {
+                    shape_differences(x, y, &format!("{at}[]"), out);
+                }
+            }
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            for key in a.keys().filter(|k| !b.contains_key(*k)) {
+                out.push(format!("{at}.{key} is new"));
+            }
+            for key in b.keys().filter(|k| !a.contains_key(*k)) {
+                out.push(format!("{at}.{key} is gone"));
+            }
+            for (key, x) in a {
+                if let Some(y) = b.get(key) {
+                    shape_differences(x, y, &format!("{at}.{key}"), out);
+                }
+            }
+        }
+        (Value::Number(x), Value::Number(y)) if x.is_f64() == y.is_f64() => {}
+        _ => out.push(format!("{at} was {saved}, now {live}")),
+    }
+}
+
+/// The library screens' answers, as the iPhone decodes them: a change in what the
+/// server sends fails here until the fixtures (and the app's tests on them) are
+/// updated. `DELUNE_WRITE_FIXTURES=1` writes them afresh.
+#[tokio::test]
+async fn the_library_screens_answers_match_the_iphone_fixtures() {
+    let world = world(None);
+    let root = world.library.clone();
+    split_album(&root);
+    for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
+        for folder in ["Radiohead/Kid A (2000)", "Radiohead/Kid A"] {
+            let title = name.trim_end_matches(".flac").split(" - ").nth(1).unwrap();
+            delune_library::testing::flac(
+                &root.join(folder).join(name),
+                &[("ALBUM", "Kid A"), ("ALBUMARTIST", "Radiohead"), ("TITLE", title), ("DATE", "2000")],
+            );
+        }
+    }
+
+    let mut answers = Vec::new();
+    for (file, uri) in [
+        ("library-health.json", "/api/v1/library/health"),
+        ("library-tags.json", "/api/v1/library/tags"),
+        ("library-splits.json", "/api/v1/library/splits"),
+        ("library-storage.json", "/api/v1/library/storage"),
+    ] {
+        // A check still running answers with what it has; wait for the finished one.
+        let mut tries = 0;
+        let body = loop {
+            let (status, body, text) = world.call("GET", uri, &world.admin, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {text}");
+            tries += 1;
+            if body["checking"] != true || tries > 100 {
+                break body;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        };
+        answers.push((file, body));
+    }
+    let health = &answers[0].1;
+    assert!(
+        health["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["kind"] == "duplicate-album" && !f["copies"].as_array().unwrap().is_empty()),
+        "{health}"
+    );
+    assert!(!answers[2].1["findings"].as_array().unwrap().is_empty(), "a split album to show");
+
+    let dir = fixtures();
+    for (file, body) in &answers {
+        let path = dir.join(file);
+        if std::env::var_os("DELUNE_WRITE_FIXTURES").is_some() {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, serde_json::to_string_pretty(body).unwrap() + "\n").unwrap();
+            continue;
+        }
+        let saved = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}; the server sends {body:#}"));
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        let mut differences = Vec::new();
+        shape_differences(body, &saved, "", &mut differences);
+        assert!(
+            differences.is_empty(),
+            "{file} no longer matches what the iPhone is tested on ({differences:?}): run with \
+             DELUNE_WRITE_FIXTURES=1, then check the app's FixtureTests still read it. Now: {body:#}"
+        );
+    }
+}

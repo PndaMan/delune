@@ -1,0 +1,50 @@
+{
+  "biggest": [
+    {
+      "album": "Wish You Were Here 50 [Explicit]",
+      "artist": "Pink Floyd",
+      "bytes": 4865,
+      "folder": "Pink Floyd/Wish You Were Here 50 [Explicit]"
+    },
+    {
+      "album": "Kid A",
+      "artist": "Radiohead",
+      "bytes": 2305,
+      "folder": "Radiohead/Kid A"
+    },
+    {
+      "album": "Kid A (2000)",
+      "artist": "Radiohead",
+      "bytes": 2305,
+      "folder": "Radiohead/Kid A (2000)"
+    },
+    {
+      "album": "Untrue",
+      "artist": "Burial",
+      "bytes": 100,
+      "folder": "Burial/Untrue"
+    },
+    {
+      "album": "Rounds",
+      "artist": "Four Tet",
+      "bytes": 50,
+      "folder": "Four Tet/Rounds"
+    }
+  ],
+  "disk_bytes": 107374182400,
+  "disk_free_bytes": 46362525696,
+  "library_bytes": 9625,
+  "measured_at": 1797830630,
+  "people": [
+    {
+      "albums": 1,
+      "bytes": 100,
+      "username": "sam"
+    },
+    {
+      "albums": 1,
+      "bytes": 50,
+      "username": "alex"
+    }
+  ]
+}

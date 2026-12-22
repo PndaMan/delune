@@ -3,6 +3,7 @@ import { useState } from "react"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
+  followOf,
   useAlbumFollows,
   useFollow,
   useFollowAlbum,
@@ -144,7 +145,7 @@ export function useArtistFollow(artist: string) {
   const follows = useFollows()
   const follow = useFollow()
   const unfollow = useUnfollow()
-  const found = (follows.data ?? []).find((f) => f.artist.toLowerCase() === artist.toLowerCase())
+  const found = followOf(follows.data, artist)
   return {
     following: found?.deezer_id,
     follow: { isPending: follow.isPending, mutate: () => follow.mutate(artist) },

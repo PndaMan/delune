@@ -31,7 +31,6 @@ use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::store::Database;
 
-const DEEZER: &str = "https://api.deezer.com";
 const CHECK_FOLLOWS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const UPGRADE_EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -39,7 +38,6 @@ const UPGRADE_EVERY: Duration = Duration::from_secs(60 * 60);
 pub struct Automation {
     store: Option<Arc<Database>>,
     state: Mutex<Stored>,
-    http: reqwest::Client,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -63,7 +61,7 @@ impl Automation {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
         let state = db.load("automation").unwrap_or_default();
-        Self { store: Some(db.clone()), state: Mutex::new(state), http: crate::music::http_client() }
+        Self { store: Some(db.clone()), state: Mutex::new(state) }
     }
 
     /// Everyone following `artist` (by name, ignoring case and punctuation).
@@ -132,14 +130,6 @@ impl Automation {
     /// Whether automation-made wishlist items download on their own.
     pub(crate) fn auto_download(&self) -> bool {
         self.lock().settings.auto_download
-    }
-
-    async fn deezer(&self, path: &str) -> Option<Value> {
-        // Shares delune's allowance with every other request to Deezer.
-        crate::music::deezer_turn().await;
-        let response = self.http.get(format!("{DEEZER}{path}")).timeout(Duration::from_secs(15)).send().await.ok()?;
-        let value: Value = response.json().await.ok()?;
-        value.get("error").is_none().then_some(value)
     }
 }
 
@@ -223,7 +213,8 @@ async fn check_follows(app: &AppState) {
         .collect();
     let settings = app.automation.lock().settings.clone();
     for follow in due {
-        let Some(albums) = app.automation.deezer(&format!("/artist/{}/albums?limit=50", follow.deezer_id)).await else {
+        let path = format!("/artist/{}/albums", follow.deezer_id);
+        let Some(albums) = crate::music::deezer(app, &path, &[("limit", "50")]).await else {
             continue;
         };
         let mut seen: Vec<u64> = follow.seen.clone();
@@ -498,9 +489,14 @@ pub async fn follow(State(app): State<AppState>, user: CurrentUser, Json(request
     if name.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no-artist", "Which artist?");
     }
-    let query = url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>();
-    let Some(found) = app.automation.deezer(&format!("/search/artist?q={query}&limit=5")).await else {
-        return error(StatusCode::BAD_GATEWAY, "lookup-failed", "Couldn't look the artist up right now.");
+    // Paced with every other request to Deezer, and asked again when it's over quota:
+    // Explore and covers ask it a lot, and a single refusal used to lose the follow.
+    let found = match crate::music::deezer_checked(&app, "/search/artist", &[("q", name), ("limit", "5")]).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "no-such-artist", "Couldn't find that artist."),
+        Err(crate::music::Unreachable) => {
+            return error(StatusCode::BAD_GATEWAY, "lookup-failed", "Couldn't look the artist up right now.");
+        }
     };
     let wanted = crate::artwork::normalize(name);
     let candidates = found.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -573,9 +569,7 @@ async fn artist_releases(app: &AppState, id: u64) -> Vec<Value> {
     {
         return albums.clone();
     }
-    let albums = app
-        .automation
-        .deezer(&format!("/artist/{id}/albums?limit=100"))
+    let albums = crate::music::deezer(app, &format!("/artist/{id}/albums"), &[("limit", "100")])
         .await
         .and_then(|v| v.get("data").and_then(Value::as_array).cloned())
         .unwrap_or_default();

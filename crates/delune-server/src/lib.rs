@@ -27,6 +27,8 @@ pub mod explore;
 pub mod external;
 pub mod favourites;
 pub mod finishing;
+#[cfg(test)]
+mod follow_tests;
 pub mod free_flac;
 pub mod hunts;
 pub mod lastfm;

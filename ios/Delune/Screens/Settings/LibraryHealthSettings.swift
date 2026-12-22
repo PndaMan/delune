@@ -184,6 +184,8 @@ struct DuplicatesSettings: View {
             report = fresh.firstCheckRunning ? nil : fresh
             error = nil
         } catch {
+            // A request the screen gave up on isn't a failure to show.
+            if APIError.from(error).isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -325,6 +327,8 @@ struct TagsSettings: View {
             tags = fresh.firstCheckRunning ? nil : fresh
             error = nil
         } catch {
+            // A request the screen gave up on isn't a failure to show.
+            if APIError.from(error).isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -440,6 +444,8 @@ struct StorageSettings: View {
             storage = try await app.api { try await $0.libraryStorage() }
             error = nil
         } catch {
+            // A request the screen gave up on isn't a failure to show.
+            if APIError.from(error).isCancelled { return }
             self.error = APIError.message(error)
         }
         if app.canPeople { people = try? await app.api { try await $0.people() } }

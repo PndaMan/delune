@@ -1,0 +1,67 @@
+{
+  "albums": 5,
+  "checked_at": 1797830630,
+  "checking": false,
+  "findings": [
+    {
+      "album": "Untrue",
+      "artist": "Burial",
+      "changes": [
+        {
+          "field": "year",
+          "file": null,
+          "from": null,
+          "to": "2014"
+        }
+      ],
+      "cover": "/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net%2Fimages%2Fcover%2F4b2625e8eec6e7368b58180035915014%2F1000x1000-000000-80-0-0.jpg",
+      "cover_problem": "missing",
+      "folder": "Burial/Untrue",
+      "id": "c27db43d9adb4f30feb9067c"
+    },
+    {
+      "album": "Rounds",
+      "artist": "Four Tet",
+      "changes": [
+        {
+          "field": "year",
+          "file": null,
+          "from": null,
+          "to": "2003"
+        }
+      ],
+      "cover": "/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net%2Fimages%2Fcover%2F7b955054e94d2a68733a9d11438c5d5c%2F1000x1000-000000-80-0-0.jpg",
+      "cover_problem": "missing",
+      "folder": "Four Tet/Rounds",
+      "id": "032f1a94655d7d48c22df60a"
+    },
+    {
+      "album": "Wish You Were Here 50 [Explicit]",
+      "artist": "Pink Floyd",
+      "changes": [],
+      "cover": "/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net%2Fimages%2Fcover%2F5dc8ab621a0ac3e51a9605c4d872879a%2F1000x1000-000000-80-0-0.jpg",
+      "cover_problem": "missing",
+      "folder": "Pink Floyd/Wish You Were Here 50 [Explicit]",
+      "id": "e7855e3872c3e319868dba53"
+    },
+    {
+      "album": "Kid A",
+      "artist": "Radiohead",
+      "changes": [],
+      "cover": "/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net%2Fimages%2Fcover%2Fe5925065cdb1cefbc3bd75af4a1f1801%2F1000x1000-000000-80-0-0.jpg",
+      "cover_problem": "missing",
+      "folder": "Radiohead/Kid A",
+      "id": "2144e90fa875c3d4faa83996"
+    },
+    {
+      "album": "Kid A",
+      "artist": "Radiohead",
+      "changes": [],
+      "cover": "/api/v1/artwork/image?src=https%3A%2F%2Fcdn-images.dzcdn.net%2Fimages%2Fcover%2Fe5925065cdb1cefbc3bd75af4a1f1801%2F1000x1000-000000-80-0-0.jpg",
+      "cover_problem": "missing",
+      "folder": "Radiohead/Kid A (2000)",
+      "id": "bd140e246afd0f09cf7b68ea"
+    }
+  ],
+  "unmatched": 0
+}

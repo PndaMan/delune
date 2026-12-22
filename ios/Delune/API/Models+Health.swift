@@ -27,11 +27,11 @@ struct HealthFinding: Decodable, Sendable, Equatable, Identifiable {
     var id: String
     var key: String
     var kind: HealthKind
-    var folders: [String]
+    @Lossy var folders: [String]
     var files: Int
     var album: String?
     var albumArtist: String?
-    var copies: [HealthCopy]
+    @Lossy var copies: [HealthCopy]
 
     /// "Radiohead/Kid A (2000)" → ("Radiohead", "Kid A").
     private var fromFolder: (artist: String, album: String) {
@@ -50,7 +50,7 @@ struct HealthFinding: Decodable, Sendable, Equatable, Identifiable {
 /// `GET /library/health`, the parts the phone shows.
 struct LibraryHealthReport: Decodable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
-    var findings: [HealthFinding]
+    @Lossy var findings: [HealthFinding]
     var trashDays: Int
     var checking: Bool?
     var checkedAt: Int64?
@@ -102,12 +102,12 @@ struct TagFinding: Decodable, Sendable, Equatable, Identifiable {
     var album: String
     var coverProblem: CoverProblem?
     var cover: String?
-    var changes: [TagChange]
+    @Lossy var changes: [TagChange]
 }
 
 struct LibraryTags: Decodable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
-    var findings: [TagFinding]
+    @Lossy var findings: [TagFinding]
     var unmatched: Int
     var checking: Bool?
     var checkedAt: Int64?
@@ -185,7 +185,7 @@ struct SplitTagChange: Decodable, Sendable, Equatable, Identifiable {
 
 struct SplitFileChange: Decodable, Sendable, Equatable, Identifiable {
     var file: String
-    var changes: [SplitTagChange]
+    @Lossy var changes: [SplitTagChange]
     var id: String { file }
     var name: String { file.split(separator: "/").last.map(String.init) ?? file }
 }
@@ -197,9 +197,9 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     var folders: [String]
     var tracks: Int
     var pieces: Int
-    var differs: [AlbumTag]
+    @Lossy var differs: [AlbumTag]
     var blocked: SplitBlocked?
-    var changes: [SplitFileChange]
+    @Lossy var changes: [SplitFileChange]
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -209,7 +209,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
 struct LibrarySplits: Decodable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
     var tracks: Int
-    var findings: [SplitFinding]
+    @Lossy var findings: [SplitFinding]
     var checking: Bool?
     var checkedAt: Int64?
 }
@@ -245,8 +245,8 @@ struct LibraryStorage: Decodable, Sendable, Equatable {
     var libraryBytes: Int64?
     var diskBytes: Int64?
     var diskFreeBytes: Int64?
-    var people: [PersonStorage]
-    var biggest: [AlbumSize]
+    @Lossy var people: [PersonStorage]
+    @Lossy var biggest: [AlbumSize]
     var measuredAt: Int64
 }
 

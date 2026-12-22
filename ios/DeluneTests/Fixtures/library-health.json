@@ -1,0 +1,69 @@
+{
+  "albums": 5,
+  "checked_at": 1797830626,
+  "checking": false,
+  "findings": [
+    {
+      "album": "Kid A",
+      "album_artist": "Radiohead",
+      "copies": [
+        {
+          "bytes": 2305,
+          "folder": "Radiohead/Kid A",
+          "quality": {
+            "bit_depth": 16,
+            "bitrate_kbps": null,
+            "codec": "flac",
+            "sample_rate": 44100,
+            "vbr": false
+          },
+          "quality_label": "FLAC 16/44.1",
+          "tracks": 2
+        },
+        {
+          "bytes": 2305,
+          "folder": "Radiohead/Kid A (2000)",
+          "quality": {
+            "bit_depth": 16,
+            "bitrate_kbps": null,
+            "codec": "flac",
+            "sample_rate": 44100,
+            "vbr": false
+          },
+          "quality_label": "FLAC 16/44.1",
+          "tracks": 2
+        }
+      ],
+      "duplicates": [],
+      "files": 2,
+      "folders": [
+        "Radiohead/Kid A",
+        "Radiohead/Kid A (2000)"
+      ],
+      "id": "9e50b81dd2669b43c12067c5",
+      "key": "DuplicateAlbum:Radiohead/Kid A\u001fRadiohead/Kid A (2000)",
+      "kind": "duplicate-album",
+      "retag": 0,
+      "strays": []
+    },
+    {
+      "album": "Wish You Were Here 50 [Explicit]",
+      "album_artist": "Pink Floyd",
+      "copies": [],
+      "duplicates": [],
+      "files": 2,
+      "folders": [
+        "Pink Floyd/Wish You Were Here 50 [Explicit]"
+      ],
+      "id": "a687fadb0633e0e1e310c1ee",
+      "key": "MixedAlbum:Pink Floyd/Wish You Were Here 50 [Explicit]",
+      "kind": "mixed-album",
+      "retag": 2,
+      "strays": []
+    }
+  ],
+  "ignored": 0,
+  "tracks": 10,
+  "trash": [],
+  "trash_days": 30
+}
