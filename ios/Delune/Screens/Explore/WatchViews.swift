@@ -305,7 +305,7 @@ struct UpgradesView: View {
                     .padding(.top, Spacing.s)
                     .titleRow()
                     if let reason = Starts.shared.reason(HuntsModel.upgradeAllID) {
-                        ReasonLine(reason: reason, retry: Starts.shared.isTransient(HuntsModel.upgradeAllID) ? upgradeAll : nil).titleRow()
+                        ReasonLine(reason: reason, retry: retryUpgradeAll).titleRow()
                     }
                     ForEach(shown) { album in
                         row(album).flatListRow()
@@ -317,6 +317,12 @@ struct UpgradesView: View {
         .huntSheet($openHunt)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// Upgrade all again, only when asking again could help.
+    private var retryUpgradeAll: (() -> Void)? {
+        guard Starts.shared.isTransient(HuntsModel.upgradeAllID) else { return nil }
+        return { upgradeAll() }
     }
 
     private func row(_ album: UpgradeAlbum) -> some View {
