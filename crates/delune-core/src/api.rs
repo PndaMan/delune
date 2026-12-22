@@ -201,14 +201,58 @@ impl QualityTier {
     }
 }
 
+/// What a full copy of the release looks like, for [`Candidate::compare_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullRelease {
+    /// The release's own track count, from its tracklist (Deezer, MusicBrainz or a
+    /// hunt). A copy is complete when it has at least that many tracks.
+    Tracklist(u32),
+    /// No tracklist: the median track count of the search. A copy is complete when it
+    /// has about that many (60%), since the median itself is only a guess.
+    Typical(u32),
+}
+
+impl FullRelease {
+    /// The release's tracklist when it's known, otherwise the median of `results`.
+    #[must_use]
+    pub fn of(results: &[Candidate], release_tracks: Option<u32>) -> Self {
+        match release_tracks.filter(|&n| n > 0) {
+            Some(n) => Self::Tracklist(n),
+            None => Self::Typical(Candidate::typical_tracks(results)),
+        }
+    }
+
+    /// Tracks a full copy has.
+    #[must_use]
+    pub fn tracks(self) -> u32 {
+        match self {
+            Self::Tracklist(n) | Self::Typical(n) => n.max(1),
+        }
+    }
+
+    /// Fewest tracks a copy needs to count as complete.
+    #[must_use]
+    pub fn needed(self) -> u32 {
+        match self {
+            Self::Tracklist(n) => n.max(1),
+            Self::Typical(n) => (n * 6 / 10).max(1).min(n.max(1)),
+        }
+    }
+}
+
 impl Candidate {
     /// Whether this folder has about as many tracks as a full release in these
     /// results. `typical_tracks` is the median audio file count of the search; a
     /// folder with a single track from a ten-track album is a fragment.
     #[must_use]
     pub fn looks_complete(&self, typical_tracks: u32) -> bool {
-        let needed = (typical_tracks * 6 / 10).max(1);
-        self.audio_files >= needed.min(typical_tracks)
+        self.is_complete(FullRelease::Typical(typical_tracks))
+    }
+
+    /// Whether this folder has every track of `full` (bonus tracks are fine).
+    #[must_use]
+    pub fn is_complete(&self, full: FullRelease) -> bool {
+        self.audio_files >= full.needed()
     }
 
     /// How many of a full release's tracks this folder has, capped at `typical_tracks`
@@ -218,12 +262,20 @@ impl Candidate {
         self.audio_files.min(typical_tracks.max(1))
     }
 
+    /// [`Candidate::compare_with`] against the search's median track count, for when
+    /// the release's tracklist isn't known.
+    #[must_use]
+    pub fn compare_in(a: &Self, b: &Self, typical_tracks: u32) -> Ordering {
+        Self::compare_with(a, b, FullRelease::Typical(typical_tracks))
+    }
+
     /// Default ordering within one search, the same everywhere results are ranked
     /// (server, web `compareBest`, iOS `SearchModel.comparator`, the TUI): full albums
     /// first, then the highest quality.
     ///
-    /// 1. Complete-looking folders over fragments, whatever their quality: a full
-    ///    16-bit FLAC album beats a 24-bit FLAC with 3 of its 12 tracks.
+    /// 1. Complete folders over fragments, whatever their quality: a full 16-bit
+    ///    FLAC album beats a 24-bit FLAC with 3 of its 12 tracks. Complete is judged
+    ///    against the release's tracklist when it's known ([`FullRelease`]).
     /// 2. More of the release's tracks over fewer ([`Candidate::coverage`]).
     /// 3. Higher [`Quality::rank`]: hi-res over CD quality, then exact resolution;
     ///    any lossless over any lossy; unknown last.
@@ -235,10 +287,11 @@ impl Candidate {
     /// Ranking doesn't filter: hunts and auto-downloads still only take lossless
     /// ([`MinQuality::at_least_lossless`]).
     #[must_use]
-    pub fn compare_in(a: &Self, b: &Self, typical_tracks: u32) -> Ordering {
-        b.looks_complete(typical_tracks)
-            .cmp(&a.looks_complete(typical_tracks))
-            .then(b.coverage(typical_tracks).cmp(&a.coverage(typical_tracks)))
+    pub fn compare_with(a: &Self, b: &Self, full: FullRelease) -> Ordering {
+        let tracks = full.tracks();
+        b.is_complete(full)
+            .cmp(&a.is_complete(full))
+            .then(b.coverage(tracks).cmp(&a.coverage(tracks)))
             .then(b.quality_rank.cmp(&a.quality_rank))
             .then(a.mixed_quality.cmp(&b.mixed_quality))
             .then(b.track_record().cmp(&a.track_record()))
@@ -277,8 +330,14 @@ impl Candidate {
 
     /// Sort `results` best-first using the search's own typical track count.
     pub fn rank(results: &mut [Self]) {
-        let typical = Self::typical_tracks(results);
-        results.sort_by(|a, b| Self::compare_in(a, b, typical));
+        Self::rank_for(results, None);
+    }
+
+    /// Sort `results` best-first, judging completeness against the release's track
+    /// count when it's known ([`ResolvedLink::release_tracks`]), else the median.
+    pub fn rank_for(results: &mut [Self], release_tracks: Option<u32>) {
+        let full = FullRelease::of(results, release_tracks);
+        results.sort_by(|a, b| Self::compare_with(a, b, full));
     }
 }
 
@@ -3302,6 +3361,16 @@ pub struct ResolvedLink {
     pub musicbrainz: Option<MusicBrainzMatch>,
 }
 
+impl ResolvedLink {
+    /// How many tracks the album has, when this is an album with a tracklist: what
+    /// search results are judged complete against.
+    #[must_use]
+    pub fn release_tracks(&self) -> Option<u32> {
+        (self.kind == EntityKind::Album && !self.tracks.is_empty())
+            .then(|| u32::try_from(self.tracks.len()).unwrap_or(u32::MAX))
+    }
+}
+
 /// A release found on MusicBrainz for a link from another service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -4102,6 +4171,79 @@ mod tests {
         Candidate::rank(&mut results);
         let ids: Vec<_> = results.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["hires-192", "hires-96", "cd", "mp3", "unknown"]);
+    }
+
+    #[test]
+    fn a_search_of_fragments_has_no_complete_copy() {
+        let album = |id: &str, q: Quality, tracks: u32| Candidate { audio_files: tracks, ..candidate(id, Some(q)) };
+        let mut results = vec![
+            album("one", Quality::lossless(Codec::Flac, 24, 96_000), 1),
+            album("two", Quality::lossless(Codec::Flac, 16, 44_100), 2),
+            album("two-mp3", Quality::lossy(Codec::Mp3, 320), 2),
+            album("three", Quality::lossy(Codec::Mp3, 128), 3),
+        ];
+        // The median (2) would call every one of them complete; the tracklist doesn't.
+        assert!(results.iter().all(|c| c.looks_complete(Candidate::typical_tracks(&results))));
+        let full = FullRelease::of(&results, Some(12));
+        assert_eq!(full, FullRelease::Tracklist(12));
+        assert!(results.iter().all(|c| !c.is_complete(full)));
+        Candidate::rank_for(&mut results, Some(12));
+        let ids: Vec<_> = results.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["three", "two", "two-mp3", "one"], "most tracks first, then quality");
+    }
+
+    #[test]
+    fn every_track_beats_all_but_one() {
+        let album = |id: &str, q: Quality, tracks: u32| Candidate { audio_files: tracks, ..candidate(id, Some(q)) };
+        let full = album("cd-12", Quality::lossless(Codec::Flac, 16, 44_100), 12);
+        let short = album("hires-11", Quality::lossless(Codec::Flac, 24, 192_000), 11);
+        let release = FullRelease::Tracklist(12);
+        assert!(full.is_complete(release));
+        assert!(!short.is_complete(release));
+        assert_eq!(Candidate::compare_with(&full, &short, release), Ordering::Less);
+        let mut results = vec![short.clone(), short.clone(), full.clone()];
+        results[1].id = "hires-11b".into();
+        Candidate::rank_for(&mut results, Some(12));
+        assert_eq!(results[0].id, "cd-12");
+    }
+
+    #[test]
+    fn bonus_track_editions_are_complete() {
+        let album = |id: &str, q: Quality, tracks: u32| Candidate { audio_files: tracks, ..candidate(id, Some(q)) };
+        let release = FullRelease::Tracklist(12);
+        let deluxe = album("deluxe-24", Quality::lossless(Codec::Flac, 24, 96_000), 15);
+        let standard = album("standard-16", Quality::lossless(Codec::Flac, 16, 44_100), 12);
+        assert!(deluxe.is_complete(release));
+        // The extra tracks don't count, so quality decides between complete copies.
+        assert_eq!(Candidate::compare_with(&deluxe, &standard, release), Ordering::Less);
+        let cd_deluxe = album("deluxe-16", Quality::lossless(Codec::Flac, 16, 44_100), 15);
+        assert_eq!(Candidate::compare_with(&cd_deluxe, &standard, release), Ordering::Less, "id tie-break only");
+        assert_eq!(deluxe.coverage(release.tracks()), standard.coverage(release.tracks()));
+    }
+
+    #[test]
+    fn only_album_links_carry_a_track_count() {
+        let track = |title: &str| ResolvedTrack { title: title.into(), artist: None, album: None, duration_secs: None };
+        let mut link = ResolvedLink {
+            provider: Provider::Deezer,
+            kind: EntityKind::Album,
+            title: "A".into(),
+            artist: None,
+            album: None,
+            year: None,
+            tracks: vec![track("one"), track("two")],
+            query: "a".into(),
+            upc: None,
+            isrc: None,
+            musicbrainz: None,
+        };
+        assert_eq!(link.release_tracks(), Some(2));
+        link.kind = EntityKind::Track;
+        assert_eq!(link.release_tracks(), None);
+        link.kind = EntityKind::Album;
+        link.tracks.clear();
+        assert_eq!(link.release_tracks(), None);
+        assert_eq!(FullRelease::of(&[], link.release_tracks()), FullRelease::Typical(1));
     }
 
     #[test]

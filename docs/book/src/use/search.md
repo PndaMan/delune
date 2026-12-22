@@ -20,7 +20,9 @@ A playlist link (Spotify, Deezer) offers to put its songs, or their albums, on t
 Results stream in as peers answer (about 20 seconds). Each is one **folder** from one
 person, ranked:
 
-1. full albums before partial ones, then the folder with more of the tracks;
+1. full albums before partial ones, then the folder with more of the tracks. For a
+   pasted album link, "full" means every track on its tracklist (bonus tracks are
+   fine); for typed words, about as many tracks as most results have;
 2. then the highest quality: hi-res, CD-quality lossless, lossy;
 3. then a free upload slot, and speed.
 

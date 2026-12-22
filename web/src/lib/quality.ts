@@ -1,4 +1,4 @@
-import type { Candidate, Quality } from "@/lib/api"
+import type { Candidate, Quality, ResolvedLink } from "@/lib/api"
 
 export type Tier = "hires" | "lossless" | "lossy" | "unknown"
 
@@ -72,24 +72,43 @@ export function typicalTracks(results: Candidate[]): number {
   return Math.max(1, counts[Math.floor(counts.length / 2)])
 }
 
-function looksComplete(c: Candidate, typical: number) {
-  return c.audio_files >= Math.min(typical, Math.max(1, Math.floor((typical * 6) / 10)))
+/**
+ * What a full copy of the release looks like: its tracklist's length when known
+ * (`known`), else the search's median. Mirrors `FullRelease` in delune-core.
+ */
+export type FullRelease = { tracks: number; known: boolean }
+
+/** How many tracks the album has, when the pasted link is an album with a tracklist. */
+export function releaseTracks(link: ResolvedLink | null | undefined): number | null {
+  return link?.kind === "album" && link.tracks.length > 0 ? link.tracks.length : null
+}
+
+export function fullRelease(results: Candidate[], link?: ResolvedLink | null): FullRelease {
+  const tracks = releaseTracks(link)
+  return tracks ? { tracks, known: true } : { tracks: typicalTracks(results), known: false }
+}
+
+/** Every track of a known tracklist (bonus tracks are fine), else about the median (60%). */
+export function isComplete(c: Candidate, full: FullRelease) {
+  const tracks = Math.max(1, full.tracks)
+  const needed = full.known ? tracks : Math.min(tracks, Math.max(1, Math.floor((full.tracks * 6) / 10)))
+  return c.audio_files >= needed
 }
 
 /** How many of a full release's tracks a folder has, capped so bonus tracks don't count. */
-function coverage(c: Candidate, typical: number) {
-  return Math.min(c.audio_files, Math.max(1, typical))
+function coverage(c: Candidate, full: FullRelease) {
+  return Math.min(c.audio_files, Math.max(1, full.tracks))
 }
 
 /**
- * Mirrors `Candidate::compare_in` in delune-core: full albums first, then the
+ * Mirrors `Candidate::compare_with` in delune-core: full albums first, then the
  * highest quality. Complete folders over fragments, more of the release's tracks,
  * then `quality_rank` (hi-res, CD, lossy, unknown), consistency and availability.
  */
-export function compareBest(typical: number): Compare {
+export function compareBest(full: FullRelease): Compare {
   return (a, b) =>
-    Number(looksComplete(b, typical)) - Number(looksComplete(a, typical)) ||
-    coverage(b, typical) - coverage(a, typical) ||
+    Number(isComplete(b, full)) - Number(isComplete(a, full)) ||
+    coverage(b, full) - coverage(a, full) ||
     b.quality_rank - a.quality_rank ||
     Number(a.mixed_quality) - Number(b.mixed_quality) ||
     Number(b.free_slot) - Number(a.free_slot) ||
@@ -98,15 +117,15 @@ export function compareBest(typical: number): Compare {
     a.id.localeCompare(b.id)
 }
 
-export const SORTS: Record<SortKey, { label: string; compare: (typical: number) => Compare }> = {
+export const SORTS: Record<SortKey, { label: string; compare: (full: FullRelease) => Compare }> = {
   quality: { label: "Best quality", compare: compareBest },
   speed: {
     label: "Fastest",
-    compare: (typical) => (a, b) =>
+    compare: (full) => (a, b) =>
       Number(b.free_slot) - Number(a.free_slot) ||
       a.queue_length - b.queue_length ||
       b.avg_speed - a.avg_speed ||
-      compareBest(typical)(a, b),
+      compareBest(full)(a, b),
   },
-  tracks: { label: "Most tracks", compare: (typical) => (a, b) => b.audio_files - a.audio_files || compareBest(typical)(a, b) },
+  tracks: { label: "Most tracks", compare: (full) => (a, b) => b.audio_files - a.audio_files || compareBest(full)(a, b) },
 }

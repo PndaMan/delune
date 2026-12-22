@@ -1818,7 +1818,7 @@ impl App {
                 // the top; after that, their choice stays selected as results slot in.
                 let selected_id = self.browsed.then(|| self.selected_candidate().map(|c| c.id.clone())).flatten();
                 self.results.extend(items);
-                Candidate::rank(&mut self.results);
+                Candidate::rank_for(&mut self.results, self.resolved.as_ref().and_then(ResolvedLink::release_tracks));
                 self.selected = selected_id.and_then(|id| self.results.iter().position(|c| c.id == id)).unwrap_or(0);
             }
             SearchEvent::Finished { peers, .. } => {
