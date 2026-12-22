@@ -34,7 +34,8 @@ struct MainTabs: View {
     @Environment(Router.self) private var router
 
     private var badge: Int {
-        Hunt.badgeCount(readyForReview: app.downloads.readyForReview.count, hunts: app.hunts.hunts, me: app.me)
+        Hunt.badgeCount(ready: app.downloads.readyForReview, hunts: app.hunts.hunts, requests: RequestsModel.shared.requests,
+                        me: app.me)
     }
 
     var body: some View {

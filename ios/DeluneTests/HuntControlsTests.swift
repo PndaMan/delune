@@ -51,11 +51,11 @@ import Testing
     }
 }
 
-// MARK: - Downloads badge: picks count only for someone who may make them
+// MARK: - Downloads badge: only what this person can act on
 
 @Suite struct DownloadsBadgeTests {
-    private func me(_ role: Role) -> Me {
-        Me(username: "sam", admin: role == .admin, permissions: role.permissions ?? .all, role: role,
+    private func me(_ role: Role, username: String = "sam") -> Me {
+        Me(username: username, admin: role == .admin, permissions: role.permissions ?? .all, role: role,
            canImport: role != .listener, mode: .navidrome, avatar: nil, token: nil)
     }
 
@@ -66,16 +66,44 @@ import Testing
         return hunt
     }
 
+    private func ready(_ id: String, for person: String?) -> DownloadJob {
+        DownloadJob(id: id, username: "lowtide", folder: "@@music\\\(id)", title: id, parent: "Mitski", createdAt: 1,
+                    status: .ready, files: [], bytes: 0, totalBytes: 0, review: .ready, requestedBy: person,
+                    importedTo: nil, importedAt: nil, priority: nil, waitingForSlot: nil, error: nil)
+    }
+
+    private func request(_ id: String, _ status: RequestStatus) -> MusicRequest {
+        MusicRequest(id: id, requestedBy: "priya", requestedAt: 1, title: id, artist: "Mitski", query: id, link: nil,
+                     qualityLabel: nil, note: nil, status: status, decidedBy: nil, decidedAt: nil, reason: nil,
+                     downloadId: nil, wishlistId: nil)
+    }
+
     private var hunts: [Hunt] { [hunt("a", .needsPick), hunt("b", .needsPick), hunt("c", .downloading)] }
 
     @Test func picksCountForPeopleWhoMayPick() {
         for role in [Role.admin, .manager, .member] {
-            #expect(Hunt.badgeCount(readyForReview: 1, hunts: hunts, me: me(role)) == 3)
+            #expect(Hunt.badgeCount(ready: [ready("r", for: "sam")], hunts: hunts, requests: [], me: me(role)) == 3)
         }
     }
 
-    @Test func aListenersWaitingPicksDontCount() {
-        #expect(Hunt.badgeCount(readyForReview: 0, hunts: hunts, me: me(.listener)) == 0)
-        #expect(Hunt.badgeCount(readyForReview: 1, hunts: hunts, me: me(.listener)) == 1)
+    @Test func aListenersWaitingPicksAndOthersReviewsDontCount() {
+        let listener = me(.listener)
+        #expect(Hunt.badgeCount(ready: [], hunts: hunts, requests: [], me: listener) == 0)
+        // Waiting on someone else's approval: Review shows it disabled, so it's not theirs to do.
+        #expect(Hunt.badgeCount(ready: [ready("r", for: "sam")], hunts: hunts, requests: [], me: listener) == 0)
+    }
+
+    @Test func aMemberCountsOnlyTheirOwnReadyAlbums() {
+        let member = me(.member)
+        let list = [ready("mine", for: "sam"), ready("theirs", for: "maya"), ready("nobodys", for: nil)]
+        #expect(Hunt.badgeCount(ready: list, hunts: [], requests: [], me: member) == 2)
+        #expect(Hunt.badgeCount(ready: list, hunts: [], requests: [], me: me(.admin)) == 3, "approvers import anyone's")
+    }
+
+    @Test func pendingRequestsCountForApproversOnly() {
+        let asked = [request("p1", .pending), request("p2", .pending), request("s", .searching), request("d", .declined)]
+        #expect(Hunt.badgeCount(ready: [], hunts: [], requests: asked, me: me(.admin)) == 2)
+        #expect(Hunt.badgeCount(ready: [], hunts: [], requests: asked, me: me(.member)) == 0)
+        #expect(Hunt.badgeCount(ready: [], hunts: [], requests: asked, me: nil) == 0)
     }
 }

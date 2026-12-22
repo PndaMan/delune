@@ -178,9 +178,7 @@ struct ReleaseQualityLine: View {
 /// Who may import a job: managers always; others their own, when imports don't need approval.
 @MainActor
 func canImport(_ job: DownloadJob, app: AppModel) -> Bool {
-    guard let me = app.me else { return false }
-    let own = job.requestedBy == nil || job.requestedBy == me.username
-    return me.permissions.approve || (own && me.canImport)
+    app.me?.mayImport(job) ?? false
 }
 
 extension EnvironmentValues {
@@ -272,7 +270,7 @@ struct ReadyToCheckView: View {
 
     private var ready: [DownloadJob] { app.downloads.readyForReview }
     private var imported: [DownloadJob] {
-        Array(app.downloads.jobs.filter { $0.status == .imported }
+        Array(app.downloads.recentlyImported
             .sorted { ($0.importedAt ?? $0.createdAt) > ($1.importedAt ?? $1.createdAt) }.prefix(5))
     }
 

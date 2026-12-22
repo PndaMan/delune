@@ -72,6 +72,10 @@ extension DemoFixtures {
         case .albumAsk, .downloadsListener, .huntListener:
             Me(username: "priya", admin: false, permissions: Role.listener.permissions!, role: .listener, quota: .none,
                albumsToday: 0, active: 0, canImport: false, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)
+        case .playlistImportListener:
+            // Searches and asks, but doesn't download: Ask for N albums where Get would be.
+            Me(username: "priya", admin: false, permissions: Permissions(search: true, request: true), role: .custom, quota: .none,
+               albumsToday: 0, active: 0, canImport: false, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)
         case .personReadOnly, .serverSettingsReadOnly:
             Me(username: "jonah", admin: false, permissions: Role.manager.permissions!, role: .manager, quota: .none,
                albumsToday: 0, active: 0, canImport: true, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)

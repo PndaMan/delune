@@ -84,7 +84,8 @@ final class WidgetPublisher {
 
         // Downloads (kept from last time until the app has loaded its own).
         if app.downloads.loaded {
-            snapshot.readyToCheck = app.downloads.readyForReview.count
+            // Only what this person may import, as on the tab's badge.
+            snapshot.readyToCheck = app.downloads.readyForReview.filter { app.me?.mayImport($0) ?? false }.count
             for job in app.downloads.active.filter(\.isRunning).prefix(4) {
                 let album = Format.albumName(job.title)
                 let address = await coverAddress(artist: job.parent, album: album)

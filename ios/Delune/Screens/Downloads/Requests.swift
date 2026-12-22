@@ -286,7 +286,7 @@ struct RequestsView: View {
                     if model.loaded {
                         EmptyState("No requests", illumination: 0.3)
                     } else if let error = model.error {
-                        ErrorState(error) { Task { await model.refresh() } }
+                        ErrorState(message: error, retrying: { await model.refresh() })
                     } else {
                         LoadingState(inList: true)
                     }

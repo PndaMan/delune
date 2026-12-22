@@ -14,10 +14,17 @@ struct SavedPlaylistView: View {
     @State private var actions = MissingActions()
     @State private var showingMissing = false
     @State private var confirmingRemove = false
+    @State private var addingToNavidrome = false
+    /// An album opened from a hunt's sheet, pushed in whichever stack this is in (Search's right
+    /// after Get, Profile's otherwise).
+    @State private var album: AlbumHit?
+    @Environment(\.openURL) private var openURL
 
     private var playlist: SavedPlaylist? { app.playlists.playlists[id] ?? initial }
     /// Someone else's (an admin looking): nothing to get or remove.
     private var readOnly: Bool { playlist.map { $0.owner != app.me?.username } ?? true }
+    /// Get, Get all and Pick need hunting; someone who may only ask sees where each album is.
+    private var getsMissing: Bool { !readOnly && app.canHunt }
 
     var body: some View {
         if justSaved {
@@ -37,6 +44,7 @@ struct SavedPlaylistView: View {
         List {
             if let playlist {
                 header(playlist).titleRow()
+                playButton(playlist).titleRow()
                 if let problem = actions.problem {
                     Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
                 }
@@ -44,7 +52,7 @@ struct SavedPlaylistView: View {
                 if !sections.isEmpty {
                     Section {
                         ForEach(sections) { section in
-                            MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: readOnly)
+                            MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: !getsMissing)
                         }
                     } header: {
                         SectionHeader("Missing", inList: true)
@@ -58,7 +66,7 @@ struct SavedPlaylistView: View {
                     songs(playlist)
                 }
             } else if let error = app.loadFailure(app.playlists.errors[id]) {
-                ErrorState(error) { Task { await app.playlists.refresh(id) } }.titleRow()
+                ErrorState(message: error, retrying: { await app.playlists.refresh(id) }).titleRow()
             } else {
                 LoadingState(inList: true).titleRow()
             }
@@ -75,8 +83,9 @@ struct SavedPlaylistView: View {
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }
         .navigationDestination(isPresented: $showingMissing) { MissingView(id: id) }
+        .navigationDestination(item: $album) { SearchDestination(route: .album($0)) }
         .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt) { SettingsNavigation.shared.path.append(SearchRoute.album($0)) }
+            HuntDetailView(huntID: hunt.id, fallback: hunt) { album = $0 }
         }
         // Only Navidrome's copy asks first: Undo can't bring that back. Removing it here has Undo.
         .confirmationDialog("Remove \(playlist?.title ?? "playlist") from Navidrome too?",
@@ -145,16 +154,71 @@ struct SavedPlaylistView: View {
         }
     }
 
+    // MARK: Play
+
+    /// Under the header, as Apple Music puts Play there: in Nautiline when it's installed, else in
+    /// Navidrome. Not in Navidrome yet: Add to Navidrome, which then turns into Play.
+    @ViewBuilder
+    private func playButton(_ playlist: SavedPlaylist) -> some View {
+        if let target = Self.playTarget(playlist, nautiline: Nautiline.installed) {
+            Button { openURL(target) } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.plex(.rowTitle, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.brand)
+            .controlSize(.large)
+            .padding(.bottom, Spacing.s)
+        } else if playlist.navidromeId == nil, !readOnly {
+            Button { addToNavidrome(playlist) } label: {
+                HStack(spacing: Spacing.xs) {
+                    if addingToNavidrome { InlineSpinner(.small) } else { Image(systemName: "plus") }
+                    Text("Add to Navidrome")
+                }
+                .font(.plex(.bodyMedium))
+                .foregroundStyle(.ink)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .disabled(addingToNavidrome)
+            .padding(.bottom, Spacing.s)
+        }
+    }
+
+    /// Where Play goes: Nautiline when it's installed, else Navidrome's own page for it.
+    static func playTarget(_ playlist: SavedPlaylist, nautiline: Bool) -> URL? {
+        guard playlist.navidromeId != nil else { return nil }
+        if nautiline { return Nautiline.appURL }
+        return playlist.navidromeLink.flatMap(URL.init(string:))
+    }
+
+    private func addToNavidrome(_ playlist: SavedPlaylist) {
+        addingToNavidrome = true
+        let playlists = app.playlists
+        Task {
+            defer { addingToNavidrome = false }
+            do {
+                try await playlists.addToNavidrome(playlist)
+                Haptics.success()
+            } catch {
+                Toasts.shared.error(APIError.message(error))
+            }
+        }
+    }
+
     private func menu(_ playlist: SavedPlaylist) -> some View {
         MoreMenu {
-            if let link = playlist.navidromeLink, let url = URL(string: link) {
+            // Play opens Nautiline when it's there; Navidrome's page stays a step away.
+            if Nautiline.installed, let link = playlist.navidromeLink, let url = URL(string: link) {
                 Link(destination: url) {
-                    Label("Open in Navidrome", systemImage: "play.circle")
+                    Label("Open in Navidrome", systemImage: "safari")
                 }
             }
-            if let nautiline = Nautiline.item(for: playlist, installed: Nautiline.installed) {
-                Link(destination: nautiline.url) {
-                    Label(nautiline.title, systemImage: nautiline.symbol)
+            if playlist.navidromeId != nil, !Nautiline.installed {
+                Link(destination: Nautiline.storeURL) {
+                    Label("Get Nautiline", systemImage: "arrow.down.app")
                 }
             }
             if playlist.missing > 0 {

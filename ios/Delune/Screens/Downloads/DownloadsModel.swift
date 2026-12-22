@@ -23,6 +23,10 @@ final class DownloadsModel {
     @ObservationIgnored private var asked: [String: DownloadJobRequest] = [:]
     /// Placeholders taken off before the server answered: the real job is stopped when it comes.
     @ObservationIgnored private var dropped: Set<String> = []
+    /// Imported ones cleared from Downloads on this phone. History keeps them (Safari's history
+    /// survives closing tabs), so Clear finished only hides them here.
+    private(set) var hiddenFinished: Set<String> = Set(UserDefaults.standard.stringArray(forKey: DownloadsModel.hiddenKey) ?? [])
+    private static let hiddenKey = "delune.downloads.hiddenFinished"
 
     private var app: AppModel { AppModel.shared }
 
@@ -36,7 +40,13 @@ final class DownloadsModel {
         jobs.filter { $0.status == .ready }.sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// Imported lately and not cleared here: Ready to check's Recently imported.
+    var recentlyImported: [DownloadJob] {
+        jobs.filter { $0.status == .imported && !hiddenFinished.contains($0.id) }
+    }
+
     func reset() {
+        // Hidden ones stay hidden (ids are the server's; ones it forgets are pruned on load).
         ScreenCache.forget()
         jobs = []
         loaded = false
@@ -78,6 +88,9 @@ final class DownloadsModel {
             }
             jobs = merged(fresh.filter { Removals.shared.keeps($0.id) })
             loaded = true
+            // Forget hidden ones the server has forgotten too, so the list stays small.
+            let known = Set(fresh.map(\.id))
+            if !hiddenFinished.isSubset(of: known) { setHidden(hiddenFinished.intersection(known)) }
             if savedAt.timeIntervalSinceNow < -30 {
                 savedAt = Date()
                 ScreenCache.save(fresh, "downloads")
@@ -289,12 +302,32 @@ final class DownloadsModel {
         app.me?.permissions.delete == true || job.requestedBy == app.me?.username
     }
 
-    /// Imported and still listed under Recently imported, that you may take off the list.
-    var clearableFinished: [DownloadJob] { jobs.filter { $0.status == .imported && mayRemove($0) } }
+    /// Imported and still listed under Recently imported. Clearing only hides them here.
+    var clearableFinished: [DownloadJob] { recentlyImported }
     /// Failed, that you may delete.
     var clearableFailed: [DownloadJob] { jobs.filter { $0.status == .failed && mayRemove($0) } }
-    /// Running, that you may pause.
-    var pausable: [DownloadJob] { jobs.filter { $0.isRunning && mayRemove($0) } }
+    /// Running, that you may pause and resume again (not ones the server fetched itself).
+    var pausable: [DownloadJob] { jobs.filter { $0.controls.pause && mayRemove($0) } }
+
+    /// Clear finished: off Downloads at once with Undo, still in History.
+    func hideFinished(_ list: [DownloadJob]) {
+        let ids = Set(list.map(\.id))
+        guard !ids.isEmpty else { return }
+        Removals.shared.runWithUndo(
+            "Cleared", id: "hide-\(ids.sorted().joined(separator: ","))",
+            take: { setHidden(hiddenFinished.union(ids)) },
+            putBack: { [weak self] in
+                guard let self else { return }
+                self.setHidden(self.hiddenFinished.subtracting(ids))
+            },
+            {}
+        )
+    }
+
+    private func setHidden(_ ids: Set<String>) {
+        hiddenFinished = ids
+        UserDefaults.standard.set(ids.sorted(), forKey: Self.hiddenKey)
+    }
 
     /// Takes every one of `list` off at once; any the server keeps come back.
     func clear(_ list: [DownloadJob]) async {
@@ -394,18 +427,18 @@ final class DownloadsModel {
             self.jobs.removeAll { $0.id == id }
             self.upsert(next)
             Task { await self.refresh() }
-        } failed: { error in
+        } failed: { _ in
+            // The reason stays on the row (`StartStatus` under `from`).
             self.jobs.removeAll { $0.id == id }
-            self.error = Starts.reason(error)
         }
     }
 
+    /// Pause all and Start next: a refusal says why in a toast, as Pause and Resume do.
     private func act(_ op: @Sendable (any DeluneAPI) async throws -> Void) async {
         do {
             try await server.api(op)
         } catch {
-            Haptics.error()
-            self.error = APIError.message(error)
+            Toasts.shared.error(APIError.message(error))
         }
         await refresh()
     }
@@ -463,7 +496,7 @@ enum JobDescription {
         case .ready:
             return job.review == .checking || job.review == .waiting ? "Checking the files" : "Ready for review"
         case .cancelled:
-            return "Stopped"
+            return "Paused"
         case .imported:
             return "In your library"
         case .failed:
@@ -487,5 +520,48 @@ enum JobDescription {
         case .unknown:
             return ""
         }
+    }
+}
+
+/// Downloads' sections with one row per album (Apple Music has one download state per album).
+/// A hunt's own download shows as the hunt's row, an album in Ready to check isn't also a hunt
+/// row, and an approved request folds into the hunt or download it started.
+struct DownloadsList: Equatable {
+    var ready: [DownloadJob] = []
+    var hunts: [Hunt] = []
+    /// Downloading, queued and paused: a pause is not a failure.
+    var onTheWay: [DownloadJob] = []
+    var failed: [DownloadJob] = []
+    var requests: [MusicRequest] = []
+
+    var isEmpty: Bool { ready.isEmpty && hunts.isEmpty && onTheWay.isEmpty && failed.isEmpty && requests.isEmpty }
+
+    /// `active` is every job not yet imported, `hunts` the hunts still going, `requests` the ones
+    /// Downloads would show (`RequestsModel.current`).
+    init(active: [DownloadJob], ready: [DownloadJob], hunts: [Hunt], requests: [MusicRequest]) {
+        self.ready = ready
+        let readyIDs = Set(ready.map(\.id))
+        // In Ready to check already: its Review is there.
+        self.hunts = hunts.filter { hunt in hunt.downloadId.map { !readyIDs.contains($0) } ?? true }
+        let huntIDs = Set(hunts.map(\.id))
+        let huntJobs = Set(hunts.compactMap(\.downloadId))
+        let own = active.filter { job in
+            job.status != .ready && !huntJobs.contains(job.id) && !(job.huntId.map(huntIDs.contains) ?? false)
+        }
+        onTheWay = own.filter { $0.status != .failed }
+        failed = own.filter { $0.status == .failed }
+        let jobIDs = Set(active.map(\.id))
+        self.requests = requests.filter { request in
+            if let id = request.downloadId, jobIDs.contains(id) || huntJobs.contains(id) { return false }
+            return !hunts.contains { Self.started(request, hunt: $0) }
+        }
+    }
+
+    /// The hunt an approved request started: the requester's, for the same album (server: requests.rs hunted_by).
+    static func started(_ request: MusicRequest, hunt: Hunt) -> Bool {
+        guard request.status != .pending, request.status != .declined else { return false }
+        let same = { (a: String, b: String) in a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b) == .orderedSame }
+        return hunt.requestedBy == request.requestedBy && same(request.title, hunt.album)
+            && request.artist.map { same($0, hunt.artist) } ?? false
     }
 }

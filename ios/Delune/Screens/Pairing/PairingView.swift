@@ -16,7 +16,8 @@ struct PairingView: View {
     @State private var lastScan: String?
     @FocusState private var typing: Bool
 
-    enum CameraState { case unknown, ready, unavailable }
+    /// `denied`: there is a camera, and it's turned off for delune in Settings.
+    enum CameraState { case unknown, ready, unavailable, denied }
 
     var body: some View {
         NavigationStack {
@@ -132,7 +133,7 @@ struct PairingView: View {
             }
         case .unknown:
             Rectangle().fill(Color.surface.opacity(0.6))
-        case .unavailable:
+        case .unavailable, .denied:
             ZStack {
                 Rectangle().fill(Color.surface.opacity(0.6))
                 ScannerFrame().opacity(0.5)
@@ -141,18 +142,16 @@ struct PairingView: View {
                         .font(.glyph(.hero, weight: .light))
                         .imageScale(.large)
                         .foregroundStyle(.inkTertiary)
-                    if !DemoMode.isOn {
-                        Text("No camera here")
-                            .font(.plex(.detail))
-                            .foregroundStyle(.inkSecondary)
-                    }
-                    if !DemoMode.isOn, AVCaptureDevice.authorizationStatus(for: .video) == .denied,
-                        let settings = URL(string: UIApplication.openSettingsURLString)
-                    {
+                    if camera == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                        // Only the fix: the camera is there, just not allowed (Apple's own apps).
                         Link("Allow the camera", destination: settings)
                             .font(.plex(.bodyMedium))
                             .buttonStyle(.glass)
                             .padding(.top, Spacing.xs)
+                    } else if !DemoMode.isOn {
+                        Text("No camera here")
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
                     }
                 }
             }
@@ -164,7 +163,8 @@ struct PairingView: View {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: camera = .ready
         case .notDetermined:
-            camera = await AVCaptureDevice.requestAccess(for: .video) ? .ready : .unavailable
+            camera = await AVCaptureDevice.requestAccess(for: .video) ? .ready : .denied
+        case .denied: camera = .denied
         default: camera = .unavailable
         }
     }

@@ -88,28 +88,44 @@ struct LoadingState: View {
     }
 }
 
-/// Something failed: a new moon, one short line saying what, and Try again.
+/// Something failed: a new moon, one short line saying what, and Try again. With `retrying:`, the
+/// button turns into a spinner until the retry is done (`ContentUnavailableView`'s pattern), so a
+/// tap while the server is still down shows it was heard.
 ///
-///     ErrorState(error) { Task { await model.refresh() } }
+///     ErrorState(error, retrying: { await model.refresh() })
 struct ErrorState: View {
     var message: String
-    var retry: (() -> Void)?
+    var retry: (@MainActor () async -> Void)?
+    @State private var retrying = false
 
     /// Pass a line that's already human (`APIError.message(error)`). An empty one reads as a
     /// general failure.
     init(_ message: String, retry: (() -> Void)? = nil) {
+        self.init(message: message, retrying: Self.async(retry))
+    }
+
+    init(message: String, retrying: (@MainActor () async -> Void)?) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         self.message = Self.title(trimmed.isEmpty || trimmed == "Stopped." ? "Something went wrong." : trimmed)
-        self.retry = retry
+        self.retry = retrying
     }
 
     init(_ error: any Error, retry: (() -> Void)? = nil) {
+        self.init(error: error, retrying: Self.async(retry))
+    }
+
+    init(error: any Error, retrying: (@MainActor () async -> Void)?) {
         // A whole screen that's off limits says so in two words; asking again won't change it.
         if case .server(403, _, _) = APIError.from(error) {
-            self.init("No access")
+            self.init(message: "No access", retrying: nil)
         } else {
-            self.init(APIError.message(error), retry: retry)
+            self.init(message: APIError.message(error), retrying: retrying)
         }
+    }
+
+    private static func async(_ retry: (() -> Void)?) -> (@MainActor () async -> Void)? {
+        guard let retry else { return nil }
+        return { retry() }
     }
 
     /// A one-sentence line as a title: no full stop ("Can't reach your server"), like every other
@@ -122,10 +138,22 @@ struct ErrorState: View {
     var body: some View {
         StateLayout(title: message, illumination: 0, glow: false) {
             if let retry {
-                Button(action: retry) {
-                    Label("Try again", systemImage: "arrow.clockwise")
+                Button {
+                    guard !retrying else { return }
+                    retrying = true
+                    Task {
+                        await retry()
+                        retrying = false
+                    }
+                } label: {
+                    if retrying {
+                        InlineSpinner(tint: .inkSecondary).frame(minWidth: 96)
+                    } else {
+                        Label("Try again", systemImage: "arrow.clockwise")
+                    }
                 }
                 .buttonStyle(.glass)
+                .accessibilityLabel(retrying ? "Trying again" : "Try again")
             }
         }
     }

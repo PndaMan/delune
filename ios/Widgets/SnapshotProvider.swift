@@ -15,14 +15,30 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = Self.current() ?? Self.empty
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(refresh))))
+        guard let entry = Self.current() else {
+            completion(Timeline(entries: [Self.empty], policy: .after(Date().addingTimeInterval(refresh))))
+            return
+        }
+        completion(Timeline(entries: Self.entries(from: entry), policy: .after(Date().addingTimeInterval(refresh))))
+    }
+
+    /// Now, and the moment its downloads go stale (they drop out then, rather than freezing).
+    static func entries(from entry: SnapshotEntry) -> [SnapshotEntry] {
+        var entries = [entry]
+        if !entry.snapshot.downloads.isEmpty, entry.snapshot.downloadsGoStale > entry.date {
+            var later = entry
+            later.date = entry.snapshot.downloadsGoStale
+            later.snapshot = entry.snapshot.asOf(later.date)
+            entries.append(later)
+        }
+        return entries
     }
 
     /// What's on disk now, with every cover it names.
     static func current() -> SnapshotEntry? {
         guard let store = SnapshotStore.shared, let snapshot = store.read() else { return nil }
-        return SnapshotEntry(date: Date(), snapshot: snapshot, images: store.images(for: snapshot))
+        let now = Date()
+        return SnapshotEntry(date: now, snapshot: snapshot.asOf(now), images: store.images(for: snapshot))
     }
 
     /// Nothing written yet: the app hasn't run since installing, or it signed out.

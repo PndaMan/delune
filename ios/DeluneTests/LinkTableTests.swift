@@ -84,6 +84,7 @@ import Testing
         switch destination {
         case .tab(let tab): "tab:\(tab.rawValue)"
         case .review: "review"
+        case .requests: "requests"
         case .settings, .settingsSection: "settings"
         case .upgrades: "upgrades"
         case .wishlist: "wishlist"

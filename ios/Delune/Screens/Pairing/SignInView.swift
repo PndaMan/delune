@@ -29,7 +29,14 @@ struct SignInView: View {
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
                         .padding(.top, Spacing.hair)
-                        .padding(.bottom, Spacing.xl)
+                        .padding(.bottom, app.signInNotice == nil ? Spacing.xl : Spacing.l)
+                    // Signed out by the server, not by a bug (Mail and Apple Music say why they ask again).
+                    if let notice = app.signInNotice {
+                        Label(notice, systemImage: "clock.arrow.circlepath")
+                            .font(.plex(.bodyMedium))
+                            .foregroundStyle(.ink)
+                            .padding(.bottom, Spacing.l)
+                    }
 
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         label("Username")

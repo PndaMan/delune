@@ -203,10 +203,22 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
             NotificationKind::Imported,
             request.title.clone(),
             Some("Added".to_owned()),
-            "/review",
+            // The album's page, which leads with Play: it's in the library already.
+            &album_link(request.artist.as_deref(), &request.title),
             About::album(request.artist.as_deref(), &request.title).cover(request.cover.as_deref()),
         );
     }
+}
+
+/// Where a new request's notification opens: Downloads' requests (the iPhone pushes Requests).
+pub(crate) const REQUESTS_LINK: &str = "/downloads?requests=true";
+
+/// The web's album page, `/album/<artist>/<title>` ("-" for no artist), each part percent-encoded.
+pub(crate) fn album_link(artist: Option<&str>, title: &str) -> String {
+    // Percent-encoded, not form-encoded: a path decodes "+" as itself, not a space.
+    let part = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");
+    let artist = artist.map(str::trim).filter(|a| !a.is_empty()).map_or_else(|| "-".to_owned(), part);
+    format!("/album/{artist}/{}", part(title))
 }
 
 /// `GET /api/v1/requests`: your requests, or everyone's if you may approve.
@@ -345,7 +357,8 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
                     Some(note) => format!("{}: {note}", user.username),
                     None => format!("Asked by {}", user.username),
                 }),
-                "/downloads",
+                // Requests to approve, not Downloads' top.
+                REQUESTS_LINK,
                 About::album(request.artist.as_deref(), &request.title)
                     .cover(request.cover.as_deref())
                     .by(&user.username),
@@ -520,6 +533,15 @@ mod tests {
         assert_eq!(status_for(JobStatus::Ready), RequestStatus::Review);
         assert_eq!(status_for(JobStatus::Imported), RequestStatus::Available);
         assert_eq!(status_for(JobStatus::Cancelled), RequestStatus::Failed);
+    }
+
+    #[test]
+    fn notifications_link_to_the_album_and_to_requests() {
+        assert_eq!(album_link(Some("Burial"), "Untrue"), "/album/Burial/Untrue");
+        assert_eq!(album_link(Some("AC/DC"), "Back in Black"), "/album/AC%2FDC/Back%20in%20Black");
+        assert_eq!(album_link(None, "Untitled"), "/album/-/Untitled");
+        assert_eq!(album_link(Some(" "), "C++"), "/album/-/C%2B%2B");
+        assert!(REQUESTS_LINK.starts_with("/downloads?"), "a web route, so the web opens it too");
     }
 
     use std::time::Duration;
