@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useDownloads } from "@/lib/downloads"
 import { useLiveUpdates } from "@/lib/live"
 import { moonPhase } from "@/lib/moon-phase"
+import { railEntries } from "@/lib/roles"
 import { useMe, useSession } from "@/lib/session"
 import { setupSkipped, useSetupStatus } from "@/lib/setup"
 import { cn } from "@/lib/utils"
@@ -19,11 +20,11 @@ import { SetupPage } from "@/pages/setup-page"
 import { SignInPage } from "@/pages/sign-in-page"
 
 const NAV = [
-  { to: "/", label: "Search", icon: Search, soulseek: false },
-  { to: "/downloads", label: "Downloads", icon: ArrowDownToLine, soulseek: false },
-  { to: "/review", label: "Review", icon: Inbox, soulseek: false },
+  { to: "/", label: "Search", icon: Search },
+  { to: "/downloads", label: "Downloads", icon: ArrowDownToLine },
+  { to: "/review", label: "Review", icon: Inbox },
   // delune's own Soulseek account: its chat and uploads.
-  { to: "/soulseek", label: "Soulseek", icon: Earth, soulseek: true },
+  { to: "/soulseek", label: "Soulseek", icon: Earth },
 ] as const
 // Profile and settings open from the avatar (ProfileMenu), as on the iPhone.
 
@@ -95,7 +96,8 @@ function SignedIn() {
   const typing = useTyping()
   useLiveUpdates(true)
   const me = useMe()
-  const nav = NAV.filter((item) => !item.soulseek || me.permissions.soulseek)
+  const entries = railEntries(me.permissions)
+  const nav = NAV.filter((item) => entries.includes(item.to))
   const setup = useSetupStatus(me.permissions.settings)
   const [skipped, setSkipped] = useState(setupSkipped)
   if (setup.data?.needed && !skipped) return <SetupPage status={setup.data} onSkip={() => setSkipped(true)} />

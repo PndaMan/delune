@@ -33,6 +33,10 @@ struct MainTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
 
+    private var badge: Int {
+        Hunt.badgeCount(readyForReview: app.downloads.readyForReview.count, hunts: app.hunts.hunts, me: app.me)
+    }
+
     var body: some View {
         @Bindable var router = router
         TabView(selection: $router.tab) {
@@ -44,7 +48,7 @@ struct MainTabs: View {
             Tab("Downloads", systemImage: "arrow.down.to.line", value: AppTab.downloads) {
                 DownloadsView()
             }
-            .badge(app.downloads.readyForReview.count)
+            .badge(badge)
             if app.canSoulseek {
                 Tab("Soulseek", systemImage: "globe.europe.africa", value: AppTab.soulseek) {
                     SoulseekTab()
@@ -56,7 +60,7 @@ struct MainTabs: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         // Brand purple badges on every tab, whichever tab opened first.
-        .background(TabBadgeTint(count: app.downloads.readyForReview.count).frame(width: 0, height: 0).accessibilityHidden(true))
+        .background(TabBadgeTint(count: badge).frame(width: 0, height: 0).accessibilityHidden(true))
         .glassSheet(item: $router.sheet, detentsFor: { $0 == .inbox ? [.medium, .large] : [.large] }) { sheet in
             switch sheet {
             case .inbox: InboxView()
