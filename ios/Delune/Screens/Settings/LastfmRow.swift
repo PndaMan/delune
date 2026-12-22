@@ -41,15 +41,11 @@ struct LastfmRow: View {
             Spacer()
             if account?.username != nil {
                 Button("Disconnect") { Task { await disconnect() } }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    .rowButton()
                     .disabled(busy)
             } else {
                 Button("Connect") { Task { await connect() } }
-                    .font(.plex(.bodyMedium))
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.small)
+                    .rowButton(prominent: true)
                     .disabled(busy)
             }
         }

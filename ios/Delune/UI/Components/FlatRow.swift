@@ -61,7 +61,24 @@ struct FlatRow<Leading: View, Trailing: View>: View {
     }
 }
 
+/// People in rows: one avatar size for every list of people (Messages, Contacts).
+enum AvatarSize {
+    static let row: CGFloat = 44
+}
+
 extension View {
+    /// A button at the end of a row (Unblock, Unhide, Review, Connect): small glass, detail type.
+    /// `prominent` only for the screen's one main action.
+    @ViewBuilder
+    func rowButton(prominent: Bool = false) -> some View {
+        let sized = font(.plex(.detail, weight: .semibold)).controlSize(.small)
+        if prominent {
+            sized.buttonStyle(.glassProminent)
+        } else {
+            sized.buttonStyle(.glass)
+        }
+    }
+
     /// A row in a `List` on the night sky: no background, hairline separators, page margins.
     func flatListRow() -> some View {
         listRowBackground(Color.clear)

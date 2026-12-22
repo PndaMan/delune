@@ -125,7 +125,7 @@ struct UnplayedSettings: View {
         .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button("Remove", role: .destructive) { Task { await model.remove(album) } }
+            Button("Remove", systemImage: "trash", role: .destructive) { Task { await model.remove(album) } }
         }
         .contextMenu {
             Button("Remove", systemImage: "trash", role: .destructive) { Task { await model.remove(album) } }

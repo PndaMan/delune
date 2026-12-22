@@ -294,7 +294,7 @@ struct DownloadsView: View {
         if !model.pausable.isEmpty || !model.clearableFinished.isEmpty || !model.clearableFailed.isEmpty {
             Divider()
             if !model.pausable.isEmpty {
-                Button { Task { await model.pauseAll() } } label: { Label("Pause all", systemImage: "pause") }
+                Button { Task { await model.pauseAll() } } label: { Label("Pause all", systemImage: "pause.fill") }
             }
             if !model.clearableFinished.isEmpty {
                 Button { model.clearWithUndo(model.clearableFinished) } label: {
@@ -315,6 +315,7 @@ struct DownloadsView: View {
             Button { Task { try? await app.hunts.retry(hunt) } } label: {
                 Label("Search again", systemImage: "arrow.clockwise")
             }
+            Divider()
         }
         Button(role: .destructive) { stop(hunt) } label: {
             Label("Stop", systemImage: "xmark")
@@ -454,10 +455,8 @@ struct DownloadRow: View {
         if job.status == .ready {
             // A row's button, not the screen's: one filled action per screen.
             Button("Review") { Router.shared.openReview(job.id) }
-                .font(.plex(.detail, weight: .semibold))
-                .buttonStyle(.glass)
+                .rowButton()
                 .tint(.brand)
-                .controlSize(.small)
         } else if job.isPlaceholder, job.status != .failed {
             StartingMark()
         } else if job.isRunning {
@@ -530,12 +529,7 @@ struct JobSheet: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .nightSky()
-            .toolbar {
-                // A sheet closes at its top left, or by a swipe down (HIG Sheets).
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-                }
-            }
+            .sheetCloseButton()
         }
         .onChange(of: app.downloads.job(id: jobID) == nil) { _, gone in
             // Deleted somewhere else: nothing left to show.

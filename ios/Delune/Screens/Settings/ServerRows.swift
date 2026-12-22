@@ -126,13 +126,11 @@ struct SharingProfileSection: View {
         Section {
             ForEach(banned, id: \.self) { name in
                 HStack(spacing: Spacing.s) {
-                    PeerAvatar(username: name, size: 36)
+                    PeerAvatar(username: name, size: AvatarSize.row)
                     Text(name).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                     Spacer()
                     Button("Unblock") { setBanned(banned.filter { $0 != name }) }
-                        .font(.plex(.bodyMedium))
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                        .rowButton()
                 }
                 .padding(.vertical, Spacing.xs)
                 .flatListRow()
@@ -186,7 +184,7 @@ struct FollowsSettings: View {
                 }
                 ForEach(follows.sorted { $0.artist.localizedCaseInsensitiveCompare($1.artist) == .orderedAscending }, id: \.deezerId) { follow in
                     FlatRow(follow.artist, detail: follow.addedBy.flatMap { $0 == app.me?.username ? nil : $0.firstName }) {
-                        CoverArt(follow.picture, size: 44, cornerRadius: 22)
+                        CoverArt(follow.picture, size: AvatarSize.row, cornerRadius: AvatarSize.row / 2)
                     } trailing: {
                         if canRemove(follow) {
                             Button { unfollow(follow) } label: {

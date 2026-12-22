@@ -5,15 +5,13 @@ import SwiftUI
 /// Clear empties it, at once, with Undo in a toast (Mail).
 struct InboxView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
 
     private var model: InboxModel { app.inbox }
 
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Notifications")
-                .navigationBarTitleDisplayMode(.inline)
+                .sheetBar("Notifications")
                 .toolbar { toolbar }
         }
         .task { await model.refresh() }
@@ -28,6 +26,7 @@ struct InboxView: View {
             // A sheet: no pull to refresh (a pull down closes it). Live updates keep it current.
             GeometryReader { proxy in
                 ScrollView {
+                    SheetTitle("Notifications").padding(.horizontal, Spacing.page)
                     Group {
                         if model.loaded {
                             EmptyState("All quiet", illumination: 1)
@@ -42,18 +41,14 @@ struct InboxView: View {
             }
         } else {
             List {
+                SheetTitle("Notifications").titleRow()
                 ForEach(model.sections) { section in
                     Section {
                         ForEach(section.items) { item in
                             row(item)
                         }
                     } header: {
-                        Text(section.period.title)
-                            .font(.plex(.headline))
-                            .foregroundStyle(.ink)
-                            .textCase(nil)
-                            .padding(.top, section.id == model.sections.first?.id ? 0 : Spacing.m)
-                            .accessibilityAddTraits(.isHeader)
+                        SectionHeader(section.period.title)
                     }
                 }
             }
@@ -108,10 +103,6 @@ struct InboxView: View {
     /// One button: Clear, no question asked; the toast's Undo takes it back.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // A sheet closes at its top left, or by a swipe down (HIG Sheets).
-        ToolbarItem(placement: .topBarLeading) {
-            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-        }
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Clear") {

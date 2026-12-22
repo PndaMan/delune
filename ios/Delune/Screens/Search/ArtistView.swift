@@ -39,8 +39,7 @@ struct ArtistView: View {
         }
         .ignoresSafeArea(edges: .top)
         .nightSky()
-        .backTitle(info?.name ?? name)
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage(info?.name ?? name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 MoreMenu {

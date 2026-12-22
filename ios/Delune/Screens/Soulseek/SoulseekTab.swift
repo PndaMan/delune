@@ -146,12 +146,10 @@ struct BlockedRows: View {
             Section {
                 ForEach(live.blocked, id: \.self) { name in
                     FlatRow(name) {
-                        PeerAvatar(username: name, size: 40)
+                        PeerAvatar(username: name, size: AvatarSize.row)
                     } trailing: {
                         Button("Unblock") { Task { await live.unblock(app, name) } }
-                            .font(.plex(.detail, weight: .semibold))
-                            .buttonStyle(.glass)
-                            .controlSize(.small)
+                            .rowButton()
                     }
                     .flatListRow()
                 }

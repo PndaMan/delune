@@ -63,20 +63,6 @@ extension View {
     }
 }
 
-extension View {
-    /// Names a pushed page for the next page's back button and the back menu (long press), without
-    /// a second title in the bar: the page's own hero shows it (Apple Music).
-    func backTitle(_ title: String) -> some View {
-        navigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-    }
-}
-
 // MARK: - Zoom transitions
 
 extension EnvironmentValues {

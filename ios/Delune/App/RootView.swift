@@ -121,7 +121,7 @@ struct OfflineBanner: View {
         HStack(spacing: Spacing.xs) {
             Image(systemName: "wifi.slash")
             Text("Can't reach your server")
-            Button("Retry") { app.connection.reconnect() }
+            Button("Try again") { app.connection.reconnect() }
                 .font(.plex(.footnote, weight: .semibold))
                 .foregroundStyle(.brand)
         }

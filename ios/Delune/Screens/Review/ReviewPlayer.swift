@@ -129,39 +129,39 @@ struct SpectrogramSheet: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            Text(target.title)
-                .plexStyle(.headline)
-                .foregroundStyle(.ink)
-                .lineLimit(2)
-                .padding(.top, Spacing.l)
-            Group {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(900.0 / 320.0, contentMode: .fit)
-                        .clipShape(.rect(cornerRadius: Radius.lg))
-                } else if let error {
-                    Text(error).font(.plex(.detail)).foregroundStyle(.danger)
-                } else {
-                    // The picture's own frame, breathing while the server draws it.
-                    RoundedRectangle(cornerRadius: Radius.lg)
-                        .fill(Color.washMuted)
-                        .aspectRatio(900.0 / 320.0, contentMode: .fit)
-                        .skeletonPulse()
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                SheetTitle(target.title)
+                Group {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(900.0 / 320.0, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: Radius.lg))
+                    } else if let error {
+                        Text(error).font(.plex(.detail)).foregroundStyle(.danger)
+                    } else {
+                        // The picture's own frame, breathing while the server draws it.
+                        RoundedRectangle(cornerRadius: Radius.lg)
+                            .fill(Color.washMuted)
+                            .aspectRatio(900.0 / 320.0, contentMode: .fit)
+                            .skeletonPulse()
+                    }
                 }
+                if let cutoff = target.cutoffHz {
+                    Text("Up to \(Int((Double(cutoff) / 1000).rounded())) kHz")
+                        .font(.plex(.detail))
+                        .monospacedDigit()
+                        .foregroundStyle(.inkSecondary)
+                }
+                Spacer(minLength: 0)
             }
-            if let cutoff = target.cutoffHz {
-                Text("Up to \(Int((Double(cutoff) / 1000).rounded())) kHz")
-                    .font(.plex(.detail))
-                    .monospacedDigit()
-                    .foregroundStyle(.inkSecondary)
-            }
-            Spacer(minLength: 0)
+            .padding(.horizontal, Spacing.page)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .nightSky()
+            .sheetBar(target.title)
         }
-        .padding(.horizontal, Spacing.page)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: target.id) { await load() }
     }
 

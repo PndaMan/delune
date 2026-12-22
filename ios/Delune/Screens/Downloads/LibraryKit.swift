@@ -58,27 +58,7 @@ struct SharerDot: View {
     }
 }
 
-/// The page title on pushed screens: big in the content, not repeated in the bar. The nav title
-/// still names the back button.
-struct DetailPageModifier: ViewModifier {
-    var title: String
-
-    func body(content: Content) -> some View {
-        content
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-    }
-}
-
 extension View {
-    func detailPage(_ title: String) -> some View { modifier(DetailPageModifier(title: title)) }
-
     /// A title row at the top of a flat list.
     func titleRow() -> some View {
         flatListRow().listRowSeparator(.hidden)

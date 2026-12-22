@@ -24,7 +24,7 @@ struct IdentifiedShelf: View {
                         Button(role: .destructive) {
                             withAnimation(.smooth) { history.remove(song) }
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label("Remove", systemImage: "minus.circle")
                         }
                     }
                 }

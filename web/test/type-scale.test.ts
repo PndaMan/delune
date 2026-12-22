@@ -10,11 +10,6 @@ import { join, relative } from "node:path"
  * had. Counts may only go down; when a file reaches zero, delete its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Explore/WatchViews.swift": 13,
-  "ios/Delune/Screens/Search/PlaylistImportView.swift": 7,
-  "ios/Delune/Screens/Search/SearchHome.swift": 6,
-  "ios/Delune/Screens/Search/SearchResults.swift": 11,
-  "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 7,
 }
 
 const repo = join(import.meta.dir, "../..")

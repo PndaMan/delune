@@ -38,8 +38,7 @@ struct ReleaseView: View {
         .scrollIndicators(.hidden)
         .background { ReleaseGlow(artist: candidate.parent, album: candidate.title, context: context) }
         .nightSky()
-        .backTitle(albumTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage(albumTitle)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .task { await FollowsModel.shared.refreshIfStale() }
@@ -209,7 +208,7 @@ struct ReleaseView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
+            MoreMenu {
                 if job == nil, app.canDownload, !allTicked {
                     Button {
                         withAnimation(.smooth) { selected = Set(audio.map(\.path)) }
@@ -259,10 +258,7 @@ struct ReleaseView: View {
                         }
                     }
                 }
-            } label: {
-                Image(systemName: "ellipsis")
             }
-            .accessibilityLabel("More")
         }
     }
 

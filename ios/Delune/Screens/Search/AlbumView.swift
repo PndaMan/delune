@@ -35,8 +35,7 @@ struct AlbumView: View {
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: info?.cover ?? album.cover) }
         .nightSky()
-        .backTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage(title)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -161,11 +160,7 @@ struct AlbumView: View {
                     }
                 }
             } else {
-                Text("No tracklist")
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
-                    .padding(.vertical, Spacing.m)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                EmptyLine("No tracklist")
             }
         }
         .padding(.horizontal, Spacing.page)

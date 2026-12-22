@@ -144,7 +144,7 @@ struct PeopleRows: View {
                             detail: person.savedAt == nil && person.files == 0
                                 ? "Saving their shares…" : "\(person.files.formatted()) files"
                         ) {
-                            PeerAvatar(username: person.username, size: 44)
+                            PeerAvatar(username: person.username, size: AvatarSize.row)
                         } trailing: {
                             FavouriteStar(username: person.username, on: true, size: 36, bare: true) {
                                 Task { await model.setFavourite(person.username, false) }
@@ -180,7 +180,7 @@ struct PeopleRows: View {
                 ForEach(recent, id: \.self) { name in
                     Button { model.open(.user(name)) } label: {
                         FlatRow(name) {
-                            PeerAvatar(username: name, size: 44)
+                            PeerAvatar(username: name, size: AvatarSize.row)
                         }
                     }
                     .buttonStyle(.plain)

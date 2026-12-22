@@ -71,16 +71,9 @@ private struct MixedQualityRow: View {
             }
             Spacer(minLength: Spacing.xs)
             if app.canHunt, hunt == nil {
-                Menu {
+                RowMoreMenu(subject: finding.title) {
                     Button("Find a better copy", systemImage: "arrow.down.to.line") { findBetter() }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.glyph(.rowTitle, weight: .semibold))
-                        .foregroundStyle(.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("More for \(finding.title)")
             }
         }
         .padding(.vertical, Spacing.xs)

@@ -48,18 +48,18 @@ private struct ConcertCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                 Text(concert.when)
-                    .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
+                    .font(.plex(.footnote, weight: .semibold))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                     .padding(.top, Spacing.xs)
                 Text(concert.artist)
-                    .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
+                    .font(.plex(.body, weight: .medium))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                     .padding(.top, Spacing.hair)
                 if let venue = concert.venue {
                     Text(venue)
-                        .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
+                        .font(.plex(.footnote, weight: .regular))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
                         .padding(.top, Spacing.hair)
@@ -114,11 +114,11 @@ private struct ConcertRow: View {
         HStack(spacing: Spacing.m) {
             VStack(spacing: Spacing.hair) {
                 Text(concert.dayNumber)
-                    .font(.plex(size: 22, weight: .semibold, relativeTo: .title3))
+                    .font(.plex(.section, weight: .semibold))
                     .foregroundStyle(.ink)
                     .monospacedDigit()
                 Text(concert.month)
-                    .font(.plex(size: 12, weight: .medium, relativeTo: .caption))
+                    .font(.plex(.caption, weight: .medium))
                     .foregroundStyle(.inkSecondary)
             }
             .frame(width: 44)
@@ -136,7 +136,7 @@ private struct ConcertRow: View {
             if let url = concert.ticketsURL {
                 Link(destination: url) {
                     Label("Tickets", systemImage: "ticket")
-                        .font(.plex(size: 14.5, weight: .semibold, relativeTo: .subheadline))
+                        .font(.plex(.detail, weight: .semibold))
                 }
                 .buttonStyle(.glass)
                 .fixedSize()
@@ -193,7 +193,7 @@ struct ConcertSettings: View {
                             if saving { InlineSpinner(.small, tint: .onBrand) }
                             Text("Turn on")
                         }
-                        .font(.plex(size: 16, weight: .semibold, relativeTo: .headline))
+                        .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
@@ -290,11 +290,11 @@ struct UpgradesView: View {
                                     if startingAll {
                                         StartingMark(size: 13)
                                     } else {
-                                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                                        Image(systemName: "arrow.up").font(.glyph(.footnote, weight: .bold))
                                     }
                                     Text("Upgrade all")
                                 }
-                                .font(.plex(size: 15, weight: .semibold, relativeTo: .subheadline))
+                                .font(.plex(.body, weight: .semibold))
                             }
                             .buttonStyle(.glassProminent)
                             .disabled(startingAll)
@@ -332,13 +332,13 @@ struct UpgradesView: View {
                             .lineLimit(1)
                         HStack(spacing: Spacing.xxs) {
                             Text(album.quality).foregroundStyle(album.lossy ? Color.inkSecondary : Color.qualityLossless)
-                            Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.inkTertiary)
+                            Image(systemName: "arrow.right").font(.glyph(.caption, weight: .bold)).foregroundStyle(.inkTertiary)
                             Text(album.toLabel).foregroundStyle(album.toIsHiRes ? Color.qualityHiRes : Color.qualityLossless)
                             if album.found != nil {
                                 Text("found").foregroundStyle(.inkSecondary)
                             }
                         }
-                        .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
+                        .font(.plex(.footnote, weight: .medium))
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.top, Spacing.hair)
@@ -366,7 +366,7 @@ struct UpgradesView: View {
                     HuntStatusIcon(hunt: hunt).frame(width: 16, height: 16)
                     Text(hunt.shortLabel).foregroundStyle(hunt.labelColor).lineLimit(1)
                 }
-                .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
+                .font(.plex(.detail, weight: .semibold))
             }
             .buttonStyle(.glass)
             .fixedSize()
@@ -376,7 +376,7 @@ struct UpgradesView: View {
                 _ = app.hunts.upgrade(album)
             } label: {
                 Text(album.found == nil ? "Upgrade" : "Get")
-                    .font(.plex(size: 13.5, weight: .semibold, relativeTo: .subheadline))
+                    .font(.plex(.detail, weight: .semibold))
             }
             .buttonStyle(.glass)
             .fixedSize()
