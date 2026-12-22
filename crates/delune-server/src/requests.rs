@@ -86,6 +86,35 @@ fn hunted_by(request: &MusicRequest, hunt: &Hunt) -> bool {
         && request.artist.as_deref().is_some_and(|a| hunt.artist.eq_ignore_ascii_case(a.trim()))
 }
 
+/// Whether an approved request still waiting on a copy started hunt `hunt`: that
+/// approval stands in for its owner's right to download.
+pub(crate) fn approves(app: &AppState, hunt: &Hunt) -> bool {
+    app.requests.snapshot().iter().any(|r| {
+        r.decided_by.is_some()
+            && matches!(r.status, RequestStatus::Searching | RequestStatus::Downloading | RequestStatus::Review)
+            && hunted_by(r, hunt)
+    })
+}
+
+/// Look up and start hunt `hunt_id`, which an approved request made for `requester`,
+/// in the background. A library that has the album already makes the request available.
+pub(crate) fn follow(app: &AppState, requester: &str, hunt_id: &str, wanted: HuntRequest) {
+    let (app, requester, hunt_id) = (app.clone(), requester.to_owned(), hunt_id.to_owned());
+    tokio::spawn(async move {
+        if !crate::hunts::prep::approved(&app, &requester, &hunt_id, wanted).await {
+            return;
+        }
+        let Some(hunt) = app.hunts.get(&hunt_id) else { return };
+        // Nothing to get.
+        app.requests.with(|items| {
+            for r in items.iter_mut().filter(|r| r.status == RequestStatus::Searching && hunted_by(r, &hunt)) {
+                r.status = RequestStatus::Available;
+            }
+        });
+        crate::events::changed(&app, crate::events::Topic::Requests);
+    });
+}
+
 /// Where an approved request stands while its hunt is at `status`.
 const fn status_for_hunt(status: HuntStatus) -> RequestStatus {
     match status {
@@ -407,22 +436,10 @@ pub async fn decide(
         return error(StatusCode::NOT_FOUND, "no-such-request", "That request was removed.");
     };
     tracing::info!(by = %user.username, title = %request.title, approved = decision.approve, "request decided");
+    // The approval is saved: a restart from here on carries the hunt on under it.
     if let Some((hunt_id, wanted)) = hunt_started {
         crate::hunts::changed(&app);
-        let (app, request_id, requester) = (app.clone(), request.id.clone(), request.requested_by.clone());
-        tokio::spawn(async move {
-            if crate::hunts::prep::approved(&app, &requester, &hunt_id, wanted).await {
-                // The library has it already: nothing to get.
-                app.requests.with(|items| {
-                    if let Some(r) =
-                        items.iter_mut().find(|r| r.id == request_id && r.status == RequestStatus::Searching)
-                    {
-                        r.status = RequestStatus::Available;
-                    }
-                });
-                crate::events::changed(&app, crate::events::Topic::Requests);
-            }
-        });
+        follow(&app, &request.requested_by, &hunt_id, wanted);
     }
 
     if request.requested_by != user.username {
@@ -627,6 +644,57 @@ mod tests {
         assert_eq!((w.request().status, w.request().download_id.as_deref()), (RequestStatus::Available, Some("job2")));
         job_changed(&w.app, &job("job1", &hunt.id, JobStatus::Cancelled));
         assert_eq!(w.request().status, RequestStatus::Available, "a leftover cleared away doesn't undo it");
+    }
+
+    impl World {
+        /// Hunt `id` once its lookup is over and its search (no Soulseek here) too.
+        async fn looked_up(&self, id: &str) -> Hunt {
+            for _ in 0..250 {
+                let now = self.app.hunts.get(id).unwrap();
+                if !now.looking_up && now.status != HuntStatus::Searching {
+                    return now;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("hunt {id} was never looked up");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_restart_during_an_approved_hunts_lookup_carries_it_on() {
+        let w = world();
+        let (status, _) = w.approved(json!({ "title": "Untrue", "artist": "Burial", "query": "Burial Untrue" })).await;
+        assert_eq!(status, StatusCode::OK);
+        let id = w.app.hunts.snapshot()[0].id.clone();
+        w.looked_up(&id).await;
+
+        // delune stopped while the lookup was going: saved looking up, then picked back up.
+        let reset = |h: &mut Hunt| {
+            h.status = HuntStatus::Searching;
+            h.looking_up = true;
+            h.message = None;
+        };
+        w.app.hunts.update(&id, reset);
+        crate::hunts::start(&w.app);
+        let resumed = w.looked_up(&id).await;
+        assert_ne!(resumed.status, HuntStatus::Cancelled, "{:?}", resumed.message);
+
+        // One a restart already cancelled before this fix gets its search after all.
+        w.app.hunts.update(&id, |h| {
+            h.status = HuntStatus::Cancelled;
+            h.message = Some(crate::hunts::prep::NOT_ALLOWED.into());
+        });
+        crate::hunts::start(&w.app);
+        let reopened = w.looked_up(&id).await;
+        assert_ne!(reopened.status, HuntStatus::Cancelled, "{:?}", reopened.message);
+        assert_eq!(w.request().status, RequestStatus::Searching);
+
+        // Without an approval, Sam (who may only ask) still gets nothing started.
+        w.app.requests.with(Vec::clear);
+        w.app.hunts.update(&id, reset);
+        crate::hunts::start(&w.app);
+        let refused = w.looked_up(&id).await;
+        assert_eq!(refused.status, HuntStatus::Cancelled);
     }
 
     #[tokio::test]
