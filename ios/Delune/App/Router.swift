@@ -69,14 +69,16 @@ enum Destination: Equatable, Sendable {
         if path.lowercased().hasPrefix("delune:") {
             // delune://open/review: host "open", path "/review". delune:open/review: path "open/review".
             guard let components = URLComponents(string: path) else { return .tab(.search) }
-            var segments = components.path.split(separator: "/").map(String.init)
+            // Still escaped, so a "/" inside a name (AC%2FDC) stays one segment.
+            var segments = components.percentEncodedPath.split(separator: "/").map(String.init)
             if let host = components.host, !host.isEmpty { segments.insert(host, at: 0) }
             guard segments.first?.lowercased() == "open" else { return .tab(.search) }
             path = "/" + segments.dropFirst().joined(separator: "/")
             if let query = components.percentEncodedQuery { path += "?" + query }
         } else if let url = URL(string: path), url.scheme != nil {
             // Full URLs (a server might send its public address) count by their path.
-            path = url.path + (url.query.map { "?" + $0 } ?? "")
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            path = (parts?.percentEncodedPath ?? url.path) + (url.query.map { "?" + $0 } ?? "")
         }
         if !path.hasPrefix("/") { path = "/" + path }
         let original = path
