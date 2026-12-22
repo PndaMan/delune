@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the newest encrypted TestFlight feedback artifact (.github/workflows/tf-feedback-encrypted.yml),
-# decrypts it with the local age key, and prints one line per submission: date, build, kind, the comment's first
-# line, and file paths. Runs on the owner's machine only; the plaintext never goes back to the repo.
+# decrypts it with the local age key, and prints one line per submission: date, app, build, kind, owner or
+# ask-first, the comment's first line, and file paths. Files land in <date>/<app name>/<item>/. Runs on the owner's machine only; the plaintext never goes back to the repo.
 #
 #   scripts/tf-feedback-fetch.sh [run id]
 #

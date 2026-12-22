@@ -5,23 +5,42 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { API, checkEnv, clean, collect, FetchError, listLines, makeJwt, shape, totalsLine } from "./tf-feedback-encrypted.mjs";
+import { API, appFolders, checkEnv, clean, collect, emailHash, FetchError, isTrusted, listLines, makeJwt, shape, totalsLine } from "./tf-feedback-encrypted.mjs";
 
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const P8 = privateKey.export({ type: "pkcs8", format: "pem" });
 const ENV = { P8, KEY_ID: "ABCDE12345", ISSUER: "00000000-0000-0000-0000-000000000000", OUT: "/x" };
 const iso = (daysAgo) => new Date(Date.now() - daysAgo * 86400e3).toISOString();
+const OWNER = "Owner@Example.com";
+const OWNER_HASH = emailHash("owner@example.com");
 
-test("checkEnv refuses bad secrets and defaults to delune for 30 days", () => {
+test("checkEnv refuses bad secrets and defaults to 30 days with no owner check", () => {
   assert.throws(() => checkEnv({ ...ENV, P8: "" }), FetchError);
   assert.throws(() => checkEnv({ ...ENV, KEY_ID: "x" }), FetchError);
   assert.throws(() => checkEnv({ ...ENV, ISSUER: "nope" }), FetchError);
-  assert.throws(() => checkEnv({ ...ENV, BUNDLE: "a/b" }), FetchError);
   assert.throws(() => checkEnv({ ...ENV, SINCE_DAYS: "0" }), FetchError);
+  assert.throws(() => checkEnv({ ...ENV, OWNER_EMAIL_SHA256: OWNER }), (e) => e instanceof FetchError && !e.message.includes(OWNER));
   const cfg = checkEnv({ ...ENV, P8: P8.replace(/\n/g, "\\n") });
-  assert.equal(cfg.bundle, "com.pndaman.delune");
   assert.equal(cfg.days, 30);
+  assert.equal(cfg.ownerHash, "");
   assert.ok(cfg.P8.includes("\n"));
+  assert.equal(checkEnv({ ...ENV, OWNER_EMAIL_SHA256: ` ${OWNER_HASH.toUpperCase()}\n` }).ownerHash, OWNER_HASH);
+});
+
+test("trusted only for the owner's email, any case, and never without a hash", () => {
+  assert.equal(isTrusted(" owner@EXAMPLE.com ", OWNER_HASH), true);
+  assert.equal(isTrusted("other@example.com", OWNER_HASH), false);
+  assert.equal(isTrusted(OWNER, ""), false);
+  assert.equal(isTrusted(null, OWNER_HASH), false);
+  assert.equal(isTrusted("", emailHash("")), false);
+});
+
+test("appFolders names folders after apps and splits clashes by bundle id", () => {
+  assert.deepEqual(appFolders([
+    { id: "1", name: "delune", bundleId: "com.a.delune" }, { id: "2", name: "Shutta Pro", bundleId: "com.a.s" },
+    { id: "3", name: "Flutio", bundleId: "com.a.f1" }, { id: "4", name: "flutio", bundleId: "com.a.f2" },
+    { id: "5", name: "../..", bundleId: "com.a.x" },
+  ]), ["delune", "Shutta-Pro", "Flutio_com.a.f1", "flutio_com.a.f2", "app_com.a.x"]);
 });
 
 test("makeJwt signs an ES256 token for App Store Connect", () => {
@@ -34,14 +53,22 @@ test("makeJwt signs an ES256 token for App Store Connect", () => {
   assert.ok(ok);
 });
 
-test("shape keeps only the listed fields", () => {
+test("shape keeps only the listed fields and records who sent it", () => {
+  const app = { name: "delune", bundleId: "com.pndaman.delune", folder: "delune" };
   const m = shape("screenshot", { id: "a/b", attributes: { createdDate: "2026-12-01T10:00:00Z", comment: "hi",
-    email: "secret-mail-marker", testerName: "T", screenWidthInPoints: 390, screenHeightInPoints: 844 } }, "42");
+    email: OWNER, unknownField: "dropped-marker", screenWidthInPoints: 390, screenHeightInPoints: 844 } },
+  { build: "42", app, ownerHash: OWNER_HASH });
   assert.equal(m.build, "42");
   assert.equal(m.screen, "390x844");
   assert.equal(m.folder, "2026-12-01T10-00-00_screenshot_a-b");
-  assert.ok(!JSON.stringify(m).includes("secret-mail-marker"));
-  assert.ok(!("testerName" in m) && !("email" in m));
+  assert.equal(m.app, "delune");
+  assert.equal(m.email, OWNER);
+  assert.equal(m.trusted, true);
+  assert.ok(!JSON.stringify(m).includes("dropped-marker"));
+  const t = shape("crash", { id: "c", attributes: {} },
+    { tester: { attributes: { email: "t@example.com", firstName: "Sam", lastName: "Lee" } }, app, ownerHash: OWNER_HASH });
+  assert.deepEqual([t.email, t.testerName, t.trusted], ["t@example.com", "Sam Lee", false]);
+  assert.deepEqual([shape("crash", { id: "d" }, { app }).email, shape("crash", { id: "d" }, { app }).trusted], [null, false]);
 });
 
 function fakeAsc() {
@@ -53,14 +80,26 @@ function fakeAsc() {
     if (u.host === "cdn.example") {
       return { ok: true, status: 200, headers: new Headers({ "content-type": "image/png" }), arrayBuffer: async () => new Uint8Array([1, 2]).buffer };
     }
-    if (u.pathname === "/v1/apps") return json({ data: [{ id: "app1", attributes: { bundleId: "com.pndaman.delune" } }] });
+    if (u.pathname === "/v1/apps") {
+      if (u.searchParams.get("cursor") === "a2") return json({ data: [{ id: "app3", attributes: { bundleId: "com.x.locked", name: "Locked" } }] });
+      return json({ data: [{ id: "app1", attributes: { bundleId: "com.pndaman.delune", name: "delune" } },
+        { id: "app2", attributes: { bundleId: "com.pndaman.shutta", name: "Shutta" } }],
+      links: { next: `${API}/v1/apps?cursor=a2` } });
+    }
+    if (u.pathname.startsWith("/v1/apps/app3/")) return json({ errors: [{ detail: "secret-body-marker" }] }, 403);
+    if (u.pathname === "/v1/apps/app2/betaFeedbackScreenshotSubmissions") {
+      return json({ data: [{ id: "x1", attributes: { createdDate: iso(1), comment: "shutta note" },
+        relationships: { tester: { data: { type: "betaTesters", id: "t9" } } } }],
+      included: [{ type: "betaTesters", id: "t9", attributes: { email: OWNER.toLowerCase(), firstName: "Aidan" } }] });
+    }
+    if (u.pathname === "/v1/apps/app2/betaFeedbackCrashSubmissions") return json({ data: [] });
     if (u.pathname.endsWith("/betaFeedbackScreenshotSubmissions")) {
       if (u.searchParams.get("cursor") === "2") {
         return json({ data: [{ id: "s3", attributes: { createdDate: iso(40), comment: "old" } }] });
       }
       return json({
         data: [
-          { id: "s1", attributes: { createdDate: iso(1), comment: "Play button\u001b[31m dead\nmore",
+          { id: "s1", attributes: { createdDate: iso(1), comment: "Play button\u001b[31m dead\nmore", email: "tester@example.com",
             screenshots: [{ url: "https://cdn.example/1" }, { url: "http://insecure/2" }] },
             relationships: { build: { data: { id: "b1" } } } },
           { id: "s2", attributes: { createdDate: iso(3), comment: "" } },
@@ -78,28 +117,47 @@ function fakeAsc() {
   return { fetchFn, calls };
 }
 
-test("collect fetches the app's last 30 days, writes files and never asks for email", async () => {
+test("collect walks every app, the last 30 days, per-app folders, with sender and trust", async () => {
   const out = mkdtempSync(join(tmpdir(), "tf-test-"));
   try {
-    const cfg = checkEnv({ ...ENV, OUT: out });
+    const cfg = checkEnv({ ...ENV, OUT: out, OWNER_EMAIL_SHA256: OWNER_HASH });
     const { fetchFn, calls } = fakeAsc();
-    const { index, since } = await collect(cfg, { fetchFn, jwt: "J" });
-    assert.deepEqual(index.map((m) => m.id), ["s1", "c1", "s2"]);
-    assert.equal(index[0].build, "57");
-    assert.deepEqual(index[0].screenshotFiles, ["screenshot-1.png"]);
-    assert.equal(index[1].crashLog, true);
+    const { index, since, apps } = await collect(cfg, { fetchFn, jwt: "J" });
+    assert.deepEqual(index.map((m) => m.id).sort(), ["c1", "s1", "s2", "x1"]);
+    const by = Object.fromEntries(index.map((m) => [m.id, m]));
+    assert.equal(by.s1.build, "57");
+    assert.deepEqual(by.s1.screenshotFiles, ["screenshot-1.png"]);
+    assert.equal(by.c1.crashLog, true);
+    assert.deepEqual([by.s1.app, by.s1.email, by.s1.trusted], ["delune", "tester@example.com", false]);
+    assert.deepEqual([by.x1.app, by.x1.email, by.x1.testerName, by.x1.trusted], ["Shutta", "owner@example.com", "Aidan", true]);
+    assert.deepEqual(apps.map((a) => [a.folder, a.screenshot, a.crash, a.trusted, a.noAccess]),
+      [["delune", 2, 1, 0, false], ["Shutta", 1, 0, 1, false], ["Locked", 0, 0, 0, true]]);
     for (const c of calls) {
-      assert.ok(!/email|tester/i.test(c.url), c.url);
       if (new URL(c.url).host === "cdn.example") assert.equal(c.auth, undefined);
       else assert.equal(c.auth, "Bearer J");
     }
-    assert.ok(calls.some((c) => c.url.includes("cursor=2")));
-    const files = readdirSync(out).sort();
-    assert.ok(files.includes("index.json"));
-    assert.equal(readFileSync(join(out, index[1].folder, "crash.txt"), "utf8"), "trace");
-    assert.equal(totalsLine(index, since).split(" ")[0], "2");
-    assert.ok(!totalsLine(index, since).includes("Play"));
+    const feed = calls.find((c) => c.url.includes("/v1/apps/app1/betaFeedbackScreenshotSubmissions?")).url;
+    assert.ok(feed.includes("include=build,tester") && feed.includes("fields[betaTesters]=email"));
+    assert.ok(calls.some((c) => c.url.includes("cursor=2")) && calls.some((c) => c.url.includes("cursor=a2")));
+    assert.deepEqual(readdirSync(out).sort(), ["Shutta", "apps.json", "delune", "index.json"]);
+    assert.equal(readFileSync(join(out, "delune", by.c1.folder, "crash.txt"), "utf8"), "trace");
+    assert.equal(JSON.parse(readFileSync(join(out, "Shutta", by.x1.folder, "meta.json"), "utf8")).trusted, true);
+    const line = totalsLine(index, since, apps, true);
+    assert.match(line, /^3 app\(s\), 3 screenshot and 1 crash submission\(s\) since .*, 1 app\(s\) without access, owner check on$/);
+    for (const leak of ["Play", "shutta note", "@", "Aidan", "delune", "Shutta", "Locked", "secret-body-marker"]) {
+      assert.ok(!line.includes(leak), leak);
+    }
   } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("an error from App Store Connect names no ids and carries no body", async () => {
+  const fetchFn = async (url) => {
+    const u = new URL(url);
+    if (u.pathname === "/v1/apps") return { ok: true, status: 200, json: async () => ({ data: [{ id: "123456", attributes: { name: "Secret App" } }] }) };
+    return { ok: false, status: 500, json: async () => ({ errors: [{ detail: "secret-body-marker" }] }) };
+  };
+  await assert.rejects(collect(checkEnv(ENV), { fetchFn, jwt: "J", write: false }),
+    (e) => e instanceof FetchError && e.message === "App Store Connect returned 500 for /v1/apps/betaFeedbackScreenshotSubmissions");
 });
 
 test("collect refuses to send the token off App Store Connect", async () => {
@@ -116,14 +174,15 @@ test("collect refuses to send the token off App Store Connect", async () => {
   await assert.rejects(collect(checkEnv(ENV), { fetchFn: evil, jwt: "J", write: false }), /outside App Store Connect/);
 });
 
-test("listLines prints date, build, first comment line and screenshot paths, without escapes", () => {
+test("listLines prints date, app, build, trust, first comment line and paths, without escapes", () => {
   const index = [
-    { createdDate: "2026-12-20T09:30:00Z", build: "57", kind: "screenshot", comment: "\n Play\u001b[2J dead\nsecond",
-      folder: "f1", screenshotFiles: ["screenshot-1.png"] },
-    { createdDate: "2026-12-19T08:00:00Z", build: null, kind: "crash", comment: "", folder: "f2", crashLog: false },
+    { createdDate: "2026-12-20T09:30:00Z", app: "delune", appFolder: "delune", build: "57", kind: "screenshot",
+      trusted: true, comment: "\n Play\u001b[2J dead\nsecond", folder: "f1", screenshotFiles: ["screenshot-1.png"] },
+    { createdDate: "2026-12-19T08:00:00Z", app: "Shutta", appFolder: "Shutta", build: null, kind: "crash", trusted: false,
+      comment: "", folder: "f2", crashLog: true },
   ];
   const [a, b] = listLines(index, "/d");
-  assert.equal(a, "2026-12-20 09:30  57  screenshot  Play [2J dead  /d/f1/screenshot-1.png");
-  assert.equal(b, "2026-12-19 08:00  ?  crash  (crash, no comment)  (no crash log)");
+  assert.equal(a, "2026-12-20 09:30  delune  57  screenshot  owner  Play [2J dead  /d/delune/f1/screenshot-1.png");
+  assert.equal(b, "2026-12-19 08:00  Shutta  ?  crash  ask-first  (crash, no comment)  /d/Shutta/f2/crash.txt");
   assert.equal(clean("a‮b"), "a b");
 });

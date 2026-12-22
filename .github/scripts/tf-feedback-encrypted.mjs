@@ -1,25 +1,28 @@
-// TestFlight feedback for delune, fetched in CI and read only on the owner's machine.
+// TestFlight feedback for every app on the App Store Connect team, fetched in CI and read only on the owner's machine.
 //
-//   node tf-feedback-encrypted.mjs fetch   (CI) downloads the app's tester screenshot and crash submissions into OUT
+//   node tf-feedback-encrypted.mjs fetch   (CI) downloads each app's tester screenshot and crash submissions into OUT
 //   node tf-feedback-encrypted.mjs list D  (orca) prints one line per submission from D/index.json
 //
-// fetch writes OUT/<createdDate>_<kind>_<id>/{meta.json,comment.txt,screenshot-N.png|jpg,crash.txt} and
-// OUT/index.json. The workflow then encrypts OUT with age before anything leaves the runner, because the repo is
-// public: the log gets totals only, never feedback text, and the JWT is masked.
-// Read-only (App Store Connect GET requests). Tester names and emails are never requested.
+// Apps come from GET /v1/apps on every run, so a new app is picked up with no change here. fetch writes
+// OUT/<app name>/<createdDate>_<kind>_<id>/{meta.json,comment.txt,screenshot-N.png|jpg,crash.txt}, OUT/apps.json
+// and OUT/index.json. Each item records who sent it (email, testerName) and `trusted`: true only when the sender's
+// lowercased email hashes to OWNER_EMAIL_SHA256. The workflow encrypts OUT with age before anything leaves the
+// runner, because the repo is public: the log gets totals only (no app names, feedback, names or emails), and the
+// JWT is masked. Read-only (App Store Connect GET requests).
 // The App Store Connect code is adapted from #82's .github/scripts/tf-feedback.mjs.
 //
-// Env for fetch: P8, KEY_ID, ISSUER (the key), OUT, BUNDLE (default com.pndaman.delune), SINCE_DAYS (default 30).
-import { createPrivateKey, sign } from "node:crypto";
+// Env for fetch: P8, KEY_ID, ISSUER (the key), OUT, SINCE_DAYS (default 30), OWNER_EMAIL_SHA256 (optional: sha256
+// hex of the owner's lowercased TestFlight email; unset means nothing is trusted).
+import { createHash, createPrivateKey, sign } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const API = "https://api.appstoreconnect.apple.com";
 
-// Attributes asked for. No email, no tester relationship: nothing that names a tester leaves Apple.
-export const FIELDS = "createdDate,comment,deviceModel,osVersion,locale,timeZone,architecture,connectionType," +
-  "appUptimeInMilliseconds,batteryPercentage,screenWidthInPoints,screenHeightInPoints,deviceFamily,buildBundleId,build";
+// Attributes asked for. `email` and the tester's email and name are kept only inside the encrypted output.
+export const FIELDS = "createdDate,comment,email,deviceModel,osVersion,locale,timeZone,architecture,connectionType," +
+  "appUptimeInMilliseconds,batteryPercentage,screenWidthInPoints,screenHeightInPoints,deviceFamily,buildBundleId,build,tester";
 export const KINDS = [
   { kind: "screenshot", path: "betaFeedbackScreenshotSubmissions", extra: "screenshots" },
   { kind: "crash", path: "betaFeedbackCrashSubmissions", extra: "crashLog" },
@@ -33,11 +36,11 @@ export function checkEnv(env) {
   if (!/^[A-Z0-9]{10}$/.test(env.KEY_ID ?? "")) throw new FetchError("The App Store Connect key id secret should be 10 uppercase letters/digits");
   if (!/^[0-9a-f-]{36}$/.test(env.ISSUER ?? "")) throw new FetchError("The App Store Connect issuer id secret should be a UUID");
   if (!env.OUT) throw new FetchError("OUT is not set");
-  const bundle = env.BUNDLE || "com.pndaman.delune";
-  if (!/^[A-Za-z0-9.-]+$/.test(bundle)) throw new FetchError("BUNDLE is not a bundle id");
   const days = Number(env.SINCE_DAYS || 30);
   if (!Number.isFinite(days) || days <= 0 || days > 90) throw new FetchError("SINCE_DAYS should be 1 to 90");
-  return { P8, keyId: env.KEY_ID, issuer: env.ISSUER, out: env.OUT, bundle, days };
+  const ownerHash = String(env.OWNER_EMAIL_SHA256 ?? "").trim().toLowerCase();
+  if (ownerHash && !/^[0-9a-f]{64}$/.test(ownerHash)) throw new FetchError("OWNER_EMAIL_SHA256 should be 64 hex characters");
+  return { P8, keyId: env.KEY_ID, issuer: env.ISSUER, out: env.OUT, days, ownerHash };
 }
 
 export function makeJwt({ P8, keyId, issuer }, nowSec = Math.floor(Date.now() / 1000)) {
@@ -52,11 +55,30 @@ export function makeJwt({ P8, keyId, issuer }, nowSec = Math.floor(Date.now() / 
 
 export const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "-");
 
+export const emailHash = (email) => createHash("sha256").update(String(email).trim().toLowerCase()).digest("hex");
+export const isTrusted = (email, ownerHash) =>
+  Boolean(ownerHash && typeof email === "string" && email.trim() && emailHash(email) === ownerHash);
+
+// One folder per app, named after the app. A name that two apps share (after `safe`) gets its bundle id added.
+export function appFolders(apps) {
+  const count = new Map();
+  for (const a of apps) count.set(safe(a.name).toLowerCase(), (count.get(safe(a.name).toLowerCase()) ?? 0) + 1);
+  return apps.map((a) => {
+    const base = safe(a.name).replace(/^[.-]+/, "").slice(0, 60) || "app";
+    return count.get(safe(a.name).toLowerCase()) > 1 || base === "app" ? `${base}_${safe(a.bundleId || a.id).slice(0, 80)}` : base;
+  });
+}
+
 // The fields kept from one submission. Anything Apple adds later is dropped, not passed through.
-export function shape(kind, d, build) {
+export function shape(kind, d, { build, tester, app, ownerHash } = {}) {
   const a = d.attributes ?? {};
+  const t = tester?.attributes ?? {};
+  const email = [a.email, t.email].find((e) => typeof e === "string" && e.trim())?.trim() ?? null;
+  const testerName = [t.firstName, t.lastName].filter((x) => typeof x === "string" && x.trim()).join(" ") || null;
   return {
-    id: String(d.id), kind, createdDate: a.createdDate ?? null, build: build ?? null,
+    id: String(d.id), kind, app: app?.name ?? null, bundleId: app?.bundleId ?? null, appFolder: app?.folder ?? null,
+    createdDate: a.createdDate ?? null, build: build ?? null,
+    email, testerName, trusted: isTrusted(email, ownerHash),
     buildBundleId: a.buildBundleId ?? null, deviceModel: a.deviceModel ?? null, deviceFamily: a.deviceFamily ?? null,
     osVersion: a.osVersion ?? null, locale: a.locale ?? null, timeZone: a.timeZone ?? null,
     connectionType: a.connectionType ?? null, batteryPercentage: a.batteryPercentage ?? null,
@@ -78,12 +100,14 @@ const logText = (json) => {
 export async function collect(cfg, { fetchFn = fetch, jwt, write = true } = {}) {
   const auth = { authorization: `Bearer ${jwt}` };
   const since = Date.now() - cfg.days * 86400e3;
-  async function get(pathOrUrl) {
+  // Error messages hold the status and the endpoint name only: no ids, no response body.
+  async function get(pathOrUrl, { allowForbidden = false } = {}) {
     const url = pathOrUrl.startsWith("https://") ? pathOrUrl : API + pathOrUrl;
     if (!url.startsWith(API + "/")) throw new FetchError("refusing to send the token outside App Store Connect");
     const res = await fetchFn(url, { headers: auth });
     if (res.status === 401) throw new FetchError("Apple rejected the key (key id, issuer id and .p8 don't match)");
-    if (!res.ok) throw new FetchError(`App Store Connect returned ${res.status} for ${new URL(url).pathname}`);
+    if (allowForbidden && (res.status === 403 || res.status === 404)) return null;
+    if (!res.ok) throw new FetchError(`App Store Connect returned ${res.status} for ${new URL(url).pathname.split("/").filter((p) => p === "v1" || !/\d/.test(p)).join("/")}`);
     return res.json();
   }
   async function tryGet(path) {
@@ -102,55 +126,81 @@ export async function collect(cfg, { fetchFn = fetch, jwt, write = true } = {}) 
     return logText(await tryGet(`/v1/betaCrashLogs/${encodeURIComponent(logId)}?fields[betaCrashLogs]=logText`));
   }
 
-  const apps = await get(`/v1/apps?filter[bundleId]=${encodeURIComponent(cfg.bundle)}&fields[apps]=bundleId`);
-  const app = (apps.data ?? []).find((a) => a.attributes?.bundleId === cfg.bundle);
-  if (!app) throw new FetchError("The key can't see the app");
+  const apps = [];
+  let next = "/v1/apps?limit=200&fields[apps]=bundleId,name";
+  for (let page = 0; next && page < 10; page++) {
+    const res = await get(next);
+    for (const a of res.data ?? []) {
+      if (typeof a?.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(a.id)) continue;
+      apps.push({ id: a.id, name: String(a.attributes?.name ?? a.id), bundleId: a.attributes?.bundleId ?? null });
+    }
+    next = typeof res.links?.next === "string" ? res.links.next : null;
+  }
+  if (apps.length === 0) throw new FetchError("The key can't see any apps");
+  appFolders(apps).forEach((f, i) => { apps[i].folder = f; });
 
   const index = [];
-  for (const { kind, path, extra } of KINDS) {
-    const builds = new Map();
-    let next = `/v1/apps/${encodeURIComponent(app.id)}/${path}?limit=200&sort=-createdDate&include=build` +
-      `&fields[${path}]=${FIELDS},${extra}&fields[builds]=version`;
-    for (let page = 0; next && page < 10; page++) {
-      const res = await get(next);
-      for (const inc of res.included ?? []) if (inc.type === "builds") builds.set(inc.id, inc.attributes?.version);
-      let older = false;
-      for (const d of res.data ?? []) {
-        if (!(Date.parse(d.attributes?.createdDate ?? "") >= since)) { older = true; continue; }
-        const meta = shape(kind, d, builds.get(d.relationships?.build?.data?.id));
-        const dir = join(cfg.out, meta.folder);
-        if (write) mkdirSync(dir, { recursive: true });
-        if (write) writeFileSync(join(dir, "comment.txt"), meta.comment + "\n");
-        for (const [i, s] of (d.attributes?.screenshots ?? []).entries()) {
-          const url = s?.url;
-          if (typeof url !== "string" || !url.startsWith("https://")) continue;
-          const img = await fetchFn(url); // pre-signed CDN link: fetched without the token
-          if (!img.ok) continue;
-          const file = `screenshot-${i + 1}.${(img.headers.get("content-type") ?? "").includes("png") ? "png" : "jpg"}`;
-          if (write) writeFileSync(join(dir, file), Buffer.from(await img.arrayBuffer()));
-          meta.screenshotFiles.push(file);
+  for (const app of apps) {
+    Object.assign(app, { screenshot: 0, crash: 0, trusted: 0, noAccess: false });
+    for (const { kind, path, extra } of KINDS) {
+      const builds = new Map();
+      const testers = new Map();
+      let next = `/v1/apps/${encodeURIComponent(app.id)}/${path}?limit=200&sort=-createdDate&include=build,tester` +
+        `&fields[${path}]=${FIELDS},${extra}&fields[builds]=version&fields[betaTesters]=email,firstName,lastName`;
+      for (let page = 0; next && page < 10; page++) {
+        const res = await get(next, { allowForbidden: page === 0 });
+        if (!res) { app.noAccess = true; break; }
+        for (const inc of res.included ?? []) {
+          if (inc.type === "builds") builds.set(inc.id, inc.attributes?.version);
+          if (inc.type === "betaTesters") testers.set(inc.id, inc);
         }
-        if (kind === "crash") {
-          const text = await crashLog(d.id); // a tester device's report: untrusted text, kept as a file only
-          meta.crashLog = Boolean(text);
-          if (text && write) writeFileSync(join(dir, "crash.txt"), text);
+        let older = false;
+        for (const d of res.data ?? []) {
+          if (!(Date.parse(d.attributes?.createdDate ?? "") >= since)) { older = true; continue; }
+          const meta = shape(kind, d, { build: builds.get(d.relationships?.build?.data?.id),
+            tester: testers.get(d.relationships?.tester?.data?.id), app, ownerHash: cfg.ownerHash });
+          const dir = join(cfg.out, app.folder, meta.folder);
+          if (write) mkdirSync(dir, { recursive: true });
+          if (write) writeFileSync(join(dir, "comment.txt"), meta.comment + "\n");
+          for (const [i, s] of (d.attributes?.screenshots ?? []).entries()) {
+            const url = s?.url;
+            if (typeof url !== "string" || !url.startsWith("https://")) continue;
+            const img = await fetchFn(url); // pre-signed CDN link: fetched without the token
+            if (!img.ok) continue;
+            const file = `screenshot-${i + 1}.${(img.headers.get("content-type") ?? "").includes("png") ? "png" : "jpg"}`;
+            if (write) writeFileSync(join(dir, file), Buffer.from(await img.arrayBuffer()));
+            meta.screenshotFiles.push(file);
+          }
+          if (kind === "crash") {
+            const text = await crashLog(d.id); // a tester device's report: untrusted text, kept as a file only
+            meta.crashLog = Boolean(text);
+            if (text && write) writeFileSync(join(dir, "crash.txt"), text);
+          }
+          if (write) writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
+          app[kind]++;
+          if (meta.trusted) app.trusted++;
+          index.push(meta);
         }
-        if (write) writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
-        index.push(meta);
+        const nextUrl = res.links?.next;
+        next = older || typeof nextUrl !== "string" ? null : nextUrl;
       }
-      const nextUrl = res.links?.next;
-      next = older || typeof nextUrl !== "string" ? null : nextUrl;
     }
   }
   index.sort((x, y) => String(y.createdDate).localeCompare(String(x.createdDate)));
-  if (write) writeFileSync(join(cfg.out, "index.json"), JSON.stringify(index, null, 2) + "\n");
-  return { index, since };
+  if (write) {
+    writeFileSync(join(cfg.out, "index.json"), JSON.stringify(index, null, 2) + "\n");
+    writeFileSync(join(cfg.out, "apps.json"), JSON.stringify({ since: new Date(since).toISOString(),
+      ownerCheck: Boolean(cfg.ownerHash), apps }, null, 2) + "\n");
+  }
+  return { index, since, apps };
 }
 
 // The only line fetch prints: counts, nothing a tester wrote.
-export function totalsLine(index, since) {
+export function totalsLine(index, since, apps = [], ownerCheck = false) {
   const n = (k) => index.filter((m) => m.kind === k).length;
-  return `${n("screenshot")} screenshot and ${n("crash")} crash submission(s) since ${new Date(since).toISOString().slice(0, 10)}`;
+  return `${apps.length} app(s), ${n("screenshot")} screenshot and ${n("crash")} crash submission(s) since ` +
+    `${new Date(since).toISOString().slice(0, 10)}, ${apps.filter((a) => a.noAccess).length} app(s) without access, ` +
+    `owner check ${ownerCheck ? "on" : "off"}`;
 }
 
 // Tester text reaches a terminal: drop control characters so a comment can't send escape sequences.
@@ -159,11 +209,12 @@ export const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f
 export function listLines(index, dir) {
   return index.map((m) => {
     const first = clean(String(m.comment ?? "").split(/\r?\n/).find((l) => l.trim()) ?? "").trim().slice(0, 100);
-    const shots = (m.screenshotFiles ?? []).map((f) => join(dir, safe(m.folder), safe(f)));
+    const base = m.appFolder ? join(dir, safe(m.appFolder), safe(m.folder)) : join(dir, safe(m.folder));
+    const shots = (m.screenshotFiles ?? []).map((f) => join(base, safe(f)));
     const what = first || (m.kind === "crash" ? "(crash, no comment)" : "(no comment)");
-    const extra = m.kind === "crash" ? [m.crashLog ? join(dir, safe(m.folder), "crash.txt") : "(no crash log)"] : [];
-    return [String(m.createdDate ?? "").slice(0, 16).replace("T", " "), clean(m.build ?? "?"), m.kind, what,
-      ...shots, ...extra].join("  ");
+    const extra = m.kind === "crash" ? [m.crashLog ? join(base, "crash.txt") : "(no crash log)"] : [];
+    return [String(m.createdDate ?? "").slice(0, 16).replace("T", " "), clean(m.app ?? "?"), clean(m.build ?? "?"), m.kind,
+      m.trusted === true ? "owner" : "ask-first", what, ...shots, ...extra].join("  ");
   });
 }
 
@@ -180,8 +231,8 @@ async function main() {
   const jwt = makeJwt(cfg);
   console.log(`::add-mask::${jwt}`);
   mkdirSync(cfg.out, { recursive: true, mode: 0o700 });
-  const { index, since } = await collect(cfg, { jwt });
-  const line = totalsLine(index, since);
+  const { index, since, apps } = await collect(cfg, { jwt });
+  const line = totalsLine(index, since, apps, Boolean(cfg.ownerHash));
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, line + "\n", { flag: "a" });
 }
