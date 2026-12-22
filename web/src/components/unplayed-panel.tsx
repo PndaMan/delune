@@ -57,7 +57,7 @@ function Row({
   const when = added(album.added_at)
   return (
     <li>
-      <div className="flex items-center gap-3 px-1 py-2.5" title={album.folder}>
+      <div className="flex items-center gap-3 py-3" title={album.folder}>
         <Cover src={album.cover} alt="" className="size-12 rounded-lg" />
         <AlbumLink artist={album.artist} title={album.album} className="min-w-0 flex-1">
           <span className="block truncate type-body">{album.album}</span>

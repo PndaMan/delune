@@ -87,7 +87,7 @@ struct SplitAlbumRow: View {
     var body: some View {
         HStack(spacing: Spacing.s) {
             CoverArt.folder(artist: finding.artist, album: finding.album, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text("\(finding.artist), shows as \(finding.pieces)")
                     .font(.plex(.detail))
@@ -104,7 +104,7 @@ struct SplitAlbumRow: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 }
 
@@ -154,7 +154,7 @@ struct SplitAlbumView: View {
             AlbumLink(row: finding) {
                 HStack(spacing: Spacing.s) {
                     CoverArt.folder(artist: finding.artist, album: finding.album, size: 72)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Spacing.hair) {
                         Text(finding.artist).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                         Text("Shows as \(finding.pieces) in Navidrome").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
                     }
@@ -172,7 +172,7 @@ struct SplitAlbumView: View {
     }
 
     private func changeRow(_ change: SplitTagChange) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Spacing.xxs) {
             Text(change.tag.label).foregroundStyle(.inkSecondary)
             Text(change.from.isEmpty ? "none" : change.from.joined(separator: "; "))
                 .strikethrough()
@@ -184,6 +184,6 @@ struct SplitAlbumView: View {
                 .lineLimit(1)
         }
         .font(.plex(.footnote))
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
     }
 }

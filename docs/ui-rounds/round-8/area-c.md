@@ -44,12 +44,13 @@ over these 16 screens **6.2 → 8.0**; overall **7.6 → 8.0**.
 
 ## Left for later (files open PRs touch)
 
-#150 and #152 are still open, so their files keep their raw numbers and baseline counts:
-`WatchViews.swift`, `SplitAlbumsView.swift`, `LibraryCheck.swift`, `LibraryHealthSettings.swift`,
-`SettingsKit.swift`, `SettingsView.swift` (Profile body), `UnplayedSettings.swift`, `AdminSettings.swift`
-(#142), and on web `library-health-panel`, `library-tags-panel`, `split-albums-panel`, `storage-panel`,
-`unplayed-panel`, `watch-rows` (Out now and the Concerts row, still 4 px in), `best-copy`. When they merge,
-run `~/.local/share/delune-agents/round-8-a/tools/*_swap.py` on them and lower the lines.
+#150 merged during the round: its area C files are swapped onto the scale and off the baseline
+(`WatchViews.swift`, `SplitAlbumsView.swift`, `UnplayedSettings.swift`, `CheckLoad.swift`, and on web
+`library-tags-panel`, `split-albums-panel`, `storage-panel`, `unplayed-panel`, `watch-rows`), and their rows
+moved onto the leading edge (they sat 4 px in). Still on raw numbers for #152 and #142: `LibraryCheck.swift`,
+`LibraryHealthSettings.swift`, `SettingsKit.swift`, `SettingsView.swift` (Profile body), `best-copy`,
+`library-health-panel`, `AdminSettings.swift`, `hunts-section`. When they merge, run
+`~/.local/share/delune-agents/round-8-a/tools/*_swap.py` on them and lower the lines.
 
 ## Worst left
 
@@ -57,7 +58,7 @@ run `~/.local/share/delune-agents/round-8-a/tools/*_swap.py` on them and lower t
    (SettingsView, in #150/#152).
 2. iOS `SectionHeader` adds 24 on top of the list's own header padding, so section gaps in plain Lists run
    to about 60; one shared fix for every area.
-3. The Concerts row on Your account (watch-rows, #150) still sits 4 px in.
+3. Settings health panels (#152) still sit 4 px in.
 
 ## Shots
 

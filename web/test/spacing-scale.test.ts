@@ -14,22 +14,14 @@ import { join, relative } from "node:path"
  * down, and a file at zero loses its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Explore/WatchViews.swift": 14,
-  "ios/Delune/Screens/Library/SplitAlbumsView.swift": 5,
   "ios/Delune/Screens/Settings/AdminSettings.swift": 26,
   "ios/Delune/Screens/Settings/LibraryCheck.swift": 6,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 14,
   "ios/Delune/Screens/Settings/SettingsKit.swift": 6,
-  "ios/Delune/Screens/Settings/UnplayedSettings.swift": 2,
   "web/src/components/app-shell.tsx": 2,
   "web/src/components/best-copy.tsx": 2,
   "web/src/components/hunts-section.tsx": 10,
   "web/src/components/library-health-panel.tsx": 5,
-  "web/src/components/library-tags-panel.tsx": 2,
-  "web/src/components/split-albums-panel.tsx": 1,
-  "web/src/components/storage-panel.tsx": 4,
-  "web/src/components/unplayed-panel.tsx": 1,
-  "web/src/components/watch-rows.tsx": 1,
 }
 
 const repo = join(import.meta.dir, "../..")
