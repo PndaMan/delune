@@ -32,8 +32,8 @@ struct SoulseekUserView: View {
         }
         .listStyle(.plain)
         .nightSky()
-        .navigationTitle(username)
-        .navigationBarTitleDisplayMode(.inline)
+        // The name is the hero; the bar only names the page for back (as Artist does).
+        .detailPage(username)
         .modifier(FolderFilter(active: !(tree?.folders.isEmpty ?? true), text: $filter, count: tree?.folders.count ?? 0))
         .refreshable { await load(force: true) }
         .task { await load(force: false) }

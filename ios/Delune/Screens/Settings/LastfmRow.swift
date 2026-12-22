@@ -40,7 +40,7 @@ struct LastfmRow: View {
             }
             Spacer()
             if account?.username != nil {
-                Button("Disconnect") { Task { await disconnect() } }
+                Button("Unlink") { Task { await disconnect() } }
                     .rowButton()
                     .disabled(busy)
             } else {

@@ -52,8 +52,8 @@ struct PlaylistImportView: View {
         }
         .task(id: url) { await load() }
         .confirmationDialog("Make playlist?", isPresented: $askingPlaylist, titleVisibility: .visible) {
-            Button("Yes") { makePlaylist() }
-            Button("No", role: .cancel) {}
+            Button("Make playlist") { makePlaylist() }
+            Button("Cancel", role: .cancel) {}
         }
     }
 

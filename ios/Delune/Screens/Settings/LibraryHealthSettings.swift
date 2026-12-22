@@ -97,7 +97,7 @@ struct DuplicatesSettings: View {
             // One action for the screen: keep the best copy of everything.
             if let found = report?.duplicates, found.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keep best") { confirm = .all(found) }
+                    Button("Keep the best") { confirm = .all(found) }
                         .font(.plex(.bodyMedium))
                         .buttonStyle(.glassProminent)
                         .tint(.brand)
@@ -531,7 +531,7 @@ struct ListenBrainzRow: View {
             }
             Spacer()
             if account?.username != nil {
-                Button("Disconnect") { Task { await unlink() } }
+                Button("Unlink") { Task { await unlink() } }
                     .rowButton()
                     .disabled(busy)
             } else if account != nil {
