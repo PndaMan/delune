@@ -88,7 +88,7 @@ export function SplitAlbumsPanel() {
     label: (finding) => finding.album,
     quiet: true,
     alsoRefresh: [{ queryKey: ["library", "health"] }],
-    onSuccess: (_, finding) => toast(`${finding.album} is one album again. Undo is under Recent changes.`),
+    onSuccess: (_, finding) => toast(`${finding.album} is one album again`),
   })
   const starts = useStarts<LibrarySplits>([...KEY])
 
@@ -162,7 +162,7 @@ function SplitRow({
     <li className="py-4">
       <div className="flex items-center gap-3">
         <AlbumLink artist={finding.artist} title={finding.album} className="shrink-0 rounded-lg">
-          <Cover src={art.data?.thumb ?? null} alt={finding.album} className="size-12 rounded-lg" />
+          <Cover src={art.data?.thumb ?? null} alt={finding.album} className="cover-small" />
         </AlbumLink>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <p className="truncate type-body font-medium">{finding.album}</p>

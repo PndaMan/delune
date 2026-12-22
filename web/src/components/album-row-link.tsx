@@ -30,7 +30,7 @@ export function AlbumRowLink({
       search={{}}
       aria-label={label}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-4 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 flex-1 items-center gap-inline rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >

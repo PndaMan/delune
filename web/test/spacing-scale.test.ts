@@ -21,7 +21,6 @@ const BASELINE: Record<string, number> = {
   "web/src/components/app-shell.tsx": 2,
   "web/src/components/best-copy.tsx": 2,
   "web/src/components/hunts-section.tsx": 10,
-  "web/src/components/library-health-panel.tsx": 5,
 }
 
 const repo = join(import.meta.dir, "../..")

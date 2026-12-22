@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react"
 
+import { SectionError } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { errorText } from "@/lib/api"
 import { formatAgo } from "@/lib/format"
@@ -37,14 +38,7 @@ export function ServicesPanel() {
     )
   }
   if (services.isError) {
-    return (
-      <div className="flex items-center gap-3 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{errorText(services.error)}</p>
-        <Button variant="outline" onClick={() => void services.refetch()}>
-          Try again
-        </Button>
-      </div>
-    )
+    return <SectionError error={services.error} retry={() => void services.refetch()} />
   }
 
   const run = (id: string) => {

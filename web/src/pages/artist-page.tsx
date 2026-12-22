@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router"
-import { CircleCheck, Search } from "lucide-react"
+import { Search } from "lucide-react"
 import { useEffect } from "react"
 
+import { AlbumTile, TileGrid } from "@/components/album-tile"
 import { Cover } from "@/components/cover"
+import { SectionHeader } from "@/components/section-header"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
 import { BackLink } from "@/components/back-link"
@@ -12,7 +14,6 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SkeletonTiles } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
-import { albumParams } from "@/lib/library-checks"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -75,8 +76,8 @@ export function ArtistPage({ name }: { name: string }) {
                   <Button
                     variant="outline"
                     size="icon"
-                    className="size-9 rounded-full"
-                    aria-label="Search Soulseek"
+                    className="size-10 rounded-full"
+                    aria-label="Find on Soulseek"
                     nativeButton={false}
                     render={<Link to="/" search={{ q: info?.name ?? name }} />}
                   />
@@ -84,7 +85,7 @@ export function ArtistPage({ name }: { name: string }) {
               >
                 <Search />
               </TooltipTrigger>
-              <TooltipContent>Search Soulseek</TooltipContent>
+              <TooltipContent>Find on Soulseek</TooltipContent>
             </Tooltip>
           </div>
         </div>
@@ -92,17 +93,13 @@ export function ArtistPage({ name }: { name: string }) {
 
       {!!info?.in_library.length && (
         <Section title="In your library">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+          <TileGrid>
             {info.in_library.map((album) => (
-              <AlbumTile
-                key={album.id}
-                artist={info.name}
-                title={album.title}
-                year={album.year}
-                owned
-              />
+              <li key={album.id}>
+                <YearTile artist={info.name} title={album.title} year={album.year} owned />
+              </li>
             ))}
-          </div>
+          </TileGrid>
         </Section>
       )}
 
@@ -144,7 +141,7 @@ const SEARCH = { to: "/", label: "Search" }
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-section">
-      <h2 className="mb-3 type-section">{title}</h2>
+      <SectionHeader title={title} />
       {children}
     </section>
   )
@@ -152,22 +149,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Discography({ albums, artist }: { albums: ArtistAlbum[]; artist: string }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+    <TileGrid>
       {albums.map((album) => (
-        <AlbumTile
-          key={`${album.title}-${album.year}`}
-          artist={artist}
-          title={album.title}
-          year={album.year}
-          cover={album.cover}
-          owned={album.in_library}
-        />
+        <li key={`${album.title}-${album.year}`}>
+          <YearTile artist={artist} title={album.title} year={album.year} cover={album.cover} owned={album.in_library} />
+        </li>
       ))}
-    </div>
+    </TileGrid>
   )
 }
 
-function AlbumTile({
+/** On an artist's own page the line under a title is its year; the cover says it's in the library. */
+function YearTile({
   artist,
   title,
   year,
@@ -180,25 +173,13 @@ function AlbumTile({
   cover?: string | null
   owned?: boolean
 }) {
-  // A link to the album's page, so it preloads on hover and opens in a new tab too.
   return (
-    <Link
-      to="/album/$artist/$title"
-      params={albumParams(artist, title)}
-      aria-label={`${title} by ${artist}`}
-      className="group block rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
-    >
-      {/* No box around the tile: the covers line up with the headings. */}
-      <Cover
-        src={cover ?? undefined}
-        alt=""
-        className="aspect-square w-full rounded-xl transition-opacity group-hover:opacity-85"
-      />
-      <p className="mt-2 line-clamp-2 type-detail">{title}</p>
-      <p className="mt-0.5 flex items-center gap-1 type-footnote text-muted-foreground">
-        {year ?? ""}
-        {owned && <CircleCheck className="size-3.5 text-q-lossless" aria-label="In library" />}
-      </p>
-    </Link>
+    <AlbumTile
+      artist={artist}
+      title={title}
+      cover={cover}
+      detail={year ?? ""}
+      status={owned ? { kind: "in-library" } : undefined}
+    />
   )
 }

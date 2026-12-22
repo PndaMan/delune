@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 
+import { SectionHeader } from "@/components/section-header"
 import { BackLink } from "@/components/back-link"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
@@ -46,7 +47,7 @@ export function DiaryPage() {
   const data = diary.data
 
   return (
-    <PageFrame title="Diary">
+    <PageFrame title="Diary" back={{ to: "/settings", label: "Settings" }}>
       {data && !data.can_rate && <CantRate />}
       {diary.isPending ? (
         <LoadingState />
@@ -57,8 +58,8 @@ export function DiaryPage() {
       ) : (
         groupByMonth(diary.data.entries).map((group) => (
           <section key={group.key} className="mt-section">
-            <h2 className="type-section">{group.label}</h2>
-            <ol className="mt-1">
+            <SectionHeader title={group.label} className="mb-0" />
+            <ol>
               {group.entries.map((entry) => (
                 <DiaryRow key={entry.id} entry={entry} />
               ))}
@@ -84,7 +85,7 @@ function DiaryRow({ entry }: { entry: DiaryEntry }) {
           <span className="type-section font-semibold tabular-nums">{day}</span>
           <span className="mt-1 type-footnote text-muted-foreground">{weekday}</span>
         </span>
-        <Cover src={entry.cover} alt="" className="size-14 rounded-lg" />
+        <Cover src={entry.cover} alt="" className="cover-row" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body font-medium">{entry.album}</span>
           <span className="block truncate type-footnote text-muted-foreground">

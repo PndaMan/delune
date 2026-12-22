@@ -3,15 +3,17 @@ import { Link } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, X } from "lucide-react"
 import { useMemo, useState } from "react"
 
+import { Segmented } from "@/components/segmented"
+import { Avatar } from "@/components/profile-menu"
+import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatAgo, formatBytes, formatSpeed, plural } from "@/lib/format"
 import { errorText } from "@/lib/api"
 import { useRemoval, withoutId } from "@/lib/removal"
 import { toast, undoable } from "@/lib/toast"
-import { initial } from "@/lib/session"
 import {
   type HistoryPeriod,
   type SharingStatus,
@@ -95,22 +97,15 @@ export function UploadsPage() {
 
   return (
     <div className="space-y-section pb-24">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="type-footnote text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
-        <div role="radiogroup" aria-label="Period" className="flex rounded-full border bg-card/50 p-0.5">
-          {PERIODS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={period === p.id}
-              onClick={() => setPeriod(p.id)}
-              className="h-8 rounded-full px-4 type-detail text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+      {/* The filter sits at the leading edge, above what it filters, as on History and Search. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented
+          label="Period"
+          value={period}
+          onChange={setPeriod}
+          options={PERIODS.map((p) => ({ value: p.id, label: p.label }))}
+        />
+        {sharing.data?.settings.enabled === false && <p className="type-footnote text-muted-foreground">Sharing is off</p>}
       </div>
 
       {h ? (
@@ -255,13 +250,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
 }
 
 function SectionTitle({ title, count, action }: { title: string; count?: number; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-3 pb-3">
-      <h2 className="type-section">{title}</h2>
-      {!!count && <span className="type-footnote text-muted-foreground tabular-nums">{count.toLocaleString()}</span>}
-      <div className="ml-auto">{action}</div>
-    </div>
-  )
+  return <SectionHeader title={title} detail={count ? count.toLocaleString() : undefined} action={action} />
 }
 
 function Live({
@@ -281,7 +270,7 @@ function Live({
     <section>
       <SectionTitle title="Sending now" count={running.length} />
       {running.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nobody right now</p>
+        <EmptyLine className="py-0">Nobody right now</EmptyLine>
       ) : (
         <ul>
           {running.map((u) => (
@@ -408,14 +397,12 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
     <section>
       <SectionTitle title="Who downloads from you" />
       {people.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nobody in this period.</p>
+        <EmptyLine className="py-0">Nobody in this period</EmptyLine>
       ) : (
         <ul className="space-y-1">
           {people.map((p) => (
             <li key={p.username} className="group flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-muted-foreground">
-                {initial(p.username)}
-              </span>
+              <Avatar name={p.username} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <Link
@@ -447,7 +434,7 @@ function Albums({ albums }: { albums: UploadAlbum[] }) {
     <section>
       <SectionTitle title="Most wanted from you" />
       {albums.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nothing in this period.</p>
+        <EmptyLine className="py-0">Nothing in this period</EmptyLine>
       ) : (
         <ul className="space-y-1">
           {albums.map((a) => (
@@ -464,7 +451,7 @@ function AlbumRow({ album: a }: { album: UploadAlbum }) {
   const artwork = useArtwork(artist, a.title)
   return (
     <li className="flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
-      <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="size-12 rounded-lg" />
+      <Cover src={artwork.data?.thumb} pending={artwork.isPending} alt="" className="cover-small" />
       <div className="min-w-0 flex-1">
         <p className="truncate type-body">{artwork.data?.album ?? albumFromFolder(a.title)}</p>
         <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? artist ?? "Unknown artist"}</p>

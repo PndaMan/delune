@@ -1,8 +1,7 @@
 import { ChevronRight } from "lucide-react"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 
-import { Cover } from "@/components/cover"
-import { useMusicViews } from "@/components/music-views"
+import { AlbumTile, ArtistTile, TileRow, TileRowItem } from "@/components/album-tile"
 import { SectionHeader } from "@/components/section-header"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
@@ -36,44 +35,21 @@ export function HomeFeed() {
 
 function RecentlyOpened() {
   const opened = useRecentlyOpened()
-  const views = useMusicViews()
-  const navigate = useNavigate()
   if (!opened.length) return null
   return (
     <section>
       <SectionHeader title="Recent" />
-      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
-        {opened.map((item) => {
-          const artist = item.kind === "artist"
-          return (
-            <li key={`${item.kind}:${item.artist ?? ""}:${item.title}`} className="w-[152px] shrink-0 snap-start">
-              <button
-                type="button"
-                onClick={() =>
-                  artist
-                    ? void navigate({ to: "/artist/$name", params: { name: item.title } })
-                    : views.openAlbum({ artist: item.artist, title: item.title })
-                }
-                className={cn(
-                  "group w-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  artist ? "text-center" : "text-left",
-                )}
-              >
-                <Cover
-                  src={item.cover ?? undefined}
-                  alt=""
-                  className={cn(
-                    "aspect-square w-full shadow-md transition-transform group-hover:scale-[1.03]",
-                    artist ? "rounded-full" : "rounded-xl",
-                  )}
-                />
-                <span className="mt-2 block truncate type-detail font-medium">{item.title}</span>
-                {!artist && <span className="block truncate type-footnote text-muted-foreground">{item.artist}</span>}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      <TileRow>
+        {opened.map((item) => (
+          <TileRowItem key={`${item.kind}:${item.artist ?? ""}:${item.title}`}>
+            {item.kind === "artist" ? (
+              <ArtistTile name={item.title} picture={item.cover} />
+            ) : (
+              <AlbumTile artist={item.artist} title={item.title} cover={item.cover} />
+            )}
+          </TileRowItem>
+        ))}
+      </TileRow>
     </section>
   )
 }
@@ -166,33 +142,23 @@ function ServerProblem() {
 
 function RecentlyAdded() {
   const recent = useRecentAlbums()
-  const views = useMusicViews()
   const albums = recent.data ?? []
   if (!albums.length) return null
   return (
     <section>
       <SectionHeader title="Recently added" />
-      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
+      <TileRow>
         {albums.map((album) => (
-          <li key={album.id} className="w-[152px] shrink-0 snap-start">
-            <button
-              type="button"
-              onClick={() => views.openAlbum({ artist: album.artist, title: album.title })}
-              className="group w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Cover
-                src={album.cover ?? undefined}
-                alt=""
-                className="aspect-square w-full rounded-xl shadow-md transition-transform group-hover:scale-[1.03]"
-              />
-              <span className="mt-2 block truncate type-detail font-medium">{album.title}</span>
-              <span className="block truncate type-footnote text-muted-foreground">
-                {[album.artist, album.year].filter(Boolean).join(", ")}
-              </span>
-            </button>
-          </li>
+          <TileRowItem key={album.id}>
+            <AlbumTile
+              artist={album.artist}
+              title={album.title}
+              cover={album.cover}
+              detail={[album.artist, album.year].filter(Boolean).join(", ")}
+            />
+          </TileRowItem>
         ))}
-      </ul>
+      </TileRow>
     </section>
   )
 }

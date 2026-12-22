@@ -7,6 +7,7 @@ import {
   Ellipsis,
   FolderInput,
   Search,
+  CircleMinus,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -14,10 +15,10 @@ import {
 import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyState, ErrorState, SectionError } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
@@ -106,7 +107,7 @@ function ImportedRow({ job }: { job: DownloadJob }) {
         params={albumParams(artist, title)}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
       >
-        <Cover src={artwork.data?.thumb} alt="" className="size-10 rounded-lg" />
+        <Cover src={artwork.data?.thumb} alt="" className="cover-row" />
         <div className="min-w-0 flex-1">
           <p className="truncate type-body">{title}</p>
           <p className="truncate type-footnote text-muted-foreground">
@@ -129,9 +130,12 @@ function ImportedRow({ job }: { job: DownloadJob }) {
             <Search /> Find another copy
           </DropdownMenuItem>
           {canRemove(me, job.requested_by) && (
-            <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
-              <Trash2 /> Remove
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
+                <CircleMinus /> Remove
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -198,8 +202,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   const album = report.data?.album ?? artwork.data?.album ?? job.title
   const primary = (
     <Button
-      size="lg"
-      className="h-11 flex-1 rounded-xl px-6 font-semibold sm:flex-none"
+      size="action"
+      className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
       onClick={() => importRelease.mutate()}
@@ -212,7 +216,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="More"
-        render={<Button variant="ghost" size="icon" className="size-11 rounded-xl" disabled={importRelease.isPending} />}
+        render={<Button variant="outline" size="icon-action" disabled={importRelease.isPending} />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>
@@ -225,9 +229,12 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
           <Search /> Find another copy
         </DropdownMenuItem>
         {canRemove(me, job.requested_by) && (
-          <DropdownMenuItem variant="destructive" onClick={() => discard(job.id)}>
-            <Trash2 /> Delete
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => discard(job.id)}>
+              <Trash2 /> Delete
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -283,18 +290,13 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       </header>
 
       {importRelease.isError && (
-        <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 type-detail">
+        <p role="alert" className="mt-4 type-detail text-destructive">
           {errorText(importRelease.error)}
         </p>
       )}
 
       {report.isError && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
-          <p className="min-w-0 flex-1 type-detail">{errorText(report.error)}</p>
-          <Button variant="outline" size="sm" onClick={() => void report.refetch()} disabled={report.isFetching}>
-            Try again
-          </Button>
-        </div>
+        <SectionError error={report.error} retry={() => void report.refetch()} busy={report.isFetching} />
       )}
       {report.data && <ReportBody report={report.data} jobId={job.id} />}
       {job.review !== "ready" && (

@@ -2,10 +2,11 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import { ArrowDownToLine, Bookmark, History, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { SectionHeader } from "@/components/section-header"
 import { BestCopyButton } from "@/components/best-copy"
 import { HomeFeed } from "@/components/home-feed"
 import { PurchasesButton, PurchasesSheet } from "@/components/bandcamp"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
 import { PlaylistImport } from "@/components/playlist-import"
 import { ReleasePage } from "@/components/release-modal"
 import { Cover } from "@/components/cover"
@@ -489,20 +490,20 @@ function Results({
               />
               {plainSearch && kind === "all" && tracks.length > 0 && (
                 <section>
-                  <h2 className="mb-3 type-section">Songs</h2>
+                  <SectionHeader title="Songs" />
                   <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
                 </section>
               )}
               <section className={plainSearch && kind === "all" && tracks.length > 0 ? "pt-4" : undefined}>
                 {plainSearch && kind === "all" && visible.length > 0 && (
-                  <h2 className="mb-3 type-section">Copies on Soulseek</h2>
+                  <SectionHeader title="Copies on Soulseek" />
                 )}
                 {search.candidates.length === 0 ? (
                   <Waiting />
                 ) : plainSearch && kind === "tracks" ? (
                   <TrackList hits={tracks} onOpen={onOpen} />
                 ) : visible.length === 0 ? (
-                  <p className="py-10 text-muted-foreground">No results match these filters.</p>
+                  <EmptyLine>No copies match these filters</EmptyLine>
                 ) : (
                   <>
                     <ResultHeader />

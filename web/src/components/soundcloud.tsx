@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   BadgeCheck,
+  ExternalLink,
   Bell,
   BellRing,
   ChevronDown,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
+import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
 import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
@@ -67,13 +68,18 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
   const tracks = showAll ? a.recent : a.recent.slice(0, 4)
 
   return (
-    <section className="mt-10">
-      <h2 className="mb-4 flex items-center gap-2 type-section">
-        <SoundcloudGlyph className="size-6" /> On SoundCloud
-      </h2>
-      <div className="overflow-hidden rounded-2xl border bg-card/50">
-        <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-          <Cover src={a.avatar} alt="" className="size-14 shrink-0 rounded-full" />
+    <section className="mt-section">
+      <SectionHeader
+        title={
+          <span className="flex items-center gap-2">
+            <SoundcloudGlyph className="size-6" /> On SoundCloud
+          </span>
+        }
+      />
+      {/* Flat, like every other section: no card around it. */}
+      <div>
+        <div className="flex flex-wrap items-center gap-inline py-row">
+          <Cover src={a.avatar} alt="" className="cover-row rounded-full" />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 truncate type-row-title font-semibold">
               {a.name}
@@ -105,19 +111,19 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
               nativeButton={false}
               render={<a href={a.url} target="_blank" rel="noreferrer" />}
             >
-              Open <ArrowUpRight />
+              <ExternalLink /> Open
             </Button>
           </div>
         </div>
         {tracks.length > 0 && (
-          <ul className="border-t p-2">
+          <ul className="border-t">
             {tracks.map((track) => (
               <TrackRow key={track.id} track={track} artist={a.name} />
             ))}
           </ul>
         )}
         {a.recent.length > 4 && (
-          <div className="border-t p-2">
+          <div className="border-t pt-2">
             <Button variant="ghost" size="sm" className="w-full" onClick={() => setShowAll((v) => !v)}>
               {showAll ? "Fewer" : `${a.recent.length - 4} more`}
               <ChevronDown className={cn("transition-transform", showAll && "rotate-180")} />
@@ -142,7 +148,7 @@ function TrackRow({ track, artist }: { track: SoundcloudTrack; artist: string })
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
       >
-        <Cover src={track.artwork} alt="" className="size-11 shrink-0 rounded-lg" />
+        <Cover src={track.artwork} alt="" className="cover-small" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-body">{track.title}</span>
           {meta && <span className="block type-footnote text-muted-foreground">{meta}</span>}
@@ -217,7 +223,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
         nativeButton={false}
         render={<a href={track.url} target="_blank" rel="noreferrer" />}
       >
-        Listen <ArrowUpRight />
+        <ExternalLink /> Listen
       </Button>
     </div>
   )

@@ -1,5 +1,6 @@
 import { getRouteApi, Link } from "@tanstack/react-router"
 
+import { Segmented } from "@/components/segmented"
 import { AlbumRowLink } from "@/components/album-row-link"
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
@@ -135,19 +136,13 @@ export function HistoryPage() {
         )
       }
     >
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {FILTERS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={filter === id}
-            onClick={() => setFilter(id)}
-            className="h-9 rounded-full border px-4 type-detail text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-transparent aria-pressed:bg-foreground aria-pressed:text-background"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="Show"
+        value={filter}
+        onChange={setFilter}
+        options={FILTERS.map(([value, label]) => ({ value, label }))}
+        className="mt-4"
+      />
 
       {downloads.isPending || requests.isPending ? (
         <SkeletonRows art="large" count={6} className="mt-3" />
@@ -193,13 +188,13 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   })
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-inline py-2">
-        <AlbumRowLink artist={artwork.data?.artist ?? entry.artist} title={entry.title} className="gap-inline">
+      <div className="flex items-center gap-inline py-row">
+        <AlbumRowLink artist={artwork.data?.artist ?? entry.artist} title={entry.title}>
           <Cover
             src={entry.cover ?? artwork.data?.thumb}
             pending={!entry.cover && artwork.isPending}
             alt=""
-            className="size-14 shrink-0 rounded-xl"
+            className="cover-row"
           />
           {/* The album, then its artist and what happened, in the outcome's colour: two lines, as on the wishlist. */}
           <div className="min-w-0 flex-1">

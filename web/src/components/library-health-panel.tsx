@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, RefreshCw, TriangleAlert, Undo2 } from "lucide-react"
 import { useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
@@ -189,7 +189,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
       ]
         .filter(Boolean)
         .join(", ")
-      toast(done ? `Done: ${done}. You can undo it below.` : "Nothing needed changing.")
+      toast(done ? `Done: ${done}` : "Nothing to change")
       onDone()
     },
     onError: (e) => {
@@ -200,7 +200,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
   const ignore = useMutation({
     mutationFn: () => call("POST", "/library/health/ignore", { key: finding.key }),
     onSuccess: () => {
-      toast("Ignored. It won't come up again.")
+      toast("Ignored")
       onDone()
     },
     onError: (e) => toast(errorText(e), "error"),
@@ -230,7 +230,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           {words.title}
         </AlbumLink>
         {finding.kind === "split-album" && (
-          <ul className="mt-1.5 space-y-0.5 type-footnote">
+          <ul className="mt-1 space-y-0.5 type-footnote">
             {finding.folders.map((folder, i) => (
               <li key={folder} className="flex min-w-0 gap-2">
                 <span className={cn("shrink-0", i === 0 ? "text-q-lossless" : "text-muted-foreground")}>
@@ -244,7 +244,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-album" && (
-          <ul className="mt-1.5 space-y-1 type-footnote">
+          <ul className="mt-1 space-y-1 type-footnote">
             {finding.copies.map((copy, i) => (
               <li key={copy.folder} className="flex min-w-0 items-center gap-2" title={copy.folder}>
                 <span
@@ -292,7 +292,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           </ul>
         )}
         {finding.kind === "duplicate-tracks" && (
-          <ul className="mt-1.5 space-y-0.5 type-footnote text-muted-foreground">
+          <ul className="mt-1 space-y-0.5 type-footnote text-muted-foreground">
             {finding.duplicates.map((copies) => (
               <li key={copies[0]} className="truncate" title={copies.join("\n")}>
                 {copies.map(file).join(", ")}
@@ -300,7 +300,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             ))}
           </ul>
         )}
-        {words.effect && <p className="mt-1.5 type-footnote text-pretty text-muted-foreground">{words.effect}</p>}
+        {words.effect && <p className="mt-1 type-footnote text-pretty text-muted-foreground">{words.effect}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button
@@ -360,7 +360,7 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
       toast(
         result.left.length
           ? `Undone, except ${plural(result.left.length, "file")} whose place is taken again`
-          : "Undone: everything is back as it was",
+          : "Undone",
       )
       onDone()
     },
@@ -401,14 +401,14 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
           </p>
         </div>
         <Button variant="ghost" size="sm" onClick={onUndo} disabled={busy} className="shrink-0">
-          <RotateCcw /> Undo
+          <Undo2 /> Undo
         </Button>
       </div>
       <details className="mt-1 type-footnote">
         <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
           Show {plural(batch.changes.length, "file")}
         </summary>
-        <ul className="mt-1.5 space-y-1 border-l pl-3">
+        <ul className="mt-1 space-y-1 border-l pl-3">
           {batch.changes.map((change) => (
             <li key={`${change.kind}:${change.path}`} className="min-w-0">
               <span className="text-muted-foreground">{CHANGE_WORDS[change.kind] ?? change.kind}: </span>

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronRight, Copy, ExternalLink, ListMusic, MoreHorizontal, Trash2 } from "lucide-react"
+import { ChevronRight, Copy, ExternalLink, Ellipsis, ListMusic, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import { BackLink } from "@/components/back-link"
@@ -168,7 +168,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
             aria-label="More"
             className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted/60 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:absolute max-sm:top-0 max-sm:right-0"
           >
-            <MoreHorizontal className="size-5" />
+            <Ellipsis className="size-5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"

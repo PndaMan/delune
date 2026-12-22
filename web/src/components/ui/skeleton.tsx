@@ -28,9 +28,9 @@ function Placeholder({ className, children, ...props }: React.ComponentProps<"di
 type RowArt = "cover" | "large" | "avatar" | "number" | "none"
 
 const ART: Record<RowArt, string> = {
-  cover: "size-10 rounded-lg",
-  large: "size-14 rounded-xl",
-  avatar: "size-10 rounded-full",
+  cover: "cover-small",
+  large: "cover-row",
+  avatar: "size-12 rounded-full",
   number: "h-4 w-5 rounded",
   none: "hidden",
 }

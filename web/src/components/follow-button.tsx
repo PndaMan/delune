@@ -33,7 +33,8 @@ export function FollowButton({
 }: {
   artist: string
   album?: string | null
-  size?: "default" | "small"
+  /** `action`: beside a page's primary action (Album), the same square as its other icon buttons. */
+  size?: "default" | "small" | "action"
   /** A round icon button, its words in the tooltip and for screen readers. */
   iconOnly?: boolean
 }) {
@@ -83,7 +84,9 @@ export function FollowButton({
               "group inline-flex shrink-0 items-center gap-2 rounded-full border font-medium outline-none transition-colors",
               "focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70",
               iconOnly
-                ? "size-10 justify-center"
+                ? size === "action"
+                  ? "size-12 justify-center rounded-xl"
+                  : "size-10 justify-center"
                 : size === "small"
                   ? "h-8 px-3 type-footnote"
                   : "h-9 px-4 type-detail",
@@ -96,7 +99,7 @@ export function FollowButton({
       >
         <Icon
           className={cn(
-            size === "small" && !iconOnly ? "size-3.5" : "size-4",
+            size === "small" && !iconOnly ? "size-3.5" : size === "action" ? "size-5" : "size-4",
             // One nudge when it's switched on, rather than motion on every hover.
             justFollowed && "origin-center animate-[wiggle_0.7s_ease-in-out]",
           )}

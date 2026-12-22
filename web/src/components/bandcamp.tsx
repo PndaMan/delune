@@ -2,7 +2,6 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   CircleAlert,
   CircleCheck,
   ExternalLink,
@@ -12,6 +11,7 @@ import {
 } from "lucide-react"
 import { useRef, useState } from "react"
 
+import { SectionError } from "@/components/empty-state"
 import { Cover } from "@/components/cover"
 import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
@@ -115,7 +115,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
         Buy on Bandcamp
         {price && <span className="text-muted-foreground">, {price}</span>}
       </span>
-      <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+      <ExternalLink className="size-4 text-muted-foreground" />
     </a>
   )
 }
@@ -357,12 +357,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 </Button>
               </div>
             ) : purchases.isError ? (
-              <div className="px-4 py-10 text-center type-detail">
-                <p className="text-destructive">{errorText(purchases.error)}</p>
-                <Button variant="outline" className="mt-4" onClick={() => void purchases.refetch()}>
-                  Try again
-                </Button>
-              </div>
+              <SectionError error={purchases.error} retry={() => void purchases.refetch()} />
             ) : purchases.isPending || account.isPending ? (
               <SkeletonRows count={4} art="large" />
             ) : list.length ? (
@@ -403,7 +398,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
 
   return (
     <li className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent/40">
-      <Cover src={p.art} alt="" className="size-14 shrink-0 rounded-lg" />
+      <Cover src={p.art} alt="" className="cover-row" />
       <div className="min-w-0 flex-1">
         <p className="truncate type-body">{p.title}</p>
         <p className="truncate type-footnote text-muted-foreground">
@@ -445,7 +440,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
           nativeButton={false}
           render={<a href={p.url} target="_blank" rel="noreferrer" />}
         >
-          <ArrowUpRight />
+          <ExternalLink />
         </Button>
       ) : null}
     </li>
