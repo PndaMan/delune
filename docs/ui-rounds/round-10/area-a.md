@@ -18,7 +18,7 @@ polish, Controls, States, Consistency, Speed). Navigation mean over these 12 scr
 | Web notifications | 7→8 | 8→8 | An item linking with a query (`/explore?pick=`) lost it; items now navigate by `href` |
 | iOS release | 7.5→8.5 | 8.5→8.5 | No navigation title, so the next page's back said "Back" and the long-press menu had a blank row; now named by the album (`backTitle`) |
 | iOS album | 7→8.5 | 8.5→8.5 | Web album links (`/album/<artist>/<title>`), shared or from a notification, opened Search's home; widgets wrote a link the web doesn't have. Both now use the web's path, and the album names itself for back |
-| iOS artist | 8→8.5 | 8.5→8.5 | Explore, Profile and Identify each had their own copy of Search's pages, with different gaps; now one `SearchDestination` |
+| iOS artist | 8→8.5 | 8.5→8.5 | Explore, Profile (#150) and Identify each had their own copy of Search's pages, with different gaps; now one `SearchDestination` for all four stacks |
 | iOS review | 7→7 | 8.5→8.5 | Unchanged: Recently imported still jumps to the Search tab for the album because Downloads' stack is typed; the fix is listed for B |
 | iOS search | 7.5→8.5 | 8.5→8.5 | `/?q=`, `/stats`, `/song/…` links open the search, Stats or the song instead of Search's home; Hidden people is the app's sheet (toasts show on it) |
 | iOS inbox | 7→8.5 | 8.5→8.5 | The sheet had no close, only the swipe; close at the top left |
@@ -47,8 +47,7 @@ polish, Controls, States, Consistency, Speed). Navigation mean over these 12 scr
 - Back on the web is an in-page chevron naming the page you came from (from history keys, kept for the tab), or
   the screen's section when opened from a link: Apple's back button, and the only back in an installed web app.
 - Album pushes stay inside the Profile sheet on the iPhone (#150): drilling in is a push wherever you are, as in
-  Apple Music's account sheet. Only the duplicate route switch was wrong; its swap to `.searchDestinations()` is
-  left to C because #159 has `SettingsView.swift` open.
+  Apple Music's account sheet. Only the duplicate route switch was wrong; it is now `.searchDestinations()`.
 - Widgets write the web's album path (`delune://open/album/<artist>/<title>`); the iPhone still reads the old
   query form.
 - One link table (`ios/DeluneTests/Fixtures/links.json`) for both apps' tests, read by the web test from the

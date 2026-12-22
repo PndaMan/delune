@@ -101,7 +101,7 @@ edge swipe on iOS; in-page back and browser back on web), `close` (top-left clos
    doesn't have. Fixed in A, with the shared table and tests.
 5. **Each iPhone stack had its own copy of Search's pages.** Explore, Profile (#150) and Identify each switched
    over `SearchRoute` with different gaps (Explore had no Stats, Identify no song). A adds one
-   `SearchDestination` / `.searchDestinations()`; Profile's switch moves to it with C (below).
+   `SearchDestination` / `.searchDestinations()`, used by all four.
 6. **Recently imported was an album dialog on the web, the album on the iPhone.** Fixed in A (rule 3).
 7. **Pushed pages had no navigation title on the iPhone** (album, release, song, new releases), so the next back
    button said "Back" and the long-press menu had blank rows. Fixed in A with `.backTitle(_:)`.
@@ -131,9 +131,9 @@ edge swipe on iOS; in-page back and browser back on web), `close` (top-left clos
 
 ## Fixes for area C (Soulseek, Settings, People, Library, Explore, Profile, Stats, Diary)
 
-1. **Profile stack:** replace `SettingsView`'s own `SearchRoute` switch (#150) with `.searchDestinations()`. Push
-   inside the Profile sheet is right (rule 1: drilling in; Apple Music pushes inside its account sheet too); the
-   switch was the only inconsistency. Left for C because #159 is still open on `SettingsView.swift`.
+1. **Profile stack:** done in A once #159 merged: `SettingsView`'s own `SearchRoute` switch (#150) is now
+   `.searchDestinations()`. Push inside the Profile sheet stays (rule 1: drilling in; Apple Music pushes inside its
+   account sheet too).
 2. **Release from someone's shares on the web** (`user-page.tsx`) is still `ReleaseModal`. Make it a push like
    Search's: a `?copy=` on `/soulseek/users/<u>` rendering `ReleasePage`, then delete the modal.
 3. **Explore's "In your library" status** calls `router.go(.album)`, jumping to the Search tab. Push
