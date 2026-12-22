@@ -972,6 +972,77 @@ async fn the_outside_downloader_is_for_people_who_manage_settings() {
 }
 
 #[tokio::test]
+async fn only_people_who_manage_settings_switch_on_the_fallback() {
+    let w = world().await;
+    let fallback = json!({ "enabled": false, "fallback": true, "fallback_per_day": 3, "name": "My tool" });
+    for who in [&w.sam, &w.max] {
+        let (status, _) = w.call("PUT", "/api/v1/external", Some(who), Some(fallback.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    assert!(!w.app.external.settings().fallback, "off by default, and nothing was saved");
+    let (status, saved) = w.json("PUT", "/api/v1/external", &w.ada, Some(fallback)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!((saved["fallback"].as_bool(), saved["fallback_per_day"].as_u64()), (Some(true), Some(3)));
+    assert_eq!(saved["name"], "My tool");
+    let path = json!({ "enabled": false, "name": "/usr/local/bin/tool" });
+    assert_eq!(w.json("PUT", "/api/v1/external", &w.ada, Some(path)).await.0, StatusCode::BAD_REQUEST);
+    let greedy = json!({ "enabled": false, "fallback": true, "fallback_per_day": 5000 });
+    assert_eq!(w.json("PUT", "/api/v1/external", &w.ada, Some(greedy)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_hunt_that_found_nothing_falls_back_once_within_the_daily_limit() {
+    let dir = temp_dir("fallback");
+    let mut w = world().await;
+    // Deezer can't be reached: the barcode and ISRCs are just left out.
+    let endpoints = crate::explore::sources::Endpoints { deezer: "http://127.0.0.1:9".into(), ..Default::default() };
+    let explore = Arc::new(crate::explore::Explore::with(&w.app.db, endpoints, None));
+    w.app = AppState { data_dir: dir.clone(), explore, ..w.app.clone() };
+    w.router = crate::router(w.app.clone());
+    let waiting = |id: &str| crate::quotas::tests::hunt(id, "sam", 0, HuntStatus::Watching);
+    let tool = |fallback: bool| {
+        json!({
+            "enabled": true, "mode": "command", "program": "sh", "name": "Getter",
+            "arguments": ["-c", "echo nothing found", "delune", "{url}", "{output}", "{artist}"],
+            "fallback": fallback, "fallback_per_day": 1,
+        })
+    };
+    w.app.hunts.insert(delune_core::api::Hunt { deezer_id: Some(7), ..waiting("first") });
+    w.app.hunts.insert(delune_core::api::Hunt { deezer_id: Some(8), ..waiting("second") });
+
+    // Off: nothing happens.
+    assert_eq!(w.json("PUT", "/api/v1/external", &w.ada, Some(tool(false))).await.0, StatusCode::OK);
+    crate::hunts::fall_back(&w.app, "first").await;
+    let first = w.app.hunts.get("first").unwrap();
+    assert!(first.attempts.is_empty() && !first.fallback_tried);
+
+    // On: one fetch, once.
+    assert_eq!(w.json("PUT", "/api/v1/external", &w.ada, Some(tool(true))).await.0, StatusCode::OK);
+    crate::hunts::fall_back(&w.app, "first").await;
+    crate::hunts::fall_back(&w.app, "first").await;
+    let first = w.app.hunts.get("first").unwrap();
+    assert_eq!(first.attempts.len(), 1, "once per hunt");
+    assert_eq!(first.attempts[0].external.as_deref(), Some("Getter"));
+    let job_id = first.attempts[0].job_id.clone();
+    assert_eq!(first.download_id.as_deref(), Some(job_id.as_str()));
+
+    // The day's limit is used up: refused, said so, and not tried again.
+    crate::hunts::fall_back(&w.app, "second").await;
+    crate::hunts::fall_back(&w.app, "second").await;
+    let second = w.app.hunts.get("second").unwrap();
+    assert_eq!(second.attempts.len(), 1, "{:?}", second.attempts);
+    assert_eq!(second.attempts[0].reason.as_deref(), Some("Over today's limit of 1"));
+    assert_eq!((second.status, second.download_id), (HuntStatus::Watching, None));
+
+    // The fetch left nothing: the job says how the command ended.
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Failed)).await;
+    let job = w.app.downloads.get(&job_id).unwrap();
+    assert_eq!(job.username, "Getter");
+    assert_eq!(job.error.as_deref(), Some("Getter finished (exit 0) but left no files. Last line: nothing found"),);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn webhooks_to_metadata_and_link_local_addresses_are_refused() {
     let w = world().await;
     for url in [
@@ -1060,7 +1131,9 @@ async fn the_webhook_secret_stays_out_of_responses_and_logs_and_signs_callbacks(
         let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key);
         format!("sha256={}", hex::encode(aws_lc_rs::hmac::sign(&key, body).as_ref()))
     };
-    let done = br#"{"ok": false, "error": "nothing there"}"#.to_vec();
+    assert_eq!(payload["album"], "A", "the album's details go along: {payload}");
+    assert_eq!(payload["isrcs"], json!([]));
+    let done = b"status=failed&error=nothing+there".to_vec();
     // A bad signature, or none, is refused, and the job keeps waiting.
     for signature in [None, Some(sign(b"guess", &done)), Some("sha256=00".to_owned())] {
         let response = callback_with(path, signature, done.clone()).await.unwrap();

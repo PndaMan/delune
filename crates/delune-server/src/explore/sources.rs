@@ -637,6 +637,37 @@ pub async fn deezer_songs(app: &AppState, id: u64) -> Result<Vec<HuntTrack>, Unr
     .await
 }
 
+/// A Deezer album's barcode and its tracks' ISRCs, when Deezer has them. Values
+/// that aren't plain codes are left out.
+pub async fn deezer_codes(app: &AppState, id: u64) -> (Option<String>, Vec<String>) {
+    let found = kept(app, &format!("dz-codes:{id}"), || async {
+        let album = deezer(app, &format!("/album/{id}"), &[]).await?;
+        let tracks = deezer(app, &format!("/album/{id}/tracks"), &[("limit", "500")]).await?;
+        let upc = album.as_ref().and_then(|a| text(a, "upc")).filter(|u| valid_upc(u));
+        let isrcs: Vec<String> = tracks
+            .as_ref()
+            .and_then(|t| t.get("data")?.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| text(t, "isrc"))
+            .filter(|i| valid_isrc(i))
+            .collect();
+        Ok((upc, isrcs))
+    })
+    .await;
+    found.unwrap_or_default()
+}
+
+/// 8 to 14 digits.
+fn valid_upc(upc: &str) -> bool {
+    (8..=14).contains(&upc.len()) && upc.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 12 letters and digits.
+fn valid_isrc(isrc: &str) -> bool {
+    isrc.len() == 12 && isrc.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

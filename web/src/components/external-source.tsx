@@ -40,9 +40,16 @@ const EMPTY: ExternalSource = {
   webhook_url: "",
   secret_set: false,
   name: "",
+  custom_name: "",
+  fallback: false,
+  fallback_per_day: 5,
 }
 
-type Draft = Omit<ExternalSourceUpdate, "secret"> & { secret: string }
+type Draft = Omit<ExternalSourceUpdate, "secret" | "name" | "fallback_per_day"> & {
+  secret: string
+  name: string
+  fallback_per_day: number
+}
 
 const draftOf = (s: ExternalSource): Draft => ({
   enabled: s.enabled,
@@ -52,6 +59,9 @@ const draftOf = (s: ExternalSource): Draft => ({
   check_arguments: s.check_arguments,
   webhook_url: s.webhook_url,
   secret: "",
+  name: s.custom_name,
+  fallback: s.fallback,
+  fallback_per_day: s.fallback_per_day,
 })
 
 /** Point delune at a downloader you trust, for links it can't fetch itself. */
@@ -85,6 +95,17 @@ export function ExternalSourcePanel() {
 
         {current.enabled && (
           <>
+            <Row label="Name">
+              <Input
+                aria-label="Name"
+                value={current.name}
+                onChange={(e) => edit({ name: e.target.value })}
+                placeholder={source.name || "yt-dlp"}
+                maxLength={40}
+                spellCheck={false}
+                className="h-9 sm:flex-1"
+              />
+            </Row>
             <Row label="Mode">
               <Choice
                 value={current.mode}
@@ -159,6 +180,24 @@ export function ExternalSourcePanel() {
                   )}
                 </Row>
               </>
+            )}
+            <label className="flex cursor-pointer items-center gap-4 px-1 py-3">
+              <span className="min-w-0 flex-1 type-body">Use as fallback</span>
+              <Switch checked={current.fallback} onCheckedChange={(fallback) => edit({ fallback })} />
+            </label>
+            {current.fallback && (
+              <Row label="A day">
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="Fallback fetches a day"
+                  min={0}
+                  max={50}
+                  value={current.fallback_per_day}
+                  onChange={(e) => edit({ fallback_per_day: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
+                  className="h-9 w-24"
+                />
+              </Row>
             )}
           </>
         )}

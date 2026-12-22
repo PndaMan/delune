@@ -618,6 +618,7 @@ mod tests {
             free_offer: None,
             free_declined: Vec::new(),
             looking_up: false,
+            fallback_tried: false,
         }
     }
 

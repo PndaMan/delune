@@ -584,6 +584,8 @@ struct HuntAttempt: Codable, Sendable, Equatable, Hashable {
     var startedAt: Int64
     /// Fetched from a free source (`internet-archive`) instead of Soulseek.
     var free: String? = nil
+    /// Fetched with the outside downloader as a fallback: its name.
+    var external: String? = nil
 }
 
 /// A hunt's album, whole and lossless, free outside Soulseek. Nothing is fetched until
@@ -667,17 +669,33 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     /// The server takes a retry only when nothing is under way.
     var canRetry: Bool { [.needsPick, .watching, .cancelled].contains(status) }
 
+    /// The outside downloader fetching it now, as a fallback (web: hunts.ts fetchingWith).
+    var fetchingWith: String? {
+        attempts.first { !$0.jobId.isEmpty && $0.jobId == downloadId }?.external
+    }
+
+    /// The outside downloader, when its fallback was the last try and didn't work out
+    /// (web: hunts.ts fallbackMissed).
+    var fallbackMissed: String? {
+        guard let last = attempts.last, last.outcome != .running, last.outcome != .ready else { return nil }
+        return last.external
+    }
+
     /// Where it is, in a few words (web: hunts.ts huntLabel).
     var label: String {
         if isPlaceholder { return status == .cancelled ? "Didn't start" : "Starting" }
         let tries = attempts.filter { $0.outcome != .running }.count
         switch status {
         case .searching: return tries > 0 ? "Looking for another copy" : "Looking"
-        case .downloading: return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading"
+        case .downloading:
+            if let fetchingWith { return "Fetching with \(fetchingWith)" }
+            return tries > 0 ? "Trying copy \(tries + 1)" : "Downloading"
         case .checking: return "Checking"
         case .review: return "Ready to review"
         case .needsPick: return "Pick a copy"
-        case .watching: return noFlac == true ? "No FLAC" : "Waiting for a better copy"
+        case .watching:
+            if let fallbackMissed { return "Not found with \(fallbackMissed)" }
+            return noFlac == true ? "No FLAC" : "Waiting for a better copy"
         case .done: return "In your library"
         case .cancelled: return "Stopped"
         case .unknown: return "Working on it"

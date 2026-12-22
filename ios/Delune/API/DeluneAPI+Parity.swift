@@ -49,10 +49,16 @@ struct ExternalSource: Codable, Sendable, Equatable {
     var webhookUrl: String? = nil
     var secretSet: Bool? = nil
     var name: String? = nil
+    var customName: String? = nil
+    var fallback: Bool? = nil
+    var fallbackPerDay: Int? = nil
 
     var isWebhook: Bool { mode == "webhook" }
-    /// What to call it: the program, or the webhook's host.
-    var displayName: String { (name?.isEmpty == false ? name : nil) ?? program }
+    /// What to call it: the server's name for it, or the program's file name. Never a path.
+    var displayName: String {
+        if let name, !name.isEmpty { return name }
+        return program.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? program
+    }
     /// Switched on and able to fetch.
     var ready: Bool { enabled && !(isWebhook ? webhookUrl ?? "" : program).isEmpty }
 }
@@ -66,6 +72,9 @@ struct ExternalSourceUpdate: Encodable, Sendable {
     var checkArguments: [String]
     var webhookUrl: String
     var secret: String?
+    var name: String?
+    var fallback: Bool
+    var fallbackPerDay: Int?
 }
 
 /// `POST /api/v1/external/test`: one short line.

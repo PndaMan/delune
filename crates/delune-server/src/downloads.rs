@@ -592,8 +592,19 @@ pub(crate) fn begin_fetch(
 pub async fn run_external(
     app: &AppState,
     id: &str,
-    mut cancelled: watch::Receiver<bool>,
+    cancelled: watch::Receiver<bool>,
     work: impl std::future::Future<Output = Result<(), String>>,
+) {
+    run_fetch(app, id, cancelled, async { work.await.map(|()| None) }).await;
+}
+
+/// [`run_external`] for the outside downloader, whose work says how it ended, to
+/// explain a fetch that left nothing.
+pub(crate) async fn run_fetch(
+    app: &AppState,
+    id: &str,
+    mut cancelled: watch::Receiver<bool>,
+    work: impl std::future::Future<Output = Result<Option<crate::external::Ending>, String>>,
 ) {
     let stop = async {
         while !*cancelled.borrow() {
@@ -604,7 +615,7 @@ pub async fn run_external(
         }
     };
     tokio::select! {
-        outcome = work => finish_external(app, id, outcome).await,
+        outcome = work => finish_fetch(app, id, outcome).await,
         () = stop => stopped_external(app, id),
     }
 }
@@ -618,6 +629,12 @@ fn stopped_external(app: &AppState, id: &str) {
 
 /// A fetch command finished: list what it left and send the job on to review.
 pub async fn finish_external(app: &AppState, id: &str, outcome: Result<(), String>) {
+    finish_fetch(app, id, outcome.map(|()| None)).await;
+}
+
+/// [`finish_external`], with how the fetch ended when it says.
+async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::external::Ending>, String>) {
+    let outcome = ending.as_ref().map(|_| ()).map_err(Clone::clone);
     let staging = staging_dir(&app.data_dir, id);
     let found = tokio::task::spawn_blocking({
         let staging = staging.clone();
@@ -628,7 +645,13 @@ pub async fn finish_external(app: &AppState, id: &str, outcome: Result<(), Strin
     let status = crate::external::status_of(found.len(), &outcome);
     let reason = match &outcome {
         Err(reason) => Some(reason.clone()),
-        Ok(()) if found.is_empty() => Some("The command didn't leave any music behind.".to_owned()),
+        Ok(()) if found.is_empty() => Some(match &ending {
+            Ok(Some(ending)) => {
+                let name = app.downloads.get(id).map(|job| job.username).unwrap_or_default();
+                crate::external::left_nothing(if name.is_empty() { "The downloader" } else { &name }, ending)
+            }
+            _ => "The command didn't leave any music behind.".to_owned(),
+        }),
         Ok(()) => None,
     };
     if let Some(reason) = &reason {
@@ -1221,6 +1244,10 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
             review::apply_faults(&mut checked, &album, accepted);
             if upload {
                 review::apply_lossless_only(&mut checked, accepted);
+            }
+            // An outside downloader is a black box: its track count is checked too.
+            if let Some(expected) = crate::hunts::fallback_track_count(app, id) {
+                review::apply_track_count(&mut checked, expected, accepted);
             }
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));

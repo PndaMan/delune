@@ -55,13 +55,27 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
   }
 }
 
+/** The outside downloader's fetch running for a hunt that found nothing, if one is. */
+export function fetchingWith(hunt: Hunt): string | null {
+  const current = hunt.attempts.find((a) => a.job_id !== "" && a.job_id === hunt.download_id)
+  return current?.external ?? null
+}
+
+/** The outside downloader, when its fallback fetch was the hunt's last try and it didn't work out. */
+export function fallbackMissed(hunt: Hunt): string | null {
+  const last = hunt.attempts.at(-1)
+  return last?.external && last.outcome !== "running" && last.outcome !== "ready" ? last.external : null
+}
+
 /** Where a hunt is, in a few words. */
 export function huntLabel(hunt: Hunt): string {
   const tries = hunt.attempts.filter((a) => a.outcome !== "running").length
+  const external = fetchingWith(hunt)
   switch (hunt.status) {
     case "searching":
       return tries ? "Looking for another copy" : "Looking"
     case "downloading":
+      if (external) return `Fetching with ${external}`
       return tries ? `Trying copy ${tries + 1}` : "Downloading"
     case "checking":
       return "Checking"
@@ -70,6 +84,7 @@ export function huntLabel(hunt: Hunt): string {
     case "needs-pick":
       return "Pick a copy"
     case "watching":
+      if (fallbackMissed(hunt)) return `Not found with ${fallbackMissed(hunt)}`
       return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":
       return "In your library"

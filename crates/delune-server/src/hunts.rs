@@ -17,6 +17,10 @@
 //! ([`crate::free_flac`]); what they have is only offered, and fetched when someone
 //! asks.
 //!
+//! With the outside downloader set up as a fallback ([`crate::external`]), a hunt
+//! that finds no usable copy hands its album over once, within a daily limit; what
+//! it fetches waits in Review, its track count checked.
+//!
 //! Everything a hunt downloads still goes through Review (ADR 0005). Hunts are saved
 //! under the `hunts` key and pick up where they were after a restart.
 
@@ -413,9 +417,10 @@ pub fn start(app: &AppState) {
             HuntStatus::Searching if hunt.looking_up => prep::resume(app, &hunt),
             HuntStatus::Searching => launch(app, &hunt.id),
             HuntStatus::Downloading => {
-                // A free source's fetch ends on its own; see `job_changed`.
+                // A free source's or fallback fetch ends on its own; see `job_changed`.
                 if let Some(job) = hunt.download_id.clone()
                     && !fetching_free(&hunt)
+                    && !fetching_external(&hunt)
                 {
                     watch_download(app, &hunt.id, &job);
                 }
@@ -624,7 +629,103 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         settled(app, &hunt);
     }
     let (app, id) = (app.clone(), id.to_owned());
-    tokio::spawn(async move { look_for_free(&app, &id).await });
+    tokio::spawn(async move {
+        fall_back(&app, &id).await;
+        look_for_free(&app, &id).await;
+    });
+}
+
+/// The hunt's current download is from the outside downloader.
+fn fetching_external(hunt: &Hunt) -> bool {
+    hunt.download_id
+        .as_deref()
+        .is_some_and(|job| hunt.attempts.iter().rev().any(|a| a.job_id == job && a.external.is_some()))
+}
+
+/// The tracks a download should hold when it's a hunt's fallback fetch.
+pub(crate) fn fallback_track_count(app: &AppState, job_id: &str) -> Option<usize> {
+    let hunt = app.hunts.by_job(job_id)?;
+    hunt.attempts.iter().any(|a| a.job_id == job_id && a.external.is_some()).then_some(hunt.tracks.len())
+}
+
+/// The hunt found nothing usable: hand the album to the outside downloader, if
+/// that's switched on as a fallback. Only ever once per hunt, whether it starts or is
+/// refused, so a refusal is never retried in a loop.
+pub(crate) async fn fall_back(app: &AppState, id: &str) {
+    let settings = app.external.settings();
+    let open_mode = app.accounts.mode() == delune_core::api::AuthMode::Open;
+    let mut claimed = false;
+    let Some(hunt) = app.hunts.update(id, |h| {
+        if crate::external::fallback_wanted(&settings, open_mode, h) {
+            h.fallback_tried = true;
+            claimed = true;
+        }
+    }) else {
+        return;
+    };
+    if !claimed {
+        return;
+    }
+    let name = settings.name.clone();
+    let refuse = |reason: String| {
+        tracing::info!(%id, %reason, "fallback fetch refused");
+        app.hunts.update(id, |h| {
+            h.attempts.push(external_attempt(&name, String::new(), AttemptOutcome::Failed, Some(reason)));
+        });
+        changed(app);
+    };
+    if crate::quotas::refuse(app, &hunt.requested_by, false).is_some() {
+        return refuse("Over the download limit".to_owned());
+    }
+    if !app.external.take_fallback() {
+        return refuse(format!("Over today's limit of {}", settings.fallback_per_day));
+    }
+    let (upc, isrcs) = match hunt.deezer_id {
+        Some(deezer) => crate::explore::sources::deezer_codes(app, deezer).await,
+        None => (None, Vec::new()),
+    };
+    let meta = crate::external::Metadata {
+        artist: Some(hunt.artist.clone()),
+        album: Some(hunt.album.clone()),
+        deezer_id: hunt.deezer_id,
+        upc,
+        isrcs,
+        track_count: Some(hunt.tracks.len()).filter(|n| *n > 0 && !hunt.tracks_guessed),
+    };
+    // Someone may have picked a copy or stopped it meanwhile.
+    if !app.hunts.get(id).is_some_and(|h| h.download_id.is_none() && active(h.status)) {
+        return;
+    }
+    match crate::external::start_fallback(app, &hunt, meta) {
+        Ok(job) => {
+            app.hunts.update(id, |h| {
+                h.attempts.push(external_attempt(&name, job.id.clone(), AttemptOutcome::Running, None));
+                h.status = HuntStatus::Downloading;
+                h.download_id = Some(job.id.clone());
+                h.options.clear();
+                h.free_offer = None;
+                h.message = None;
+            });
+            changed(app);
+        }
+        Err(crate::external::NotStarted::Refused(reason)) => refuse(reason),
+        Err(crate::external::NotStarted::Off) => {}
+    }
+}
+
+fn external_attempt(name: &str, job_id: String, outcome: AttemptOutcome, reason: Option<String>) -> HuntAttempt {
+    HuntAttempt {
+        username: name.to_owned(),
+        folder: String::new(),
+        quality_label: None,
+        job_id,
+        outcome,
+        reason,
+        picked: false,
+        started_at: now(),
+        free: None,
+        external: Some(name.to_owned()),
+    }
 }
 
 /// The hunt's copy that's still on its way, if any: its download is queued or downloading.
@@ -722,6 +823,7 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
         picked,
         started_at: now(),
         free: None,
+        external: None,
     };
     match crate::downloads::begin_with(app, request, &hunt.requested_by, Some(id.to_owned())) {
         Ok(job) => {
@@ -868,6 +970,8 @@ fn next_source(app: &AppState, id: &str) {
         if let Some(hunt) = hunt {
             settled(app, &hunt);
         }
+        let (app, id) = (app.clone(), id.to_owned());
+        tokio::spawn(async move { fall_back(&app, &id).await });
         return;
     }
     app.hunts.update(id, |h| h.status = HuntStatus::Searching);
@@ -881,7 +985,10 @@ fn next_source(app: &AppState, id: &str) {
 pub async fn checked(app: &AppState, job_id: &str) -> bool {
     let Some(hunt) = app.hunts.by_job(job_id) else { return true };
     let attempt = hunt.attempts.iter().rev().find(|a| a.job_id == job_id);
-    let picked = attempt.is_some_and(|a| a.picked);
+    let external = attempt.is_some_and(|a| a.external.is_some());
+    // An outside downloader's copy is never thrown away for its faults: it was the
+    // last resort, so it waits in Review with them flagged.
+    let picked = attempt.is_some_and(|a| a.picked) || external;
     let free = attempt.and_then(|a| a.free);
     let review = app.downloads.review(job_id);
     let faults = match &review {
@@ -907,6 +1014,8 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         hunt.album.clone(),
         Some(if faults.is_empty() {
             format!("All {tracks} tracks, ready for review")
+        } else if external {
+            "Needs a look in Review".to_owned()
         } else {
             "Your pick, ready for review".to_owned()
         }),
@@ -918,16 +1027,17 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     if let Some(hunt) = app.hunts.get(&hunt.id) {
         playlist_done(app, &hunt);
     }
-    // A free source's copy always waits in Review for someone to look at.
-    free.is_none()
+    // A free source's or outside downloader's copy always waits in Review for someone
+    // to look at.
+    free.is_none() && !external
 }
 
 /// A download's status changed: a hunt's copy that was imported is done, and one
 /// removed from Review ends the hunt.
 pub fn job_changed(app: &AppState, job: &DownloadJob) {
     let Some(hunt) = app.hunts.by_job(&job.id) else { return };
-    // A free source's fetch that didn't work out: back to waiting for Soulseek.
-    if fetching_free(&hunt)
+    // A free source's or fallback fetch that didn't work out: back to waiting for Soulseek.
+    if (fetching_free(&hunt) || fetching_external(&hunt))
         && hunt.status == HuntStatus::Downloading
         && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
     {
@@ -1138,6 +1248,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         free_offer: None,
         free_declined: Vec::new(),
         looking_up: false,
+        fallback_tried: false,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1471,6 +1582,7 @@ pub(crate) fn take_free(app: &AppState, user: &CurrentUser, id: &str) -> Result<
             picked: true,
             started_at: now(),
             free: Some(offer.source),
+            external: None,
         });
         h.status = HuntStatus::Downloading;
         h.download_id = Some(job.id.clone());
@@ -1591,6 +1703,7 @@ mod tests {
             free_offer: None,
             free_declined: Vec::new(),
             looking_up: false,
+            fallback_tried: false,
         }
     }
 
@@ -1874,6 +1987,7 @@ mod tests {
             picked: false,
             started_at: now(),
             free: None,
+            external: None,
         });
         app.hunts.lock().push(h);
         let mut three = crate::review::tests::checked_with(&["A", "B", "C"]);
@@ -2027,6 +2141,7 @@ mod tests {
             picked,
             started_at: now(),
             free: None,
+            external: None,
         };
         h.attempts = vec![
             attempt(AttemptOutcome::Failed, false),
@@ -2422,6 +2537,7 @@ mod tests {
             picked: true,
             started_at: now(),
             free: Some(FreeSource::InternetArchive),
+            external: None,
         });
         app.hunts.lock().push(h);
         app.downloads.insert_checked(
@@ -2449,6 +2565,7 @@ mod tests {
             picked: true,
             started_at: now(),
             free: Some(FreeSource::InternetArchive),
+            external: None,
         });
         app.hunts.lock().push(h);
         let mut failed = job(JobStatus::Failed, &[], 0);
