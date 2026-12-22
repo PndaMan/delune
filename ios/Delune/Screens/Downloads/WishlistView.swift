@@ -30,7 +30,7 @@ struct WishlistView: View {
                         } else if let error = model.error {
                             ErrorState(error) { Task { await model.refresh() } }
                         } else {
-                            LoadingState()
+                            LoadingState(inList: true)
                         }
                     }
                     .titleRow()
@@ -40,12 +40,12 @@ struct WishlistView: View {
                             .flatListRow()
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
-                                    Task { await model.remove(item) }
+                                    model.removeWithUndo(item)
                                 } label: {
                                     Label("Remove", systemImage: "minus.circle")
                                 }
                                 Button {
-                                    Haptics.impact()
+                                    Haptics.selection()
                                     Task { await model.setPaused(item, !item.paused) }
                                 } label: {
                                     Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
@@ -59,7 +59,7 @@ struct WishlistView: View {
                                 Button { Task { await model.setPaused(item, !item.paused) } } label: {
                                     Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
                                 }
-                                Button(role: .destructive) { Task { await model.remove(item) } } label: {
+                                Button(role: .destructive) { model.removeWithUndo(item) } label: {
                                     Label("Remove", systemImage: "minus.circle")
                                 }
                             }

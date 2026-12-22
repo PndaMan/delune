@@ -212,12 +212,30 @@ final class DownloadsModel {
 
     func stop(_ job: DownloadJob) async {
         if job.isPlaceholder { return drop(job) }
-        await act { try await $0.stop(job.id) }
+        let id = job.id
+        await flip(id, to: .cancelled) { try await $0.stop(id) }
     }
 
     func resume(_ job: DownloadJob) async {
         if job.isPlaceholder { return retry(job) }
-        await act { try await $0.resume(job.id) }
+        let id = job.id
+        await flip(id, to: .queued) { try await $0.resume(id) }
+    }
+
+    /// Pause and Resume flip the row at once (optimistic, no spinner); a refusal puts it back and
+    /// the toast says why.
+    private func flip(_ id: String, to status: JobStatus, _ op: @Sendable (any DeluneAPI) async throws -> Void) async {
+        let old = jobs.first { $0.id == id }?.status
+        if let index = jobs.firstIndex(where: { $0.id == id }) {
+            withAnimation(.smooth(duration: 0.2)) { jobs[index].status = status }
+        }
+        do {
+            try await server.api(op)
+        } catch {
+            if let old, let index = jobs.firstIndex(where: { $0.id == id }) { jobs[index].status = old }
+            Toasts.shared.error(APIError.message(error))
+        }
+        await refresh()
     }
 
     func prioritise(_ job: DownloadJob) async {
@@ -310,12 +328,39 @@ final class DownloadsModel {
         }
     }
 
-    /// From a sheet or detail screen: let it leave first, so the row is seen going.
-    func removeAfterTransition(_ job: DownloadJob) {
-        Task {
-            try? await Task.sleep(for: Removals.afterTransition)
-            await remove(job)
-        }
+    /// Clears every one of `list` at once with Undo (Mail clearing a folder); the server hears
+    /// when the toast goes, and any it keeps come back.
+    func clearWithUndo(_ list: [DownloadJob], message: String = "Cleared") {
+        let ids = Set(list.map(\.id))
+        guard !ids.isEmpty else { return }
+        let before = jobs
+        Removals.shared.runWithUndo(
+            message, id: "clear-\(ids.sorted().joined(separator: ","))",
+            take: { for id in ids { Removals.shared.hold(id) }; jobs.removeAll { ids.contains($0.id) } },
+            putBack: { [weak self] in
+                guard let self else { return }
+                for id in ids { Removals.shared.release(id) }
+                let present = Set(self.jobs.map(\.id))
+                self.jobs.append(contentsOf: before.filter { ids.contains($0.id) && !present.contains($0.id) })
+                self.jobs.sort { a, b in
+                    (before.firstIndex { $0.id == a.id } ?? .max) < (before.firstIndex { $0.id == b.id } ?? .max)
+                }
+            },
+            { [weak self] in
+                guard let self else { return }
+                defer { for id in ids { Removals.shared.release(id) } }
+                var failure: (any Error)?
+                for id in ids {
+                    do {
+                        try await self.app.api { try await $0.removeDownload(id) }
+                    } catch let error where !APIError.from(error).isNotFound {
+                        failure = failure ?? error
+                    }
+                }
+                if let failure { throw failure }
+            },
+            then: { [weak self] in await self?.refresh() }
+        )
     }
 
     /// Someone else's copy of a stopped download, without waiting: a placeholder shows at once

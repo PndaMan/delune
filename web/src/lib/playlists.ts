@@ -13,7 +13,7 @@ import type {
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
-import { useRemoval, withoutId } from "@/lib/removal"
+import { useRemoval, useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
 export type {
@@ -175,6 +175,16 @@ export function useGetMissing(id: string) {
   })
 }
 
+/** Out of delune with Undo (Navidrome keeps its copy); the server hears when the toast goes. */
+export function useUndoableRemovePlaylist() {
+  return useUndoableRemoval({
+    queryKey: ["playlists"],
+    remove: (id: string) => call<void>("DELETE", `/playlists/saved/${encodeURIComponent(id)}?navidrome=false`),
+    drop: withoutId<SavedPlaylistSummary>(),
+  })
+}
+
+/** Out of delune and Navidrome both: Undo can't bring Navidrome's back, so this one asks first. */
 export function useRemovePlaylist() {
   return useRemoval({
     queryKey: ["playlists"],

@@ -4,7 +4,7 @@ import { type DownloadJobRequest, type Me, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import { markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
-import { useRemoval, withoutId } from "@/lib/removal"
+import { useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
 const REQUESTS = ["requests"]
@@ -164,8 +164,9 @@ export function useDecideRequest() {
 }
 
 /** Withdraw a request (or remove anyone's, for managers). A search it started stops with it. */
+/** Withdraw a request (or, for people who approve, remove anyone's) with Undo. */
 export function useRemoveRequest() {
-  return useRemoval({
+  return useUndoableRemoval({
     queryKey: ["requests"],
     remove: (id: string) => call<void>("DELETE", `/requests/${encodeURIComponent(id)}`),
     drop: withoutId<MusicRequest>(),

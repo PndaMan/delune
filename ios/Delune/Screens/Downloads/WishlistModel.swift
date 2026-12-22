@@ -107,14 +107,41 @@ final class WishlistModel {
         }
     }
 
+    /// Flips at once; back, with why, if the server says no.
     func setPaused(_ item: WishlistItem, _ paused: Bool) async {
         guard !StartKey.isPlaceholder(item.id) else { return }
+        if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].paused = paused }
         do {
             let updated = try await server.api { try await $0.updateWishlist(item.id, WishlistUpdate(paused: paused)) }
             if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = updated }
         } catch {
-            self.error = APIError.message(error)
+            if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].paused = !paused }
+            Toasts.shared.error(APIError.message(error))
         }
+    }
+
+    /// Off the list at once with Undo; the server hears when the toast goes.
+    func removeWithUndo(_ item: WishlistItem) {
+        let id = item.id
+        if StartKey.isPlaceholder(id) {
+            Task { await remove(item) }
+            return
+        }
+        let before = items
+        Removals.shared.runWithUndo(
+            "Removed", id: id,
+            take: { items.removeAll { $0.id == id } },
+            putBack: { [weak self] in
+                guard let self, !self.items.contains(where: { $0.id == id }),
+                      let old = before.first(where: { $0.id == id }) else { return }
+                self.items.insert(old, at: min(before.firstIndex { $0.id == id } ?? 0, self.items.count))
+            },
+            { [weak self] in
+                guard let self else { return }
+                try await self.server.api { try await $0.removeFromWishlist(id) }
+            },
+            then: { [weak self] in await self?.refresh() }
+        )
     }
 
     /// A placeholder only leaves this phone; the rest go through `Removals`.

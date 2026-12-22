@@ -36,6 +36,10 @@ final class Removals {
     /// False while `id` is being deleted.
     func keeps(_ id: String) -> Bool { !pending.contains(id) }
 
+    /// Keeps `id` out of refreshes while a removal of several at once (one Undo) waits.
+    func hold(_ id: String) { pending.insert(id) }
+    func release(_ id: String) { pending.remove(id) }
+
     /// Takes the row out (animated), asks the server, and puts it back with an alert if that fails.
     @discardableResult
     func run(

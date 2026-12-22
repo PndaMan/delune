@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from "@/components/empty-state"
 import { SavedPlaylistBody } from "@/components/saved-playlist"
 import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { errorText, type ResolvedLink } from "@/lib/api"
 import type { Hunt } from "@/lib/api.generated"
@@ -96,11 +97,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   if (albums.isPending) {
     return (
       <div className="mt-group pb-24">
-        <ul className="space-y-2">
-          {[0, 1, 2, 3].map((i) => (
-            <li key={i} className="h-18 animate-pulse rounded-2xl bg-muted/40" />
-          ))}
-        </ul>
+        <SkeletonRows art="large" count={5} />
       </div>
     )
   }

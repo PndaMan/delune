@@ -12,7 +12,7 @@ import type {
   NavidromePlaylist,
   PlaylistAlbums,
 } from "@/lib/api.generated"
-import { useRemoval, withoutId } from "@/lib/removal"
+import { useUndoableRemoval, withoutId } from "@/lib/removal"
 
 export type {
   AttemptOutcome,
@@ -190,13 +190,20 @@ export function useDeclineFree() {
 }
 
 /** Stop getting an album: gone from the list at once. A copy downloading for it goes too. */
+/**
+ * Stop getting it, with Undo: the row goes at once and the server (which throws away a copy
+ * downloading for it) hears only when the toast goes, so a slip costs nothing.
+ */
 export function useStopHunt() {
-  return useRemoval({
-    queryKey: ["hunts"],
-    remove: (id: string) => call<void>("DELETE", `/hunts/${encodeURIComponent(id)}`),
-    drop: withoutId<Hunt>(),
-    alsoRefresh: [["downloads"]],
-  })
+  return useUndoableRemoval(
+    {
+      queryKey: ["hunts"],
+      remove: (id: string) => call<void>("DELETE", `/hunts/${encodeURIComponent(id)}`),
+      drop: withoutId<Hunt>(),
+      alsoRefresh: [["downloads"]],
+    },
+    "Stopped",
+  )
 }
 
 /** A playlist as the albums its songs are on. Slow for long playlists: each song is looked up. */

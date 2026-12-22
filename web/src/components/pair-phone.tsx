@@ -64,7 +64,12 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
           <div
             className={cn(
               "relative mx-auto mt-group aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl",
-              pair.data ? "bg-white" : "border border-dashed bg-muted/40",
+              // While the code is made, the square breathes where the QR will be (round 9).
+              pair.data
+                ? "bg-white"
+                : pair.isError
+                  ? "border border-dashed bg-muted/40"
+                  : "animate-pulse bg-muted/70 motion-reduce:animate-none",
             )}
           >
             {pair.data && (

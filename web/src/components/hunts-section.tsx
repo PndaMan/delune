@@ -1,12 +1,12 @@
-import { ArrowDownToLine, ChevronDown, ExternalLink, LoaderCircle, RotateCw, X } from "lucide-react"
+import { ArrowDownToLine, ChevronDown, ExternalLink, RotateCw, X } from "lucide-react"
 import { useState } from "react"
 
-import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
 import { SharerAvatar } from "@/components/source-marks"
 import { FailedLine, StartingRow } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
 import {
@@ -69,12 +69,6 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const starting = isStarting(hunt)
   // A hunt just asked for isn't on the server yet: nothing to stop or search again.
   const placeholder = hunt.id.startsWith("starting:")
-  // Stopping throws away a copy downloading now, so that asks first; otherwise it just goes.
-  const [confirmingStop, setConfirmingStop] = useState(false)
-  const stopNow = () => {
-    setConfirmingStop(false)
-    stop.mutate(hunt.id)
-  }
 
   return (
     <li className="border-b last:border-b-0">
@@ -104,7 +98,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
                     : undefined,
               )}
             >
-              {busy && !offer && <LoaderCircle className="mr-1 inline size-3.5 animate-spin align-[-2px]" />}
+              {busy && !offer && <Spinner className="mr-1 inline size-3.5 align-[-2px]" />}
               {lowerFirst(offer ? freeLabel(offer) : huntLabel(hunt))}
             </span>
           </p>
@@ -117,7 +111,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             size="icon"
             className="sm:order-last"
             aria-label={`Stop getting ${hunt.album}`}
-            onClick={() => (hunt.status === "downloading" ? setConfirmingStop(true) : stopNow())}
+            onClick={() => stop(hunt.id)}
           >
             <X />
           </Button>
@@ -157,15 +151,6 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
             Not now
           </Button>
         </div>
-      )}
-      {confirmingStop && (
-        <ConfirmStrip
-          className="border-t"
-          question={`Stop getting ${hunt.album}? The copy downloading now goes too.`}
-          action="Stop"
-          onCancel={() => setConfirmingStop(false)}
-          onConfirm={stopNow}
-        />
       )}
       {failure.reason && (
         <FailedLine className="pb-3 pl-[4.5rem] sm:pl-[5rem]" reason={failure.reason} onDismiss={failure.dismiss} />

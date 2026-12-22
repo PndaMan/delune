@@ -4,7 +4,7 @@ import { type Candidate, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
-import { useRemoval, withoutId } from "@/lib/removal"
+import { useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
 export type MinQuality = "any" | "lossless" | "hi-res"
@@ -103,17 +103,31 @@ export function useAddToWishlist() {
   })
 }
 
+type WishChange = { id: string; auto_download?: boolean; min_quality?: MinQuality; paused?: boolean }
+
+/** Pause, resume or change the quality: the row changes at once and goes back if the server says no. */
 export function useUpdateWishlist() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...change }: { id: string; auto_download?: boolean; min_quality?: MinQuality; paused?: boolean }) =>
-      call<WishlistItem>("PATCH", `/${encodeURIComponent(id)}`, change),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
+    mutationFn: ({ id, ...change }: WishChange) => call<WishlistItem>("PATCH", `/${encodeURIComponent(id)}`, change),
+    onMutate: async ({ id, ...change }: WishChange) => {
+      await client.cancelQueries({ queryKey: ["wishlist"] })
+      const before = client.getQueryData<WishlistItem[]>(["wishlist"])
+      client.setQueryData<WishlistItem[]>(["wishlist"], (list) =>
+        list?.map((item) => (item.id === id ? { ...item, ...change } : item)),
+      )
+      return { before }
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.before) client.setQueryData(["wishlist"], context.before)
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: ["wishlist"] }),
   })
 }
 
+/** Off the wishlist with Undo; the server hears when the toast goes. */
 export function useRemoveFromWishlist() {
-  return useRemoval({
+  return useUndoableRemoval({
     queryKey: ["wishlist"],
     remove: (id: string) => call<void>("DELETE", `/${encodeURIComponent(id)}`),
     drop: withoutId<WishlistItem>(),

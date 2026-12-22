@@ -15,7 +15,6 @@ import {
 import { useState } from "react"
 
 import { UploadButton } from "@/components/upload-dialog"
-import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
@@ -30,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SectionHeader } from "@/components/section-header"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import { FailedLine, StartingRow } from "@/components/starting"
 import { type DownloadJob, errorText, type JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
@@ -38,8 +38,9 @@ import {
   useAnotherSource,
   useBulkDownloads,
   useDownloads,
-  useRemoveDownload,
   useToggleDownload,
+  useUndoableClear,
+  useUndoableRemoveDownload,
 } from "@/lib/downloads"
 import { toast } from "@/lib/toast"
 import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
@@ -48,7 +49,6 @@ import { useRequests } from "@/lib/requests"
 import { canRemove } from "@/lib/roles"
 import { personName, requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
-import { DELETE_DOWNLOAD } from "@/lib/removal"
 import { parseTrackName } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -104,17 +104,7 @@ export function DownloadsPage() {
       <RequestsSection />
       <HuntsSection />
       {downloads.isPending ? (
-        <ul className="mt-group" aria-label="Loading">
-          {[0, 1, 2].map((i) => (
-            <li key={i} className="flex items-center gap-4 py-3">
-              <div className="size-14 shrink-0 animate-pulse rounded-xl bg-muted/40 sm:size-16" />
-              <div className="flex-1 space-y-2">
-                <div className="h-4 w-2/5 animate-pulse rounded bg-muted/40" />
-                <div className="h-3.5 w-3/5 animate-pulse rounded bg-muted/30" />
-              </div>
-            </li>
-          ))}
-        </ul>
+        <SkeletonRows art="large" count={4} className="mt-group" />
       ) : downloads.isError && !downloads.data ? (
         <ErrorState error={downloads.error} retry={() => void downloads.refetch()} />
       ) : jobs.length === 0 && hunting ? null : jobs.length === 0 ? (
@@ -159,10 +149,10 @@ export function DownloadsPage() {
 /** The page's ⋯: Wishlist and History, then the bulk actions that apply. */
 function BulkMenu({ running, finished, failed }: { running: boolean; finished: boolean; failed: boolean }) {
   const bulk = useBulkDownloads()
+  const clear = useUndoableClear()
   const navigate = useNavigate()
   const me = useMe()
-  const run = (action: "clear-finished" | "clear-failed" | "pause-all") =>
-    bulk.mutate(action, { onError: (error) => toast(errorText(error), "error") })
+  const pauseAll = () => bulk.mutate("pause-all", { onError: (error) => toast(errorText(error), "error") })
   const anyBulk = running || finished || failed
   return (
     <DropdownMenu>
@@ -184,13 +174,13 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
         {anyBulk && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!running} onClick={() => run("pause-all")}>
+            <DropdownMenuItem disabled={!running} onClick={pauseAll}>
               <Pause /> Pause all
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!finished} onClick={() => run("clear-finished")}>
+            <DropdownMenuItem disabled={!finished} onClick={() => clear("clear-finished")}>
               <CircleCheck /> Clear finished
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!failed} onClick={() => run("clear-failed")}>
+            <DropdownMenuItem disabled={!failed} onClick={() => clear("clear-failed")}>
               <Trash2 /> Clear failed
             </DropdownMenuItem>
           </>
@@ -202,10 +192,10 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
 
 export function JobCard({ job }: { job: DownloadJob }) {
   const [open, setOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const artwork = useArtwork(job.parent, job.title)
   const views = useMusicViews()
-  const remove = useRemoveDownload()
+  // Mail's delete: the row goes at once, Undo for six seconds, the files go when the toast does.
+  const remove = useUndoableRemoveDownload()
   const toggle = useToggleDownload()
   const elsewhere = useAnotherSource()
   const stopped = job.status === "failed" || job.status === "cancelled"
@@ -291,7 +281,6 @@ export function JobCard({ job }: { job: DownloadJob }) {
                 variant="ghost"
                 size="icon"
                 onClick={() => toggle.mutate({ id: job.id, action: running ? "stop" : "resume" })}
-                disabled={toggle.isPending}
                 aria-label={running ? "Pause download" : "Resume download"}
                 title={running ? "Pause" : "Resume"}
               >
@@ -332,7 +321,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
               {removable && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+                  <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
                     <Trash2 /> Delete
                   </DropdownMenuItem>
                 </>
@@ -343,18 +332,6 @@ export function JobCard({ job }: { job: DownloadJob }) {
       </StartingRow>
 
       {failure.reason && <FailedLine className="pb-3" reason={failure.reason} onDismiss={failure.dismiss} />}
-
-      {confirming && (
-        <ConfirmStrip
-          className="border-t"
-          question={DELETE_DOWNLOAD}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false)
-            remove.mutate(job.id)
-          }}
-        />
-      )}
 
       {open && (
         <ol className="px-3 py-3 sm:px-5">

@@ -10,8 +10,6 @@ final class RequestsModel {
 
     private(set) var requests: [MusicRequest] = []
     private(set) var loaded = false
-    /// Requests being approved or declined right now.
-    private(set) var deciding: Set<String> = []
     var error: String? = nil
 
     private var app: AppModel { AppModel.shared }
@@ -44,35 +42,53 @@ final class RequestsModel {
     func decide(_ request: MusicRequest, approve: Bool, reason: String? = nil) async {
         let id = request.id
         let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-        deciding.insert(id)
-        defer { deciding.remove(id) }
+        // The row flips at once (no spinner); back, with why, if the server says no.
+        let before = requests.first { $0.id == id }
+        if let index = requests.firstIndex(where: { $0.id == id }) {
+            withAnimation(.smooth(duration: 0.25)) {
+                requests[index].status = approve ? .searching : .declined
+                requests[index].decidedBy = app.me?.username
+                if !approve, let reason, !reason.isEmpty { requests[index].reason = reason }
+            }
+        }
+        approve ? Haptics.success() : Haptics.impact()
         do {
             let updated = try await app.api {
                 try await $0.decideRequest(id, approve: approve, reason: reason?.isEmpty == false ? reason : nil)
             }
             if let index = requests.firstIndex(where: { $0.id == id }) { requests[index] = updated }
-            approve ? Haptics.success() : Haptics.impact()
             error = nil
         } catch {
-            Haptics.error()
-            self.error = APIError.message(error)
+            if let before, let index = requests.firstIndex(where: { $0.id == id }) {
+                withAnimation(.smooth(duration: 0.25)) { requests[index] = before }
+            }
+            Toasts.shared.error(APIError.message(error))
         }
         await app.downloads.refresh()
     }
 
-    /// Withdraws it (or, for managers, removes anyone's). A search it started stops with it.
-    func remove(_ request: MusicRequest) async {
+    /// Withdraws it (or, for managers, removes anyone's) at once with Undo. A search it started
+    /// stops with it, when the toast goes.
+    func remove(_ request: MusicRequest) {
         let id = request.id
         let before = requests
-        await Removals.shared.run(
-            "Couldn't remove", id: id,
+        Removals.shared.runWithUndo(
+            "Removed", id: id,
             take: { requests.removeAll { $0.id == id } },
-            putBack: { requests = before }
-        ) {
-            try await app.api { try await $0.removeRequest(id) }
-        }
-        await refresh()
-        await app.wishlist.refresh()
+            putBack: { [weak self] in
+                guard let self, !self.requests.contains(where: { $0.id == id }),
+                      let old = before.first(where: { $0.id == id }) else { return }
+                self.requests.insert(old, at: min(before.firstIndex { $0.id == id } ?? 0, self.requests.count))
+            },
+            { [weak self] in
+                guard let self else { return }
+                try await self.app.api { try await $0.removeRequest(id) }
+            },
+            then: { [weak self] in
+                await self?.refresh()
+                await self?.app.wishlist.refresh()
+            }
+        )
     }
 
     func reset() {
@@ -119,24 +135,17 @@ struct RequestRow: View {
         }
         .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
-        .opacity(model.deciding.contains(request.id) ? 0.6 : 1)
         .animation(.smooth, value: request.status)
     }
 
     /// Approve on the row; Decline is a swipe or a long press away.
     private var decideButtons: some View {
-        Button { Task { await model.decide(request, approve: true) } } label: {
-            if model.deciding.contains(request.id) {
-                ProgressView()
-            } else {
-                Text("Approve")
-            }
-        }
-        .font(.plex(.body, weight: .semibold))
-        // One per row, so not filled: a list of filled buttons has no first thing.
-        .buttonStyle(.glass)
-        .tint(.brand)
-        .disabled(model.deciding.contains(request.id))
+        // Optimistic: the row turns to "searching" at once, so the button needs no spinner.
+        Button("Approve") { Task { await model.decide(request, approve: true) } }
+            .font(.plex(.body, weight: .semibold))
+            // One per row, so not filled: a list of filled buttons has no first thing.
+            .buttonStyle(.glass)
+            .tint(.brand)
     }
 
     /// "Declined by Sam: already in the library", "Pending, “for the road trip”".
@@ -197,7 +206,7 @@ struct RequestActions: ViewModifier {
                         .tint(.danger)
                 }
                 if mine || app.canApprove {
-                    Button(role: .destructive) { Task { await model.remove(request) } } label: {
+                    Button(role: .destructive) { model.remove(request) } label: {
                         Label("Remove", systemImage: "minus.circle")
                     }
                 }
@@ -213,7 +222,7 @@ struct RequestActions: ViewModifier {
                     Label("Search for it", systemImage: "magnifyingglass")
                 }
                 if mine || app.canApprove {
-                    Button(role: .destructive) { Task { await model.remove(request) } } label: {
+                    Button(role: .destructive) { model.remove(request) } label: {
                         Label("Remove", systemImage: "minus.circle")
                     }
                 }
@@ -264,7 +273,7 @@ struct RequestsView: View {
                     } else if let error = model.error {
                         ErrorState(error) { Task { await model.refresh() } }
                     } else {
-                        LoadingState()
+                        LoadingState(inList: true)
                     }
                 }
                 .titleRow()

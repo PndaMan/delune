@@ -13,9 +13,6 @@ extension Hunt {
 
     /// Copies that were tried and didn't work out.
     var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
-
-    /// Stopping now throws away the copy downloading for it, so that asks first.
-    var stoppingDeletesFiles: Bool { status == .downloading }
 }
 
 /// One album delune is getting the best copy of, in the Downloads list: the album, then its artist and
@@ -143,7 +140,6 @@ struct HuntDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmingStop = false
     @State private var showingTried: Bool?
     @State private var gettingAnyway = false
 
@@ -207,8 +203,7 @@ struct HuntDetailView: View {
                         }
                     } else {
                         Button {
-                            Haptics.impact()
-                            withAnimation(.smooth) { gettingAnyway = true }
+                            withAnimation(.smooth(duration: 0.25)) { gettingAnyway = true }
                         } label: {
                             Label("Get anyway", systemImage: "arrow.down.to.line")
                                 .font(.plex(.bodyMedium))
@@ -258,12 +253,6 @@ struct HuntDetailView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-            .confirmationDialog("Stop getting \(hunt.album)?", isPresented: $confirmingStop, titleVisibility: .visible) {
-                Button("Stop", role: .destructive, action: stop)
-                Button("Keep it", role: .cancel) {}
-            } message: {
-                Text("The copy downloading now goes too.")
-            }
             .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
                 // Stopped somewhere else: nothing left to show.
                 if gone, app.hunts.loaded { dismiss() }
@@ -289,9 +278,7 @@ struct HuntDetailView: View {
             GlassEffectContainer(spacing: Spacing.s) {
                 HStack(spacing: Spacing.s) {
                     if hunt.isActive {
-                        Button(role: .destructive) {
-                            if hunt.stoppingDeletesFiles { confirmingStop = true } else { stop() }
-                        } label: {
+                        Button(role: .destructive, action: stop) {
                             Label("Stop", systemImage: "xmark")
                                 .font(.plex(.bodyMedium))
                                 .padding(.horizontal, Spacing.xs)
@@ -453,11 +440,12 @@ struct HuntDetailView: View {
         act { try await app.hunts.retry($0) }
     }
 
-    /// Close first, then the row leaves the list behind.
+    /// The sheet closes and the row goes at once, with Undo on the list behind it; the copy
+    /// downloading for it goes only when the toast does.
     private func stop() {
         let hunt = hunt
         dismiss()
-        app.hunts.stopAfterTransition(hunt)
+        app.hunts.stopWithUndo(hunt)
     }
 }
 

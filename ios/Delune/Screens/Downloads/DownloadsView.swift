@@ -30,8 +30,6 @@ struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @State private var navigation = DownloadsNavigation.shared
-    @State private var confirmingRemove: DownloadJob?
-    @State private var confirmingStop: Hunt?
     @State private var declining: MusicRequest?
     @State private var picking = false
     @State private var addMusic = AddMusicModel.shared
@@ -43,7 +41,6 @@ struct DownloadsView: View {
     /// Ready ones show under Ready to check instead, failed ones under Failed.
     private var jobs: [DownloadJob] { model.active.filter { $0.status != .ready && $0.status != .failed } }
     private var failed: [DownloadJob] { model.active.filter { $0.status == .failed } }
-    @State private var confirmingClearFailed = false
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -70,20 +67,6 @@ struct DownloadsView: View {
                 }
         }
         .environment(\.reviewZoom, zoom)
-        .confirmDeleteDownload($confirmingRemove) { job in
-            Task { await model.remove(job) }
-        }
-        .confirmationDialog(
-            "Stop getting \(confirmingStop?.album ?? "it")?",
-            isPresented: Binding(get: { confirmingStop != nil }, set: { if !$0 { confirmingStop = nil } }),
-            titleVisibility: .visible,
-            presenting: confirmingStop
-        ) { hunt in
-            Button("Stop", role: .destructive) { Task { await app.hunts.stop(hunt) } }
-            Button("Keep it", role: .cancel) {}
-        } message: { _ in
-            Text("The copy downloading now goes too.")
-        }
         .glassSheet(item: $navigation.openHunt, detents: [.medium, .large]) { hunt in
             HuntDetailView(huntID: hunt.id, fallback: hunt)
         }
@@ -93,14 +76,6 @@ struct DownloadsView: View {
         .modifier(DeclineReasonAlert(request: $declining))
         .fileImporter(isPresented: $picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { addMusic.add(urls) }
-        }
-        .confirmationDialog(
-            "Delete \(Format.plural(model.clearableFailed.count, "failed download"))?",
-            isPresented: $confirmingClearFailed, titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) { Task { await model.clear(model.clearableFailed) } }
-        } message: {
-            Text("What arrived of them goes too.")
         }
         .task { await requests.refresh() }
         .onChange(of: model.jobs.count) { Task { await requests.refresh() } }
@@ -139,7 +114,7 @@ struct DownloadsView: View {
                                 Task { await model.refresh() }
                             }
                         } else {
-                            LoadingState()
+                            LoadingState(inList: true)
                         }
                     }
                     .titleRow()
@@ -187,12 +162,11 @@ struct DownloadsView: View {
                             // Get sits beside the row's button, so each takes its own taps.
                             HStack(spacing: Spacing.xs) {
                                 Button {
-                                    Haptics.impact()
                                     navigation.openHunt = hunt
                                 } label: {
                                     HuntRow(hunt: hunt)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.row)
                                 if let offer = hunt.freeOffer, hunt.mayGetFree(app.me) {
                                     FreeGetButton(hunt: hunt, offer: offer)
                                 }
@@ -219,9 +193,9 @@ struct DownloadsView: View {
                             } label: {
                                 DownloadRow(job: job, speed: model.speeds[job.id])
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                             .flatListRow()
-                            .modifier(JobActions(job: job, confirmRemove: { confirmingRemove = $0 }))
+                            .modifier(JobActions(job: job))
                         }
                     } header: {
                         if !hunts.isEmpty || !requests.current.isEmpty || !ready.isEmpty { SectionHeader("On the way") }
@@ -236,9 +210,9 @@ struct DownloadsView: View {
                             } label: {
                                 DownloadRow(job: job, speed: nil)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                             .flatListRow()
-                            .modifier(JobActions(job: job, confirmRemove: { confirmingRemove = $0 }))
+                            .modifier(JobActions(job: job))
                         }
                     } header: {
                         SectionHeader("Failed")
@@ -305,12 +279,12 @@ struct DownloadsView: View {
                 Button { Task { await model.pauseAll() } } label: { Label("Pause all", systemImage: "pause") }
             }
             if !model.clearableFinished.isEmpty {
-                Button { Task { await model.clear(model.clearableFinished) } } label: {
+                Button { model.clearWithUndo(model.clearableFinished) } label: {
                     Label("Clear finished", systemImage: "checkmark.circle")
                 }
             }
             if !model.clearableFailed.isEmpty {
-                Button(role: .destructive) { confirmingClearFailed = true } label: {
+                Button(role: .destructive) { model.clearWithUndo(model.clearableFailed) } label: {
                     Label("Clear failed", systemImage: "trash")
                 }
             }
@@ -329,20 +303,15 @@ struct DownloadsView: View {
         }
     }
 
-    /// Asks first only when a copy downloading for it would be thrown away.
+    /// At once, with Undo: the server only hears (and a copy downloading goes) when the toast does.
     private func stop(_ hunt: Hunt) {
-        if hunt.stoppingDeletesFiles {
-            confirmingStop = hunt
-        } else {
-            Task { await app.hunts.stop(hunt) }
-        }
+        app.hunts.stopWithUndo(hunt)
     }
 }
 
-/// Swipes and the long-press menu on a download.
+/// Swipes and the long-press menu on a download. Delete goes at once with Undo (Mail).
 struct JobActions: ViewModifier {
     let job: DownloadJob
-    var confirmRemove: (DownloadJob) -> Void
 
     @Environment(AppModel.self) private var app
     private var model: DownloadsModel { app.downloads }
@@ -353,7 +322,7 @@ struct JobActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive) { confirmRemove(job) } label: {
+                Button(role: .destructive) { model.removeWithUndo(job) } label: {
                     Label("Delete", systemImage: "trash")
                 }
                 if job.isRunning {
@@ -386,14 +355,13 @@ struct JobActions: ViewModifier {
                     .tint(.swipeNeutral)
                 }
             }
-            .contextMenu { JobMenu(job: job, confirmRemove: confirmRemove) }
+            .contextMenu { JobMenu(job: job) }
     }
 }
 
 /// Everything you can do to a download, for menus.
 struct JobMenu: View {
     let job: DownloadJob
-    var confirmRemove: (DownloadJob) -> Void
     @Environment(AppModel.self) private var app
     private var model: DownloadsModel { app.downloads }
     private var fetched: Bool { job.folder.isEmpty }
@@ -423,7 +391,7 @@ struct JobMenu: View {
             }
         }
         Divider()
-        Button(role: .destructive) { confirmRemove(job) } label: {
+        Button(role: .destructive) { model.removeWithUndo(job) } label: {
             Label("Delete", systemImage: "trash")
         }
     }
@@ -517,21 +485,6 @@ extension String {
     var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
 
-/// Asks before a download's files are deleted, the same words everywhere (web: DELETE_DOWNLOAD).
-extension View {
-    func confirmDeleteDownload(_ job: Binding<DownloadJob?>, delete: @escaping (DownloadJob) -> Void) -> some View {
-        confirmationDialog(
-            "Delete this download and its files?",
-            isPresented: Binding(get: { job.wrappedValue != nil }, set: { if !$0 { job.wrappedValue = nil } }),
-            titleVisibility: .visible,
-            presenting: job.wrappedValue
-        ) { job in
-            Button("Delete", role: .destructive) { delete(job) }
-            Button("Keep it", role: .cancel) {}
-        }
-    }
-}
-
 /// One download up close: its files one by one, and every action as a button.
 struct JobSheet: View {
     let jobID: String
@@ -539,7 +492,6 @@ struct JobSheet: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmingDelete: DownloadJob?
     private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
     private var model: DownloadsModel { app.downloads }
     private var fetched: Bool { job.folder.isEmpty }
@@ -565,11 +517,6 @@ struct JobSheet: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
             }
-        }
-        .confirmDeleteDownload($confirmingDelete) { job in
-            // Close first, then the row leaves the list behind.
-            dismiss()
-            model.removeAfterTransition(job)
         }
         .onChange(of: app.downloads.job(id: jobID) == nil) { _, gone in
             // Deleted somewhere else: nothing left to show.
@@ -623,7 +570,11 @@ struct JobSheet: View {
                 } else if job.isRunning {
                     action("Pause", "pause.fill") { Task { await model.stop(job) } }
                 } else if job.isStopped, !fetched {
-                    action("Resume", "play.fill", prominent: true) { Task { await model.resume(job) } }
+                    action("Resume", "play.fill", prominent: true) {
+                        // A download starting again under the finger.
+                        Haptics.impact()
+                        Task { await model.resume(job) }
+                    }
                 }
                 Menu {
                     if job.isRunning, let place = job.waitingForSlot, place > 1 {
@@ -645,7 +596,12 @@ struct JobSheet: View {
                         }
                     }
                     Divider()
-                    Button(role: .destructive) { confirmingDelete = job } label: {
+                    Button(role: .destructive) {
+                        // The sheet closes and the row goes with Undo on the list behind it.
+                        let job = job
+                        dismiss()
+                        model.removeWithUndo(job)
+                    } label: {
                         Label("Delete", systemImage: "trash")
                     }
                 } label: {
@@ -664,10 +620,7 @@ struct JobSheet: View {
     @ViewBuilder
     private func action(_ title: String, _ systemImage: String, prominent: Bool = false, _ run: @escaping () -> Void) -> some View {
         if prominent {
-            Button {
-                Haptics.impact()
-                run()
-            } label: {
+            Button(action: run) {
                 Label(title, systemImage: systemImage)
             }
             .buttonStyle(.glassProminent)
@@ -675,10 +628,7 @@ struct JobSheet: View {
             .controlSize(.large)
             .font(.plex(.bodyMedium))
         } else {
-            Button {
-                Haptics.impact()
-                run()
-            } label: {
+            Button(action: run) {
                 Label(title, systemImage: systemImage)
             }
             .buttonStyle(.glass)
