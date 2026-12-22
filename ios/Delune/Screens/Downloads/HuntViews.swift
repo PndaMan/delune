@@ -178,7 +178,7 @@ struct HuntDetailView: View {
                             optionRow(option).flatListRow()
                         }
                     } header: {
-                        SectionHeader("Pick a copy")
+                        SectionHeader("Pick a copy", inList: true)
                     }
                 }
 
@@ -201,7 +201,7 @@ struct HuntDetailView: View {
                                 optionRow(option).flatListRow()
                             }
                         } header: {
-                            SectionHeader("Get anyway")
+                            SectionHeader("Get anyway", inList: true)
                         }
                     } else {
                         Button {

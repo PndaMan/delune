@@ -234,9 +234,12 @@ private struct IdentifiedScreen: View {
     private var actions: some View {
         HStack(alignment: .top, spacing: Spacing.xs) {
             if model.resolving {
-                ProgressView()
-                    .tint(.inkSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                // The button, waiting, in its own place.
+                Capsule()
+                    .fill(Color.washMuted)
+                    .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
+                    .skeletonPulse()
+                    .accessibilityLabel("Finding the album")
             } else if let hit, model.inLibrary {
                 NavigationLink(value: SearchRoute.album(hit)) {
                     Label("Open album", systemImage: "square.stack")

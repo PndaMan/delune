@@ -75,7 +75,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
     <li className="border-b last:border-b-0">
       <StartingRow
         starting={starting}
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap"
+        className="flex flex-wrap items-center gap-x-inline gap-y-2 py-2 sm:flex-nowrap"
       >
         {/* Phones: cover and words on one line, the buttons under them. They open the album. */}
         <AlbumRowLink artist={hunt.artist} title={hunt.album}>
@@ -83,7 +83,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           src={hunt.cover ?? artwork.data?.thumb}
           pending={!hunt.cover && artwork.isPending}
           alt=""
-          className="size-14 shrink-0 rounded-xl sm:size-16"
+          className="size-14 shrink-0 rounded-xl"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{hunt.album}</p>
@@ -120,7 +120,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           </Button>
         )}
         {!starting && (lossy || canRetry) && (
-        <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-[4.5rem]">
+        <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-17">
           {lossy && (
             <Button variant="outline" size="sm" aria-expanded={anyway} onClick={() => setAnyway((a) => !a)}>
               Get anyway
@@ -135,7 +135,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         )}
       </StartingRow>
       {offer && !starting && mayGetFree(me, hunt) && (
-        <div className="-mt-1 flex gap-2 pb-3 pl-[4.5rem] sm:pl-[5rem]">
+        <div className="-mt-1 flex gap-2 pb-3 pl-17">
           {offer.source === "internet-archive" ? (
             <Button variant="outline" size="sm" onClick={() => getFree.mutate(hunt.id)}>
               <ArrowDownToLine /> Get
@@ -156,11 +156,11 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         </div>
       )}
       {failure.reason && (
-        <FailedLine className="pb-3 pl-[4.5rem] sm:pl-[5rem]" reason={failure.reason} onDismiss={failure.dismiss} />
+        <FailedLine className="pb-3 pl-17" reason={failure.reason} onDismiss={failure.dismiss} />
       )}
 
       {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
-        <ul className="divide-y divide-border/60 pl-[4.5rem] sm:pl-[5rem]">
+        <ul className="divide-y divide-border/60 pl-17">
           {hunt.options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
           ))}
@@ -168,12 +168,12 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
       )}
 
       {tried.length > 0 && (
-        <div className="pl-[4.5rem] sm:pl-[5rem]">
+        <div className="pl-17">
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="flex w-full items-center gap-2 py-2.5 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-2 py-3 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {plural(tried.length, "copy", "copies")} didn't work out
             <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />

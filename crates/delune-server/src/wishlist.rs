@@ -111,8 +111,34 @@ fn track_file<'a>(candidate: &'a Candidate, title: &str) -> Option<&'a delune_co
         .map(|(f, _)| *f)
 }
 
-/// The best copy among `candidates` that `item` would accept.
-fn best_match(item: &WishlistItem, mut candidates: Vec<Candidate>) -> (u32, Option<Candidate>) {
+/// How many tracks the release has, from its tracklist on Deezer, when it can be found.
+pub(crate) async fn release_tracks(app: &AppState, artist: Option<&str>, album: &str) -> Option<u32> {
+    let artist = artist.map(str::trim).filter(|a| !a.is_empty());
+    let album = album.trim();
+    if album.is_empty() {
+        return None;
+    }
+    let (_, _, tracks) = crate::music::find_album(app, artist, album).await?;
+    u32::try_from(tracks.len()).ok().filter(|&n| n > 0)
+}
+
+/// The release an album item is for, when it was added as one (artist and album kept
+/// apart from the query): its track count, so completeness is judged by the tracklist
+/// instead of the search's median. Songs and plain searches have none.
+async fn item_release_tracks(app: &AppState, item: &WishlistItem) -> Option<u32> {
+    if item.track.is_some() {
+        return None;
+    }
+    release_tracks(app, item.artist.as_deref(), item.album.as_deref()?).await
+}
+
+/// The best copy among `candidates` that `item` would accept. Albums are judged
+/// complete against `release_tracks` when the release is known, else the median.
+fn best_match(
+    item: &WishlistItem,
+    mut candidates: Vec<Candidate>,
+    release_tracks: Option<u32>,
+) -> (u32, Option<Candidate>) {
     candidates.retain(|c| c.audio_files > 0 && item.min_quality.accepts(QualityTier::of(c.quality)));
     if let Some(title) = &item.track {
         // Only the one song is downloaded, so how complete its folder is doesn't matter.
@@ -120,7 +146,7 @@ fn best_match(item: &WishlistItem, mut candidates: Vec<Candidate>) -> (u32, Opti
         candidates.sort_by(Candidate::compare);
     } else {
         // Full albums first, then the highest quality.
-        Candidate::rank(&mut candidates);
+        Candidate::rank_for(&mut candidates, release_tracks);
     }
     (u32::try_from(candidates.len()).unwrap_or(u32::MAX), candidates.into_iter().next())
 }
@@ -189,7 +215,8 @@ async fn finish_run(app: &AppState, item: WishlistItem, mut search: delune_souls
     while let Some(response) = search.next().await {
         candidates.extend(crate::search::candidates(&response));
     }
-    let (matches, best) = best_match(&item, candidates);
+    let release = if candidates.is_empty() { None } else { item_release_tracks(app, &item).await };
+    let (matches, best) = best_match(&item, candidates, release);
     tracing::info!(query = %item.query, matches, "wishlist searched");
 
     let mut download_id = None;
@@ -634,13 +661,13 @@ mod tests {
             candidate("cd", Quality::lossless(Codec::Flac, 16, 44_100), 10),
             candidate("hires", Quality::lossless(Codec::Flac, 24, 96_000), 10),
         ];
-        let (matches, best) = best_match(&item(MinQuality::Lossless), found.clone());
+        let (matches, best) = best_match(&item(MinQuality::Lossless), found.clone(), None);
         assert_eq!((matches, best.unwrap().id.as_str()), (2, "hires"));
 
-        let (matches, best) = best_match(&item(MinQuality::HiRes), found[..2].to_vec());
+        let (matches, best) = best_match(&item(MinQuality::HiRes), found[..2].to_vec(), None);
         assert_eq!((matches, best), (0, None));
 
-        let (matches, _) = best_match(&item(MinQuality::Any), found);
+        let (matches, _) = best_match(&item(MinQuality::Any), found, None);
         assert_eq!(matches, 3);
     }
 
@@ -651,8 +678,28 @@ mod tests {
             candidate("full-16", Quality::lossless(Codec::Flac, 16, 44_100), 12),
             candidate("full-16b", Quality::lossless(Codec::Flac, 16, 44_100), 12),
         ];
-        let (_, best) = best_match(&item(MinQuality::Lossless), found);
+        let (_, best) = best_match(&item(MinQuality::Lossless), found, None);
         assert_eq!(best.unwrap().id, "full-16");
+    }
+
+    #[test]
+    fn albums_judge_completeness_by_the_release_tracklist() {
+        // Most people share the 10-track edition; the release has 12. By the median
+        // every 10-track copy is complete and the hi-res one wins; by the tracklist
+        // only the full 12 is, whatever its quality.
+        let found = vec![
+            candidate("ten-24", Quality::lossless(Codec::Flac, 24, 96_000), 10),
+            candidate("ten-16", Quality::lossless(Codec::Flac, 16, 44_100), 10),
+            candidate("ten-16b", Quality::lossless(Codec::Flac, 16, 44_100), 10),
+            candidate("full-16", Quality::lossless(Codec::Flac, 16, 44_100), 12),
+        ];
+        let (_, best) = best_match(&item(MinQuality::Lossless), found.clone(), None);
+        assert_eq!(best.unwrap().id, "ten-24");
+        let (matches, best) = best_match(&item(MinQuality::Lossless), found.clone(), Some(12));
+        assert_eq!((matches, best.unwrap().id.as_str()), (4, "full-16"));
+        // A bonus edition is complete too, and a zero count means unknown.
+        let (_, best) = best_match(&item(MinQuality::Lossless), found, Some(0));
+        assert_eq!(best.unwrap().id, "ten-24");
     }
 
     #[test]

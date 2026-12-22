@@ -313,7 +313,7 @@ struct ReadyToCheckView: View {
                             }
                     }
                 } header: {
-                    SectionHeader("Recently imported")
+                    SectionHeader("Recently imported", inList: true)
                 }
             }
             Color.clear.frame(height: Spacing.xxl).titleRow()

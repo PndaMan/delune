@@ -394,6 +394,21 @@ network: share what you're comfortable sharing and respect the network's rules.
 Streaming integrations are off by default, and using them may break those
 services' terms. You're responsible for what you download and where you live.
 
+## Credits
+
+delune ships these free resources, under their own licences:
+
+- [IBM Plex Sans](https://github.com/IBM/plex), the type on the web and on the iPhone:
+  SIL Open Font License 1.1. The web gets it from
+  [@fontsource/ibm-plex-sans](https://fontsource.org/fonts/ibm-plex-sans); the iPhone bundles the
+  font files with their licence (`ios/Delune/Resources/Fonts/OFL.txt`).
+- [Lucide](https://lucide.dev) icons on the web (`lucide-react`): ISC License (the parts from Feather: MIT).
+- The [EFF large word list](https://www.eff.org/dice) for suggested passwords: CC BY 3.0 US.
+- [SF Symbols](https://developer.apple.com/sf-symbols/) on the iPhone, drawn by iOS at runtime under
+  Apple's terms for apps on its platforms. The repo ships none of their files.
+
+No Radix Colors, Phosphor or Tabler icons are used.
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE). If you run a modified delune as a service for other

@@ -25,8 +25,8 @@ use axum::{
 };
 use delune_core::Quality;
 use delune_core::api::{
-    ApiError, BulkResult, Candidate, ClearDownloads, ClearWhich, DownloadJob, DownloadJobRequest, FileStatus, JobFile,
-    JobStatus, RequestedFile, ReviewState,
+    ApiError, BulkResult, Candidate, ClearDownloads, ClearWhich, DownloadJob, DownloadJobRequest, FileStatus,
+    FullRelease, JobFile, JobStatus, RequestedFile, ReviewState,
 };
 use delune_library::album_check;
 use delune_library::import::ReleaseContext;
@@ -1054,6 +1054,42 @@ pub async fn another_source(State(app): State<AppState>, user: CurrentUser, UrlP
     (StatusCode::ACCEPTED, Json(marked)).into_response()
 }
 
+/// The release a stopped download is a copy of, when delune knows it: its hunt's
+/// tracklist (not a guess from copies on offer), or the release of the wishlist item
+/// that started it. None for a download someone picked by hand.
+async fn known_release_tracks(app: &AppState, job: &DownloadJob) -> Option<u32> {
+    if let Some(hunt) = job.hunt_id.as_deref().and_then(|id| app.hunts.get(id)) {
+        return hunt_release_tracks(hunt.tracks.len(), hunt.tracks_guessed);
+    }
+    // A stopped download frees its wishlist item, but the item still holds the copy it started.
+    let item = app.wishlist.snapshot().into_iter().find(|i| {
+        i.download_id.as_deref() == Some(job.id.as_str())
+            || i.best.as_ref().is_some_and(|b| b.username == job.username && b.folder == job.folder)
+    })?;
+    if item.track.is_some() {
+        return None;
+    }
+    crate::wishlist::release_tracks(app, item.artist.as_deref(), item.album.as_deref()?).await
+}
+
+/// A hunt's track count, when its tracklist is the release's own and not a guess.
+fn hunt_release_tracks(tracks: usize, guessed: bool) -> Option<u32> {
+    if guessed {
+        return None;
+    }
+    u32::try_from(tracks).ok().filter(|&n| n > 0)
+}
+
+/// What another copy of a stopped download with `stopped_tracks` files must have to
+/// count as complete: the release's tracklist when it's known, else about as many
+/// tracks as the stopped copy.
+fn other_copy_bar(stopped_tracks: usize, release_tracks: Option<u32>) -> FullRelease {
+    match release_tracks.filter(|&n| n > 0) {
+        Some(n) => FullRelease::Tracklist(n),
+        None => FullRelease::Typical(u32::try_from(stopped_tracks).unwrap_or(u32::MAX)),
+    }
+}
+
 /// Search for stopped download `id` again as `actor` and start it from the next best
 /// person, for whoever started it. `Err` is why not, in a line.
 async fn find_another(
@@ -1085,8 +1121,8 @@ async fn find_another(
     for candidate in &mut found {
         candidate.peer = history.get(&candidate.username).cloned();
     }
-    let typical = u32::try_from(job.files.len()).unwrap_or(u32::MAX);
-    found.sort_by(|a, b| Candidate::compare_in(a, b, typical));
+    let full = other_copy_bar(job.files.len(), known_release_tracks(app, job).await);
+    found.sort_by(|a, b| Candidate::compare_with(a, b, full));
 
     // Tracks that arrived whole stay: someone else's copy only brings the rest.
     let (data_dir, stopped) = (app.data_dir.clone(), job.clone());
@@ -1712,6 +1748,48 @@ pub fn staging_dir(data_dir: &Path, job_id: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_source_is_judged_by_the_release_when_known() {
+        // The stopped copy had 10 files; the release has 12.
+        assert_eq!(other_copy_bar(10, Some(12)), FullRelease::Tracklist(12));
+        assert_eq!(other_copy_bar(10, None), FullRelease::Typical(10));
+        assert_eq!(other_copy_bar(10, Some(0)), FullRelease::Typical(10));
+        // A hunt's tracklist counts only when it's the release's, not a guess from copies.
+        assert_eq!(hunt_release_tracks(12, false), Some(12));
+        assert_eq!(hunt_release_tracks(12, true), None);
+        assert_eq!(hunt_release_tracks(0, false), None);
+
+        // With the tracklist, a full 16-bit copy beats a hi-res copy with the stopped
+        // copy's 10 tracks; by the stopped copy alone, both look complete.
+        let copy = |id: &str, quality: Quality, files: u32| Candidate {
+            id: id.into(),
+            username: id.into(),
+            folder: id.into(),
+            title: id.into(),
+            parent: None,
+            files: vec![],
+            audio_files: files,
+            total_bytes: 1,
+            duration_secs: None,
+            quality_label: None,
+            quality_rank: quality.rank(),
+            quality: Some(quality),
+            mixed_quality: false,
+            has_cover: false,
+            free_slot: true,
+            avg_speed: 1,
+            queue_length: 0,
+            peer: None,
+        };
+        let hires = copy("ten-24", Quality::lossless(delune_core::Codec::Flac, 24, 96_000), 10);
+        let full = copy("full-16", Quality::lossless(delune_core::Codec::Flac, 16, 44_100), 12);
+        let mut found = [hires, full];
+        found.sort_by(|a, b| Candidate::compare_with(a, b, other_copy_bar(10, Some(12))));
+        assert_eq!(found[0].id, "full-16");
+        found.sort_by(|a, b| Candidate::compare_with(a, b, other_copy_bar(10, None)));
+        assert_eq!(found[0].id, "ten-24");
+    }
 
     #[test]
     fn disc_folders_keep_their_files_apart() {

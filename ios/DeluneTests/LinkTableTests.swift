@@ -58,6 +58,15 @@ import Testing
             == .album(AlbumHit(title: "Untitled", artist: "")))
     }
 
+    @Test func sharedCopyLinksOpenTheAlbumOverItsOwner() {
+        let link = Destination.from(link: "/soulseek/users/crate.digger?copy=Music%5CBurial%5CUntrue")
+        #expect(link == .soulseek(.copy("crate.digger", folder: "Music\\Burial\\Untrue")))
+        #expect(SoulseekLink.copy("crate.digger", folder: "Music\\Burial\\Untrue").routes
+            == [.user("crate.digger"), .sharedCopy("crate.digger", folder: "Music\\Burial\\Untrue")])
+        #expect(Destination.from(link: "/soulseek/users/crate.digger") == .soulseek(.user("crate.digger")))
+        #expect(Destination.from(link: "/soulseek/users/crate.digger?copy=") == .soulseek(.user("crate.digger")))
+    }
+
     @MainActor @Test func searchPagesOpenInTheSearchTab() {
         let router = Router()
         router.go(.inbox)
@@ -81,6 +90,7 @@ import Testing
         case .inbox: "inbox"
         case .history: "history"
         case .radar: "radar"
+        case .soulseek(.copy): "copy"
         case .soulseek: "soulseek"
         case .artist: "artist"
         case .diary: "diary"

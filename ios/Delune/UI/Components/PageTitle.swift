@@ -28,12 +28,20 @@ struct PageTitle<Trailing: View>: View {
 
 /// A section header in sentence case. With an action, the whole header is a button and a chevron
 /// follows the title ("Because you play Untrue ›"), opening the full list.
+///
+/// Spacing (docs/ui-rounds/round-8/spacing-scale.md): in a stack it sits `Spacing.group` below what
+/// comes before. As a plain `List`'s section header (`inList: true`) the list already puts its own
+/// header inset above it (about 22 pt), and the row before ends on its 12 pt padding, so it adds
+/// nothing on top: about 34 below the last row, 30 below a page title, and the next row's own 12 pt
+/// padding is the header-to-content gap.
 struct SectionHeader: View {
     var title: String
+    var inList: Bool
     var action: (() -> Void)?
 
-    init(_ title: String, action: (() -> Void)? = nil) {
+    init(_ title: String, inList: Bool = false, action: (() -> Void)? = nil) {
         self.title = title
+        self.inList = inList
         self.action = action
     }
 
@@ -60,8 +68,8 @@ struct SectionHeader: View {
                 }
             }
         }
-        .padding(.top, Spacing.xl)
-        .padding(.bottom, Spacing.xxs)
+        .padding(.top, inList ? 0 : Spacing.group)
+        .padding(.bottom, inList ? 0 : Spacing.xxs)
         // Line up with the page title and the rows, not the system header inset.
         .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
     }
