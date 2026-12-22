@@ -7,7 +7,7 @@
 }:
 
 let
-  version = "0.2.0";
+  version = "0.3.0";
 
   # Web dependencies, fetched once with bun and pinned by hash. When `web/bun.lock`
   # changes, update `outputHash` with the value Nix prints.
