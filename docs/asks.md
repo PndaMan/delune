@@ -25,7 +25,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | 12-21 | "searches still not indexing our files", "why no or few uploads" | `#132`, `#140` merged |
 | 12-21 | Albums from Settings and Library tabs don't load; + button doesn't follow artists | `#133` merged |
 | 12-21 | "still many testflight bugs still not addressed" | `#136`, `#137` merged |
-| 12-21 | TestFlight feed for every app on the team, new apps picked up, with who sent each item; only auto-fix his own feedback, otherwise ask first | **open** (in progress; `#82` open, `#135` merged covers delune only) |
+| 12-21 | TestFlight feed for every app on the team, new apps picked up, with who sent each item; only auto-fix his own feedback, otherwise ask first | `#135` `#146` merged (`#82` closed) |
 
 ## 2026-12-20
 
