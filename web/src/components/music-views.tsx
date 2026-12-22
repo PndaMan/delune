@@ -108,8 +108,8 @@ export function AlbumBody({
               <BestCopyButton
                 album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
                 variant="default"
-                size="action"
-                className="min-w-0 flex-1 sm:max-w-72"
+                // size="action" once best-copy.tsx takes it (the leftovers PR owns that file this round).
+                className="min-w-0 flex-1 sm:max-w-72 [&_[data-slot=button]]:h-12 [&_[data-slot=button]]:rounded-xl [&_[data-slot=button]]:px-5 [&_[data-slot=button]]:type-body [&_[data-slot=button]]:font-semibold"
               />
             )}
             <Tooltip>

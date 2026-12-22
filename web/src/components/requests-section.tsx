@@ -1,4 +1,4 @@
-import { Check, CircleMinus, X } from "lucide-react"
+import { Check, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
 import { AlbumRowLink } from "@/components/album-row-link"
@@ -49,13 +49,13 @@ function RequestRow({ request }: { request: MusicRequest }) {
 
   return (
     <li className="border-b last:border-b-0">
-      <StartingRow starting={isStarting(request)} className="flex items-center gap-inline py-row">
+      <StartingRow starting={isStarting(request)} className="flex items-center gap-4 py-3">
         <AlbumRowLink artist={request.artist} title={request.title}>
         <Cover
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
           alt=""
-          className="cover-row"
+          className="size-14 shrink-0 rounded-xl sm:size-16"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{request.title}</p>
@@ -113,7 +113,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               title="Remove"
               onClick={() => remove(request.id)}
             >
-              <CircleMinus />
+              <Trash2 />
             </Button>
           )}
         </div>
