@@ -123,6 +123,8 @@ final class SharingDraft {
     }
     var error: String?
     var saving = false
+    /// The settings that didn't save, for Try again.
+    var failed: [String: JSONValue]?
     /// The port being typed, saved after a pause.
     var port: Int? {
         didSet { if port != oldValue { schedulePort() } }
@@ -182,11 +184,20 @@ final class SharingDraft {
             // Keep anything changed while this was on its way; it's saved next.
             if draft == settings { withoutSaving { draft = saved.settings } }
             error = nil
+            failed = nil
         } catch {
             Haptics.error()
             self.error = APIError.message(error)
+            failed = settings
             withoutSaving { draft = document.settings }
         }
+    }
+
+    /// Sends the change that failed again.
+    func retry() {
+        guard let failed else { return }
+        error = nil
+        draft = failed
     }
 
     private func schedulePort() {
@@ -238,7 +249,7 @@ struct TransferSettings: View {
                 SettingsNumberField(title: "Upload limit, KiB/s", value: model.number("speed_limit_kib")).flatListRow()
                 ScheduleSection(model: model)
                 if let error = model.error {
-                    Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                    SaveErrorRow(message: error, retry: model.failed == nil ? nil : { model.retry() }).titleRow()
                 }
             }
         }
@@ -315,7 +326,7 @@ struct SharingSettings: View {
                 }
                 SharingProfileSection(model: model)
                 if let error = model.error {
-                    Text(error).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+                    SaveErrorRow(message: error, retry: model.failed == nil ? nil : { model.retry() }).titleRow()
                 }
             }
         }
@@ -329,6 +340,8 @@ struct AutomationSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var settings: AutomationSettings?
     @State private var error: String?
+    @State private var saveError: String?
+    @State private var failed: AutomationSettings?
 
     var body: some View {
         SettingsPage("Automation") {
@@ -356,6 +369,9 @@ struct AutomationSettingsView: View {
                     .flatListRow()
                 }
                 SettingsToggle(title: "Download what it finds", isOn: binding(\.autoDownload, settings)).flatListRow()
+                if let saveError {
+                    SaveErrorRow(message: saveError, retry: failed.map { next -> () -> Void in { save(next) } }).titleRow()
+                }
             }
         }
         .animation(.smooth, value: settings?.qualityUpgrades)
@@ -374,18 +390,26 @@ struct AutomationSettingsView: View {
         Binding(get: { (settings ?? current)[keyPath: key] }, set: { value in
             var next = settings ?? current
             next[keyPath: key] = value
-            settings = next
-            let toSave = next
-            Task {
-                do {
-                    settings = try await app.api { try await $0.setAutomation(toSave) }
-                } catch {
-                    Haptics.error()
-                    self.error = APIError.message(error)
-                    await load()
-                }
-            }
+            save(next)
         })
+    }
+
+    /// Shown at once and sent now; a refusal puts the saved settings back with the reason.
+    private func save(_ next: AutomationSettings) {
+        let before = settings
+        settings = next
+        saveError = nil
+        Task {
+            do {
+                settings = try await app.api { try await $0.setAutomation(next) }
+                failed = nil
+            } catch {
+                Haptics.error()
+                settings = before
+                saveError = APIError.message(error)
+                failed = next
+            }
+        }
     }
 }
 
@@ -395,6 +419,8 @@ struct LibrarySettings: View {
     @Environment(AppModel.self) private var app
     @State private var options: ImportOptions?
     @State private var error: String?
+    @State private var saveError: String?
+    @State private var failed: ImportOptions?
 
     var body: some View {
         SettingsPage("Imports") {
@@ -421,6 +447,9 @@ struct LibrarySettings: View {
                     })
                 )
                 .flatListRow()
+                if let saveError {
+                    SaveErrorRow(message: saveError, retry: failed.map { next -> () -> Void in { save(next) } }).titleRow()
+                }
                 NavigationLink(value: SettingsRoute.naming) {
                     SettingsLabel(title: "File naming", systemImage: "folder")
                 }
@@ -439,14 +468,18 @@ struct LibrarySettings: View {
     }
 
     private func save(_ next: ImportOptions) {
+        let before = options
         options = next
+        saveError = nil
         Task {
             do {
                 options = try await app.api { try await $0.setImportOptions(next) }
+                failed = nil
             } catch {
                 Haptics.error()
-                self.error = "Couldn't save."
-                await load()
+                options = before
+                saveError = APIError.message(error)
+                failed = next
             }
         }
     }
@@ -686,7 +719,7 @@ struct ExternalSourceRows: View {
             if dirty {
                 Button(action: save) {
                     HStack(spacing: 6) {
-                        if working { ProgressView().controlSize(.small) }
+                        if working { InlineSpinner(.small) }
                         Text("Save")
                     }
                 }
@@ -695,7 +728,7 @@ struct ExternalSourceRows: View {
             } else if saved?.enabled == true {
                 Button(action: test) {
                     HStack(spacing: 6) {
-                        if working { ProgressView().controlSize(.small) }
+                        if working { InlineSpinner(.small) }
                         Text("Test")
                     }
                 }

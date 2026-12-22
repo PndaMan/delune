@@ -7,6 +7,7 @@ import type { LibraryStorage } from "@/lib/api.generated"
 import { avatarUrl } from "@/lib/appearance"
 import { formatBytes, plural } from "@/lib/format"
 import { firstName } from "@/lib/roles"
+import { SkeletonRows } from "@/components/ui/skeleton"
 
 export function useLibraryStorage() {
   return useQuery({
@@ -56,7 +57,7 @@ export function StoragePanel() {
   const storage = useLibraryStorage()
   const people = useQuery({ queryKey: ["people"], queryFn: ({ signal }) => api.people(signal) })
   if (storage.isError) return <p className="type-detail text-destructive">{storage.error.message}</p>
-  if (!storage.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  if (!storage.data) return <SkeletonRows count={4} art="avatar" />
   const data = storage.data
   const person = (username: string) => people.data?.people.find((p) => p.username === username)
   const library = data.library_bytes ?? Math.max(0, ...data.people.map((p) => p.bytes))

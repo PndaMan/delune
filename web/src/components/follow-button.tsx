@@ -42,26 +42,20 @@ export function FollowButton({
   const albumFollow = useAlbumFollow(artist, album ?? null)
   const { following, follow, unfollow } = album ? albumFollow : artistFollow
   const [justFollowed, setJustFollowed] = useState(false)
-  // Touch screens have no hover to warn with, so unfollowing takes a second tap.
-  const [confirming, setConfirming] = useState(false)
-  const busy = follow.isPending || unfollow.isPending
+  const busy = follow.isPending
 
   if (!me.permissions.download || !me.permissions.search) return null
 
   const toggle = () => {
     if (busy) return
     if (following) {
-      if (!confirming && window.matchMedia("(hover: none)").matches) {
-        setConfirming(true)
-        window.setTimeout(() => setConfirming(false), 3000)
-        return
-      }
+      // No second tap to make sure: it goes at once, with Undo in the toast.
       unfollow.mutate(following)
-      setConfirming(false)
       setJustFollowed(false)
       return
     }
-    follow.mutate()
+    // Following again while Undo is up is the Undo, and says nothing more.
+    if (follow.mutate()) return
     toast(album ? `Keeping ${album} complete` : `Following ${artist}`)
     setJustFollowed(true)
     window.setTimeout(() => setJustFollowed(false), 900)
@@ -109,18 +103,10 @@ export function FollowButton({
           strokeWidth={1.9}
         />
         {iconOnly ? null : following ? (
-          confirming ? (
-            album ? (
-              "Tap to stop"
-            ) : (
-              "Tap to unfollow"
-            )
-          ) : (
-            <>
-              <span className="group-hover:hidden">{album ? "Keeping complete" : "Following artist"}</span>
-              <span className="hidden group-hover:inline">{album ? "Stop keeping complete" : "Unfollow artist"}</span>
-            </>
-          )
+          <>
+            <span className="group-hover:hidden">{album ? "Keeping complete" : "Following artist"}</span>
+            <span className="hidden group-hover:inline">{album ? "Stop keeping complete" : "Unfollow artist"}</span>
+          </>
         ) : album ? (
           "Keep album complete"
         ) : (
@@ -147,8 +133,14 @@ export function useArtistFollow(artist: string) {
   const found = followOf(follows.data, artist)
   return {
     following: found?.deezer_id,
-    follow: { isPending: follow.isPending, mutate: () => follow.mutate(artist) },
-    unfollow: { isPending: unfollow.isPending, mutate: (id: number) => unfollow.mutate(id) },
+    /** True when this took back an unfollow instead of following anew. */
+    follow: {
+      isPending: follow.isPending,
+      mutate: () => unfollow.undo(`artist:${titleKey(artist)}`) || (follow.mutate(artist), false),
+    },
+    unfollow: {
+      mutate: (id: number) => unfollow.remove(id, `artist:${titleKey(artist)}`, `Unfollowed ${artist}`),
+    },
   }
 }
 
@@ -164,7 +156,14 @@ export function useAlbumFollow(artist: string, album: string | null) {
     : undefined
   return {
     following: found?.id,
-    follow: { isPending: follow.isPending, mutate: () => album && follow.mutate({ artist, album }) },
-    unfollow: { isPending: unfollow.isPending, mutate: (id: number) => unfollow.mutate(id) },
+    follow: {
+      isPending: follow.isPending,
+      mutate: () =>
+        !!album && (unfollow.undo(`album:${titleKey(artist)}/${titleKey(album)}`) || (follow.mutate({ artist, album }), false)),
+    },
+    unfollow: {
+      mutate: (id: number) =>
+        album && unfollow.remove(id, `album:${titleKey(artist)}/${titleKey(album)}`, `Stopped keeping ${album}`),
+    },
   }
 }

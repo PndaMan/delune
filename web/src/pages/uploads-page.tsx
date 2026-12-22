@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, X } from "lucide-react"
 import { useMemo, useState } from "react"
@@ -8,10 +8,13 @@ import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatAgo, formatBytes, formatSpeed, plural } from "@/lib/format"
+import { errorText } from "@/lib/api"
 import { useRemoval, withoutId } from "@/lib/removal"
+import { toast, undoable } from "@/lib/toast"
 import { initial } from "@/lib/session"
 import {
   type HistoryPeriod,
+  type SharingStatus,
   type TransferHistory,
   type TransferHour,
   type Upload,
@@ -25,6 +28,7 @@ import {
 } from "@/lib/sharing"
 import { albumFromFolder, artistFromFolder, parseTrackName } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
+import { SkeletonLines } from "@/components/ui/skeleton"
 
 const PERIODS: { id: HistoryPeriod; label: string }[] = [
   { id: "7d", label: "7 days" },
@@ -40,14 +44,26 @@ export function UploadsPage() {
   const uploads = useUploads()
   const sharing = useSharingStatus()
   const cancel = useRemoval({ queryKey: ["uploads"], remove: sharingApi.cancel, drop: withoutId<Upload>() })
-  const ban = useMutation({
-    mutationFn: async (username: string) => {
-      const current = sharing.data?.settings
-      if (!current || current.banned.includes(username)) return
-      await sharingApi.update({ ...current, banned: [...current.banned, username] })
+  // Blocking can be taken back, so it doesn't ask: their uploads leave the list at once with Undo,
+  // and the server blocks them when the toast goes.
+  const ban = {
+    mutate: (username: string) => {
+      const before = client.getQueryData<Upload[]>(["uploads"])
+      undoable({
+        message: `Blocked ${username}`,
+        apply: () => client.setQueryData<Upload[]>(["uploads"], (list) => list?.filter((u) => u.username !== username)),
+        revert: () => client.setQueryData(["uploads"], before),
+        commit: async () => {
+          const current = client.getQueryData<SharingStatus>(["sharing"])?.settings
+          if (current && !current.banned.includes(username)) {
+            await sharingApi.update({ ...current, banned: [...current.banned, username] })
+          }
+          for (const key of [["sharing"], ["uploads"]]) void client.invalidateQueries({ queryKey: key })
+        },
+        onError: (error) => toast(errorText(error), "error"),
+      })
     },
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["sharing"] }),
-  })
+  }
 
   const live = useMemo(() => {
     const all = uploads.data ?? []
@@ -102,7 +118,7 @@ export function UploadsPage() {
       ) : history.isError ? (
         <ErrorState error={history.error} retry={() => void history.refetch()} className="py-10" />
       ) : (
-        <div className="h-64 animate-pulse rounded-3xl bg-card/50" />
+        <SkeletonLines count={4} className="py-group" />
       )}
 
       <Live running={live.running} queued={live.queued} onCancel={cancel.mutate} onBan={ban.mutate} />
@@ -363,7 +379,7 @@ function LiveRow({
   )
 }
 
-/** Blocking someone takes a second tap, so a stray one doesn't. */
+/** Blocks at once; the toast has Undo. */
 function BlockButton({
   username,
   onBan,
@@ -373,28 +389,11 @@ function BlockButton({
   onBan: (username: string) => void
   className?: string
 }) {
-  const [asking, setAsking] = useState(false)
-  if (asking) {
-    return (
-      <Button
-        variant="destructive"
-        size="sm"
-        autoFocus
-        onClick={() => {
-          setAsking(false)
-          onBan(username)
-        }}
-        onBlur={() => setAsking(false)}
-      >
-        Block
-      </Button>
-    )
-  }
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      onClick={() => setAsking(true)}
+      onClick={() => onBan(username)}
       aria-label={`Block ${username}`}
       title={`Block ${username} from downloading`}
       className={cn("text-muted-foreground", className)}

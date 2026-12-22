@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 // Profile › Library › Never played: albums nobody has played, biggest first (web:
-// unplayed-panel.tsx). Remove asks once, then the row leaves at once and the album goes to the
+// unplayed-panel.tsx). Remove doesn't ask: the row leaves at once and the album goes to the
 // library's trash; Undo puts it back. People who may delete see everyone's, others their own.
 
 // MARK: - Model
@@ -81,7 +81,6 @@ final class UnplayedModel {
 
 struct UnplayedSettings: View {
     @State private var model = UnplayedModel()
-    @State private var confirm: UnplayedAlbum?
     @State private var lastBatch: String?
 
     var body: some View {
@@ -105,13 +104,6 @@ struct UnplayedSettings: View {
         .refreshable { await model.load() }
         .task { await model.load() }
         .safeAreaInset(edge: .bottom) { undoBar }
-        .confirmationDialog(
-            confirm.map { "Move \($0.album) to the trash?" } ?? "",
-            isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-            titleVisibility: .visible, presenting: confirm
-        ) { album in
-            Button("Remove", role: .destructive) { Task { await model.remove(album) } }
-        }
         .removalFailureAlert()
     }
 
@@ -132,11 +124,11 @@ struct UnplayedSettings: View {
         }
         .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Remove", role: .destructive) { confirm = album }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button("Remove", role: .destructive) { Task { await model.remove(album) } }
         }
         .contextMenu {
-            Button("Remove", systemImage: "trash", role: .destructive) { confirm = album }
+            Button("Remove", systemImage: "trash", role: .destructive) { Task { await model.remove(album) } }
         }
     }
 

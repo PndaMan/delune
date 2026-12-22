@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { toApiError } from "@/lib/api"
 import type { AlbumFollow } from "@/lib/api.generated"
 import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import type { MinQuality } from "@/lib/wishlist"
-import { useRemoval } from "@/lib/removal"
+import { type Removal, undoableRemoval } from "@/lib/removal"
+import { currentToasts, dismiss } from "@/lib/toast"
 
 export type PreferredQuality = "highest" | "cd"
 
@@ -56,14 +57,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
+export const saveAutomation = (next: AutomationSettings) => call<AutomationSettings>("PUT", "/automation", next)
+
 export function useAutomation() {
-  const client = useQueryClient()
   const settings = useQuery({ queryKey: ["automation"], queryFn: () => call<AutomationSettings>("GET", "/automation") })
-  const save = useMutation({
-    mutationFn: (next: AutomationSettings) => call<AutomationSettings>("PUT", "/automation", next),
-    onSuccess: (next) => client.setQueryData(["automation"], next),
-  })
-  return { settings, save }
+  return { settings }
 }
 
 export function useFollows() {
@@ -97,13 +95,40 @@ export function useFollow() {
   })
 }
 
-/** Optimistic: the button turns off at once, and back on with a toast if the server says no. */
+/**
+ * Unfollowing is Mail's delete: the button turns off at once with Undo in a toast, and the server
+ * hears when the toast goes. Following again while Undo is still up is the Undo.
+ */
 export function useUnfollow() {
-  return useRemoval({
+  return useUndoableUnfollow({
     queryKey: ["follows"],
     remove: (id: number) => call<void>("DELETE", `/follows/${id}`),
     drop: (list: Follow[], id: number) => list.filter((f) => f.deezer_id !== id),
   })
+}
+
+/** The Undo still on screen for each unfollow, by its follow's key. */
+const unfollowing = new Map<string, { toast: number; undo: () => void }>()
+
+function useUndoableUnfollow<T>(removal: Removal<number, T>) {
+  const client = useQueryClient()
+  return {
+    /** Unfollow `id`; `key` names what was followed, `message` is the toast. */
+    remove: (id: number, key: string, message: string) => {
+      undoableRemoval(client, removal, id, message)
+      const shown = currentToasts().at(-1)
+      if (shown?.undo && shown.action) unfollowing.set(key, { toast: shown.id, undo: shown.action.run })
+    },
+    /** Takes back an unfollow whose Undo is still showing; false when there's none. */
+    undo: (key: string) => {
+      const waiting = unfollowing.get(key)
+      unfollowing.delete(key)
+      if (!waiting || !currentToasts().some((t) => t.id === waiting.toast)) return false
+      waiting.undo()
+      dismiss(waiting.toast)
+      return true
+    },
+  }
 }
 
 export type { AlbumFollow }
@@ -146,7 +171,7 @@ export function useFollowAlbum() {
 }
 
 export function useUnfollowAlbum() {
-  return useRemoval({
+  return useUndoableUnfollow({
     queryKey: ["follows", "albums"],
     remove: (id: number) => call<void>("DELETE", `/follows/albums/${id}`),
     drop: (list: AlbumFollow[], id: number) => list.filter((f) => f.id !== id),

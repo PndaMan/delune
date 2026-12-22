@@ -14,7 +14,6 @@ import {
   Image as ImageIcon,
   KeyRound,
   Library,
-  LoaderCircle,
   Lock,
   LogOut,
   Mic2,
@@ -54,12 +53,16 @@ import { InviteDialog, ResetPasswordDialog } from "@/components/password-dialog"
 import { SharingSettingsPanel, TransfersPanel } from "@/components/sharing-settings"
 import { describeSoulseek, useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Moon } from "@/components/moon"
+import { CommitField, SavedTick, SaveError } from "@/components/save-state"
+import { SkeletonRows } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Avatar } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ACCENTS, avatarUrl, THEMES, useSetAppearance, useSetAvatar, useSetPreferences } from "@/lib/appearance"
-import { type AutomationSettings, useAutomation } from "@/lib/automation"
+import { type AutomationSettings, saveAutomation, useAutomation } from "@/lib/automation"
+import { useAutosave } from "@/lib/autosave"
+import { useUndoableRemoval } from "@/lib/removal"
 import { formatAgo, plural } from "@/lib/format"
 import {
   firstName,
@@ -476,7 +479,7 @@ function Part({ title, hint, children }: { title: string; hint?: string; childre
 function Sources() {
   const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
   if (sources.isError) return <LoadFailed error={sources.error} retry={() => void sources.refetch()} />
-  if (!sources.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  if (!sources.data) return <SkeletonRows count={3} art="none" className="border-y" />
   const ordered = [...sources.data].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
 
   return (
@@ -502,8 +505,8 @@ function Sources() {
 
 function Connections() {
   const setup = useSetupStatus(true)
-  if (setup.isError) return <p className="type-footnote text-destructive">{errorText(setup.error)}</p>
-  if (!setup.data) return <div className="h-64 animate-pulse rounded-2xl bg-muted/40" />
+  if (setup.isError) return <LoadFailed error={setup.error} retry={() => void setup.refetch()} />
+  if (!setup.data) return <SkeletonRows count={4} art="none" className="border-y" />
   return <ConnectionsForm status={setup.data} />
 }
 
@@ -572,7 +575,7 @@ function AvatarPicker() {
       >
         <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} className="size-14 type-section" />
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-60">
-          {setAvatar.isPending ? <LoaderCircle className="size-5 animate-spin" /> : <Camera className="size-5" />}
+          {setAvatar.isPending ? <Spinner className="size-5" /> : <Camera className="size-5" />}
         </span>
       </button>
       {me.avatar && (
@@ -671,7 +674,6 @@ const LYRICS_CHOICES: { value: ImportOptions["lyrics"]; label: string }[] = [
 ]
 
 function ImportOptionsPanel({ editable }: { editable: boolean }) {
-  const client = useQueryClient()
   const options = useQuery({
     queryKey: ["import-options"],
     queryFn: async () => {
@@ -680,20 +682,21 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
       return (await res.json()) as ImportOptions
     },
   })
-  const save = useMutation({
-    mutationFn: async (next: ImportOptions) => {
+  const save = useAutosave({
+    queryKey: ["import-options"],
+    save: async (next: ImportOptions) => {
       const res = await fetch("/api/v1/import-options", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(next),
       })
-      if (!res.ok) throw new Error("Couldn't save.")
+      if (!res.ok) throw await toApiError(res)
       return (await res.json()) as ImportOptions
     },
-    onSuccess: (next) => client.setQueryData(["import-options"], next),
+    optimistic: (_before: ImportOptions, next) => next,
   })
   if (options.isError) return <LoadFailed error={options.error} retry={() => void options.refetch()} />
-  if (!options.data) return <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
+  if (!options.data) return <SkeletonRows count={2} art="none" className="border-y" />
   const o = options.data
   return (
     <div className="divide-y border-y">
@@ -702,7 +705,7 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
         <span className="min-w-0 flex-1 type-body">Lyrics</span>
         <Choice
           value={o.lyrics}
-          onChange={(lyrics) => save.mutate({ ...o, lyrics })}
+          onChange={(lyrics) => save.save({ ...o, lyrics })}
           options={LYRICS_CHOICES}
           label="Lyrics"
           className="h-9"
@@ -715,20 +718,25 @@ function ImportOptionsPanel({ editable }: { editable: boolean }) {
         <Switch
           checked={o.embed_cover}
           disabled={!editable}
-          onCheckedChange={(embed_cover) => save.mutate({ ...o, embed_cover })}
+          onCheckedChange={(embed_cover) => save.save({ ...o, embed_cover })}
         />
       </label>
-      {save.isError && <p className="px-1 py-2 type-footnote text-destructive">{errorText(save.error)}</p>}
+      <SaveError error={save.error} retry={save.retry} className="py-2" />
     </div>
   )
 }
 
 function AutomationSettingsPanel() {
-  const { settings, save } = useAutomation()
+  const { settings } = useAutomation()
+  const save = useAutosave({
+    queryKey: ["automation"],
+    save: saveAutomation,
+    optimistic: (_before: AutomationSettings, next) => next,
+  })
   if (settings.isError) return <LoadFailed error={settings.error} retry={() => void settings.refetch()} />
-  if (!settings.data) return <div className="h-32 animate-pulse rounded-xl bg-muted/50" />
+  if (!settings.data) return <SkeletonRows count={3} art="none" className="border-y" />
   const s = settings.data
-  const set = (patch: Partial<AutomationSettings>) => save.mutate({ ...s, ...patch })
+  const set = (patch: Partial<AutomationSettings>) => save.save({ ...s, ...patch })
   const row = (title: string, checked: boolean, onChange: (v: boolean) => void) => (
     <label className="flex min-h-hit cursor-pointer items-center gap-4 py-3">
       <span className="min-w-0 flex-1 type-body">{title}</span>
@@ -769,6 +777,7 @@ function AutomationSettingsPanel() {
         s.auto_download,
         (auto_download) => set({ auto_download }),
       )}
+      <SaveError error={save.error} retry={save.retry} className="py-2" />
     </div>
   )
 }
@@ -903,7 +912,11 @@ function PreferencesRows() {
           </ol>
         </section>
       )}
-      {set.isError && <p className="mt-2 type-footnote text-destructive">{errorText(set.error)}</p>}
+      <SaveError
+        error={set.isError ? errorText(set.error) : null}
+        retry={() => set.variables && set.mutate(set.variables)}
+        className="mt-2"
+      />
     </div>
   )
 }
@@ -919,9 +932,8 @@ function ServerSettingsPanel() {
   })
   if (!access) return null
   if (settings.isError) return <LoadFailed error={settings.error} retry={() => void settings.refetch()} />
-  if (!settings.data) return <div className="h-48 animate-pulse rounded-xl bg-muted/50" />
-  // A fresh form whenever the saved settings change, here or elsewhere.
-  return <ServerForm key={JSON.stringify(settings.data)} saved={settings.data} editable={access === "edit"} />
+  if (!settings.data) return <SkeletonRows count={4} art="none" className="border-y" />
+  return <ServerForm saved={settings.data} editable={access === "edit"} />
 }
 
 const ADDRESS_FIELDS = [
@@ -931,39 +943,24 @@ const ADDRESS_FIELDS = [
 ] as const
 
 function ServerForm({ saved, editable }: { saved: ServerSettings; editable: boolean }) {
-  const client = useQueryClient()
-  const [draft, setDraft] = useState({
-    public_url: saved.public_url ?? "",
-    navidrome_url: saved.navidrome_url ?? "",
-    ios_app_url: saved.ios_app_url ?? "",
-    trash_days: String(saved.trash_days),
+  // Each field saves when you leave it; the server answers with all of them.
+  const save = useAutosave({
+    queryKey: ["settings", "server"],
+    save: api.setServerSettings,
+    optimistic: (before: ServerSettings, update: ServerSettingsUpdate) => ({
+      ...before,
+      ...Object.fromEntries(Object.entries(update).filter(([, v]) => v !== null)),
+    }),
   })
-  const save = useMutation({
-    meta: { quiet: true },
-    mutationFn: api.setServerSettings,
-    onSuccess: (next) => client.setQueryData(["settings", "server"], next),
-  })
-  const changed = (key: (typeof ADDRESS_FIELDS)[number]["key"]) => draft[key].trim() !== (saved[key] ?? "")
-  const days = Number(draft.trash_days)
-  const daysChanged = draft.trash_days.trim() !== String(saved.trash_days)
-  const dirty = ADDRESS_FIELDS.some((f) => changed(f.key) && !(f.key === "public_url" && saved.public_url_locked)) || daysChanged
-  const submit = () => {
-    const update: ServerSettingsUpdate = { public_url: null, navidrome_url: null, ios_app_url: null, trash_days: null }
-    for (const { key } of ADDRESS_FIELDS) {
-      if (key === "public_url" && saved.public_url_locked) continue
-      if (changed(key)) update[key] = draft[key].trim()
-    }
-    if (daysChanged) update.trash_days = Number.isFinite(days) ? Math.round(days) : saved.trash_days
-    save.mutate(update)
+  const [last, setLast] = useState<string | null>(null)
+  const commit = (key: keyof ServerSettingsUpdate, value: string | number) => {
+    setLast(key)
+    save.save({ public_url: null, navidrome_url: null, ios_app_url: null, trash_days: null, [key]: value })
   }
+  const tick = (key: string) => <SavedTick at={last === key ? save.savedAt : 0} pending={last === key && save.pending} />
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (editable && dirty) submit()
-      }}
-    >
+    <div>
       <div className="divide-y border-y">
         {ADDRESS_FIELDS.map(({ key, label, placeholder }) => {
           const locked = key === "public_url" && saved.public_url_locked
@@ -971,16 +968,17 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
             <div key={key} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
               <span className="min-w-0 type-body sm:w-32 sm:shrink-0">{label}</span>
               {editable && !locked ? (
-                <Input
+                <CommitField
                   type="url"
                   inputMode="url"
                   aria-label={label}
                   placeholder={placeholder}
                   spellCheck={false}
-                  value={draft[key]}
-                  disabled={save.isPending}
-                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                  className="h-9 pointer-coarse:h-11 sm:flex-1"
+                  value={saved[key] ?? ""}
+                  onCommit={(value) => commit(key, value)}
+                  className="h-9 pointer-coarse:h-11"
+                  wrapClassName="sm:flex-1"
+                  tick={tick(key)}
                 />
               ) : (
                 <span className="flex min-w-0 flex-1 items-center gap-2 type-body text-muted-foreground">
@@ -999,33 +997,29 @@ function ServerForm({ saved, editable }: { saved: ServerSettings; editable: bool
           <span className="min-w-0 flex-1 type-body sm:w-32 sm:flex-none">Trash</span>
           {editable ? (
             <span className="flex items-center gap-2 type-body text-muted-foreground">
-              <Input
+              <CommitField
                 type="number"
                 inputMode="numeric"
                 min={1}
                 max={365}
                 aria-label="Days in the trash"
-                value={draft.trash_days}
-                disabled={save.isPending}
-                onChange={(e) => setDraft({ ...draft, trash_days: e.target.value })}
+                value={String(saved.trash_days)}
+                onCommit={(value) => {
+                  const days = Math.round(Number(value))
+                  if (Number.isFinite(days) && days >= 1) commit("trash_days", Math.min(days, 365))
+                }}
                 className="h-9 pointer-coarse:h-11 w-20 text-right tabular-nums"
               />
               days
+              {tick("trash_days")}
             </span>
           ) : (
             <span className="type-body text-muted-foreground">{plural(saved.trash_days, "day")}</span>
           )}
         </div>
       </div>
-      {editable && (
-        <div className="mt-4 flex items-center gap-3">
-          <Button type="submit" disabled={!dirty || save.isPending}>
-            {save.isPending && <LoaderCircle className="animate-spin" />} Save
-          </Button>
-          {save.isError && <p className="type-footnote text-destructive">{errorText(save.error)}</p>}
-        </div>
-      )}
-    </form>
+      <SaveError error={save.error} retry={save.retry} className="mt-3" />
+    </div>
   )
 }
 
@@ -1101,7 +1095,11 @@ function PeopleSettings() {
   const client = useQueryClient()
   const people = useQuery({ queryKey: ["people"], queryFn: ({ signal }) => api.people(signal) })
   const onSaved = (data: People) => client.setQueryData(["people"], data)
-  const approval = useMutation({ meta: { quiet: true }, mutationFn: api.setRequireApproval, onSuccess: onSaved })
+  const approval = useAutosave({
+    queryKey: ["people"],
+    save: api.setRequireApproval,
+    optimistic: (before: People, require_approval: boolean) => ({ ...before, require_approval }),
+  })
   const defaults = useMutation({
     meta: { quiet: true },
     mutationFn: (role: PresetRole) => api.setMemberDefaults(role, people.data?.defaults.quota ?? NO_QUOTA),
@@ -1124,7 +1122,7 @@ function PeopleSettings() {
     return <p className="type-body text-muted-foreground">Connect Navidrome to add people.</p>
   }
   if (people.isError) return <LoadFailed error={people.error} retry={() => void people.refetch()} />
-  if (!people.data) return <div className="h-40 animate-pulse rounded-xl bg-muted/50" />
+  if (!people.data) return <SkeletonRows count={4} art="avatar" />
 
   const person = open ? people.data.people.find((p) => p.username === open) : undefined
   if (person) {
@@ -1146,7 +1144,7 @@ function PeopleSettings() {
   if (!defaultOptions.some((o) => o.value === current.role)) {
     defaultOptions.push({ value: current.role, label: ROLE_LABELS[current.role] })
   }
-  const error = approval.error ?? defaults.error ?? defaultQuota.error
+  const error = defaults.error ?? defaultQuota.error
 
   return (
     <div>
@@ -1208,9 +1206,10 @@ function PeopleSettings() {
       {me.permissions.settings && (
         <label className="mt-group flex cursor-pointer items-center gap-4 border-y py-3">
           <span className="min-w-0 flex-1 type-body">Imports need approval</span>
-          <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.mutate(checked)} />
+          <Switch checked={people.data.require_approval} onCheckedChange={(checked) => approval.save(checked)} />
         </label>
       )}
+      <SaveError error={approval.error} retry={approval.retry} className="mt-2" />
       {error && <p className="mt-2 type-footnote text-destructive">{errorText(error)}</p>}
     </div>
   )
@@ -1238,14 +1237,18 @@ function PersonDetail({
   const editable = mayEdit(me, person)
   // Only Navidrome admins change who is one, and never themselves.
   const adminControl = me.admin && !self && me.mode === "navidrome"
-  const [confirm, setConfirm] = useState<{ kind: "make-admin" } | { kind: "demote"; role: PresetRole } | { kind: "remove" } | null>(
+  const [confirm, setConfirm] = useState<{ kind: "make-admin" } | { kind: "demote"; role: PresetRole } | null>(
     null,
   )
   const saved = { meta: { quiet: true }, onSuccess: onSaved }
   const setRole = useMutation({ ...saved, mutationFn: (role: PresetRole) => api.setRole(person.username, role) })
-  const setPermissions = useMutation({
-    ...saved,
-    mutationFn: (next: Permissions) => api.setPermissions(person.username, next),
+  const setPermissions = useAutosave({
+    queryKey: ["people"],
+    save: (next: Permissions) => api.setPermissions(person.username, next),
+    optimistic: (before: People, permissions: Permissions) => ({
+      ...before,
+      people: before.people.map((p) => (p.username === person.username ? { ...p, permissions } : p)),
+    }),
   })
   const setAdmin = useMutation({
     ...saved,
@@ -1258,9 +1261,18 @@ function PersonDetail({
   const setQuota = useMutation({ ...saved, mutationFn: (quota: Quota) => api.setQuota(person.username, quota) })
   const [resetting, setResetting] = useState(false)
   const canReset = mayResetPassword(me, person)
-  const remove = useMutation({ ...saved, mutationFn: () => api.removePerson(person.username) })
-  const busy = setRole.isPending || setPermissions.isPending || setAdmin.isPending || remove.isPending
-  const error = setRole.error ?? setPermissions.error ?? setAdmin.error ?? signOut.error ?? remove.error ?? setQuota.error
+  // Removing someone is Mail's delete: they leave the list at once, Undo for six seconds, and
+  // Navidrome hears when the toast goes.
+  const remove = useUndoableRemoval(
+    {
+      queryKey: ["people"],
+      remove: (username: string) => api.removePerson(username),
+      drop: (data: People, username: string) => ({ ...data, people: data.people.filter((p) => p.username !== username) }),
+    },
+    `Removed ${name}`,
+  )
+  const busy = setRole.isPending || setAdmin.isPending
+  const error = setRole.error ?? setAdmin.error ?? signOut.error ?? setQuota.error
 
   const roles: { value: Role; label: string }[] = [
     ...(person.admin || adminControl ? [{ value: "admin" as Role, label: ROLE_LABELS.admin }] : []),
@@ -1341,11 +1353,12 @@ function PersonDetail({
             <Switch
               checked={person.permissions[key]}
               disabled={busy || !editable || !mayGrant(me, key)}
-              onCheckedChange={(on) => setPermissions.mutate({ ...person.permissions, [key]: on })}
+              onCheckedChange={(on) => setPermissions.save({ ...person.permissions, [key]: on })}
             />
           </label>
         ))}
       </div>
+      <SaveError error={setPermissions.error} retry={setPermissions.retry} className="mt-2" />
 
       {confirm?.kind === "make-admin" && (
         <ConfirmStrip
@@ -1388,23 +1401,19 @@ function PersonDetail({
             </ActionRow>
           )}
           {adminControl && (
-            <ActionRow icon={UserMinus} destructive disabled={busy} onClick={() => setConfirm({ kind: "remove" })}>
+            <ActionRow
+              icon={UserMinus}
+              destructive
+              disabled={busy}
+              onClick={() => {
+                onBack()
+                remove(person.username)
+              }}
+            >
               Remove from Navidrome
             </ActionRow>
           )}
         </div>
-      )}
-      {confirm?.kind === "remove" && (
-        <ConfirmStrip
-          className="mt-4 rounded-xl"
-          question={`Remove ${name} from Navidrome?`}
-          action="Remove"
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            setConfirm(null)
-            remove.mutate(undefined, { onSuccess: onBack })
-          }}
-        />
       )}
       {canReset && <ResetPasswordDialog person={person} open={resetting} onClose={() => setResetting(false)} />}
       {error && <p className="mt-3 type-footnote text-destructive">{errorText(error)}</p>}

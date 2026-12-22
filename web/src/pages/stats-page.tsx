@@ -12,6 +12,7 @@ import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { PageFrame } from "@/pages/placeholder-pages"
+import { Spinner } from "@/components/ui/spinner"
 
 const TIER_COLOUR: Record<string, string> = {
   hires: "bg-q-hires",
@@ -68,7 +69,7 @@ export function StatsPage() {
           aria-label={`Count again (counted ${formatAgo(s.computed_at)})`}
           title={`Counted ${formatAgo(s.computed_at)}`}
         >
-          <RefreshCw className={cn(refreshing && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={refreshing} />
         </Button>
       }
     >

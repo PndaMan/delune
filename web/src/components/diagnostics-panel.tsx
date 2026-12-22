@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, CircleAlert, CircleCheck, Info, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react"
+import { ArrowRight, CircleAlert, CircleCheck, Info, RefreshCw, TriangleAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
 import type { CheckState, DiagnosticCheck, Diagnostics } from "@/lib/api.generated"
 import { formatAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonRows } from "@/components/ui/skeleton"
 
 const AREAS: { id: string; title: string }[] = [
   { id: "soulseek", title: "Soulseek" },
@@ -41,9 +43,7 @@ export function DiagnosticsPanel() {
 
   if (diagnostics.isPending) {
     return (
-      <p className="flex items-center gap-2 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Checking everything
-      </p>
+      <SkeletonRows count={5} art="none" />
     )
   }
   if (diagnostics.isError) {
@@ -92,7 +92,7 @@ export function DiagnosticsPanel() {
           aria-label="Check again"
           className="max-sm:size-10 max-sm:px-0"
         >
-          <RefreshCw className={cn(diagnostics.isFetching && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={diagnostics.isFetching} />
           <span className="max-sm:hidden">Check again</span>
         </Button>
       </div>

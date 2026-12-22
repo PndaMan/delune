@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { FileAudio, LoaderCircle, Plus, ScanSearch } from "lucide-react"
+import { FileAudio, Plus, ScanSearch } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { Choice } from "@/components/choice"
-import { Button } from "@/components/ui/button"
+import { SavedTick, SaveError } from "@/components/save-state"
+import { SkeletonLines } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { CommitField } from "@/components/save-state"
 import { api, type NamingOptions, errorText } from "@/lib/api"
+import { useAutosave } from "@/lib/autosave"
+import { toast } from "@/lib/toast"
 import { type DetectedLayout, type NamingSettings, namingApi, useNamingSettings } from "@/lib/naming"
 import { cn } from "@/lib/utils"
 
@@ -24,36 +29,48 @@ const DEFAULTS: NamingOptions = {
   max_component_bytes: 200,
 }
 
-/** Edit the template imports follow; people who manage delune can save it. */
+/**
+ * Edit the template imports follow; people who manage delune change it. Everything saves as it
+ * changes: a choice at once, the template when you leave it or press Enter (and only when it reads).
+ */
 export function NamingEditor({ editable }: { editable: boolean }) {
   const client = useQueryClient()
   const saved = useNamingSettings()
-  const [draft, setDraft] = useState<NamingSettings | null>(null)
+  // Only the template is typed; everything else saves the moment it's picked.
+  const [draft, setDraft] = useState<string | null>(null)
   const [detected, setDetected] = useState<DetectedLayout | null>(null)
-  const current = draft ?? saved.data ?? { template: PRESETS[0].template, options: DEFAULTS }
-  const { template, options } = current
-  const setTemplate = (next: string) => setDraft({ ...current, template: next })
-  const setOptions = (next: NamingOptions) => setDraft({ ...current, options: next })
-  const dirty =
-    draft !== null &&
-    (draft.template !== saved.data?.template || JSON.stringify(draft.options) !== JSON.stringify(saved.data?.options))
-
-  const save = useMutation({
-    meta: { quiet: true },
-    mutationFn: namingApi.update,
-    onSuccess: (next) => {
-      client.setQueryData(["naming"], next)
+  const stored = saved.data ?? { template: PRESETS[0].template, options: DEFAULTS }
+  const template = draft ?? stored.template
+  const options = stored.options
+  const save = useAutosave({
+    queryKey: ["naming"],
+    save: namingApi.update,
+    optimistic: (_before: NamingSettings, next) => next,
+    onSaved: () => {
+      // A refused template stays as typed, with the reason under it.
       setDraft(null)
-      setDetected(null)
       void client.invalidateQueries({ queryKey: ["downloads"] })
     },
   })
+  const persist = (next: NamingSettings) => {
+    if (editable) save.save(next)
+  }
+  const setTemplate = (next: string) => persist({ template: next, options })
+  const setOptions = (next: NamingOptions) => persist({ template: stored.template, options: next })
   const detect = useMutation({
     meta: { quiet: true },
     mutationFn: namingApi.detect,
     onSuccess: (layout) => {
+      const before = stored
       setDetected(layout)
-      setDraft({ template: layout.template, options: { ...options, ...layout.options } })
+      persist({ template: layout.template, options: { ...options, ...layout.options } })
+      toast(`Matches ${layout.matching} of ${layout.sampled}`, "info", {
+        label: "Undo",
+        run: () => {
+          setDetected(null)
+          persist(before)
+        },
+      })
     },
   })
   const input = useRef<HTMLInputElement>(null)
@@ -77,11 +94,18 @@ export function NamingEditor({ editable }: { editable: boolean }) {
     const text = `{${token}}`
     const start = el?.selectionStart ?? template.length
     const end = el?.selectionEnd ?? template.length
-    setTemplate(template.slice(0, start) + text + template.slice(end))
+    setDraft(template.slice(0, start) + text + template.slice(end))
     requestAnimationFrame(() => {
       el?.focus()
       el?.setSelectionRange(start + text.length, start + text.length)
     })
+  }
+
+  // The template saves when it reads; one that doesn't stays as typed with its error under it.
+  const commitTemplate = () => {
+    if (draft === null || error) return
+    if (draft !== stored.template) persist({ template: draft, options })
+    else setDraft(null)
   }
 
   const preset = PRESETS.find((p) => p.template === template)
@@ -93,17 +117,25 @@ export function NamingEditor({ editable }: { editable: boolean }) {
   return (
     <div className="space-y-6">
       <div>
+        <div className="relative">
         <Input
           id="naming-template"
           ref={input}
           aria-label="Template"
           value={template}
-          onChange={(e) => setTemplate(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitTemplate}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitTemplate()
+            if (e.key === "Escape") setDraft(null)
+          }}
           spellCheck={false}
           readOnly={!editable}
           aria-invalid={error ? true : undefined}
-          className="h-12 rounded-xl bg-card/60 font-mono type-body"
+          className="h-12 rounded-xl bg-card/60 pr-10 font-mono type-body"
         />
+          <SavedTick at={save.savedAt} pending={save.pending} className="absolute top-4 right-3" />
+        </div>
         {error && (
           <p className="mt-2 type-footnote text-destructive">
             {capitalise(error.message)}:{" "}
@@ -189,12 +221,12 @@ export function NamingEditor({ editable }: { editable: boolean }) {
           />
         </Row>
         <Row label="/ : ? become" htmlFor="naming-replacement">
-          <Input
+          <CommitField
             id="naming-replacement"
             value={options.illegal_replacement}
             maxLength={3}
             readOnly={!editable}
-            onChange={(e) => setOptions({ ...options, illegal_replacement: e.target.value })}
+            onCommit={(illegal_replacement) => setOptions({ ...options, illegal_replacement })}
             className="h-9 pointer-coarse:h-11 w-16 rounded-lg bg-background/50 text-center font-mono"
           />
         </Row>
@@ -206,7 +238,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             className="flex w-full items-center gap-4 py-3 text-left type-body outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-60"
           >
             {detect.isPending ? (
-              <LoaderCircle className="size-5 shrink-0 animate-spin text-muted-foreground" />
+              <Spinner className="size-5 shrink-0 text-muted-foreground" />
             ) : (
               <ScanSearch className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
             )}
@@ -221,24 +253,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
         {detect.isError && <p className="py-2 type-footnote text-destructive">{errorText(detect.error)}</p>}
       </div>
 
-      {editable && (dirty || save.isError) && (
-        <div className="sticky bottom-[calc(var(--chrome-bottom)+1rem)] z-10 flex items-center gap-3 rounded-2xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
-          <p className="min-w-0 flex-1 type-footnote text-destructive">{save.isError && errorText(save.error)}</p>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setDraft(null)
-              setDetected(null)
-            }}
-            disabled={save.isPending}
-          >
-            Discard
-          </Button>
-          <Button onClick={() => save.mutate(current)} disabled={!!error || save.isPending}>
-            {save.isPending && <LoaderCircle className="animate-spin" />} Save
-          </Button>
-        </div>
-      )}
+      <SaveError error={save.error} retry={save.retry} />
     </div>
   )
 }
@@ -258,12 +273,7 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
 /** What two imports will be called: folders quiet, the file itself in full. */
 function Preview({ examples, dimmed }: { examples: { label: string; path: string }[] | null; dimmed: boolean }) {
   if (!examples) {
-    return (
-      <div className="mt-3 space-y-2" aria-hidden>
-        <div className="h-4 w-4/5 animate-pulse rounded bg-muted/40" />
-        <div className="h-4 w-3/5 animate-pulse rounded bg-muted/40" />
-      </div>
-    )
+    return <SkeletonLines count={2} className="mt-3" />
   }
   return (
     <ul

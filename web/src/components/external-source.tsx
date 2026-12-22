@@ -1,9 +1,10 @@
-import { LoaderCircle } from "lucide-react"
 import { useState } from "react"
 
 import { Choice } from "@/components/choice"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SkeletonRows } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { errorText } from "@/lib/api"
 import {
@@ -83,7 +84,7 @@ export function ExternalSourcePanel() {
     save.mutate(update, { onSuccess: () => setDraft(null) })
   }
 
-  if (!saved.data && saved.isPending) return <div className="h-40 animate-pulse rounded-2xl bg-muted/40" />
+  if (!saved.data && saved.isPending) return <SkeletonRows count={1} art="none" className="border-y" />
 
   return (
     <div>
@@ -207,7 +208,7 @@ export function ExternalSourcePanel() {
         {dirty ? (
           <>
             <Button onClick={submit} disabled={save.isPending}>
-              {save.isPending && <LoaderCircle className="animate-spin" />} Save
+              {save.isPending && <Spinner />} Save
             </Button>
             <Button variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>
               Discard
@@ -224,7 +225,7 @@ export function ExternalSourcePanel() {
         ) : (
           source.enabled && (
             <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
-              {test.isPending && <LoaderCircle className="animate-spin" />} Test
+              {test.isPending && <Spinner />} Test
             </Button>
           )
         )}

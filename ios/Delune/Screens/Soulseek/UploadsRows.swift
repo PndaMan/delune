@@ -130,7 +130,7 @@ struct UploadsRows: View {
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
                 Label("Cancel", systemImage: "xmark")
             }
-            Button { model.blocking = upload.username } label: {
+            Button { model.block(upload.username) } label: {
                 Label("Block", systemImage: "nosign")
             }
             .tint(.statusWait)
@@ -142,7 +142,7 @@ struct UploadsRows: View {
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
                 Label("Cancel", systemImage: "xmark")
             }
-            Button(role: .destructive) { model.blocking = upload.username } label: {
+            Button(role: .destructive) { model.block(upload.username) } label: {
                 Label("Block \(upload.username)", systemImage: "nosign")
             }
         }
@@ -192,7 +192,7 @@ struct UploadsRows: View {
                     .buttonStyle(.plain)
                     .flatListRow()
                     .swipeActions(edge: .trailing) {
-                        Button { model.blocking = person.username } label: {
+                        Button { model.block(person.username) } label: {
                             Label("Block", systemImage: "nosign")
                         }
                         .tint(.statusWait)

@@ -4,7 +4,6 @@ import SwiftUI
 struct MessagesRows: View {
     @Environment(SoulseekModel.self) private var model
     @State private var someone = ""
-    @State private var deleting: String?
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
@@ -16,16 +15,6 @@ struct MessagesRows: View {
         .padding(.bottom, Spacing.s)
         .listRowSeparator(.hidden)
         .flatListRow()
-        .confirmationDialog(
-            "Delete this conversation?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible, presenting: deleting
-        ) { username in
-            Button("Delete", role: .destructive) {
-                Task { await model.forgetConversation(username) }
-            }
-            Button("Keep it", role: .cancel) {}
-        }
 
         if let overview = model.overview {
             let conversations = overview.conversations.sorted { ($0.last?.at ?? 0) > ($1.last?.at ?? 0) }
@@ -40,8 +29,8 @@ struct MessagesRows: View {
                 }
                 .buttonStyle(.plain)
                 .flatListRow()
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) { deleting = conversation.username } label: {
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { model.forgetConversation(conversation.username) } label: {
                         Label("Delete", systemImage: "trash")
                     }
                 }
@@ -49,7 +38,7 @@ struct MessagesRows: View {
                     Button { model.open(.user(conversation.username)) } label: {
                         Label("Shares", systemImage: "folder")
                     }
-                    Button(role: .destructive) { deleting = conversation.username } label: {
+                    Button(role: .destructive) { model.forgetConversation(conversation.username) } label: {
                         Label("Delete", systemImage: "trash")
                     }
                 }

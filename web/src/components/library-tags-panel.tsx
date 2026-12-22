@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, ImageOff, LoaderCircle, RefreshCw } from "lucide-react"
+import { ArrowRight, ImageOff, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
@@ -10,7 +10,7 @@ import type { LibraryTags, TagChange, TagFinding, TagFixed } from "@/lib/api.gen
 import { plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { toast } from "@/lib/toast"
-import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
 
 const FIELD: Record<TagChange["field"], string> = { year: "Year", "album-artist": "Album artist", title: "Title" }
 
@@ -93,7 +93,7 @@ export function LibraryTagsPanel() {
           onClick={() => recheck.mutate()}
           disabled={tags.isFetching || all.isPending || recheck.isPending || tags.data.checking}
         >
-          <RefreshCw className={cn((tags.isFetching || recheck.isPending || tags.data.checking) && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={tags.isFetching || recheck.isPending || tags.data.checking} />
         </Button>
         {findings.length > 1 && (
           <Button
@@ -109,7 +109,7 @@ export function LibraryTagsPanel() {
               all.mutate(findings)
             }}
           >
-            {all.isPending && <LoaderCircle className="animate-spin" />}
+            {all.isPending && <Spinner />}
             {confirmAll ? `Tap again: ${plural(findings.length, "album")}` : "Fix all"}
           </Button>
         )}
@@ -166,7 +166,7 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
         )}
       </div>
       <Button variant="outline" size="sm" onClick={() => fix.mutate()} disabled={fix.isPending || busy}>
-        {fix.isPending && <LoaderCircle className="animate-spin" />}
+        {fix.isPending && <Spinner />}
         Fix
       </Button>
     </li>

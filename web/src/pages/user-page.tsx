@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, getRouteApi } from "@tanstack/react-router"
 import { useWindowVirtualizer } from "@tanstack/react-virtual"
-import { ChevronRight, Folder, FolderOpen, LoaderCircle, Lock, MessageCircle, Search } from "lucide-react"
+import { ChevronRight, Folder, FolderOpen, Lock, MessageCircle, Search } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Cover, type CoverStatus } from "@/components/cover"
@@ -20,6 +20,8 @@ import { buildTree, displayName, initiallyOpen, type TreeNode, visibleRows } fro
 import { initial, useMe } from "@/lib/session"
 import { albumFromFolder, artistFromFolder } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+import { SkeletonLines } from "@/components/ui/skeleton"
 
 const route = getRouteApi("/soulseek/users/$username")
 const ROW = 44
@@ -88,7 +90,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
           {user?.exists && <FavouriteStar username={user.username} />}
         </div>
         {pending ? (
-          <LoaderCircle aria-label="Loading" className="mt-3 size-5 animate-spin text-muted-foreground" />
+          <SkeletonLines count={2} className="mt-3 max-w-xs" />
         ) : user?.exists ? (
           <>
             <p className="mt-0.5 type-headline font-normal text-foreground">
@@ -223,7 +225,7 @@ function Shares({ username }: { username: string }) {
       </div>
       {tree.data.saved_at && (
         <p className="mt-1 flex items-center gap-2 type-footnote text-muted-foreground">
-          <LoaderCircle className="size-3.5 animate-spin" />
+          <Spinner className="size-3.5" />
           Saved {savedWhen(tree.data.saved_at)}
         </p>
       )}
@@ -385,7 +387,7 @@ function AlbumRow({
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-12 rounded-lg" />
         {loading && (
           <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60">
-            <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+            <Spinner className="size-5 text-muted-foreground" />
           </span>
         )}
       </span>

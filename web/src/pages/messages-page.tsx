@@ -4,13 +4,12 @@ import { ChevronLeft, MessagesSquare, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
-import { ConfirmStrip } from "@/components/confirm-strip"
 import { ErrorState } from "@/components/empty-state"
 import { Avatar } from "@/components/profile-menu"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { type ChatMessage, type ChatOverview, chatApi, chatKeys, chatTime, useChatOverview } from "@/lib/chat"
-import { useRemoval } from "@/lib/removal"
+import { useUndoableRemoval } from "@/lib/removal"
 import { cn } from "@/lib/utils"
 
 /** Private conversations on delune's Soulseek account. */
@@ -110,20 +109,22 @@ function Conversation({ username }: { username: string }) {
   useEffect(() => {
     if (messages.dataUpdatedAt) void client.invalidateQueries({ queryKey: chatKeys.overview })
   }, [messages.dataUpdatedAt, client])
-  const forget = useRemoval({
-    queryKey: chatKeys.overview,
-    remove: (who: string) => chatApi.forget(who),
-    drop: (data: ChatOverview, who: string) => ({
-      ...data,
-      conversations: data.conversations.filter((c) => c.username !== who),
-    }),
-  })
-  const [confirming, setConfirming] = useState(false)
-  // Back to the list first, so the conversation never shows empty while it goes.
+  // Mail's delete: back to the list with the conversation gone, Undo for six seconds, and the
+  // server forgets it when the toast goes.
+  const forget = useUndoableRemoval(
+    {
+      queryKey: chatKeys.overview,
+      remove: (who: string) => chatApi.forget(who),
+      drop: (data: ChatOverview, who: string) => ({
+        ...data,
+        conversations: data.conversations.filter((c) => c.username !== who),
+      }),
+    },
+    "Conversation deleted",
+  )
   const deleteIt = () => {
-    setConfirming(false)
     void navigate({ to: "/soulseek/messages" })
-    forget.mutate(username)
+    forget(username)
   }
 
   return (
@@ -141,18 +142,10 @@ function Conversation({ username }: { username: string }) {
           <Avatar name={username} />
           <span className="min-w-0 truncate type-headline">{username}</span>
         </Link>
-        <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} aria-label="Delete conversation" className="text-muted-foreground">
+        <Button variant="ghost" size="sm" onClick={deleteIt} aria-label="Delete conversation" className="text-muted-foreground">
           <Trash2 />
         </Button>
       </header>
-      {confirming && (
-        <ConfirmStrip
-          className="shrink-0 border-b"
-          question="Delete this conversation?"
-          onCancel={() => setConfirming(false)}
-          onConfirm={deleteIt}
-        />
-      )}
       {messages.isError ? (
         <ErrorState error={messages.error} retry={() => void messages.refetch()} className="my-auto" />
       ) : (

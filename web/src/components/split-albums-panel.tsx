@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react"
+import { ArrowRight, ChevronDown, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
@@ -14,6 +14,7 @@ import { useOptimisticStart, useStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
 
 const KEY = ["library", "splits"] as const
 
@@ -117,7 +118,7 @@ export function SplitAlbumsPanel() {
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
         <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => void recheck()} disabled={busy}>
-          <RefreshCw className={cn(busy && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={busy} />
         </Button>
       </div>
       <StaleCheck reason={phase?.kind === "ready" ? phase.failed : null} />
@@ -176,7 +177,7 @@ function SplitRow({
         />
         {admin && !finding.blocked && (
           <Button variant="outline" size="sm" onClick={onFix} disabled={fixing}>
-            {fixing && <LoaderCircle className="animate-spin" />}
+            {fixing && <Spinner />}
             {fixing ? "Fixing" : "Fix"}
           </Button>
         )}

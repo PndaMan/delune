@@ -78,15 +78,6 @@ struct SoulseekScreen: View {
                 router.pendingSoulseek = nil
             }
         }
-        .confirmationDialog(
-            "Block \(model.uploads.blocking ?? "")?",
-            isPresented: Binding(get: { model.uploads.blocking != nil }, set: { if !$0 { model.uploads.blocking = nil } }),
-            titleVisibility: .visible, presenting: model.uploads.blocking
-        ) { username in
-            Button("Block", role: .destructive) { Task { await model.uploads.block(username) } }
-        } message: { _ in
-            Text("They won't be able to download from you.")
-        }
         .environment(model)
         .task { await model.loadAll() }
         .onTopic(["chat"]) { await model.loadOverview() }

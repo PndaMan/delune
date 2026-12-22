@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { LoaderCircle } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
 import { toast } from "@/lib/toast"
+import { Spinner } from "@/components/ui/spinner"
 
 /** `GET /api/v1/session/lastfm` (server: lastfm/mod.rs). */
 export type LastfmAccount = { enabled: boolean; username: string | null }
@@ -111,7 +111,7 @@ export function LastfmLink() {
         </Button>
       ) : (
         <Button size="sm" onClick={() => connect.mutate()} disabled={connect.isPending}>
-          {busy && <LoaderCircle className="animate-spin" />}
+          {busy && <Spinner />}
           Connect
         </Button>
       )}
