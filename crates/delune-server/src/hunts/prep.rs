@@ -69,9 +69,53 @@ pub(crate) fn look_up(app: &AppState, username: &str, hunts: Vec<(String, HuntRe
     });
 }
 
-/// Carry on with a hunt that was still being looked up when delune stopped.
+/// Carry on with a hunt that was still being looked up when delune stopped. An
+/// approved request's hunt goes on under that approval, which was saved before its
+/// lookup began.
 pub(crate) fn resume(app: &AppState, hunt: &Hunt) {
-    let request = HuntRequest {
+    let request = request_of(hunt);
+    if crate::requests::approves(app, hunt) {
+        crate::requests::follow(app, &hunt.requested_by, &hunt.id, request);
+        return;
+    }
+    look_up(app, &hunt.requested_by, vec![(hunt.id.clone(), request)], None);
+}
+
+/// Look hunt `hunt` up again when it was cancelled for want of the right to download
+/// although a request someone approved covers it, and no other hunt for the album has
+/// taken its place.
+pub(crate) fn reopen(app: &AppState, hunt: &Hunt) {
+    if !crate::requests::approves(app, hunt) {
+        return;
+    }
+    let same = |h: &Hunt| {
+        h.id != hunt.id
+            && h.requested_by == hunt.requested_by
+            && h.artist.eq_ignore_ascii_case(&hunt.artist)
+            && h.album.eq_ignore_ascii_case(&hunt.album)
+            && super::active(h.status)
+    };
+    if app.hunts.snapshot().iter().any(same) {
+        return;
+    }
+    let Some(reopened) = app.hunts.update(&hunt.id, |h| {
+        if h.status == HuntStatus::Cancelled && h.message.as_deref() == Some(NOT_ALLOWED) {
+            h.status = HuntStatus::Searching;
+            h.message = None;
+            h.looking_up = true;
+        }
+    }) else {
+        return;
+    };
+    if reopened.looking_up {
+        changed(app);
+        resume(app, &reopened);
+    }
+}
+
+/// What hunt `hunt` asked for.
+fn request_of(hunt: &Hunt) -> HuntRequest {
+    HuntRequest {
         artist: hunt.artist.clone(),
         album: hunt.album.clone(),
         year: hunt.year,
@@ -81,8 +125,7 @@ pub(crate) fn resume(app: &AppState, hunt: &Hunt) {
         min_quality: hunt.min_quality,
         playlist: hunt.playlist.clone(),
         again: false,
-    };
-    look_up(app, &hunt.requested_by, vec![(hunt.id.clone(), request)], None);
+    }
 }
 
 /// Look up and start the hunt an approved request made for `username`, who asked for

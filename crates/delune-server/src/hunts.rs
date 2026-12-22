@@ -141,7 +141,7 @@ impl Hunts {
     }
 
     /// Change one hunt and save; the hunt as it is afterwards.
-    fn update(&self, id: &str, change: impl FnOnce(&mut Hunt)) -> Option<Hunt> {
+    pub(crate) fn update(&self, id: &str, change: impl FnOnce(&mut Hunt)) -> Option<Hunt> {
         let mut items = self.lock();
         let hunt = items.iter_mut().find(|h| h.id == id)?;
         change(hunt);
@@ -437,6 +437,9 @@ pub fn start(app: &AppState) {
     for hunt in app.hunts.snapshot() {
         match hunt.status {
             HuntStatus::Searching if hunt.looking_up => prep::resume(app, &hunt),
+            // Stopped by a restart during an approved request's lookup, before the
+            // approval was taken into account: it gets its search after all.
+            HuntStatus::Cancelled if hunt.message.as_deref() == Some(prep::NOT_ALLOWED) => prep::reopen(app, &hunt),
             HuntStatus::Searching => launch(app, &hunt.id),
             HuntStatus::Downloading => {
                 // A free source's or fallback fetch ends on its own; see `job_changed`.
@@ -1235,8 +1238,42 @@ fn settled(app: &AppState, hunt: &Hunt) {
     };
     notified.insert(hunt.id.clone());
     drop(notified);
-    app.notifications.notify_about(&hunt.requested_by, kind, title, detail, "/downloads", hunt_about(hunt));
+    if kind == NotificationKind::PickACopy && !may_pick(app, &hunt.requested_by) {
+        pick_for(app, hunt, title);
+    } else {
+        app.notifications.notify_about(&hunt.requested_by, kind, title, detail, "/downloads", hunt_about(hunt));
+    }
     crate::events::changed(app, crate::events::Topic::Notifications);
+}
+
+/// Whether `username` may pick a copy themselves, as [`pick`] asks.
+fn may_pick(app: &AppState, username: &str) -> bool {
+    app.accounts.person(username).is_some_and(|p| p.permissions.search && p.permissions.download)
+}
+
+/// Hunt `hunt` needs a pick its owner can't make (an approved request's, for someone
+/// who may only ask): the people who manage delune and may download pick it, and the
+/// owner hears it's being looked at.
+fn pick_for(app: &AppState, hunt: &Hunt, title: String) {
+    let owner = hunt.requested_by.as_str();
+    for manager in app.accounts.managers().into_iter().filter(|m| m != owner && may_pick(app, m)) {
+        app.notifications.notify_about(
+            &manager,
+            NotificationKind::PickACopy,
+            title.clone(),
+            Some(format!("Pick a copy for {owner}")),
+            "/downloads",
+            hunt_about(hunt).by(owner),
+        );
+    }
+    app.notifications.record(
+        owner,
+        NotificationKind::RequestApproved,
+        title,
+        Some("Being looked at".to_owned()),
+        "/downloads",
+        hunt_about(hunt),
+    );
 }
 
 /// The album a hunt is for, with its cover.
@@ -1869,6 +1906,36 @@ mod tests {
         assert_eq!(done[0].title, "Road trip");
         assert_eq!(done[0].detail.as_deref(), Some("1 ready, 1 to pick"));
         assert_eq!(done[0].link.as_deref(), Some("/review"));
+    }
+
+    #[test]
+    fn a_pick_someone_who_may_only_ask_cant_make_goes_to_admins() {
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        accounts.signed_in("sam", false);
+        accounts.signed_in("ada", true);
+        accounts.set_person_permissions(
+            "sam",
+            delune_core::api::Permissions { request: true, ..delune_core::api::Permissions::NONE },
+        );
+        let app = AppState { accounts, ..AppState::default() };
+        let stuck = Hunt { status: HuntStatus::NeedsPick, requested_by: "sam".into(), ..hunt(&[]) };
+        app.hunts.lock().push(stuck.clone());
+
+        settled(&app, &stuck);
+        let ada = app.notifications.inbox("ada").items;
+        assert_eq!(ada.len(), 1);
+        assert_eq!((ada[0].kind, ada[0].detail.as_deref()), (NotificationKind::PickACopy, Some("Pick a copy for sam")));
+        let sam = app.notifications.inbox("sam").items;
+        assert_eq!(sam.len(), 1);
+        assert_ne!(sam[0].kind, NotificationKind::PickACopy, "nothing Sam could act on");
+        assert_eq!(sam[0].detail.as_deref(), Some("Being looked at"));
+
+        // Someone who may download picks for themselves, as before.
+        let own = Hunt { id: "h2".into(), status: HuntStatus::NeedsPick, requested_by: "ada".into(), ..hunt(&[]) };
+        settled(&app, &own);
+        let ada = app.notifications.inbox("ada").items;
+        assert_eq!(ada.len(), 2);
+        assert!(ada.iter().any(|n| n.detail.as_deref() == Some("Pick a copy")));
     }
 
     #[test]
