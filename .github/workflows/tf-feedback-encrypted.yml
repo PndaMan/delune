@@ -1,12 +1,17 @@
 name: TestFlight feedback (encrypted)
 
-# Fetches the last 30 days of delune's TestFlight tester feedback (screenshot and crash submissions) and uploads it
-# encrypted with age to the repo variable TF_FEED_AGE_RECIPIENT (a public key; the private key lives only on the
-# owner's machine). This repo is public, so nothing from the feedback reaches the log or a plaintext artifact:
-# the log shows totals only, the JWT is masked, and only the .age file is uploaded. Tester names and emails are
-# never requested. Read it on orca with scripts/tf-feedback-fetch.sh.
+# Fetches the last 30 days of TestFlight tester feedback (screenshot and crash submissions) for every app the App
+# Store Connect key can see, listed with GET /v1/apps on each run so a new app needs no change here. Output goes per
+# app, in folders by app name, and each item records who sent it (email, name) and `trusted`: true only when the
+# sender's lowercased email hashes to the TF_OWNER_EMAIL_SHA256 secret. All of it is encrypted with age to the repo
+# variable TF_FEED_AGE_RECIPIENT (a public key; the private key lives only on the owner's machine). This repo is
+# public, so nothing from the feedback reaches the log or a plaintext artifact: the log and step summary show totals
+# only (no app names, feedback, tester names or emails), the JWT is masked, and only the .age file is uploaded.
+# Read it on orca with scripts/tf-feedback-fetch.sh.
 #
-# Secrets: ASC_API_KEY_P8, ASC_API_KEY_ID, ASC_API_ISSUER_ID (the same App Store Connect key ios-signed.yml uses).
+# Secrets: ASC_API_KEY_P8, ASC_API_KEY_ID, ASC_API_ISSUER_ID (the same App Store Connect key ios-signed.yml uses),
+# TF_OWNER_EMAIL_SHA256 (sha256 hex of the owner's lowercased TestFlight email; a secret, so neither the address nor
+# its hash is in this public repo or a log. Without it the run still works and nothing is marked trusted.)
 
 on:
   workflow_dispatch:
@@ -49,8 +54,8 @@ jobs:
           P8: ${{ secrets.ASC_API_KEY_P8 }}
           KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ISSUER: ${{ secrets.ASC_API_ISSUER_ID }}
+          OWNER_EMAIL_SHA256: ${{ secrets.TF_OWNER_EMAIL_SHA256 }}
           OUT: ${{ runner.temp }}/tf-feedback
-          BUNDLE: com.pndaman.delune
           SINCE_DAYS: "30"
         run: |
           umask 077
