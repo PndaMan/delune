@@ -503,17 +503,18 @@ final class SearchModel {
         return max(1, counts[counts.count / 2])
     }
 
-    nonisolated private static func looksComplete(_ c: Candidate, _ typical: Int) -> Bool {
-        c.audioFiles >= min(typical, max(1, typical * 6 / 10))
+    /// Track count up to the typical one: every folder at least that full counts the same.
+    nonisolated private static func completeness(_ c: Candidate, _ typical: Int) -> Int {
+        min(c.audioFiles, max(1, typical))
     }
 
-    /// Mirrors web/src/lib/quality.ts compareBest: lossless, complete, resolution, consistency, availability.
+    /// Mirrors web/src/lib/quality.ts compareBest: complete, lossless, resolution, consistency, availability.
     nonisolated static func comparator(_ sort: Sort, typical: Int) -> (Candidate, Candidate) -> Bool {
         func best(_ a: Candidate, _ b: Candidate) -> Bool {
+            let ca = completeness(a, typical), cb = completeness(b, typical)
+            if ca != cb { return ca > cb }
             let la = a.tier >= .lossless, lb = b.tier >= .lossless
             if la != lb { return la }
-            let ca = looksComplete(a, typical), cb = looksComplete(b, typical)
-            if ca != cb { return ca }
             if a.qualityRank != b.qualityRank { return a.qualityRank > b.qualityRank }
             if a.mixedQuality != b.mixedQuality { return !a.mixedQuality }
             if a.freeSlot != b.freeSlot { return a.freeSlot }

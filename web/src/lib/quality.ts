@@ -72,20 +72,19 @@ export function typicalTracks(results: Candidate[]): number {
   return Math.max(1, counts[Math.floor(counts.length / 2)])
 }
 
-function looksComplete(c: Candidate, typical: number) {
-  return c.audio_files >= Math.min(typical, Math.max(1, Math.floor((typical * 6) / 10)))
-}
+/** Track count up to the typical one: every folder at least that full counts the same. */
+const completeness = (c: Candidate, typical: number) => Math.min(c.audio_files, Math.max(1, typical))
 
 const isLossless = (c: Candidate) => tierOf(c.quality) === "hires" || tierOf(c.quality) === "lossless"
 
 /**
- * Mirrors `Candidate::compare_in` in delune-core: lossless first, then complete
- * folders over fragments, then resolution, consistency and availability.
+ * Mirrors `Candidate::compare_in` in delune-core: complete folders first (more
+ * tracks over fewer), then lossless, resolution, consistency and availability.
  */
 export function compareBest(typical: number): Compare {
   return (a, b) =>
+    completeness(b, typical) - completeness(a, typical) ||
     Number(isLossless(b)) - Number(isLossless(a)) ||
-    Number(looksComplete(b, typical)) - Number(looksComplete(a, typical)) ||
     b.quality_rank - a.quality_rank ||
     Number(a.mixed_quality) - Number(b.mixed_quality) ||
     Number(b.free_slot) - Number(a.free_slot) ||

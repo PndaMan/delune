@@ -203,20 +203,19 @@ impl QualityTier {
 }
 
 impl Candidate {
-    /// Whether this folder has about as many tracks as a full release in these
-    /// results. `typical_tracks` is the median audio file count of the search; a
-    /// folder with a single track from a ten-track album is a fragment.
+    /// How complete this folder looks, for ordering: its track count up to
+    /// `typical_tracks`, the median audio file count of the search. Every folder with
+    /// at least that many counts the same; below it, more tracks rank higher.
     #[must_use]
-    pub fn looks_complete(&self, typical_tracks: u32) -> bool {
-        let needed = (typical_tracks * 6 / 10).max(1);
-        self.audio_files >= needed.min(typical_tracks)
+    pub fn completeness(&self, typical_tracks: u32) -> u32 {
+        self.audio_files.min(typical_tracks.max(1))
     }
 
-    /// Default ordering within one search:
+    /// Default ordering within one search: complete albums first, then quality.
     ///
-    /// 1. Lossless over lossy.
-    /// 2. Complete-looking folders over fragments.
-    /// 3. Hi-res over CD quality, then exact resolution.
+    /// 1. Complete-looking folders over ones missing tracks, and more tracks over fewer.
+    /// 2. Lossless over lossy.
+    /// 3. Hi-res over CD quality, then exact resolution or bitrate.
     /// 4. Consistent quality over mixed.
     /// 5. People downloads have gone well from before, over strangers, over people
     ///    whose downloads mostly failed.
@@ -224,9 +223,9 @@ impl Candidate {
     #[must_use]
     pub fn compare_in(a: &Self, b: &Self, typical_tracks: u32) -> Ordering {
         let lossless = |c: &Self| QualityTier::of(c.quality) >= QualityTier::Lossless;
-        lossless(b)
-            .cmp(&lossless(a))
-            .then(b.looks_complete(typical_tracks).cmp(&a.looks_complete(typical_tracks)))
+        b.completeness(typical_tracks)
+            .cmp(&a.completeness(typical_tracks))
+            .then(lossless(b).cmp(&lossless(a)))
             .then(b.quality_rank.cmp(&a.quality_rank))
             .then(a.mixed_quality.cmp(&b.mixed_quality))
             .then(b.track_record().cmp(&a.track_record()))
@@ -4050,7 +4049,27 @@ mod tests {
         assert_eq!(Candidate::typical_tracks(&results), 10);
         Candidate::rank(&mut results);
         let ids: Vec<_> = results.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["hires-album", "cd-album", "cd-album-2", "hires-single", "mp3-album"]);
+        assert_eq!(ids, ["hires-album", "cd-album", "cd-album-2", "mp3-album", "hires-single"]);
+    }
+
+    #[test]
+    fn complete_albums_first_then_quality() {
+        let album = |id: &str, q: Quality, tracks: u32| Candidate { audio_files: tracks, ..candidate(id, Some(q)) };
+        let mp3 = |id: &str, tracks| album(id, Quality::lossy(Codec::Mp3, 320), tracks);
+        let flac = |id: &str, tracks| album(id, Quality::lossless(Codec::Flac, 16, 44_100), tracks);
+        let order = |typical, list: &[Candidate]| {
+            let mut list = list.to_vec();
+            list.sort_by(|a, b| Candidate::compare_in(a, b, typical));
+            list.into_iter().map(|c| c.id).collect::<Vec<_>>()
+        };
+        // A complete MP3 320 beats a FLAC missing tracks.
+        assert_eq!(order(10, &[flac("flac-9", 9), mp3("mp3-10", 10)]), ["mp3-10", "flac-9"]);
+        // Both complete: FLAC beats MP3, extras or not.
+        assert_eq!(order(10, &[mp3("mp3-10", 10), flac("flac-12", 12)]), ["flac-12", "mp3-10"]);
+        // Both incomplete: more tracks first, whatever the quality.
+        assert_eq!(order(10, &[flac("flac-4", 4), mp3("mp3-8", 8)]), ["mp3-8", "flac-4"]);
+        // Same track count: quality decides.
+        assert_eq!(order(10, &[mp3("mp3-8", 8), flac("flac-8", 8)]), ["flac-8", "mp3-8"]);
     }
 
     #[test]
