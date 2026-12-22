@@ -671,7 +671,7 @@ struct ExternalSourceRows: View {
                         Stepper("\(perDay) a day", value: $perDay, in: 0...50)
                             .font(.plex(.body))
                             .foregroundStyle(.ink)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Spacing.xs)
                             .flatListRow()
                     }
                 }
