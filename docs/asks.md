@@ -10,7 +10,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | --- | --- | --- |
 | 12-22 | "everything in library settings tab still not working just shows loading state" | **open** |
 | 12-22 | External fetch left no files: say why, and show the exit code and last stderr line instead of the generic error | `#142` open |
-| 12-22 | Cut v0.3.0 | `#143` open |
+| 12-22 | Cut v0.3.0 | `#143` merged, tagged v0.3.0 |
 
 ## 2026-12-21
 
@@ -31,7 +31,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 
 | Date | Ask | Status |
 | --- | --- | --- |
-| 12-20 | "do 6 UI rounds each focusing on a different pillar of Ui and another 2 after for general checks", TestFlight after each | Hierarchy `#115` `#116` `#117`, type `#121` `#126` `#128` `#130`, colour `#134` `#138` `#139` merged, `#141` open; spacing, interaction, navigation and 2 general rounds **open** |
+| 12-20 | "do 6 UI rounds each focusing on a different pillar of Ui and another 2 after for general checks", TestFlight after each | Hierarchy `#115` `#116` `#117`, type `#121` `#126` `#128` `#130`, colour `#134` `#138` `#139` `#141` merged; spacing (in progress), interaction, navigation and 2 general rounds **open** |
 | 12-20 | "make sure UX is good… research what top apps use… dont reinvent the wheel" | Part of the pillar rounds above |
 | 12-20 | Opus only, at most 3 agents, compact between rounds, saved in CLAUDE.md | `#119` merged |
 | 12-20 | "find a way to compact… make new sessions with handoffs" | `#120` merged |
@@ -42,7 +42,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | --- | --- | --- |
 | 12-19 | "make sure no features or changes are getting lost" | This file |
 | 12-19 | "fibish all of it and there was more": identify and widgets, round 3 iPhone, cut waits | `#67`, `#74`, `#76` merged |
-| 12-19 | Release tag after v0.2.0 | `#143` open |
+| 12-19 | Release tag after v0.2.0 | `#143` merged, tagged v0.3.0 |
 | 12-19 | Open in Nautiline under ⋯ on saved playlists ("make sure opening it in nautiline works aswell") | **open** |
 | 12-19 | Start the UI rounds loop, grade from code, "do way more screens" | `#84`–`#88`, `#100`, `#102`–`#104`, `#109`, `#111`, `#112` merged |
 | 12-19 | "i feel like explore it quite lacking… sub categories should continuously index" | `#91` merged |
