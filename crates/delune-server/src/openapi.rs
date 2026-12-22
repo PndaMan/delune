@@ -197,6 +197,8 @@ use utoipa::OpenApi;
         crate::external::settings,
         crate::external::update,
         crate::external::fetch,
+        crate::external::test,
+        crate::external::callback,
         crate::setup::status,
         crate::setup::check,
         crate::setup::update,

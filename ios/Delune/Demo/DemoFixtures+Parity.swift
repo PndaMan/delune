@@ -29,8 +29,16 @@ extension DemoFixtures {
                                           artwork: nil, durationSecs: 234, album: "Skin", freeDownload: demoSoundcloudLink))
             },
             parityRoute("GET", "/external") { _ in
-                .ok(ExternalSource(enabled: true, program: "yt-dlp", arguments: ["{url}"]))
+                .ok(ExternalSource(enabled: true, program: "yt-dlp", arguments: ["{url}", "-o", "{output}/%(title)s.%(ext)s"],
+                                   mode: "command", checkArguments: ["--version"], webhookUrl: "", secretSet: false,
+                                   name: "yt-dlp"))
             },
+            parityRoute("PUT", "/external") { _ in
+                .ok(ExternalSource(enabled: true, program: "yt-dlp", arguments: ["{url}", "-o", "{output}/%(title)s.%(ext)s"],
+                                   mode: "command", checkArguments: ["--version"], webhookUrl: "", secretSet: false,
+                                   name: "yt-dlp"))
+            },
+            parityRoute("POST", "/external/test") { _ in .ok(ExternalTest(ok: true, line: "2026.11.02")) },
             parityRoute("POST", "/external/fetch") { _ in .ok(downloads[0]) },
         ]
     }

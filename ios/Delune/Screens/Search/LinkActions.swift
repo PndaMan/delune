@@ -182,7 +182,7 @@ struct SoundcloudTrackActions: View {
     /// SoundCloud's own download button can be fetched by the server's program; other free
     /// downloads sit behind the artist's own page.
     private func fetchable(_ free: String) -> Bool {
-        free == detail?.url && (source?.enabled ?? false) && !(source?.program.isEmpty ?? true)
+        free == detail?.url && (source?.ready ?? false)
     }
 
     private func fetch(_ free: String) {
@@ -217,10 +217,10 @@ struct FetchWithCommandButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            if let source, source.enabled, !source.program.isEmpty {
+            if let source, source.ready {
                 if fetching {
                     Button { Router.shared.go(.tab(.downloads)) } label: {
-                        Label("Fetching with \(source.program)", systemImage: "checkmark")
+                        Label("Fetching with \(source.displayName)", systemImage: "checkmark")
                             .foregroundStyle(.ink)
                     }
                     .buttonStyle(.glass)
@@ -228,7 +228,7 @@ struct FetchWithCommandButton: View {
                     Button(action: fetch) {
                         HStack(spacing: 6) {
                             if working { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.down.to.line") }
-                            Text("Fetch with \(source.program)")
+                            Text("Fetch with \(source.displayName)")
                         }
                         .foregroundStyle(.ink)
                     }

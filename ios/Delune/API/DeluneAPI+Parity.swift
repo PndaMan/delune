@@ -37,11 +37,41 @@ struct SoundcloudTrackDetail: Codable, Sendable, Equatable {
     var freeDownload: String?
 }
 
-/// `GET /api/v1/external`: a program the server runs to fetch a link.
+/// `GET /api/v1/external`: the outside downloader the server hands links to. The secret
+/// never comes back; `secretSet` says there is one. Newer fields are optional for older servers.
 struct ExternalSource: Codable, Sendable, Equatable {
     var enabled: Bool
     var program: String
     var arguments: [String]
+    /// "command" or "webhook".
+    var mode: String? = nil
+    var checkArguments: [String]? = nil
+    var webhookUrl: String? = nil
+    var secretSet: Bool? = nil
+    var name: String? = nil
+
+    var isWebhook: Bool { mode == "webhook" }
+    /// What to call it: the program, or the webhook's host.
+    var displayName: String { (name?.isEmpty == false ? name : nil) ?? program }
+    /// Switched on and able to fetch.
+    var ready: Bool { enabled && !(isWebhook ? webhookUrl ?? "" : program).isEmpty }
+}
+
+/// `PUT /api/v1/external`. `secret` nil keeps the saved one; "" removes it.
+struct ExternalSourceUpdate: Encodable, Sendable {
+    var enabled: Bool
+    var mode: String
+    var program: String
+    var arguments: [String]
+    var checkArguments: [String]
+    var webhookUrl: String
+    var secret: String?
+}
+
+/// `POST /api/v1/external/test`: one short line.
+struct ExternalTest: Codable, Sendable, Equatable {
+    var ok: Bool
+    var line: String
 }
 
 private struct FetchLinkRequest: Encodable, Sendable {
@@ -89,6 +119,15 @@ extension DeluneAPI {
 
     func externalSource() async throws -> ExternalSource {
         try await get("/external")
+    }
+
+    func saveExternalSource(_ update: ExternalSourceUpdate) async throws -> ExternalSource {
+        try await send("PUT", "/external", body: update)
+    }
+
+    /// Tries the saved downloader without fetching anything.
+    func testExternalSource() async throws -> ExternalTest {
+        try await send("POST", "/external/test")
     }
 
     /// Runs the server's program for a link; what it fetches waits in review.

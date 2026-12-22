@@ -571,8 +571,8 @@ struct SourcesSettings: View {
                     .padding(.vertical, 12)
                     .flatListRow()
                 }
-                WebSettingsLink(title: "Your own downloader", section: "sources")
             }
+            ExternalSourceRows()
         }
         .task { await load() }
     }
@@ -582,6 +582,192 @@ struct SourcesSettings: View {
             sources = try await app.api { try await $0.sources() }
         } catch {
             self.error = APIError.message(error)
+        }
+    }
+}
+
+/// The outside downloader: a command the server runs, or a webhook it POSTs to.
+struct ExternalSourceRows: View {
+    @Environment(AppModel.self) private var app
+    @State private var saved: ExternalSource?
+    @State private var enabled = false
+    @State private var mode = "command"
+    @State private var program = ""
+    @State private var arguments = ""
+    @State private var check = ""
+    @State private var webhook = ""
+    @State private var secret = ""
+    @State private var working = false
+    @State private var result: ExternalTest?
+    @State private var problem: String?
+
+    private var dirty: Bool {
+        guard let saved else { return false }
+        return enabled != saved.enabled
+            || mode != (saved.mode ?? "command")
+            || program != saved.program
+            || arguments != saved.arguments.joined(separator: "\n")
+            || check != (saved.checkArguments ?? []).joined(separator: " ")
+            || webhook != (saved.webhookUrl ?? "")
+            || !secret.isEmpty
+    }
+
+    var body: some View {
+        Group {
+            if saved != nil {
+                SettingsHeader("Your own downloader")
+                SettingsToggle(title: "Use my own downloader", isOn: $enabled).flatListRow()
+                if enabled {
+                    Picker("Mode", selection: $mode) {
+                        Text("Command").tag("command")
+                        Text("Webhook").tag("webhook")
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.vertical, 10)
+                    .flatListRow()
+                    if mode == "webhook" {
+                        field("Address", text: $webhook, placeholder: "https://downloader.example.com/hook", url: true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Secret").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                            SecureField(saved?.secretSet == true ? "Saved" : "None", text: $secret)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .deluneField(height: 44)
+                        }
+                        .padding(.vertical, 4)
+                        .flatListRow()
+                    } else {
+                        field("Program", text: $program, placeholder: "yt-dlp")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Arguments").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                            TextField("{url}", text: $arguments, axis: .vertical)
+                                .lineLimit(3...8)
+                                .font(.mono(.detail))
+                                .foregroundStyle(.ink)
+                                .tint(.brand)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(.horizontal, Spacing.m)
+                                .padding(.vertical, 10)
+                                .background(Color.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
+                                        .strokeBorder(Color.fieldBorder, lineWidth: 1)
+                                )
+                        }
+                        .padding(.vertical, 4)
+                        .flatListRow()
+                        field("Check with", text: $check, placeholder: "--version")
+                    }
+                }
+                actions
+            }
+        }
+        .task { await load() }
+    }
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: Spacing.s) {
+            if dirty {
+                Button(action: save) {
+                    HStack(spacing: 6) {
+                        if working { ProgressView().controlSize(.small) }
+                        Text("Save")
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(working)
+            } else if saved?.enabled == true {
+                Button(action: test) {
+                    HStack(spacing: 6) {
+                        if working { ProgressView().controlSize(.small) }
+                        Text("Test")
+                    }
+                }
+                .buttonStyle(.glass)
+                .disabled(working)
+            }
+            if let result, !dirty {
+                Text(result.line)
+                    .font(.plex(.footnote))
+                    .foregroundStyle(result.ok ? Color.statusGood : .danger)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.plex(.bodyMedium))
+        .padding(.vertical, 12)
+        .titleRow()
+        if let problem {
+            Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, placeholder: String, url: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+            TextField(placeholder, text: text)
+                .keyboardType(url ? .URL : .default)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .deluneField(height: 44)
+        }
+        .padding(.vertical, 4)
+        .flatListRow()
+    }
+
+    private func show(_ source: ExternalSource) {
+        saved = source
+        enabled = source.enabled
+        mode = source.mode ?? "command"
+        program = source.program
+        arguments = source.arguments.joined(separator: "\n")
+        check = (source.checkArguments ?? []).joined(separator: " ")
+        webhook = source.webhookUrl ?? ""
+        secret = ""
+    }
+
+    private func load() async {
+        if let source = try? await app.api({ try await $0.externalSource() }) {
+            show(source)
+        }
+    }
+
+    private func save() {
+        let words = { (text: String, separator: Character) in
+            text.split(separator: separator).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        let update = ExternalSourceUpdate(
+            enabled: enabled, mode: mode, program: program.trimmingCharacters(in: .whitespaces),
+            arguments: words(arguments, "\n"), checkArguments: words(check, " "),
+            webhookUrl: webhook.trimmingCharacters(in: .whitespaces), secret: secret.isEmpty ? nil : secret
+        )
+        working = true
+        problem = nil
+        result = nil
+        Task {
+            defer { working = false }
+            do {
+                let next = try await app.api { try await $0.saveExternalSource(update) }
+                show(next)
+                Haptics.success()
+            } catch {
+                problem = APIError.message(error)
+                Haptics.error()
+            }
+        }
+    }
+
+    private func test() {
+        working = true
+        problem = nil
+        Task {
+            defer { working = false }
+            do {
+                result = try await app.api { try await $0.testExternalSource() }
+            } catch {
+                problem = APIError.message(error)
+            }
         }
     }
 }

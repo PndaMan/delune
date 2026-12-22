@@ -16,6 +16,7 @@ import type * as Web11 from "@/lib/soundcloud"
 import type * as Web8 from "@/lib/wishlist"
 import type * as Web12 from "@/lib/hunts"
 import type * as Web13 from "@/lib/playlists"
+import type * as Web14 from "@/lib/external"
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 type Expect<T extends true> = T
@@ -67,6 +68,10 @@ export type Contract = [
   Expect<Same<Web1.SourceChoice, Server.SourceChoice>>,
   Expect<Same<Web1.Theme, Server.Theme>>,
   Expect<Same<Web2.AutomationSettings, Server.AutomationSettings>>,
+  Expect<Same<Web14.ExternalMode, Server.ExternalMode>>,
+  Expect<Same<Web14.ExternalSource, Server.ExternalSource>>,
+  Expect<Same<Web14.ExternalSourceUpdate, Server.ExternalSourceUpdate>>,
+  Expect<Same<Web14.ExternalTest, Server.ExternalTest>>,
   Expect<Same<Web2.PreferredQuality, Server.PreferredQuality>>,
   Expect<Same<Web12.Hunt, Server.Hunt>>,
   Expect<Same<Web12.HuntRequest, Server.HuntRequest>>,

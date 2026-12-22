@@ -523,11 +523,11 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
   const me = useMe()
   const source = useExternalSource(me.permissions.settings)
   const fetchIt = useFetchWithCommand()
-  if (!source.data?.enabled || !source.data.program) return null
+  if (!source.data?.enabled || !source.data.name) return null
   if (fetchIt.isSuccess) {
     return (
       <p className="mt-3 type-detail text-q-lossless">
-        Fetching with {source.data.program}.{" "}
+        Fetching with {source.data.name}.{" "}
         <Link to="/downloads" className="underline underline-offset-4">
           See downloads
         </Link>
@@ -542,7 +542,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
         onClick={() => fetchIt.mutate({ url, title: link.album ?? link.title, artist: link.artist })}
       >
         {fetchIt.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Fetch with{" "}
-        {source.data.program}
+        {source.data.name}
       </Button>
       {fetchIt.isError && <p className="mt-1.5 type-detail text-destructive">{errorText(fetchIt.error)}</p>}
     </div>

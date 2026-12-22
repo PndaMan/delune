@@ -5,8 +5,32 @@ import { placeholderJob, withJob } from "@/lib/downloads"
 import { type OptimisticStart, useOptimisticStart } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 
-/** A program delune may run to fetch a link, for sources it has no downloader for. */
-export type ExternalSource = { enabled: boolean; program: string; arguments: string[] }
+export type ExternalMode = "command" | "webhook"
+
+/** An outside downloader delune may hand a link to. The secret never comes back; `secret_set` says there is one. */
+export type ExternalSource = {
+  enabled: boolean
+  mode: ExternalMode
+  program: string
+  arguments: string[]
+  check_arguments: string[]
+  webhook_url: string
+  secret_set: boolean
+  name: string
+}
+
+/** What's saved. `secret`: null keeps the saved one, "" removes it. */
+export type ExternalSourceUpdate = {
+  enabled: boolean
+  mode: ExternalMode
+  program: string
+  arguments: string[]
+  check_arguments: string[]
+  webhook_url: string
+  secret: string | null
+}
+
+export type ExternalTest = { ok: boolean; line: string }
 
 export type FetchRequest = { url: string; title: string; artist: string | null }
 
@@ -32,8 +56,16 @@ export function useSaveExternalSource() {
   const client = useQueryClient()
   return useMutation({
     meta: { quiet: true },
-    mutationFn: (settings: ExternalSource) => call<ExternalSource>("PUT", "/external", settings),
+    mutationFn: (settings: ExternalSourceUpdate) => call<ExternalSource>("PUT", "/external", settings),
     onSuccess: (next) => client.setQueryData(["external"], next),
+  })
+}
+
+/** Try the saved downloader: one short line back. */
+export function useTestExternalSource() {
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: () => call<ExternalTest>("POST", "/external/test"),
   })
 }
 
