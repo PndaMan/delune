@@ -39,6 +39,24 @@ export const setupApi = {
   save: (body: SetupRequest) => send("PUT", "/setup", body),
 }
 
+/** What the server sent, read so a missing or odd field falls back instead of crashing the page. */
+export function readSetupStatus(raw: unknown): SetupStatus {
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const text = (v: unknown) => (typeof v === "string" ? v : null)
+  const locked = value.locked && typeof value.locked === "object" ? (value.locked as Record<string, unknown>) : {}
+  return {
+    needed: value.needed === true,
+    library_dir: text(value.library_dir),
+    soulseek_username: text(value.soulseek_username),
+    soulseek_port: typeof value.soulseek_port === "number" ? value.soulseek_port : null,
+    navidrome_url: text(value.navidrome_url),
+    navidrome_username: text(value.navidrome_username),
+    locked: { library: locked.library === true, soulseek: locked.soulseek === true, navidrome: locked.navidrome === true },
+    config_path: text(value.config_path) ?? "",
+    can_restart: value.can_restart === true,
+  }
+}
+
 export function useSetupStatus(enabled: boolean) {
   return useQuery({
     queryKey: ["setup"],
@@ -46,7 +64,7 @@ export function useSetupStatus(enabled: boolean) {
     queryFn: async () => {
       const res = await fetch("/api/v1/setup")
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as SetupStatus
+      return readSetupStatus(await res.json())
     },
   })
 }

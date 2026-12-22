@@ -180,8 +180,8 @@ enum NotificationKind: String, Codable, Sendable, CaseIterable, Identifiable {
 struct AlertSettings: Decodable, Sendable, Equatable {
     var ntfy: String?
     var discord: String?
-    /// Kept as strings so kinds this app doesn't know survive a save.
-    var muted: [String]
+    /// Kept as strings so kinds this app doesn't know survive a save. Missing reads as none muted.
+    @Lossy var muted: [String]
 }
 
 struct AlertSettingsUpdate: Encodable, Sendable {

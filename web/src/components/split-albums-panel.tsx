@@ -58,7 +58,9 @@ function useSplits() {
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/v1/library/splits", { signal })
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as LibrarySplits
+      const data = (await res.json()) as Partial<LibrarySplits> | null
+      // A list the server left out reads as empty, so the page never throws on it.
+      return { checked_at: null, checking: false, ...data, findings: Array.isArray(data?.findings) ? data.findings : [] } as LibrarySplits
     },
     // The server checks in the background and says `library` when it's done.
     staleTime: 5 * 60_000,

@@ -23,15 +23,34 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 const KEY = ["notifications", "settings"]
 
+const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
+const text = (value: unknown): string | null => (typeof value === "string" ? value : null)
+
+/** What the server sent, read so a missing or odd field is empty instead of crashing the page. */
+export function readAlertSettings(raw: unknown): AlertSettings {
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  return {
+    ntfy: text(value.ntfy),
+    discord: text(value.discord),
+    muted: list(value.muted),
+    devices: list<AlertSettings["devices"][number]>(value.devices).filter((d) => d && typeof d.id === "string"),
+    push_key: text(value.push_key),
+    app_links: value.app_links === true,
+  }
+}
+
+const settingsCall = async (method: string, path: string, body?: unknown) =>
+  readAlertSettings(await call<unknown>(method, path, body))
+
 export function useAlertSettings() {
-  return useQuery({ queryKey: KEY, queryFn: () => call<AlertSettings>("GET", "/notifications/settings") })
+  return useQuery({ queryKey: KEY, queryFn: () => settingsCall("GET", "/notifications/settings") })
 }
 
 export function useSaveAlertSettings() {
   const client = useQueryClient()
   return useMutation({
     meta: { quiet: true },
-    mutationFn: (update: AlertSettingsUpdate) => call<AlertSettings>("PUT", "/notifications/settings", update),
+    mutationFn: (update: AlertSettingsUpdate) => settingsCall("PUT", "/notifications/settings", update),
     onSuccess: (settings) => client.setQueryData(KEY, settings),
   })
 }
@@ -163,7 +182,7 @@ export async function subscribeThisDevice(pushKey: string): Promise<AlertSetting
   const subscription =
     existing ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushKey) }))
-  const settings = await call<AlertSettings>("POST", "/notifications/devices", {
+  const settings = await settingsCall("POST", "/notifications/devices", {
     endpoint: subscription.endpoint,
     p256dh: toBase64url(subscription.getKey("p256dh")),
     auth: toBase64url(subscription.getKey("auth")),
@@ -188,5 +207,5 @@ export async function unsubscribeDevice(id: string): Promise<AlertSettings> {
       // Nothing to forget.
     }
   }
-  return call<AlertSettings>("DELETE", `/notifications/devices/${encodeURIComponent(id)}`)
+  return settingsCall("DELETE", `/notifications/devices/${encodeURIComponent(id)}`)
 }

@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router"
 
 import { AppShell } from "@/components/app-shell"
+import { RouteError } from "@/components/route-error"
 import { pickParam } from "@/lib/explore-links"
 import { SearchPage } from "@/pages/search-page"
 
@@ -223,7 +224,13 @@ const routeTree = rootRoute.addChildren([
   profileRoute,
 ])
 
-export const router = createRouter({ routeTree, defaultPreload: "intent", scrollRestoration: true })
+export const router = createRouter({
+  routeTree,
+  defaultPreload: "intent",
+  scrollRestoration: true,
+  // A page that throws keeps the shell and offers Try again, instead of a blank screen.
+  defaultErrorComponent: RouteError,
+})
 
 declare module "@tanstack/react-router" {
   interface Register {

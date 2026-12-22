@@ -279,8 +279,9 @@ struct UnplayedAlbum: Decodable, Sendable, Equatable, Identifiable {
 }
 
 struct UnplayedAlbums: Decodable, Sendable, Equatable {
-    var albums: [UnplayedAlbum]
-    var measuredAt: Int64
+    /// One album this app can't read is left out instead of failing the screen.
+    @Lossy var albums: [UnplayedAlbum]
+    var measuredAt: Int64?
 }
 
 struct UnplayedRemoved: Decodable, Sendable, Equatable {
