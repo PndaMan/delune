@@ -6,7 +6,8 @@ import { Cover } from "@/components/cover"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
-import type { TagChange, TagFinding, TagFixed } from "@/lib/api.generated"
+import type { TagChange, TagFinding } from "@/lib/api.generated"
+import { runJob } from "@/lib/library-jobs"
 import { plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { toast } from "@/lib/toast"
@@ -31,15 +32,8 @@ function useLibraryTags() {
   })
 }
 
-async function fixOne(id: string): Promise<TagFixed> {
-  const res = await fetch("/api/v1/library/tags/fix", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  })
-  if (!res.ok) throw await toApiError(res)
-  return res.json() as Promise<TagFixed>
-}
+/** A job on the server: this waits for it to end. */
+const fixOne = (id: string) => runJob("POST", "/library/tags/fix", { id })
 
 /** Albums with missing or wrong tags or covers, each fix shown before it's made. */
 export function LibraryTagsPanel() {

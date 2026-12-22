@@ -215,6 +215,128 @@ fn duplicates_in(dir: &Path) -> Vec<Vec<PathBuf>> {
     by_key.into_values().filter(|copies| copies.len() > 1).collect()
 }
 
+/// Album folders read at once: enough to keep a NAS busy, few enough not to swamp it.
+pub const READERS: usize = 4;
+
+/// What one album folder holds, read once and kept while its files stay the same.
+#[derive(Debug, Clone, Default)]
+struct Facts {
+    files: usize,
+    look: Option<crate::tidy::Look>,
+    duplicates: Vec<Vec<PathBuf>>,
+    mixed: Option<Vec<Copy>>,
+}
+
+/// Each album folder's facts from the last scan, keyed by its path and checked against
+/// every audio file's name, size and change time: a scan after a fix or an import reads
+/// again only the folders that changed.
+#[derive(Debug, Default)]
+pub struct Cache {
+    folders: std::sync::Mutex<HashMap<PathBuf, (String, Facts)>>,
+}
+
+impl Cache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, (String, Facts)>> {
+        self.folders.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Read these folders (library-relative or absolute) again next time, whatever
+    /// their files say.
+    pub fn forget<'a>(&self, root: &Path, folders: impl IntoIterator<Item = &'a str>) {
+        let mut cached = self.lock();
+        for folder in folders {
+            cached.remove(&root.join(folder));
+        }
+    }
+
+    /// How many folders are kept.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether `dir`'s facts are kept and still match its files.
+    #[must_use]
+    pub fn holds(&self, dir: &Path) -> bool {
+        let signature = signature(&audio_files(dir));
+        self.lock().get(dir).is_some_and(|(s, _)| *s == signature)
+    }
+
+    fn facts(&self, root: &Path, dir: &Path) -> Facts {
+        let files = audio_files(dir);
+        let signature = signature(&files);
+        if let Some((kept, facts)) = self.lock().get(dir)
+            && *kept == signature
+        {
+            return facts.clone();
+        }
+        let facts = read_facts(root, dir, &files);
+        self.lock().insert(dir.to_path_buf(), (signature, facts.clone()));
+        facts
+    }
+
+    fn keep_only(&self, dirs: &[PathBuf]) {
+        let keep: std::collections::HashSet<&PathBuf> = dirs.iter().collect();
+        self.lock().retain(|dir, _| keep.contains(dir));
+    }
+}
+
+/// Every audio file's path, size and change time, in one string.
+fn signature(files: &[PathBuf]) -> String {
+    let mut hash = Sha256::new();
+    for file in files {
+        let meta = fs::metadata(file).ok();
+        let modified = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        hash.update(file.to_string_lossy().as_bytes());
+        hash.update(meta.map_or(0, |m| m.len()).to_le_bytes());
+        hash.update(modified.to_le_bytes());
+    }
+    hex::encode(&hash.finalize()[..12])
+}
+
+fn read_facts(root: &Path, dir: &Path, files: &[PathBuf]) -> Facts {
+    if files.is_empty() {
+        return Facts::default();
+    }
+    let duplicates = duplicates_in(dir);
+    let mixed = if duplicates.is_empty() { mixed_quality(files) } else { None };
+    Facts { files: files.len(), look: crate::tidy::look(root, dir), duplicates, mixed }
+}
+
+/// Read `dirs` with [`READERS`] at once; `each` hears every folder as it's read.
+fn read_many(
+    root: &Path,
+    cache: &Cache,
+    dirs: &[&PathBuf],
+    each: &(dyn Fn(&Path, &Facts) + Sync),
+) -> HashMap<PathBuf, Facts> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = std::sync::Mutex::new(HashMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..READERS.min(dirs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(dir) = dirs.get(i) else { break };
+                    let facts = cache.facts(root, dir);
+                    each(dir, &facts);
+                    out.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((*dir).clone(), facts);
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Look the library over.
 #[must_use]
 pub fn scan(root: &Path) -> Scan {
@@ -223,61 +345,65 @@ pub fn scan(root: &Path) -> Scan {
 
 /// [`scan`], telling `progress` how many album folders it has read of how many.
 #[must_use]
-#[allow(clippy::too_many_lines, reason = "one pass over the folders, then each kind of finding")]
-pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
-    let dirs = album_dirs(root);
-    let mut result = Scan::default();
-    progress(0, dirs.len());
-    let mut groups: HashMap<(String, String), Vec<PathBuf>> = HashMap::new();
-    let mut looks: Vec<(PathBuf, crate::tidy::Look)> = Vec::new();
-    let mut doubles: Vec<Finding> = Vec::new();
-    let mut mixed: Vec<(PathBuf, Vec<Copy>)> = Vec::new();
-    for (read, (artist, album, dir)) in dirs.iter().enumerate() {
-        progress(read, dirs.len());
-        let files = audio_files(dir);
-        if files.is_empty() {
-            continue;
-        }
-        result.albums += 1;
-        result.tracks += files.len();
-        let key = (artist_key(artist), album_key(album));
-        if !key.0.is_empty() && !key.1.is_empty() {
-            groups.entry(key).or_default().push(dir.clone());
-        }
-        if let Some(look) = crate::tidy::look(root, dir) {
-            looks.push((dir.clone(), look));
-        }
-        let duplicates = duplicates_in(dir);
-        if duplicates.is_empty()
-            && let Some(qualities) = mixed_quality(&files)
-        {
-            mixed.push((dir.clone(), qualities));
-        }
-        if !duplicates.is_empty() {
-            let folders = vec![dir.clone()];
-            let relative_folders = vec![relative(root, dir)];
-            doubles.push(Finding {
-                id: fingerprint(Kind::DuplicateTracks, &folders),
-                key: key_of(Kind::DuplicateTracks, &relative_folders),
-                kind: Kind::DuplicateTracks,
-                folders: relative_folders,
-                files: duplicates.iter().map(|d| d.len() - 1).sum(),
-                duplicates: duplicates.iter().map(|d| d.iter().map(|p| relative(root, p)).collect()).collect(),
-                album: None,
-                copies: Vec::new(),
-            });
+pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
+    scan_cached(root, &Cache::default(), progress, &|_| {})
+}
+
+fn double_of(root: &Path, dir: &Path, duplicates: &[Vec<PathBuf>]) -> Finding {
+    let folders = vec![dir.to_path_buf()];
+    let relative_folders = vec![relative(root, dir)];
+    Finding {
+        id: fingerprint(Kind::DuplicateTracks, &folders),
+        key: key_of(Kind::DuplicateTracks, &relative_folders),
+        kind: Kind::DuplicateTracks,
+        folders: relative_folders,
+        files: duplicates.iter().map(|d| d.len() - 1).sum(),
+        duplicates: duplicates.iter().map(|d| d.iter().map(|p| relative(root, p)).collect()).collect(),
+        album: None,
+        copies: Vec::new(),
+    }
+}
+
+/// [`scan_with`], keeping each folder's facts in `cache` and telling `partial` what it
+/// has found so far: albums held twice first (they need only the folders that share a
+/// name), then tracks held twice as the folders are read.
+#[must_use]
+#[allow(clippy::too_many_lines, reason = "the quick pass, the full read, then each kind of finding")]
+pub fn scan_cached(
+    root: &Path,
+    cache: &Cache,
+    progress: &(dyn Fn(usize, usize) + Sync),
+    partial: &(dyn Fn(Vec<Finding>) + Sync),
+) -> Scan {
+    let listed = album_dirs(root);
+    let dirs: Vec<PathBuf> = listed.iter().map(|(_, _, dir)| dir.clone()).collect();
+    let names: HashMap<&PathBuf, (String, String)> =
+        listed.iter().map(|(artist, album, dir)| (dir, (artist_key(artist), album_key(album)))).collect();
+    let total = dirs.len();
+    progress(0, total);
+    let read = std::sync::atomic::AtomicUsize::new(0);
+    let tick = || progress(read.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1, total);
+
+    // The quick pass: only folders that share a name with another can be one album twice.
+    let mut by_name: HashMap<&(String, String), Vec<&PathBuf>> = HashMap::new();
+    for dir in &dirs {
+        if let Some(key) = names.get(dir).filter(|k| !k.0.is_empty() && !k.1.is_empty()) {
+            by_name.entry(key).or_default().push(dir);
         }
     }
-    let look_of = |dir: &Path| looks.iter().find(|(d, _)| d == dir).map(|(_, l)| l.clone());
-
-    // Split albums first: merging one also makes its tracks agree, so its folders
-    // aren't listed again as mixed.
+    let shared: Vec<&PathBuf> = by_name.values().filter(|g| g.len() > 1).flatten().copied().collect();
+    let mut facts = read_many(root, cache, &shared, &|_, _| tick());
+    let groups: Vec<Vec<PathBuf>> = by_name
+        .values()
+        .filter(|g| g.len() > 1)
+        .map(|g| g.iter().filter(|d| facts.get(**d).is_some_and(|f| f.files > 0)).map(|d| (*d).clone()).collect())
+        .filter(|g: &Vec<PathBuf>| g.len() > 1)
+        .flat_map(by_edition)
+        .filter(|g| g.len() > 1)
+        .collect();
     let mut splits: Vec<Vec<PathBuf>> = Vec::new();
     let mut held_twice: Vec<Vec<PathBuf>> = Vec::new();
-    // Folders that share a name are one album only when their tracks are the same
-    // edition: a 2011 remaster and a 50th anniversary set stay apart.
-    let groups: Vec<Vec<PathBuf>> = groups.into_values().filter(|g| g.len() > 1).flat_map(by_edition).collect();
-    for group in groups.into_iter().filter(|g| g.len() > 1) {
+    for group in groups {
         match duplicate_order(&group) {
             Some(order) => held_twice.push(order),
             None => splits.push(group),
@@ -288,6 +414,8 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
     }
     splits.sort();
     held_twice.sort();
+    let look_of = |facts: &HashMap<PathBuf, Facts>, dir: &Path| facts.get(dir).and_then(|f| f.look.clone());
+    let mut first: Vec<Finding> = Vec::new();
     for group in &held_twice {
         let folders: Vec<String> = group.iter().map(|d| relative(root, d)).collect();
         let copies: Vec<Copy> = group
@@ -297,32 +425,62 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
                 Copy { folder: relative(root, d), quality: copy.quality, tracks: copy.keys.len(), bytes: copy.bytes }
             })
             .collect();
-        result.findings.push(Finding {
+        first.push(Finding {
             id: fingerprint(Kind::DuplicateAlbum, group),
             key: key_of(Kind::DuplicateAlbum, &folders),
             kind: Kind::DuplicateAlbum,
             folders,
             duplicates: Vec::new(),
             files: group.iter().skip(1).map(|d| audio_files(d).len()).sum(),
-            album: look_of(&group[0]),
+            album: look_of(&facts, &group[0]),
             copies,
         });
     }
     for group in &splits {
         let folders: Vec<String> = group.iter().map(|d| relative(root, d)).collect();
-        result.findings.push(Finding {
+        first.push(Finding {
             id: fingerprint(Kind::SplitAlbum, group),
             key: key_of(Kind::SplitAlbum, &folders),
             kind: Kind::SplitAlbum,
             folders,
             duplicates: Vec::new(),
             files: group.iter().skip(1).map(|d| audio_files(d).len()).sum(),
-            album: look_of(&group[0]),
+            album: look_of(&facts, &group[0]),
             copies: Vec::new(),
         });
     }
+    partial(first.clone());
+
+    // Then every other folder, telling `partial` of each track held twice as it's found.
+    let doubles = std::sync::Mutex::new(Vec::<Finding>::new());
+    let rest: Vec<&PathBuf> = dirs.iter().filter(|d| !facts.contains_key(*d)).collect();
+    let more = read_many(root, cache, &rest, &|dir, found| {
+        tick();
+        if found.duplicates.is_empty() {
+            return;
+        }
+        let so_far = {
+            let mut doubles = doubles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            doubles.push(double_of(root, dir, &found.duplicates));
+            doubles.clone()
+        };
+        partial(first.iter().cloned().chain(so_far).collect());
+    });
+    facts.extend(more);
+    cache.keep_only(&dirs);
+
+    let mut result = Scan { findings: first, ..Scan::default() };
+    for dir in &dirs {
+        if let Some(f) = facts.get(dir).filter(|f| f.files > 0) {
+            result.albums += 1;
+            result.tracks += f.files;
+        }
+    }
+    // Split albums first: merging one also makes its tracks agree, so its folders
+    // aren't listed again as mixed.
     let merging: Vec<&PathBuf> = splits.iter().chain(&held_twice).flatten().collect();
-    for (dir, look) in &looks {
+    for dir in &dirs {
+        let Some(look) = facts.get(dir).and_then(|f| f.look.as_ref()) else { continue };
         if look.is_tidy() || merging.contains(&dir) {
             continue;
         }
@@ -339,11 +497,16 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
             copies: Vec::new(),
         });
     }
-    result.findings.extend(doubles);
+    for dir in &dirs {
+        if let Some(f) = facts.get(dir).filter(|f| !f.duplicates.is_empty()) {
+            result.findings.push(double_of(root, dir, &f.duplicates));
+        }
+    }
     // A merge or fix above may settle it; those come first.
-    for (dir, copies) in mixed.into_iter().filter(|(dir, _)| !merging.contains(&dir)) {
+    for dir in dirs.iter().filter(|dir| !merging.contains(dir)) {
+        let Some(copies) = facts.get(dir).and_then(|f| f.mixed.clone()) else { continue };
         let folders = vec![dir.clone()];
-        let relative_folders = vec![relative(root, &dir)];
+        let relative_folders = vec![relative(root, dir)];
         result.findings.push(Finding {
             id: fingerprint(Kind::MixedQuality, &folders),
             key: key_of(Kind::MixedQuality, &relative_folders),
@@ -351,7 +514,7 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
             folders: relative_folders.clone(),
             duplicates: Vec::new(),
             files: 0,
-            album: look_of(&dir),
+            album: look_of(&facts, dir),
             copies: copies.into_iter().map(|c| Copy { folder: relative_folders[0].clone(), ..c }).collect(),
         });
     }
@@ -507,7 +670,7 @@ fn rank(path: &Path) -> (u32, u64) {
     (quality, fs::metadata(path).map_or(0, |m| m.len()))
 }
 
-/// Fix finding `id`, found by an earlier [`scan`] of `root`.
+/// Fix finding `id`, found by an earlier [`scan`] of `root`, in a trash batch of its own.
 ///
 /// # Errors
 ///
@@ -515,8 +678,53 @@ fn rank(path: &Path) -> (u32, u64) {
 /// is gone), [`FixError::TooBig`] past [`MAX_FIX_FILES`], or an I/O error part way,
 /// after which the batch is undone.
 pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
+    let batch = trash::batch_name();
+    let result = fix_in(root, finding, &batch, true);
+    if matches!(result, Err(FixError::Io(_))) {
+        let _ = crate::tidy::undo(root, &batch);
+    }
+    result
+}
+
+/// Whether `finding`'s files are still as the scan saw them.
+#[must_use]
+pub fn still(root: &Path, finding: &Finding) -> bool {
+    let folders: Vec<PathBuf> = finding.folders.iter().map(|f| root.join(f)).collect();
+    folders.iter().all(|f| f.is_dir()) && fingerprint(finding.kind, &folders) == finding.id
+}
+
+/// What a fix of `finding` is called in Recent changes.
+#[must_use]
+pub fn label(finding: &Finding) -> String {
+    let name = finding.album.as_ref().map_or_else(
+        || finding.folders.first().cloned().unwrap_or_default(),
+        |a| match &a.album_artist {
+            Some(artist) => format!("{} by {artist}", a.album),
+            None => a.album.clone(),
+        },
+    );
+    match finding.kind {
+        Kind::SplitAlbum => format!("Merged {name}: {} folders into one", finding.folders.len()),
+        Kind::DuplicateTracks => format!("Kept the best copy of each track in {name}"),
+        Kind::MixedAlbum => format!("Made {name} one album"),
+        Kind::DuplicateAlbum => format!("Kept the best copy of {name}"),
+        Kind::MixedQuality => format!("Checked {name}"),
+    }
+}
+
+/// [`fix`] into `batch`, which may hold other fixes too (Tidy all's one batch): it's
+/// described with [`label`] when `describe`. Nothing changes before the files are
+/// checked; an I/O error part way leaves what it did in `batch` for the caller to undo.
+///
+/// # Errors
+///
+/// As for [`fix`], except the batch isn't undone.
+pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Result<Fixed, FixError> {
     if finding.kind == Kind::MixedQuality {
         return Err(FixError::FlagOnly);
+    }
+    if finding.folders.is_empty() {
+        return Err(FixError::Changed);
     }
     let folders: Vec<PathBuf> = finding.folders.iter().map(|f| root.join(f)).collect();
     if folders.iter().any(|f| !f.starts_with(root) || f.components().any(|c| c.as_os_str() == "..")) {
@@ -535,23 +743,11 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
     if finding.files > MAX_FIX_FILES {
         return Err(FixError::TooBig(finding.files));
     }
-    let batch = trash::batch_name();
-    let name = finding.album.as_ref().map_or_else(
-        || finding.folders[0].clone(),
-        |a| match &a.album_artist {
-            Some(artist) => format!("{} by {artist}", a.album),
-            None => a.album.clone(),
-        },
-    );
-    let label = match finding.kind {
-        Kind::SplitAlbum => format!("Merged {name}: {} folders into one", folders.len()),
-        Kind::DuplicateTracks => format!("Kept the best copy of each track in {name}"),
-        Kind::MixedAlbum => format!("Made {name} one album"),
-        Kind::DuplicateAlbum => format!("Kept the best copy of {name}"),
-        Kind::MixedQuality => return Err(FixError::FlagOnly),
-    };
-    trash::describe(root, &batch, &label);
-    let result = match finding.kind {
+    if describe {
+        trash::describe(root, batch, &label(finding));
+    }
+    let batch = batch.to_owned();
+    let fixed = match finding.kind {
         Kind::DuplicateTracks => keep_best(root, &folders[0], &batch).map(|trashed| Fixed {
             trashed,
             batch: batch.clone(),
@@ -568,7 +764,7 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
             .iter()
             .try_fold(0, |n, folder| trash_folder(root, folder, &batch).map(|trashed| n + trashed))
             .map(|trashed| Fixed { trashed, batch: batch.clone(), ..Fixed::default() }),
-        Kind::MixedQuality => Err(io::Error::other("flagged only")),
+        Kind::MixedQuality => return Err(FixError::FlagOnly),
         Kind::MixedAlbum => crate::tidy::tidy(root, &folders[0], &batch).map(|tidied| Fixed {
             moved: tidied.moved_out,
             retagged: tidied.retagged,
@@ -576,10 +772,7 @@ pub fn fix(root: &Path, finding: &Finding) -> Result<Fixed, FixError> {
             ..Fixed::default()
         }),
     };
-    if result.is_err() {
-        let _ = crate::tidy::undo(root, &batch);
-    }
-    result.map_err(FixError::from)
+    fixed.map_err(FixError::from)
 }
 
 /// In `dir`, keep the best copy of each track and trash the rest.
@@ -842,5 +1035,80 @@ mod tests {
         let scan = scan(root);
         assert_eq!(scan.findings.len(), 1);
         assert_eq!(scan.findings[0].kind, Kind::SplitAlbum);
+    }
+
+    #[test]
+    fn albums_held_twice_are_told_first_then_tracks_as_they_are_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
+            flac(&root.join("Radiohead/Kid A (2000)").join(name), 24, 96_000);
+            flac(&root.join("Radiohead/Kid A").join(name), 16, 44_100);
+        }
+        for n in 0..12 {
+            album(root, &format!("Artist {n}/Album {n}"), &[("01 - Song.flac", "a"), ("01 - Song.mp3", "b")]);
+        }
+        let told = std::sync::Mutex::new(Vec::<Vec<Finding>>::new());
+        let scan = scan_cached(root, &Cache::default(), &|_, _| {}, &|found| told.lock().unwrap().push(found));
+        let told = told.into_inner().unwrap();
+        let kinds = |found: &[Finding], kind: Kind| found.iter().filter(|f| f.kind == kind).count();
+        assert_eq!(kinds(&told[0], Kind::DuplicateAlbum), 1, "the album held twice comes before any folder is read");
+        assert_eq!(kinds(&told[0], Kind::DuplicateTracks), 0);
+        let last = told.last().unwrap();
+        assert_eq!((kinds(last, Kind::DuplicateAlbum), kinds(last, Kind::DuplicateTracks)), (1, 12));
+        assert!(told.windows(2).all(|w| w[0].len() <= w[1].len()), "what's told only grows");
+        assert_eq!(scan.findings.len(), 13);
+        assert_eq!(scan, scan_of(root), "a fresh scan finds the same");
+    }
+
+    #[test]
+    fn a_cached_scan_reads_again_only_the_folders_that_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        album(root, "A/One", &[("01 - Song.flac", "a"), ("01 - Song.mp3", "b")]);
+        album(root, "B/Two", &[("01 - Song.flac", "a")]);
+        album(root, "C/Three", &[("01 - Song.flac", "a")]);
+        let cache = Cache::default();
+        let first = scan_cached(root, &cache, &|_, _| {}, &|_| {});
+        assert_eq!(cache.len(), 3);
+        assert!(["A/One", "B/Two", "C/Three"].iter().all(|f| cache.holds(&root.join(f))));
+
+        // A file of a different size: only that folder is read again.
+        fs::write(root.join("B/Two/01 - Song.flac"), "longer now").unwrap();
+        assert!(!cache.holds(&root.join("B/Two")));
+        assert!(cache.holds(&root.join("A/One")) && cache.holds(&root.join("C/Three")));
+
+        // A fix names the folders it touched; they're read again whatever their files say.
+        cache.forget(root, ["C/Three"]);
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.holds(&root.join("C/Three")) && cache.holds(&root.join("A/One")));
+        let again = scan_cached(root, &cache, &|_, _| {}, &|_| {});
+        assert_eq!(again.findings, first.findings);
+        assert_eq!(cache.len(), 3);
+
+        // A folder that's gone is forgotten.
+        fs::remove_dir_all(root.join("C")).unwrap();
+        let _ = scan_cached(root, &cache, &|_, _| {}, &|_| {});
+        assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
+    fn fixes_into_one_batch_undo_together() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        album(root, "A/One", &[("01 - Song.flac", "aaaa"), ("01 - Song.mp3", "b")]);
+        album(root, "B/Two", &[("01 - Song.flac", "aaaa"), ("01 - Song.mp3", "b")]);
+        let found = scan(root).findings;
+        assert_eq!(found.len(), 2);
+        let batch = trash::batch_name();
+        for finding in &found {
+            fix_in(root, finding, &batch, false).unwrap();
+        }
+        assert!(!root.join("A/One/01 - Song.mp3").exists() && !root.join("B/Two/01 - Song.mp3").exists());
+        assert!(crate::tidy::undo(root, &batch).unwrap().is_empty());
+        assert!(root.join("A/One/01 - Song.mp3").exists() && root.join("B/Two/01 - Song.mp3").exists());
+        // Undoing it again changes nothing and doesn't fail.
+        assert!(crate::tidy::undo(root, &batch).unwrap().is_empty());
+        assert!(root.join("A/One/01 - Song.mp3").exists());
     }
 }

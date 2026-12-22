@@ -8,21 +8,22 @@
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    AlbumTag, ApiError, LibrarySplits, SplitBlocked, SplitFileChange, SplitFinding, SplitFixRequest, SplitFixed,
-    SplitTagChange,
+    AlbumTag, ApiError, FixAllRequest, LibraryJob, LibraryJobKind, LibrarySplits, SplitBlocked, SplitFileChange,
+    SplitFinding, SplitFixRequest, SplitKind, SplitTagChange,
 };
 use delune_library::album_tags::Field;
-use delune_library::splits;
+use delune_library::{health, splits};
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::background::{self, Background};
-use crate::library_health::{after_change, count, error};
+use crate::library_health::{count, error};
+use crate::library_jobs::{self, Item, Need};
 
 fn pick(app: &AppState) -> &Background<splits::Scan> {
     &app.library_health.splits
@@ -75,7 +76,53 @@ fn shown(f: &splits::Finding) -> SplitFinding {
                     .collect(),
             })
             .collect(),
+        kind: SplitKind::Tags,
     }
+}
+
+/// A folder split or mixed album from the library check, as a split album: the same
+/// problem to the person looking (one album shown as several), fixed by moving or
+/// retagging its tracks.
+fn from_health(f: &health::Finding) -> SplitFinding {
+    let first = f.folders.first().map(String::as_str).unwrap_or_default();
+    let (folder_artist, folder_album) = first.split_once('/').unwrap_or((first, first));
+    let kind = if f.kind == health::Kind::SplitAlbum { SplitKind::Folders } else { SplitKind::Mixed };
+    SplitFinding {
+        id: f.id.clone(),
+        artist: f.album.as_ref().and_then(|a| a.album_artist.clone()).unwrap_or_else(|| folder_artist.to_owned()),
+        album: f.album.as_ref().map_or_else(|| folder_album.to_owned(), |a| a.album.clone()),
+        folders: f.folders.clone(),
+        tracks: count(f.files),
+        pieces: count(f.folders.len().max(2)),
+        differs: Vec::new(),
+        blocked: (f.files > health::MAX_FIX_FILES).then_some(SplitBlocked::TooBig),
+        changes: Vec::new(),
+        kind,
+    }
+}
+
+/// Folder splits and mixed albums from the library check that Split albums' own check
+/// doesn't already list.
+fn health_splits(app: &AppState, tags: &[splits::Finding]) -> Vec<health::Finding> {
+    let listed: std::collections::HashSet<&String> = tags.iter().flat_map(|f| &f.folders).collect();
+    crate::library_health::shown(app)
+        .into_iter()
+        .filter(|f| matches!(f.kind, health::Kind::SplitAlbum | health::Kind::MixedAlbum))
+        .filter(|f| !f.folders.iter().any(|d| listed.contains(d)))
+        .collect()
+}
+
+/// Every split album listed, as fix jobs take them: the named ones (none named: all).
+fn items(app: &AppState, ids: &[String]) -> Vec<Item> {
+    let tags = pick(app).snapshot().value.map(|s| s.findings).unwrap_or_default();
+    let wanted = |id: &String| ids.is_empty() || ids.contains(id);
+    let folders = health_splits(app, &tags).into_iter().filter(|f| wanted(&f.id)).map(Item::Health);
+    tags.into_iter().filter(|f| f.blocked.is_none() && wanted(&f.id)).map(Item::Split).chain(folders).collect()
+}
+
+/// Albums whose tags disagree, named (none named: all), for Tidy all.
+pub(crate) fn tag_items(app: &AppState, ids: &[String]) -> Vec<Item> {
+    items(app, ids).into_iter().filter(|i| matches!(i, Item::Split(_))).collect()
 }
 
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
@@ -98,10 +145,11 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     })
     .await;
     let scan = scanned.value.unwrap_or_default();
+    let folders = health_splits(app, &scan.findings);
     Json(LibrarySplits {
         albums: count(scan.albums),
         tracks: count(scan.tracks),
-        findings: scan.findings.iter().map(shown).collect(),
+        findings: scan.findings.iter().map(shown).chain(folders.iter().map(from_health)).collect(),
         checking: scanned.checking,
         checked_at: scanned.at,
         progress: background::shown(scanned.progress),
@@ -127,24 +175,67 @@ pub async fn check(State(app): State<AppState>, user: CurrentUser) -> Response {
     report(&app, &user, false).await
 }
 
-/// `POST /api/v1/library/splits/check`: check again now.
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+pub struct RecheckQuery {
+    /// Check only this album again, by itself.
+    id: Option<String>,
+}
+
+/// `POST /api/v1/library/splits/check`: check again now; with `?id=`, just that album,
+/// which leaves the list when it's one album now.
 #[utoipa::path(
     post,
     operation_id = "library_splits_recheck",
     path = "/api/v1/library/splits/check",
     tag = "library",
+    params(RecheckQuery),
     responses(
         (status = 200, description = "The last result, with a new check running", body = LibrarySplits),
         (status = 409, description = "No library folder", body = ApiError),
         (status = 403, description = "Not allowed", body = ApiError),
     ),
 )]
-pub async fn recheck(State(app): State<AppState>, user: CurrentUser) -> Response {
-    report(&app, &user, true).await
+pub async fn recheck(State(app): State<AppState>, user: CurrentUser, Query(query): Query<RecheckQuery>) -> Response {
+    let Some(id) = query.id else { return report(&app, &user, true).await };
+    if let Some(denied) = user.refuse_unless(|p| p.delete, "check the library") {
+        return denied;
+    }
+    let Some(root) = app.library.library_dir.clone() else {
+        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    };
+    let tagged = pick(&app).snapshot().value.and_then(|s| s.findings.into_iter().find(|f| f.id == id));
+    let folder = crate::library_health::shown(&app).into_iter().find(|f| f.id == id);
+    let fresh = tokio::task::spawn_blocking(move || {
+        let tagged = tagged.map(|f| (f.id.clone(), splits::recheck(&root, &f), f.folders));
+        (tagged, folder.map(|f| (health::still(&root, &f), f)))
+    })
+    .await
+    .unwrap_or_default();
+    match fresh {
+        (Some((old, None, folders)), _) => {
+            pick(&app).update(|scan| scan.findings.retain(|f| f.id != old));
+            // One album now: what the library check said about its folder is checked again too.
+            app.library_health
+                .health
+                .update(|scan| scan.findings.retain(|f| !f.folders.iter().any(|d| folders.contains(d))));
+            crate::library_health::after_change_in(&app, &folders);
+        }
+        (Some((old, Some(now), _)), _) => pick(&app).update(|scan| {
+            scan.findings.retain(|f| f.id != old);
+            scan.findings.push(now);
+        }),
+        (None, Some((false, gone))) => {
+            app.library_health.health.update(|scan| scan.findings.retain(|f| f.id != gone.id));
+            // Checked again in full in the background: it comes back if it's still split.
+            crate::library_health::after_change_in(&app, &gone.folders);
+        }
+        _ => {}
+    }
+    report(&app, &user, false).await
 }
 
 /// `POST /api/v1/library/splits/fix`: make one split album one album again, exactly as
-/// its dry run said. Admins only, and only with `confirm: true`.
+/// its dry run said, in the background. Admins only, and only with `confirm: true`.
 #[utoipa::path(
     post,
     operation_id = "library_splits_fix",
@@ -152,9 +243,9 @@ pub async fn recheck(State(app): State<AppState>, user: CurrentUser) -> Response
     tag = "library",
     request_body = SplitFixRequest,
     responses(
-        (status = 200, description = "Fixed", body = SplitFixed),
+        (status = 202, description = "Fixing", body = LibraryJob),
         (status = 400, description = "Not confirmed", body = ApiError),
-        (status = 409, description = "The album changed since the check, or can't be fixed here", body = ApiError),
+        (status = 409, description = "Not in the latest check, or can't be fixed here", body = ApiError),
         (status = 403, description = "Not an admin", body = ApiError),
     ),
 )]
@@ -166,26 +257,42 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     if !request.confirm {
         return error(StatusCode::BAD_REQUEST, "confirm", "Confirm the fix: it rewrites these tracks' tags.");
     }
-    let Some(root) = app.library.library_dir.clone() else {
-        return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    let tags = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
+    let item = tags.map(Item::Split).or_else(|| {
+        let listed = pick(&app).snapshot().value.map(|s| s.findings).unwrap_or_default();
+        health_splits(&app, &listed).into_iter().find(|f| f.id == request.id).map(Item::Health)
+    });
+    let Some(item) = item else {
+        return error(StatusCode::CONFLICT, "changed", "That's not in the latest check.");
     };
-    let found = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
-    let Some(found) = found else {
-        return error(StatusCode::CONFLICT, "changed", "That's not in the latest check. Check again first.");
-    };
-    let result = tokio::task::spawn_blocking(move || splits::apply(&root, &found)).await;
-    let applied = match result {
-        Ok(Ok(applied)) => applied,
-        Ok(Err(splits::ApplyError::Failed(e))) => {
-            tracing::warn!(error = %e, "a split album fix failed and was undone");
-            return error(StatusCode::CONFLICT, "fix-failed", &format!("That didn't work, and nothing changed: {e}"));
-        }
-        Ok(Err(e @ splits::ApplyError::Blocked)) => return error(StatusCode::CONFLICT, "blocked", &e.to_string()),
-        Ok(Err(e @ splits::ApplyError::Changed)) => return error(StatusCode::CONFLICT, "changed", &e.to_string()),
-        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
-    };
-    pick(&app).update(|scan| scan.findings.retain(|f| f.id != request.id));
-    tracing::info!(by = %user.username, retagged = applied.retagged, batch = %applied.batch, "made a split album one album");
-    after_change(&app);
-    Json(SplitFixed { retagged: count(applied.retagged), batch: applied.batch, backup: applied.backup }).into_response()
+    if let Some(refused) = item.refusal() {
+        return refused;
+    }
+    library_jobs::fix(&app, &user, LibraryJobKind::SplitFix, Need::Admin, vec![item])
+}
+
+/// `POST /api/v1/library/splits/fix-all`: make every split album listed (or the ones
+/// named) one album again, as one job with one trash batch. Admins only, confirmed.
+#[utoipa::path(
+    post,
+    operation_id = "library_splits_fix_all",
+    path = "/api/v1/library/splits/fix-all",
+    tag = "library",
+    request_body = FixAllRequest,
+    responses(
+        (status = 202, description = "Fixing", body = LibraryJob),
+        (status = 400, description = "Not confirmed", body = ApiError),
+        (status = 409, description = "Nothing to fix", body = ApiError),
+        (status = 403, description = "Not an admin", body = ApiError),
+    ),
+)]
+pub async fn fix_all(State(app): State<AppState>, user: CurrentUser, Json(request): Json<FixAllRequest>) -> Response {
+    if !user.admin {
+        return error(StatusCode::FORBIDDEN, "not-allowed", "Only an admin can fix split albums.");
+    }
+    if !request.confirm {
+        return error(StatusCode::BAD_REQUEST, "confirm", "Confirm the fix: it rewrites these albums' tags.");
+    }
+    let items = items(&app, &request.ids);
+    library_jobs::fix(&app, &user, LibraryJobKind::SplitFixAll, Need::Admin, items)
 }

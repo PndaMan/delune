@@ -36,6 +36,8 @@ struct Slot<T> {
     error: Option<String>,
     /// How far the running check has got: done of total.
     progress: Option<(u64, u64)>,
+    /// What the running check has found so far.
+    partial: Option<T>,
 }
 
 /// The last result of one kind of check.
@@ -57,6 +59,7 @@ impl<T> Default for Background<T> {
                 stale: false,
                 error: None,
                 progress: None,
+                partial: None,
             }),
             done: watch::channel(0).0,
         }
@@ -74,6 +77,8 @@ pub struct Snapshot<T> {
     pub error: Option<String>,
     /// How far the running check has got: done of total.
     pub progress: Option<(u64, u64)>,
+    /// What the running check has found so far.
+    pub partial: Option<T>,
 }
 
 /// The music folder can be read: a check of one that can't fails instead of finding nothing.
@@ -109,6 +114,7 @@ impl<T: Clone> Background<T> {
             checking: slot.running,
             error: slot.error.clone(),
             progress: if slot.running { slot.progress } else { None },
+            partial: if slot.running { slot.partial.clone() } else { None },
         }
     }
 
@@ -120,6 +126,17 @@ impl<T: Clone> Background<T> {
         }
     }
 
+    /// What the running check has found so far: shown while there's nothing newer, and
+    /// a first answer stops waiting for it.
+    pub fn partial(&self, value: T) {
+        let mut slot = self.lock();
+        if slot.running {
+            slot.partial = Some(value);
+            drop(slot);
+            self.done.send_modify(|_| {});
+        }
+    }
+
     /// Change the last result in place: a fix taking out what it fixed.
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         if let Some(value) = self.lock().value.as_mut() {
@@ -127,14 +144,11 @@ impl<T: Clone> Background<T> {
         }
     }
 
-    /// The library changed: the next request checks again, and a running check
-    /// runs again once it's done.
+    /// The library changed: the next request checks again. A running check isn't
+    /// started over (imports running one after another would keep it from ever
+    /// finishing): its result is shown, and the next request checks again.
     pub fn changed(&self) {
-        let mut slot = self.lock();
-        slot.stale = true;
-        if slot.running {
-            slot.again = true;
-        }
+        self.lock().stale = true;
     }
 
     /// Forget the last result: the next request waits for a new one.
@@ -184,6 +198,7 @@ impl<T: Clone> Background<T> {
             }
         }
         slot.progress = None;
+        slot.partial = None;
         let again = std::mem::take(&mut slot.again);
         if again {
             slot.stale = false;
@@ -197,9 +212,14 @@ impl<T: Clone> Background<T> {
 
     /// Wait until no check is running, for at most `wait`.
     pub async fn settled(&self, wait: Duration) {
+        self.settled_or_partial(wait, false).await;
+    }
+
+    /// [`Self::settled`], or until the running check has found something, when `partial`.
+    async fn settled_or_partial(&self, wait: Duration, partial: bool) {
         let mut done = self.done.subscribe();
         let _ = tokio::time::timeout(wait, async {
-            while self.lock().running {
+            while self.lock().running && !(partial && self.lock().partial.is_some()) {
                 if done.changed().await.is_err() {
                     break;
                 }
@@ -260,7 +280,7 @@ where
     start(app, pick, force, job);
     let background = pick(app);
     if background.snapshot().value.is_none() {
-        background.settled(FIRST_WAIT).await;
+        background.settled_or_partial(FIRST_WAIT, true).await;
     }
     background.snapshot()
 }
@@ -368,5 +388,57 @@ mod tests {
         go.send(true).unwrap();
         counter(&app).settled(FIRST_WAIT).await;
         assert_eq!(counter(&app).snapshot().progress, None, "a finished check has no progress");
+    }
+
+    #[tokio::test]
+    async fn a_first_check_answers_with_what_it_found_so_far() {
+        let app = AppState::default();
+        let (go, wait) = tokio::sync::watch::channel(false);
+        let job = move |app: AppState| {
+            let mut wait = wait.clone();
+            async move {
+                counter(&app).partial(4);
+                let _ = wait.wait_for(|go| *go).await;
+                Ok(9)
+            }
+        };
+        let started = std::time::Instant::now();
+        let shown = answer(&app, counter, false, job).await;
+        assert!(started.elapsed() < FIRST_WAIT, "it doesn't wait for the whole check");
+        assert_eq!((shown.value, shown.partial, shown.checking), (None, Some(4), true));
+        go.send(true).unwrap();
+        counter(&app).settled(FIRST_WAIT).await;
+        let done = counter(&app).snapshot();
+        assert_eq!((done.value, done.partial), (Some(9), None), "a finished check has nothing partial");
+    }
+
+    #[tokio::test]
+    async fn changes_while_checking_dont_start_it_over() {
+        let app = AppState::default();
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (go, wait) = tokio::sync::watch::channel(false);
+        let job = {
+            let runs = runs.clone();
+            move |_| {
+                let (runs, mut wait) = (runs.clone(), wait.clone());
+                async move {
+                    let _ = wait.wait_for(|go| *go).await;
+                    Ok(runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+                }
+            }
+        };
+        start(&app, counter, false, job.clone());
+        // Imports landing one after another while it runs.
+        for _ in 0..5 {
+            counter(&app).changed();
+        }
+        go.send(true).unwrap();
+        counter(&app).settled(FIRST_WAIT).await;
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "it ran once and finished");
+        assert_eq!(counter(&app).snapshot().value, Some(1));
+        // The next ask checks again, since the library changed meanwhile.
+        let _ = answer(&app, counter, false, job).await;
+        counter(&app).settled(FIRST_WAIT).await;
+        assert_eq!(counter(&app).snapshot().value, Some(2));
     }
 }

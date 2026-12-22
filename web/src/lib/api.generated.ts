@@ -699,6 +699,14 @@ export type FinishUpload = {
   follow: boolean
 }
 
+export type FixAllRequest = {
+  ids: Array<string>
+  /**
+   * Must be `true`: one confirmation covers the whole job.
+   */
+  confirm: boolean
+}
+
 export type Follow = {
   artist: string
   deezer_id: number
@@ -1020,7 +1028,73 @@ export type LibraryHealth = {
    * How far the running check has got.
    */
   progress: CheckProgress | null
+  /**
+   * While the first check runs: what it has found so far, albums held twice first.
+   */
+  partial: Array<HealthFinding>
 }
+
+export type LibraryJob = {
+  id: string
+  kind: LibraryJobKind
+  state: LibraryJobState
+  /**
+   * What it does, in a few words: "Kept the best copy of Kid A by Radiohead".
+   */
+  label: string
+  /**
+   * The findings, album or batch it acts on, so their rows can show it's fixing.
+   */
+  items: Array<string>
+  /**
+   * How many of `items` it has done, while it runs.
+   */
+  progress: CheckProgress | null
+  /**
+   * Items fixed.
+   */
+  fixed: number
+  /**
+   * Items left alone because they changed since the check (they come up again).
+   */
+  skipped: number
+  /**
+   * Restore this trash batch to undo the whole job.
+   */
+  batch: string | null
+  /**
+   * After a restore: files that couldn't go back because their place is taken.
+   */
+  left: Array<string>
+  /**
+   * Why it failed.
+   */
+  error: string | null
+  /**
+   * The error's code: `changed`, `blocked`, `fix-failed`, `no-cover`, `not-found`.
+   */
+  code: string | null
+  /**
+   * Seconds since 1970.
+   */
+  started_at: number
+  finished_at: number | null
+}
+
+export type LibraryJobKind =
+  | "health-fix"
+  | "health-fix-all"
+  | "split-fix"
+  | "split-fix-all"
+  | "tidy"
+  | "tag-fix"
+  | "unplayed-remove"
+  | "unplayed-undo"
+  | "trash-restore"
+
+export type LibraryJobState = "running" | "done" | "failed"
+
+export type LibraryJobs = { jobs: Array<LibraryJob> }
 
 export type LibraryMatch = {
   state: LibraryState
@@ -2439,6 +2513,10 @@ export type SplitFinding = {
    * The fix as a dry run: only the tracks and tags it changes.
    */
   changes: Array<SplitFileChange>
+  /**
+   * Why it shows as several albums: tags that disagree, or folders.
+   */
+  kind: SplitKind
 }
 
 export type SplitFixRequest = {
@@ -2460,6 +2538,8 @@ export type SplitFixed = {
    */
   backup: string
 }
+
+export type SplitKind = "tags" | "folders" | "mixed"
 
 export type SplitTagChange = { tag: AlbumTag; from: Array<string>; to: Array<string> }
 

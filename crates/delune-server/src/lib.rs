@@ -36,6 +36,7 @@ pub mod library;
 pub mod library_health;
 #[cfg(test)]
 mod library_health_tests;
+pub mod library_jobs;
 pub mod listenbrainz;
 pub mod mirrors;
 pub mod music;
@@ -547,6 +548,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/splits/check", post(split_albums::recheck))
         .route("/api/v1/library/splits/fix", post(split_albums::fix))
         .route("/api/v1/library/health/fix", post(library_health::fix))
+        .route("/api/v1/library/health/fix-all", post(library_health::fix_all))
+        .route("/api/v1/library/tidy", post(library_health::tidy))
+        .route("/api/v1/library/splits/fix-all", post(split_albums::fix_all))
+        .route("/api/v1/library/jobs", get(library_jobs::list))
+        .route("/api/v1/library/jobs/{id}", get(library_jobs::read))
         .route("/api/v1/library/health/ignore", post(library_health::ignore).delete(library_health::unignore))
         .route("/api/v1/library/trash/{id}/restore", post(library_health::restore))
         .route("/api/v1/library/tags", get(tag_fixer::check))
