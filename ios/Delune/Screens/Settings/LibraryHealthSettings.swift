@@ -158,7 +158,7 @@ struct DuplicatesSettings: View {
         HStack(spacing: Spacing.s) {
             Image(systemName: kept ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 20))
-                .foregroundStyle(kept ? Color.brand : .inkSecondary.opacity(0.5))
+                .foregroundStyle(kept ? Color.brand : .inkTertiary)
                 .frame(width: 26)
                 .accessibilityLabel(kept ? "Kept" : "Removed")
             QualityMark(label: copy.qualityLabel ?? "Unknown", tier: copy.tier)
@@ -518,7 +518,7 @@ struct ListenBrainzRow: View {
                 .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Color(red: 0.92, green: 0.45, blue: 0.23), in: Circle())
+                .background(Color.listenBrainz, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text("ListenBrainz").font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let name = account?.username {

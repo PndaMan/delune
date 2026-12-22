@@ -76,7 +76,8 @@ struct Palette: Sendable, Equatable {
         inkTertiary = Tone(light: 0x5C6184, dark: 0x8A8FB5)
         ornament = Tone(light: 0xABAEC5, dark: 0x4D5173)
         hairline = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.1, darkOpacity: 0.09)
-        fieldBorder = Tone(light: 0x1A1D38, dark: 0xDEE2FF, lightOpacity: 0.16, darkOpacity: 0.14)
+        // Solid, 3:1 or more on every ground, surface and wash (WCAG 1.4.11), so a field's edge shows.
+        fieldBorder = Tone(light: 0x767B98, dark: 0x6C7192)
         onBrand = Tone(light: 0xF7F8FB, dark: 0x0F1226)
         danger = Tone(light: 0xB3303F, dark: 0xFF8A8A)
         warning = Tone(light: 0x9A4700, dark: 0xFFA463)
@@ -111,7 +112,7 @@ struct Palette: Sendable, Equatable {
             qualityUnknown.dark = 0x83A08E
             ornament.dark = 0x496053
             hairline.dark = 0xD6FFE6
-            fieldBorder.dark = 0xD6FFE6
+            fieldBorder.dark = 0x627C6D
             moonSurface.dark = 0xEEF0D8
             onBrand.dark = 0x0B1712
             // Forest's own green, unless another accent was picked.

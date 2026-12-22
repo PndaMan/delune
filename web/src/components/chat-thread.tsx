@@ -117,7 +117,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
   return (
     <div className="border-t px-3 pt-3 pb-3 sm:px-5">
       {error && <p className="mb-2 type-footnote text-destructive">{error}</p>}
-      <div className="flex items-end gap-2 rounded-2xl border bg-card/70 p-1.5 pl-4 focus-within:border-primary/50">
+      <div className="flex items-end gap-2 rounded-2xl border border-input bg-card/70 p-1.5 pl-4 focus-within:border-primary/50">
         <textarea
           ref={box}
           value={text}

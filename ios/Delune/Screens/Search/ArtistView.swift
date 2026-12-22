@@ -154,7 +154,7 @@ struct ArtistView: View {
             Button { Router.shared.go(.tab(.downloads)) } label: {
                 Label("Getting \(gotMissing)", systemImage: "checkmark")
                     .font(.plex(.bodyMedium))
-                    .foregroundStyle(.qualityLossless)
+                    .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
@@ -263,12 +263,11 @@ struct ArtistView: View {
     private func tile(title: String, year: Int?, cover: String?, inLibrary: Bool, artist: String, kind: String? = nil) -> some View {
         let hit = AlbumHit(title: title, artist: artist, year: year, cover: cover)
         return NavigationLink(value: SearchRoute.album(hit)) {
-            AlbumTile(cover: cover, title: title, artist: artist, zoomID: hit.zoomID, titleColor: inLibrary ? .qualityLossless : .ink,
-                      inLibrary: inLibrary) {
+            AlbumTile(cover: cover, title: title, artist: artist, zoomID: hit.zoomID, inLibrary: inLibrary) {
                 // The cover carries the tick.
                 Text([year.map(String.init), kind].compactMap { $0 }.joined(separator: ", "))
                     .monospacedDigit()
-                    .foregroundStyle(inLibrary ? Color.qualityLossless : Color.inkSecondary)
+                    .foregroundStyle(.inkSecondary)
             }
         }
         .buttonStyle(.plain)

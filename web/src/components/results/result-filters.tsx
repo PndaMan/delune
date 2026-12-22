@@ -52,7 +52,7 @@ function TextFilter({ text, onText, className }: { text: string; onText: (t: str
   return (
     <label
       className={cn(
-        "flex h-10 items-center gap-2 rounded-xl border bg-card/60 px-3 focus-within:border-primary/50",
+        "flex h-10 items-center gap-2 rounded-xl border border-input bg-card/60 px-3 focus-within:border-primary/50",
         className,
       )}
     >

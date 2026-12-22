@@ -37,6 +37,7 @@ Before this round, `muted-foreground/70` was 2.85 (blue hour) and 3.90 (night), 
 | `brand-soundcloud` | – | `#ad3a0a` | 5.21 (4.81) | `#ff7a33` | 7.12 (5.65) | SoundCloud's glyph and "Following" |
 | `brand-lastfm` | `.lastfm` | `#d51007` | white 5.38 | same | | the Last.fm chip behind white initials |
 | `brand-listenbrainz` | `.listenBrainz` | `#bf5520` | white 4.63 | same | | the ListenBrainz chip |
+| `input` | `fieldBorder` | `#767b98` | 3.49 (3.22) | `#6c7192` | 3.89 (3.09) | a field's edge (inputs, selects, the search field, a switch when off); midnight 3.71, forest `#627c6d` 3.13 |
 | `ornament` | `ornament` | `#abaec5` | decoration | `#4d5173` | decoration | the disc on a missing cover, empty-state art; never text or a control |
 | `scrim` | `.scrim` | `rgb(5 6 15 / 0.7)` | | same | | behind dialogs and sheets |
 | – | `swipeNeutral` | `#5c6184` | white 5.98 | `#4d5173` | white 7.68 | a quiet swipe action (Pause, Try someone else), never the wash |
@@ -76,5 +77,7 @@ Before this round, `muted-foreground/70` was 2.85 (blue hour) and 3.90 (night), 
    raw colours (hex, `rgb()`/`oklch()`, Tailwind's own palette like `text-yellow-400`, `Color(hex:)`,
    `Color(hue:)`, `.orange`). A line may opt out with a `// colour: <reason>` comment when the colour is
    data (a theme swatch) or not text (a skeleton).
-3. Its baseline lists files that open PRs were editing, with the count they still have. Counts may only
+3. A field's edge (`--input`, iOS `fieldBorder`) is solid and 3:1 or more on every surface in every theme
+   (WCAG 1.4.11). Fields take it from the base layer; outline buttons keep the hairline.
+4. Its baseline lists files that open PRs were editing, with the count they still have. Counts may only
    go down; delete a line at zero.

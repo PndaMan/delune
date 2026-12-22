@@ -211,7 +211,6 @@ struct AlbumTile<Meta: View>: View {
     var artist: String? = nil
     var zoomID: String?
     var width: CGFloat?
-    var titleColor: Color = .ink
     /// The server says the library has it; downloads and hunts mark the cover too.
     var inLibrary = false
     @ViewBuilder var meta: Meta
@@ -226,7 +225,7 @@ struct AlbumTile<Meta: View>: View {
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
             Text(title)
                 .font(.plex(.detail, weight: .medium))
-                .foregroundStyle(titleColor)
+                .foregroundStyle(.ink)
                 .lineLimit(1)
                 .padding(.top, Spacing.xs)
             meta
