@@ -249,7 +249,12 @@ struct HuntDetailView: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .nightSky()
-            .sheetCloseButton()
+            .toolbar {
+                // A sheet closes at its top left, or by a swipe down (HIG Sheets).
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
                 // Stopped somewhere else: nothing left to show.
@@ -369,7 +374,7 @@ struct HuntDetailView: View {
                     Button {
                         act { try await app.hunts.getFree($0) }
                     } label: {
-                        Label("Get", systemImage: "arrow.down.to.line")
+                        Label("Get", systemImage: "arrow.down")
                             .font(.plex(.bodyMedium))
                             .frame(maxWidth: .infinity)
                     }

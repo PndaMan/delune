@@ -154,8 +154,9 @@ struct RequestRow: View {
     private var decideButtons: some View {
         // Optimistic: the row turns to "searching" at once, so the button needs no spinner.
         Button("Approve") { Task { await model.decide(request, approve: true) } }
+            .font(.plex(.body, weight: .semibold))
             // One per row, so not filled: a list of filled buttons has no first thing.
-            .rowButton()
+            .buttonStyle(.glass)
             .tint(.brand)
     }
 
@@ -233,7 +234,6 @@ struct RequestActions: ViewModifier {
                     Label("Search for it", systemImage: "magnifyingglass")
                 }
                 if mine || app.canApprove {
-                    Divider()
                     Button(role: .destructive) { model.remove(request) } label: {
                         Label("Remove", systemImage: "minus.circle")
                     }

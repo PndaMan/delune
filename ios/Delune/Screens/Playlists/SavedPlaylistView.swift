@@ -146,7 +146,7 @@ struct SavedPlaylistView: View {
     }
 
     private func menu(_ playlist: SavedPlaylist) -> some View {
-        MoreMenu {
+        Menu {
             if let link = playlist.navidromeLink, let url = URL(string: link) {
                 Link(destination: url) {
                     Label("Open in Navidrome", systemImage: "play.circle")
@@ -176,7 +176,10 @@ struct SavedPlaylistView: View {
                     }
                 }
             }
+        } label: {
+            Image(systemName: "ellipsis")
         }
+        .accessibilityLabel("More")
     }
 
     // MARK: Songs

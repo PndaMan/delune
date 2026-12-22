@@ -234,7 +234,7 @@ struct ReadyToCheckRows: View {
                     Button { actions.importNow(job) } label: {
                         Label("Import", systemImage: "tray.and.arrow.down")
                     }
-                    .tint(.brand)
+                    .tint(.statusGood)
                 }
             }
             // A full swipe deletes, as in Mail: the toast's Undo is the way back.
@@ -248,7 +248,6 @@ struct ReadyToCheckRows: View {
                     Button { actions.importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
                 }
                 Button { ReviewNavigation.open(job.id) } label: { Label("Check every track", systemImage: "waveform") }
-                Divider()
                 Button(role: .destructive) { actions.discard(job) } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -303,7 +302,6 @@ struct ReadyToCheckView: View {
                                 Button { router.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
                                     Label("Find another copy", systemImage: "magnifyingglass")
                                 }
-                                Divider()
                                 Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
                                     Label("Remove", systemImage: "minus.circle")
                                 }
@@ -588,16 +586,18 @@ private struct ReviewDetail: View {
     }
 
     private var moreMenu: some View {
-        MoreMenu {
+        Menu {
             Button { router.search("\(check?.report.albumArtist ?? job.parent ?? "") \(album)") } label: {
                 Label("Find another copy", systemImage: "magnifyingglass")
             }
-            Divider()
             Button(role: .destructive) { ReviewNavigation.discardFromDetail(job) } label: {
                 Label("Delete", systemImage: "trash")
             }
             .disabled(importing)
+        } label: {
+            Image(systemName: "ellipsis")
         }
+        .accessibilityLabel("More")
     }
 
     private var importTitle: String {
@@ -691,11 +691,11 @@ private struct ReviewTrackRow: View {
         .accessibilityLabel(mine && player.playing ? "Pause \(track.title)" : "Play \(track.title)")
         .swipeActions(edge: .trailing) {
             Button(action: showSpectrogram) { Label("Spectrogram", systemImage: "waveform") }
-                .tint(.swipeNeutral)
+                .tint(.brand)
         }
         .contextMenu {
             if !track.skipped {
-                Button(action: play) { Label(mine && player.playing ? "Pause" : "Play", systemImage: mine && player.playing ? "pause.fill" : "play.fill") }
+                Button(action: play) { Label(mine && player.playing ? "Pause" : "Play", systemImage: mine && player.playing ? "pause" : "play") }
             }
             Button(action: showSpectrogram) { Label("Spectrogram", systemImage: "waveform") }
         }

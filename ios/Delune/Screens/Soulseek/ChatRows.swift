@@ -38,7 +38,6 @@ struct MessagesRows: View {
                     Button { model.open(.user(conversation.username)) } label: {
                         Label("Shares", systemImage: "folder")
                     }
-                    Divider()
                     Button(role: .destructive) { model.forgetConversation(conversation.username) } label: {
                         Label("Delete", systemImage: "trash")
                     }
@@ -67,7 +66,7 @@ private struct ConversationRow: View {
     var body: some View {
         let unread = conversation.unread > 0
         HStack(spacing: Spacing.s) {
-            PeerAvatar(username: conversation.username, size: AvatarSize.row)
+            PeerAvatar(username: conversation.username, size: 48)
             VStack(alignment: .leading, spacing: Spacing.hair) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.username)
@@ -155,7 +154,10 @@ struct RoomsRows: View {
                     .flatListRow()
                 }
                 if open.isEmpty, needle.isEmpty {
-                    EmptyLine("No rooms yet")
+                    Text("No rooms yet")
+                        .font(.plex(.body))
+                        .foregroundStyle(.inkSecondary)
+                        .padding(.vertical, Spacing.m)
                         .listRowSeparator(.hidden)
                         .flatListRow()
                 }
