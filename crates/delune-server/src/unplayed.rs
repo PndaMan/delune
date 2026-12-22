@@ -22,12 +22,13 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, TrashRestored, UnplayedAlbum, UnplayedAlbums, UnplayedRemoved};
+use delune_core::api::{ApiError, LibraryJob, LibraryJobKind, UnplayedAlbum, UnplayedAlbums};
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::artwork::normalize;
 use crate::library_health::error;
+use crate::library_jobs::{self, Done, Failed, Need, Plan};
 
 /// How long a look is reused before it's done again in the background.
 const KEEP_FOR: Duration = Duration::from_secs(15 * 60);
@@ -307,6 +308,9 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Response {
 struct Removal {
     by: String,
     album: UnplayedAlbum,
+    /// Put back already: putting it back again changes nothing.
+    #[serde(default)]
+    restored: bool,
 }
 
 fn removals(app: &AppState) -> HashMap<String, Removal> {
@@ -320,7 +324,24 @@ pub(crate) fn changed(scan: &crate::library_health::LastScan) {
     }
 }
 
-/// `DELETE /api/v1/library/unplayed/{id}`: move an album nobody plays to the trash.
+fn show(app: &AppState, change: impl FnOnce(&mut Vec<UnplayedAlbum>)) {
+    if let Some(found) = app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        change(&mut found.albums);
+    }
+}
+
+fn put_in_list(app: &AppState, album: &UnplayedAlbum) {
+    show(app, |albums| {
+        if !albums.iter().any(|a| a.id == album.id) {
+            albums.push(album.clone());
+            albums.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.folder.cmp(&b.folder)));
+        }
+    });
+}
+
+/// `DELETE /api/v1/library/unplayed/{id}`: move an album nobody plays to the trash, in
+/// the background. It leaves the list at once; the finished job names the batch that
+/// puts it back.
 #[utoipa::path(
     delete,
     operation_id = "library_unplayed_remove",
@@ -328,9 +349,8 @@ pub(crate) fn changed(scan: &crate::library_health::LastScan) {
     tag = "library",
     params(("id" = String, Path, description = "Navidrome's album id")),
     responses(
-        (status = 200, description = "In the trash", body = UnplayedRemoved),
+        (status = 202, description = "Moving to the trash", body = LibraryJob),
         (status = 404, description = "Not in the last look, or not yours", body = ApiError),
-        (status = 409, description = "The folder changed", body = ApiError),
     ),
 )]
 pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
@@ -342,43 +362,51 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     let Some(album) = album.filter(|a| user.can_remove(a.owner.as_deref())) else {
         return error(StatusCode::NOT_FOUND, "not-found", "That album isn't there any more.");
     };
-    let batch = delune_library::trash::batch_name();
-    let (folder, about) = (album.folder.clone(), format!("Removed {} by {}", album.album, album.artist));
-    let moved = tokio::task::spawn_blocking({
-        let (root, batch) = (root.clone(), batch.clone());
-        move || {
-            let moved = delune_library::trash::put_folder(&root, &folder, &batch)?;
-            delune_library::trash::describe(&root, &batch, &about);
-            Ok::<_, std::io::Error>(moved)
-        }
-    })
-    .await;
-    match moved {
-        Ok(Ok(moved)) => {
-            let mut removals = removals(&app);
-            let trash = root.join(delune_library::trash::DIR);
-            removals.retain(|b, _| trash.join(b).is_dir());
-            removals.insert(batch.clone(), Removal { by: user.username.clone(), album: album.clone() });
-            app.db.save(REMOVALS, &removals);
-            if let Some(found) = app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-                found.albums.retain(|a| a.id != id);
+    show(&app, |albums| albums.retain(|a| a.id != id));
+    let about = format!("Removed {} by {}", album.album, album.artist);
+    let plan = Plan { kind: LibraryJobKind::UnplayedRemove, need: Need::Anyone, label: about.clone(), items: vec![id] };
+    let by = user.username.clone();
+    library_jobs::start(&app, &user, plan, move |progress| async move {
+        let app = progress.app_state();
+        let batch = delune_library::trash::batch_name();
+        let moved = tokio::task::spawn_blocking({
+            let (root, batch, folder) = (root.clone(), batch.clone(), album.folder.clone());
+            move || {
+                let moved = delune_library::trash::put_folder(&root, &folder, &batch)?;
+                delune_library::trash::describe(&root, &batch, &about);
+                Ok::<_, std::io::Error>(moved)
             }
-            tracing::info!(by = %user.username, folder = %album.folder, files = moved.len(), %batch, "moved an album nobody plays to the trash");
-            crate::library_health::after_change(&app);
-            Json(UnplayedRemoved { batch }).into_response()
+        })
+        .await;
+        let failed = match moved {
+            Ok(Ok(moved)) => {
+                let mut removals = removals(&app);
+                let trash = root.join(delune_library::trash::DIR);
+                removals.retain(|b, _| trash.join(b).is_dir());
+                removals.insert(batch.clone(), Removal { by: by.clone(), album: album.clone(), restored: false });
+                app.db.save(REMOVALS, &removals);
+                tracing::info!(%by, folder = %album.folder, files = moved.len(), %batch, "moved an album nobody plays to the trash");
+                crate::library_health::after_change_in(&app, std::slice::from_ref(&album.folder));
+                return Ok(Done { fixed: 1, batch: Some(batch), ..Done::default() });
+            }
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                Failed::new("not-found", "That album isn't there any more.")
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, folder = %album.folder, "couldn't move an album to the trash");
+                Failed::new("remove-failed", "That didn't work, and nothing changed.")
+            }
+            Err(_) => Failed::new("remove-failed", "Removing stopped unexpectedly."),
+        };
+        if failed.code != "not-found" {
+            put_in_list(&app, &album);
         }
-        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            error(StatusCode::NOT_FOUND, "not-found", "That album isn't there any more.")
-        }
-        Ok(Err(e)) => {
-            tracing::warn!(error = %e, folder = %album.folder, "couldn't move an album to the trash");
-            error(StatusCode::CONFLICT, "remove-failed", "That didn't work, and nothing changed.")
-        }
-        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "remove-failed", "Removing stopped unexpectedly."),
-    }
+        Err(failed)
+    })
 }
 
-/// `POST /api/v1/library/unplayed/undo/{batch}`: put a removed album back.
+/// `POST /api/v1/library/unplayed/undo/{batch}`: put a removed album back, in the
+/// background. Putting back one that's back already changes nothing and ends done.
 #[utoipa::path(
     post,
     operation_id = "library_unplayed_undo",
@@ -386,7 +414,7 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     tag = "library",
     params(("batch" = String, Path)),
     responses(
-        (status = 200, description = "Put back", body = TrashRestored),
+        (status = 202, description = "Putting back", body = LibraryJob),
         (status = 404, description = "Not a removal of yours", body = ApiError),
     ),
 )]
@@ -394,36 +422,43 @@ pub async fn undo(State(app): State<AppState>, user: CurrentUser, UrlPath(batch)
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let mut removals = removals(&app);
-    let Some(removal) = removals.get(&batch).cloned().filter(|r| user.permissions.delete || r.by == user.username)
+    let Some(removal) =
+        removals(&app).get(&batch).cloned().filter(|r| user.permissions.delete || r.by == user.username)
     else {
         return error(StatusCode::NOT_FOUND, "not-found", "There's nothing of yours to put back.");
     };
-    let result = tokio::task::spawn_blocking({
-        let (root, batch) = (root.clone(), batch.clone());
-        move || delune_library::tidy::undo(&root, &batch)
-    })
-    .await;
-    match result {
-        Ok(Ok(left)) => {
-            if left.is_empty() {
-                removals.remove(&batch);
-                app.db.save(REMOVALS, &removals);
-            }
-            // Back in the list at once; the look in the background confirms it.
-            if let Some(found) = app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner).as_mut()
-                && !found.albums.iter().any(|a| a.id == removal.album.id)
-            {
-                found.albums.push(removal.album.clone());
-                found.albums.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.folder.cmp(&b.folder)));
-            }
-            tracing::info!(by = %user.username, removed_by = %removal.by, %batch, "put a removed album back");
-            crate::library_health::after_change(&app);
-            Json(TrashRestored { left }).into_response()
+    let label = format!("Put back {} by {}", removal.album.album, removal.album.artist);
+    let plan = Plan { kind: LibraryJobKind::UnplayedUndo, need: Need::Anyone, label, items: vec![batch.clone()] };
+    let by = user.username.clone();
+    library_jobs::start(&app, &user, plan, move |progress| async move {
+        let app = progress.app_state();
+        if removal.restored {
+            return Ok(Done { batch: Some(batch), ..Done::default() });
         }
-        Ok(Err(e)) => error(StatusCode::BAD_REQUEST, "restore-failed", &e.to_string()),
-        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "restore-failed", "Restoring stopped unexpectedly."),
-    }
+        let result = tokio::task::spawn_blocking({
+            let (root, batch) = (root.clone(), batch.clone());
+            move || delune_library::tidy::undo(&root, &batch)
+        })
+        .await;
+        match result {
+            Ok(Ok(left)) => {
+                if left.is_empty() {
+                    let mut removals = removals(&app);
+                    if let Some(r) = removals.get_mut(&batch) {
+                        r.restored = true;
+                    }
+                    app.db.save(REMOVALS, &removals);
+                }
+                // Back in the list at once; the look in the background confirms it.
+                put_in_list(&app, &removal.album);
+                tracing::info!(%by, removed_by = %removal.by, %batch, "put a removed album back");
+                crate::library_health::after_change_in(&app, std::slice::from_ref(&removal.album.folder));
+                Ok(Done { fixed: 1, batch: Some(batch), left, ..Done::default() })
+            }
+            Ok(Err(e)) => Err(Failed::new("restore-failed", e.to_string())),
+            Err(_) => Err(Failed::new("restore-failed", "Restoring stopped unexpectedly.")),
+        }
+    })
 }
 
 #[cfg(test)]

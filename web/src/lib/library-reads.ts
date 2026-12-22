@@ -27,6 +27,7 @@ export function readLibraryHealth(raw: unknown): LibraryHealth {
     checked_at: numOrNull(v.checked_at),
     error: text(v.error),
     progress: progress(v.progress),
+    partial: list(v.partial),
   }
 }
 

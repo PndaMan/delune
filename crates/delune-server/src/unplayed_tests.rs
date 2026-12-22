@@ -107,6 +107,20 @@ impl World {
         (status, serde_json::from_slice(&bytes).unwrap_or_default())
     }
 
+    /// A `202` job: wait for it to end and give it back.
+    async fn ended(&self, token: &str, started: &Value) -> Value {
+        let id = started["id"].as_str().unwrap_or_else(|| panic!("not a job: {started}"));
+        for _ in 0..400 {
+            let (status, job) = self.call("GET", &format!("/api/v1/library/jobs/{id}"), token).await;
+            assert_eq!(status, StatusCode::OK, "{job}");
+            if job["state"] != "running" {
+                return job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("job {id} never ended")
+    }
+
     async fn unplayed(&self, token: &str) -> Vec<(String, u64)> {
         let (status, body) = self.call("GET", "/api/v1/library/unplayed", token).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -177,8 +191,9 @@ async fn people_see_and_remove_only_their_own_unless_they_may_delete() {
     assert!(w.library.join("Burial/Untrue/01.flac").exists() && w.library.join("Burial/Rival Dealer (2013)").exists());
 
     // An admin may remove anyone's.
-    let (status, removed) = w.call("DELETE", "/api/v1/library/unplayed/rival", &w.alex).await;
-    assert_eq!(status, StatusCode::OK);
+    let (status, started) = w.call("DELETE", "/api/v1/library/unplayed/rival", &w.alex).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let removed = w.ended(&w.alex, &started).await;
     let batch = removed["batch"].as_str().unwrap().to_owned();
     assert!(!w.library.join("Burial/Rival Dealer (2013)").exists());
     // ...and Sam can't undo what Alex did.
@@ -192,8 +207,10 @@ async fn removing_goes_through_the_trash_and_undo_puts_it_back() {
     let w = world().await;
     assert_eq!(ids(&w.unplayed(&w.sam).await), ["untrue"]);
 
-    let (status, removed) = w.call("DELETE", "/api/v1/library/unplayed/untrue", &w.sam).await;
-    assert_eq!(status, StatusCode::OK);
+    let (status, started) = w.call("DELETE", "/api/v1/library/unplayed/untrue", &w.sam).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(w.unplayed(&w.sam).await.is_empty(), "the row goes at once");
+    let removed = w.ended(&w.sam, &started).await;
     let batch = removed["batch"].as_str().unwrap().to_owned();
     assert!(!w.library.join("Burial/Untrue").exists(), "gone from the library");
     let trashed = w.library.join(".delune-trash").join(&batch).join("Burial/Untrue/01.flac");
@@ -209,10 +226,16 @@ async fn removing_goes_through_the_trash_and_undo_puts_it_back() {
 
     let (status, _) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.kim).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "not Kim's to put back");
-    let (status, restored) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.sam).await;
-    assert_eq!((status, restored["left"].as_array().map(Vec::len)), (StatusCode::OK, Some(0)));
+    let (status, started) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.sam).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let restored = w.ended(&w.sam, &started).await;
+    assert_eq!((restored["state"].as_str(), restored["left"].as_array().map(Vec::len)), (Some("done"), Some(0)));
     assert_eq!(std::fs::metadata(w.library.join("Burial/Untrue/01.flac")).unwrap().len(), 100);
     assert_eq!(ids(&w.unplayed(&w.sam).await), ["untrue"], "back in the list");
-    let (status, _) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.sam).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "nothing left to put back");
+    // Undo again: it's back already, so nothing changes and it doesn't fail.
+    let (status, started) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.sam).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let again = w.ended(&w.sam, &started).await;
+    assert_eq!((again["state"].as_str(), again["fixed"].as_u64()), (Some("done"), Some(0)));
+    assert_eq!(std::fs::metadata(w.library.join("Burial/Untrue/01.flac")).unwrap().len(), 100);
 }

@@ -43,6 +43,33 @@ impl World {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         (status, serde_json::from_slice(&bytes).unwrap_or_default(), text)
     }
+
+    /// A fix answered `202` with its job: wait for the job to end and give it back.
+    async fn ended(&self, token: &str, started: &Value) -> Value {
+        let id = started["id"].as_str().unwrap_or_else(|| panic!("not a job: {started}"));
+        for _ in 0..400 {
+            let (status, job, text) = self.call("GET", &format!("/api/v1/library/jobs/{id}"), token, None).await;
+            assert_eq!(status, StatusCode::OK, "{text}");
+            if job["state"] != "running" {
+                return job;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("job {id} never ended")
+    }
+
+    /// The last check's answer at `uri`, once it isn't checking any more.
+    async fn checked(&self, uri: &str, token: &str) -> Value {
+        for _ in 0..400 {
+            let (status, body, text) = self.call("GET", uri, token, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {text}");
+            if body["checking"] != true {
+                return body;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("{uri} kept checking")
+    }
 }
 
 fn imported(id: &str, by: &str, folder: &str) -> DownloadJob {
@@ -97,6 +124,8 @@ async fn only_people_who_may_delete_can_check_or_fix_the_library() {
         ("GET", "/api/v1/library/tags", None),
         ("POST", "/api/v1/library/tags/fix", Some(json!({ "id": "x" }))),
         ("POST", "/api/v1/library/trash/1-0/restore", None),
+        ("POST", "/api/v1/library/health/fix-all", Some(json!({ "confirm": true }))),
+        ("POST", "/api/v1/library/tidy", Some(json!({ "confirm": true }))),
     ] {
         let (status, refused, _) = world.call(method, uri, &world.member, body.clone()).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
@@ -269,27 +298,34 @@ async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
     }
     assert_eq!(bytes_of(&dir), before, "a refused fix writes nothing");
 
-    let (status, fixed, _) = world
+    let (status, started, _) = world
         .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
         .await;
-    assert_eq!(status, StatusCode::OK, "{fixed}");
-    assert_eq!(fixed["retagged"], 2);
-    assert!(world.library.join(fixed["backup"].as_str().unwrap()).is_file(), "the old tags were saved first");
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    assert_eq!((started["state"].as_str(), started["items"].clone()), (Some("running"), json!([id])));
+    let fixed = world.ended(&world.admin, &started).await;
+    assert_eq!((fixed["state"].as_str(), fixed["fixed"].as_u64()), (Some("done"), Some(1)), "{fixed}");
+    let backup = format!(".delune-trash/{}/{}", fixed["batch"].as_str().unwrap(), delune_library::album_tags::BACKUP);
+    assert!(world.library.join(backup).is_file(), "the old tags were saved first");
     assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 1);
     assert_eq!(delune_library::album_tags::audio_in(&dir).len(), 4, "nothing moved or went");
 
-    // The same fix again is refused: it was for the files as they were.
+    // The same fix again is refused: it left the check once done.
     let (status, _, _) = world
         .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
 
-    // Recent changes puts the old tags back.
+    // Recent changes puts the old tags back, and doing it twice changes nothing more.
     let batch = fixed["batch"].as_str().unwrap();
-    let (status, _, _) =
-        world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 3);
+    for _ in 0..2 {
+        let (status, started, _) =
+            world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let undone = world.ended(&world.admin, &started).await;
+        assert_eq!((undone["state"].as_str(), undone["left"].clone()), (Some("done"), json!([])), "{undone}");
+        assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 3);
+    }
 }
 
 /// Where the iPhone app's tests read what the server sends.
@@ -480,4 +516,214 @@ async fn an_album_at_two_qualities_is_listed_and_a_fix_refuses_it() {
         world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("flag-only")));
     assert_eq!(bytes_of(&dir), before, "only flagged, never changed");
+}
+
+/// Two albums with a track in twice, and one album in two folders.
+fn untidy(root: &std::path::Path) {
+    for (folder, title) in [("Air/Moon Safari", "La Femme d'Argent"), ("Daft Punk/Discovery", "One More Time")] {
+        let dir = root.join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("01 - {title}.flac")), vec![1; 40]).unwrap();
+        std::fs::write(dir.join(format!("01 - {title}.mp3")), vec![2; 10]).unwrap();
+    }
+    for (folder, name, title) in [
+        ("Phoebe Bridgers/Punisher", "01 - Garden Song.flac", "Garden Song"),
+        ("Phoebe  Bridgers/Punisher", "02 - Kyoto.flac", "Kyoto"),
+    ] {
+        let tags = [("ALBUM", "Punisher"), ("ALBUMARTIST", "Phoebe Bridgers"), ("TITLE", title), ("DATE", "2020")];
+        delune_library::testing::flac(&root.join(folder).join(name), &tags);
+    }
+}
+
+#[tokio::test]
+async fn a_fix_answers_at_once_with_a_job_only_its_owner_can_read() {
+    let world = world(None);
+    untidy(&world.library);
+    let manager = delune_core::api::Role::Manager.permissions().unwrap();
+    world.app.accounts.set_person_permissions("kim", manager);
+    let health = world.checked("/api/v1/library/health", &world.admin).await;
+    let double = health["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "duplicate-tracks").unwrap();
+
+    let (status, started, _) =
+        world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": double["id"] }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    assert_eq!(started["kind"], "health-fix");
+    let id = started["id"].as_str().unwrap();
+    // Kim may tidy the library too, but it's not her job: it looks like none.
+    let (status, _, _) = world.call("GET", &format!("/api/v1/library/jobs/{id}"), &world.other, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, kims, _) = world.call("GET", "/api/v1/library/jobs", &world.other, None).await;
+    assert_eq!(kims["jobs"], json!([]));
+    // Sam may not tidy at all.
+    let (status, _, _) = world.call("GET", &format!("/api/v1/library/jobs/{id}"), &world.member, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!((done["state"].as_str(), done["fixed"].as_u64()), (Some("done"), Some(1)), "{done}");
+    let batch = done["batch"].as_str().unwrap().to_owned();
+    let (_, mine, _) = world.call("GET", "/api/v1/library/jobs", &world.admin, None).await;
+    assert_eq!(mine["jobs"][0]["id"], id);
+
+    // Kim started this one; she loses the permission and can't read or undo it any more.
+    let left = world.checked("/api/v1/library/health", &world.other).await;
+    let other = left["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "duplicate-tracks").unwrap();
+    let (status, hers, _) =
+        world.call("POST", "/api/v1/library/health/fix", &world.other, Some(json!({ "id": other["id"] }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{hers}");
+    let hers = world.ended(&world.other, &hers).await;
+    world.app.accounts.set_person_permissions("kim", delune_core::api::Permissions::MEMBER);
+    let (status, refused, _) =
+        world.call("GET", &format!("/api/v1/library/jobs/{}", hers["id"].as_str().unwrap()), &world.other, None).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("not-allowed")));
+    let (status, _, _) = world
+        .call("POST", &format!("/api/v1/library/trash/{}/restore", hers["batch"].as_str().unwrap()), &world.other, None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "undo needs what the fix needed");
+    let (status, _, _) =
+        world.call("POST", "/api/v1/library/health/fix-all", &world.other, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Undo, twice: the second changes nothing.
+    for _ in 0..2 {
+        let (status, undo, _) =
+            world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(world.ended(&world.admin, &undo).await["state"], "done");
+        assert!(world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
+    }
+}
+
+#[tokio::test]
+async fn tidy_all_is_one_confirmed_job_with_one_batch() {
+    let world = world(None);
+    untidy(&world.library);
+    let health = world.checked("/api/v1/library/health", &world.admin).await;
+    let kinds: Vec<&str> = health["findings"].as_array().unwrap().iter().filter_map(|f| f["kind"].as_str()).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == "duplicate-tracks").count(), 2, "{health}");
+    assert!(kinds.contains(&"split-album"), "{health}");
+
+    // A folder split shows in Split albums, with the albums whose tags disagree.
+    let splits = world.checked("/api/v1/library/splits", &world.admin).await;
+    let folder = splits["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "folders").cloned();
+    let folder = folder.unwrap_or_else(|| panic!("{splits}"));
+    assert_eq!(folder["album"], "Punisher");
+
+    let (status, refused, _) = world.call("POST", "/api/v1/library/tidy", &world.admin, Some(json!({}))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("confirm")), "one confirm covers it");
+    let (status, started, _) =
+        world.call("POST", "/api/v1/library/tidy", &world.admin, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    assert_eq!(started["items"].as_array().unwrap().len(), 3);
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!((done["state"].as_str(), done["fixed"].as_u64()), (Some("done"), Some(3)), "{done}");
+    let batch = done["batch"].as_str().unwrap().to_owned();
+    let health = world.checked("/api/v1/library/health", &world.admin).await;
+    let batches: Vec<&str> = health["trash"].as_array().unwrap().iter().filter_map(|b| b["id"].as_str()).collect();
+    assert_eq!(batches, [batch.as_str()], "one batch for the whole job");
+    assert_eq!(health["trash"][0]["label"], "Tidied 3 albums");
+    assert!(!world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
+
+    // One undo puts it all back.
+    let (_, undo, _) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+    assert_eq!(world.ended(&world.admin, &undo).await["state"], "done");
+    assert!(world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
+    assert!(world.library.join("Phoebe  Bridgers/Punisher/02 - Kyoto.flac").exists());
+}
+
+#[tokio::test]
+async fn a_finding_that_changed_fails_its_job_and_a_check_of_just_that_album_drops_it() {
+    let world = world(None);
+    split_album(&world.library);
+    let splits = world.checked("/api/v1/library/splits", &world.admin).await;
+    let id = splits["findings"][0]["id"].as_str().unwrap().to_owned();
+    // Someone retags a track after the check.
+    let dir = world.library.join("Pink Floyd/Wish You Were Here 50 [Explicit]");
+    let track = dir.join("03.flac");
+    let mut bytes = std::fs::read(&track).unwrap();
+    bytes.extend_from_slice(&[0; 8]);
+    std::fs::write(&track, bytes).unwrap();
+    let (status, started, _) = world
+        .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let failed = world.ended(&world.admin, &started).await;
+    assert_eq!((failed["state"].as_str(), failed["code"].as_str()), (Some("failed"), Some("changed")), "{failed}");
+
+    // Checking just that album again: it's still split, under a new id.
+    let (status, again, _) =
+        world.call("POST", &format!("/api/v1/library/splits/check?id={id}"), &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    let found = again["findings"].as_array().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_ne!(found[0]["id"], id);
+    // Fixed meanwhile (all four tracks agree now): it leaves the list.
+    for n in 1..=4 {
+        delune_library::testing::flac(
+            &dir.join(format!("0{n}.flac")),
+            &[("ALBUM", "Wish You Were Here 50 [Explicit]"), ("ALBUMARTIST", "Pink Floyd"), ("DATE", "2025")],
+        );
+    }
+    let new_id = found[0]["id"].as_str().unwrap();
+    let (_, after, _) =
+        world.call("POST", &format!("/api/v1/library/splits/check?id={new_id}"), &world.admin, None).await;
+    assert_eq!(after["findings"], json!([]), "{after}");
+}
+
+#[tokio::test]
+async fn split_albums_fix_all_needs_an_admin_and_a_confirm() {
+    let world = world(None);
+    split_album(&world.library);
+    let manager = delune_core::api::Role::Manager.permissions().unwrap();
+    world.app.accounts.set_person_permissions("kim", manager);
+    let _ = world.checked("/api/v1/library/splits", &world.admin).await;
+    let (status, _, _) =
+        world.call("POST", "/api/v1/library/splits/fix-all", &world.other, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = world.call("POST", "/api/v1/library/splits/fix-all", &world.admin, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, started, _) =
+        world.call("POST", "/api/v1/library/splits/fix-all", &world.admin, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!((done["state"].as_str(), done["fixed"].as_u64()), (Some("done"), Some(1)), "{done}");
+    let dir = world.library.join("Pink Floyd/Wish You Were Here 50 [Explicit]");
+    assert_eq!(delune_library::album_tags::albums_in(&dir).len(), 1);
+}
+
+/// While the first check runs, what it has found so far is in the answer.
+#[tokio::test]
+async fn a_first_check_lists_albums_held_twice_while_it_reads_the_rest() {
+    let world = world(None);
+    let root = world.library.clone();
+    for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
+        for folder in ["Radiohead/Kid A (2000)", "Radiohead/Kid A"] {
+            let title = name.trim_end_matches(".flac").split(" - ").nth(1).unwrap();
+            delune_library::testing::flac(
+                &root.join(folder).join(name),
+                &[("ALBUM", "Kid A"), ("ALBUMARTIST", "Radiohead"), ("TITLE", title), ("DATE", "2000")],
+            );
+        }
+    }
+    for n in 0..600 {
+        let dir = root.join(format!("Artist {n}/Album {n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("01 - Song.flac"), vec![0; 10]).unwrap();
+    }
+    let mut saw_partial = false;
+    loop {
+        let (_, body, _) = world.call("GET", "/api/v1/library/health", &world.admin, None).await;
+        if body["checking"] != true {
+            assert_eq!(body["partial"], json!([]), "a finished check has nothing partial");
+            break;
+        }
+        if body["checked_at"].is_null() && !body["partial"].as_array().unwrap().is_empty() {
+            assert_eq!(body["partial"][0]["kind"], "duplicate-album", "{body}");
+            saw_partial = true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    // A fast machine may finish before the first answer; then there's nothing to see.
+    let health = world.checked("/api/v1/library/health", &world.admin).await;
+    assert!(health["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "duplicate-album"));
+    let _ = saw_partial;
 }

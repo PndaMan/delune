@@ -2949,6 +2949,9 @@ pub struct LibraryHealth {
     /// How far the running check has got.
     #[serde(default)]
     pub progress: Option<CheckProgress>,
+    /// While the first check runs: what it has found so far, albums held twice first.
+    #[serde(default)]
+    pub partial: Vec<HealthFinding>,
 }
 
 /// `POST /api/v1/library/health/ignore`
@@ -3183,6 +3186,25 @@ pub struct SplitFinding {
     pub blocked: Option<SplitBlocked>,
     /// The fix as a dry run: only the tracks and tags it changes.
     pub changes: Vec<SplitFileChange>,
+    /// Why it shows as several albums: tags that disagree, or folders.
+    #[serde(default)]
+    pub kind: SplitKind,
+}
+
+/// Why an album shows as several in Navidrome.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum SplitKind {
+    /// Its tracks disagree on album tags; the fix retags them.
+    #[default]
+    Tags,
+    /// It's in several folders; the fix moves the tracks into the first.
+    Folders,
+    /// One folder whose tracks disagree on their album, or hold another album's; the
+    /// fix makes them agree and moves strays to their own albums.
+    Mixed,
 }
 
 /// `GET /api/v1/library/splits`
@@ -3226,6 +3248,89 @@ pub struct SplitFixed {
     pub batch: String,
     /// Where the old tags were saved, library-relative.
     pub backup: String,
+}
+
+/// What a library job does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryJobKind {
+    HealthFix,
+    HealthFixAll,
+    SplitFix,
+    SplitFixAll,
+    /// Every duplicate and split album at once.
+    Tidy,
+    TagFix,
+    UnplayedRemove,
+    UnplayedUndo,
+    TrashRestore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryJobState {
+    Running,
+    Done,
+    Failed,
+}
+
+/// A library fix running in the background. Fixes answer `202` with this at once;
+/// clients hear `library` changed as it goes and when it ends, and read it again at
+/// `GET /api/v1/library/jobs/{id}`. Only the person who started it can see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryJob {
+    pub id: String,
+    pub kind: LibraryJobKind,
+    pub state: LibraryJobState,
+    /// What it does, in a few words: "Kept the best copy of Kid A by Radiohead".
+    pub label: String,
+    /// The findings, album or batch it acts on, so their rows can show it's fixing.
+    pub items: Vec<String>,
+    /// How many of `items` it has done, while it runs.
+    pub progress: Option<CheckProgress>,
+    /// Items fixed.
+    pub fixed: u32,
+    /// Items left alone because they changed since the check (they come up again).
+    pub skipped: u32,
+    /// Restore this trash batch to undo the whole job.
+    pub batch: Option<String>,
+    /// After a restore: files that couldn't go back because their place is taken.
+    pub left: Vec<String>,
+    /// Why it failed.
+    pub error: Option<String>,
+    /// The error's code: `changed`, `blocked`, `fix-failed`, `no-cover`, `not-found`.
+    pub code: Option<String>,
+    /// Seconds since 1970.
+    pub started_at: u64,
+    pub finished_at: Option<u64>,
+}
+
+/// `GET /api/v1/library/jobs`: your library jobs from the last hour, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryJobs {
+    pub jobs: Vec<LibraryJob>,
+}
+
+/// `POST /api/v1/library/health/fix-all`, `/library/splits/fix-all` and `/library/tidy`:
+/// fix these findings from the last checks (none named: every one listed) as one job
+/// with one trash batch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct FixAllRequest {
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Must be `true`: one confirmation covers the whole job.
+    #[serde(default)]
+    pub confirm: bool,
 }
 
 /// How much of the library came in through one person.

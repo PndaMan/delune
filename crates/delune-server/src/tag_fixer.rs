@@ -11,14 +11,17 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, CoverProblem, LibraryTags, TagChange, TagField, TagFinding, TagFixRequest, TagFixed};
+use delune_core::api::{
+    ApiError, CoverProblem, LibraryJob, LibraryJobKind, LibraryTags, TagChange, TagField, TagFinding, TagFixRequest,
+};
 use delune_library::tagcheck::{self, Album, Change};
 use serde_json::Value;
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::background::{self, Background};
-use crate::library_health::{after_change, count, error};
+use crate::library_health::{after_change_in, count, error};
+use crate::library_jobs::{self, Done, Failed, Need, Plan};
 
 /// Albums looked up per check, so one check doesn't keep Deezer busy for long. The
 /// rest come up once these are fixed.
@@ -220,7 +223,8 @@ async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Option<
 }
 
 /// `POST /api/v1/library/tags/fix`: apply one fix from the last check, exactly as it
-/// was shown. The answer names the trash batch that undoes it.
+/// was shown, in the background (a new cover is fetched first). The finished job names
+/// the trash batch that undoes it.
 #[utoipa::path(
     post,
     operation_id = "library_tags_fix",
@@ -228,9 +232,8 @@ async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Option<
     tag = "library",
     request_body = TagFixRequest,
     responses(
-        (status = 200, description = "Fixed", body = TagFixed),
-        (status = 409, description = "The album changed since the check", body = ApiError),
-        (status = 502, description = "The new cover couldn't be fetched", body = ApiError),
+        (status = 202, description = "Fixing", body = LibraryJob),
+        (status = 409, description = "Not in the latest check", body = ApiError),
         (status = 403, description = "Not allowed", body = ApiError),
     ),
 )]
@@ -244,26 +247,41 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let proposal =
         pick(&app).snapshot().value.and_then(|check| check.proposals.into_iter().find(|p| p.finding.id == request.id));
     let Some(proposal) = proposal else {
-        return error(StatusCode::CONFLICT, "changed", "That's not in the latest check. Check again first.");
+        return error(StatusCode::CONFLICT, "changed", "That's not in the latest check.");
     };
+    let label = format!("Fixed the tags of {} by {}", proposal.finding.album, proposal.finding.artist);
+    let plan = Plan { kind: LibraryJobKind::TagFix, need: Need::Delete, label: label.clone(), items: vec![request.id] };
+    let by = user.username.clone();
+    library_jobs::start(&app, &user, plan, move |progress| async move {
+        let app = progress.app_state();
+        apply(&app, root, proposal, label, &by).await
+    })
+}
+
+async fn apply(
+    app: &AppState,
+    root: std::path::PathBuf,
+    proposal: Proposal,
+    label: String,
+    by: &str,
+) -> library_jobs::Outcome {
     let cover = match &proposal.cover_src {
-        Some(src) => match fetch_cover(&app, src, proposal.album.cover_size).await {
+        Some(src) => match fetch_cover(app, src, proposal.album.cover_size).await {
             Some(cover) => Some(cover),
-            None => {
-                return error(StatusCode::BAD_GATEWAY, "no-cover", "Couldn't fetch the new cover. Nothing changed.");
-            }
+            None => return Err(Failed::new("no-cover", "Couldn't fetch the new cover. Nothing changed.")),
         },
         None => None,
     };
     let batch = delune_library::trash::batch_name();
-    let label = format!("Fixed the tags of {} by {}", proposal.finding.album, proposal.finding.artist);
-    let (root2, batch2) = (root.clone(), batch.clone());
+    let (root2, batch2, album) = (root.clone(), batch.clone(), proposal.album.clone());
+    let changes = proposal.changes.clone();
     let result = tokio::task::spawn_blocking(move || {
         delune_library::trash::describe(&root2, &batch2, &label);
         let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
-        let result = tagcheck::apply(&root2, &proposal.album, &proposal.changes, cover, &batch2);
-        if matches!(result, Err(tagcheck::ApplyError::Io(_))) {
+        let result = tagcheck::apply(&root2, &album, &changes, cover, &batch2);
+        if result.is_err() {
             let _ = delune_library::tidy::undo(&root2, &batch2);
+            let _ = std::fs::remove_dir_all(root2.join(delune_library::trash::DIR).join(&batch2));
         }
         result
     })
@@ -271,20 +289,16 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let applied = match result {
         Ok(Ok(applied)) => applied,
         Ok(Err(tagcheck::ApplyError::Changed)) => {
-            return error(
-                StatusCode::CONFLICT,
-                "changed",
-                "The album changed since it was checked. Check again first.",
-            );
+            return Err(Failed::new("changed", "The album changed since it was checked."));
         }
         Ok(Err(tagcheck::ApplyError::Io(e))) => {
-            tracing::warn!(error = %e, "a tag fix failed and was undone");
-            return error(StatusCode::CONFLICT, "fix-failed", &format!("That didn't work, and nothing changed: {e}."));
+            return Err(Failed::new("fix-failed", format!("That didn't work, and nothing changed: {e}.")));
         }
-        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
+        Err(_) => return Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
     };
-    pick(&app).update(|check| check.proposals.retain(|p| p.finding.id != request.id));
-    tracing::info!(by = %user.username, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
-    after_change(&app);
-    Json(TagFixed { retagged: count(applied.retagged), cover: applied.cover, batch }).into_response()
+    let id = proposal.finding.id.clone();
+    pick(app).update(|check| check.proposals.retain(|p| p.finding.id != id));
+    tracing::info!(%by, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
+    after_change_in(app, std::slice::from_ref(&proposal.finding.folder));
+    Ok(Done { fixed: 1, batch: Some(batch), ..Done::default() })
 }

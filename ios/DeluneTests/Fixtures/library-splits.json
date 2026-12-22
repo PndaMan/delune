@@ -55,7 +55,8 @@
       ],
       "id": "6b854a6c5b24819006ad0dc4",
       "pieces": 3,
-      "tracks": 4
+      "tracks": 4,
+      "kind": "tags"
     }
   ],
   "progress": null,

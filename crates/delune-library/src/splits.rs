@@ -277,7 +277,7 @@ pub fn scan(root: &Path) -> Scan {
 
 /// [`scan`], telling `progress` how many tracks it has read of how many.
 #[must_use]
-pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
+pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
     let paths = every_track(root);
     let total = paths.len();
     progress(0, total);
@@ -304,6 +304,20 @@ pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
     }
     result.findings.sort_by(|a, b| (&a.artist, &a.album, &a.key).cmp(&(&b.artist, &b.album, &b.key)));
     result
+}
+
+/// Check one album from an earlier scan again by itself: `None` when it's one album
+/// now (fixed, or its tracks are gone), else the finding as it is now.
+#[must_use]
+pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
+    let tracks: Vec<(PathBuf, Read)> = finding
+        .files
+        .iter()
+        .filter(|f| crate::trash::is_safe(f))
+        .map(|f| root.join(f))
+        .filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r)))
+        .collect();
+    find_split(root, &tracks)
 }
 
 /// What [`apply`] did.
@@ -335,6 +349,24 @@ pub enum ApplyError {
 /// [`ApplyError::Blocked`] for a finding with a reason it can't be fixed, or
 /// [`ApplyError::Failed`] when writing failed, after which every track is as it was.
 pub fn apply(root: &Path, finding: &Finding) -> Result<Applied, ApplyError> {
+    let batch = crate::trash::batch_name();
+    apply_in(root, finding, &batch, true)
+}
+
+/// What a fix of `finding` is called in Recent changes.
+#[must_use]
+pub fn label(finding: &Finding) -> String {
+    format!("Made {} by {} one album", finding.album, finding.artist)
+}
+
+/// [`apply`] into `batch`, which may hold other fixes too (Tidy all's one batch): it's
+/// described with [`label`] when `describe`. A failed write still puts this album's
+/// tracks back as they were.
+///
+/// # Errors
+///
+/// As for [`apply`].
+pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Result<Applied, ApplyError> {
     if finding.blocked.is_some() {
         return Err(ApplyError::Blocked);
     }
@@ -356,13 +388,14 @@ pub fn apply(root: &Path, finding: &Finding) -> Result<Applied, ApplyError> {
     }
     let reads: Vec<Read> = tracks.iter().map(|(_, r)| r.clone()).collect();
     let target = album_tags::reference(&reads);
-    let batch = crate::trash::batch_name();
-    crate::trash::describe(root, &batch, &format!("Made {} by {} one album", finding.album, finding.artist));
-    let done = album_tags::harmonise(root, &paths, &target, &batch).map_err(|e| ApplyError::Failed(e.to_string()))?;
+    if describe {
+        crate::trash::describe(root, batch, &label(finding));
+    }
+    let done = album_tags::harmonise(root, &paths, &target, batch).map_err(|e| ApplyError::Failed(e.to_string()))?;
     Ok(Applied {
         retagged: done.retagged,
         backup: format!("{}/{batch}/{}", crate::trash::DIR, album_tags::BACKUP),
-        batch,
+        batch: batch.to_owned(),
     })
 }
 

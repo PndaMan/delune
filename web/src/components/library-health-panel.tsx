@@ -6,7 +6,7 @@ import { BestCopyButton } from "@/components/best-copy"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
-import type { HealthFinding, HealthFixed, TrashBatch, TrashRestored } from "@/lib/api.generated"
+import type { HealthFinding, LibraryJob, TrashBatch } from "@/lib/api.generated"
 import { formatAgo, formatBytes, plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { tierOf } from "@/lib/quality"
@@ -14,6 +14,20 @@ import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/components/ui/spinner"
 import { readLibraryHealth } from "@/lib/library-reads"
+import { runJob } from "@/lib/library-jobs"
+
+/** Kinds this panel lists: split and mixed albums are in Split albums now. */
+const SHOWN: HealthFinding["kind"][] = ["duplicate-album", "duplicate-tracks", "mixed-quality"]
+
+/** "Done" with Undo for a finished fix's batch. */
+function doneToast(job: LibraryJob, undo: (batch: string) => void) {
+  const batch = job.batch
+  if (!batch) {
+    toast(job.skipped ? "Changed since the check, so left alone" : "Nothing to change")
+    return
+  }
+  toast(job.fixed > 1 ? `Tidied ${plural(job.fixed, "album")}` : "Done", "info", { label: "Undo", run: () => undo(batch) })
+}
 
 /** A fix that touches more files than this asks for a second tap. */
 const CONFIRM_OVER = 20
@@ -59,11 +73,27 @@ const parts = (folder: string) => {
   return { artist, album: rest.join("/").replace(/\s*[([]\d{4}[)\]]$/, "") }
 }
 
-/** Albums split over folders, doubled tracks, and the trash fixes go to. */
+/** Albums and tracks held twice, mixed quality, and the trash fixes go to. */
 export function LibraryHealthPanel() {
   const health = useLibraryHealth()
   const client = useQueryClient()
-  const refresh = () => void client.invalidateQueries({ queryKey: ["library", "health"] })
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["library", "health"] })
+    void client.invalidateQueries({ queryKey: ["library", "splits"] })
+  }
+  const [confirmAll, setConfirmAll] = useState(false)
+  const undo = useMutation({
+    mutationFn: (batch: string) => runJob("POST", `/library/trash/${encodeURIComponent(batch)}/restore`),
+    onSuccess: () => toast("Undone"),
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: refresh,
+  })
+  const fixAll = useMutation({
+    mutationFn: (ids: string[]) => runJob("POST", "/library/health/fix-all", { ids, confirm: true }),
+    onSuccess: (job) => doneToast(job, (batch) => undo.mutate(batch)),
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: refresh,
+  })
 
   const recheck = useMutation({
     mutationFn: async () => readLibraryHealth(await send<unknown>("/library/health/check")),
@@ -73,15 +103,37 @@ export function LibraryHealthPanel() {
 
   const phase = health.data ? checkPhase(health.data) : null
   if (health.isPending || phase?.kind === "checking") {
+    // What the first check has found so far fills in under it, albums held twice first.
+    const partial = (health.data?.partial ?? []).filter((f) => SHOWN.includes(f.kind))
     return (
-      <CheckingLine label="Looking through your library" progress={phase?.kind === "checking" ? phase.progress : null} />
+      <div>
+        <CheckingLine label="Looking through your library" progress={phase?.kind === "checking" ? phase.progress : null} />
+        {partial.length > 0 && (
+          <ul className="divide-y border-b opacity-80">
+            {partial.map((finding) => (
+              <FindingRow key={finding.id} finding={finding} onDone={refresh} onUndo={(b) => undo.mutate(b)} preview />
+            ))}
+          </ul>
+        )}
+      </div>
     )
   }
   if (health.isError) return <CheckFailed reason={errorText(health.error)} onRetry={() => void health.refetch()} />
   if (phase?.kind === "failed") return <CheckFailed reason={phase.reason} onRetry={() => recheck.mutate()} />
 
   const data = health.data
-  const tidy = data.findings.length === 0
+  const findings = data.findings.filter((f) => SHOWN.includes(f.kind))
+  const fixable = findings.filter((f) => f.kind !== "mixed-quality")
+  const tidy = findings.length === 0
+  const tidyAll = () => {
+    if (!confirmAll) {
+      setConfirmAll(true)
+      window.setTimeout(() => setConfirmAll(false), 4000)
+      return
+    }
+    setConfirmAll(false)
+    fixAll.mutate(fixable.map((f) => f.id))
+  }
   return (
     <div>
       <div className="flex items-center gap-3 border-y px-1 py-3" title={`${plural(data.albums, "album")}, ${plural(data.tracks, "track")}`}>
@@ -90,7 +142,13 @@ export function LibraryHealthPanel() {
         ) : (
           <TriangleAlert className="size-5 shrink-0 text-warning" />
         )}
-        <p className="min-w-0 flex-1 type-body">{tidy ? "Tidy" : `${plural(data.findings.length, "thing")} to tidy`}</p>
+        <p className="min-w-0 flex-1 type-body">{tidy ? "Tidy" : `${plural(findings.length, "thing")} to tidy`}</p>
+        {fixable.length > 1 && (
+          <Button variant={confirmAll ? "default" : "outline"} size="sm" onClick={tidyAll} disabled={fixAll.isPending}>
+            {fixAll.isPending && <Spinner />}
+            {fixAll.isPending ? "Tidying" : confirmAll ? `Tap again: ${fixable.length}` : `Tidy all (${fixable.length})`}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -106,8 +164,14 @@ export function LibraryHealthPanel() {
 
       {!tidy && (
         <ul className="divide-y border-b">
-          {data.findings.map((finding) => (
-            <FindingRow key={finding.id} finding={finding} onDone={refresh} />
+          {findings.map((finding) => (
+            <FindingRow
+              key={finding.id}
+              finding={finding}
+              onDone={refresh}
+              onUndo={(b) => undo.mutate(b)}
+              fixing={fixAll.isPending && fixable.includes(finding)}
+            />
           ))}
         </ul>
       )}
@@ -121,7 +185,7 @@ export function LibraryHealthPanel() {
 
       {data.ignored > 0 && <IgnoredNote count={data.ignored} onDone={refresh} />}
 
-      <TrashList batches={data.trash} onDone={refresh} />
+      <TrashList batches={data.trash} onUndo={(id) => undo.mutate(id)} busy={undo.isPending} />
     </div>
   )
 }
@@ -177,25 +241,27 @@ function wording(finding: HealthFinding) {
   }
 }
 
-function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () => void }) {
+function FindingRow({
+  finding,
+  onDone,
+  onUndo,
+  fixing = false,
+  preview = false,
+}: {
+  finding: HealthFinding
+  onDone: () => void
+  onUndo: (batch: string) => void
+  fixing?: boolean
+  /** Found by a check still running: shown, not acted on yet. */
+  preview?: boolean
+}) {
   const [confirming, setConfirming] = useState(false)
   const fix = useMutation({
-    mutationFn: () => send<HealthFixed>("/library/health/fix", { id: finding.id }),
-    onSuccess: (fixed) => {
-      const done = [
-        fixed.moved && `moved ${plural(fixed.moved, "track")}`,
-        fixed.retagged && `retagged ${plural(fixed.retagged, "track")}`,
-        fixed.trashed && `${fixed.trashed} to the trash`,
-      ]
-        .filter(Boolean)
-        .join(", ")
-      toast(done ? `Done: ${done}` : "Nothing to change")
-      onDone()
-    },
-    onError: (e) => {
-      toast(errorText(e), "error")
-      onDone()
-    },
+    // A job on the server: the row says Fixing until it ends, and the toast offers Undo.
+    mutationFn: () => runJob("POST", "/library/health/fix", { id: finding.id }),
+    onSuccess: (job) => doneToast(job, onUndo),
+    onError: (e) => toast(errorText(e), "error"),
+    onSettled: onDone,
   })
   const ignore = useMutation({
     mutationFn: () => call("POST", "/library/health/ignore", { key: finding.key }),
@@ -309,7 +375,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           aria-label="Ignore"
           title="Ignore"
           onClick={() => ignore.mutate()}
-          disabled={ignore.isPending || fix.isPending}
+          disabled={ignore.isPending || fix.isPending || fixing || preview}
         >
           <EyeOff />
         </Button>
@@ -325,10 +391,12 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
             label="Find a better copy"
           />
         ) : (
-          <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending}>
-            {fix.isPending && <Spinner />}
-            {confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
-          </Button>
+          !preview && (
+            <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending || fixing}>
+              {(fix.isPending || fixing) && <Spinner />}
+              {fix.isPending || fixing ? "Fixing" : confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
+            </Button>
+          )
         )}
       </div>
     </li>
@@ -353,19 +421,7 @@ function IgnoredNote({ count, onDone }: { count: number; onDone: () => void }) {
 
 const CHANGE_WORDS: Record<string, string> = { removed: "In the trash", moved: "Moved", retagged: "Tags changed" }
 
-function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => void }) {
-  const restore = useMutation({
-    mutationFn: (id: string) => send<TrashRestored>(`/library/trash/${encodeURIComponent(id)}/restore`),
-    onSuccess: (result) => {
-      toast(
-        result.left.length
-          ? `Undone, except ${plural(result.left.length, "file")} whose place is taken again`
-          : "Undone",
-      )
-      onDone()
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  })
+function TrashList({ batches, onUndo, busy }: { batches: TrashBatch[]; onUndo: (id: string) => void; busy: boolean }) {
   if (!batches.length) return null
   return (
     <section className="px-1 py-5">
@@ -375,8 +431,8 @@ function TrashList({ batches, onDone }: { batches: TrashBatch[]; onDone: () => v
           <TrashRow
             key={batch.id}
             batch={batch}
-            onUndo={() => restore.mutate(batch.id)}
-            busy={restore.isPending}
+            onUndo={() => onUndo(batch.id)}
+            busy={busy}
           />
         ))}
       </ol>

@@ -2,6 +2,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 
 import { errorText, toApiError } from "@/lib/api"
 import type { TrashRestored, UnplayedAlbum, UnplayedAlbums, UnplayedRemoved } from "@/lib/api.generated"
+import { runJob } from "@/lib/library-jobs"
 import { type Removal, useRemoval } from "@/lib/removal"
 import { toast } from "@/lib/toast"
 
@@ -22,8 +23,11 @@ export type UnplayedApi = {
 
 export const unplayedApi: UnplayedApi & { list: (signal?: AbortSignal) => Promise<UnplayedAlbums> } = {
   list: async (signal) => readUnplayed(await call<unknown>("GET", "/library/unplayed", signal)),
-  remove: (id) => call<UnplayedRemoved>("DELETE", `/library/unplayed/${encodeURIComponent(id)}`),
-  undo: (batch) => call<TrashRestored>("POST", `/library/unplayed/undo/${encodeURIComponent(batch)}`),
+  // Both run as jobs on the server; these wait for the job and answer as the old endpoints did.
+  remove: async (id) => ({
+    batch: (await runJob("DELETE", `/library/unplayed/${encodeURIComponent(id)}`)).batch ?? "",
+  }),
+  undo: async (batch) => ({ left: (await runJob("POST", `/library/unplayed/undo/${encodeURIComponent(batch)}`)).left }),
 }
 
 /** What the server sent, read so a missing list or a broken album is left out instead of crashing the page. */

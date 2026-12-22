@@ -67,5 +67,6 @@
   "progress": null,
   "tracks": 10,
   "trash": [],
-  "trash_days": 30
+  "trash_days": 30,
+  "partial": []
 }

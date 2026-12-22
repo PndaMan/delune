@@ -5,8 +5,9 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
-import { errorText, toApiError } from "@/lib/api"
-import type { AlbumTag, LibrarySplits, SplitFinding, SplitFixed } from "@/lib/api.generated"
+import { ApiError, errorText, toApiError } from "@/lib/api"
+import type { AlbumTag, LibraryJob, LibrarySplits, SplitFinding } from "@/lib/api.generated"
+import { runJob } from "@/lib/library-jobs"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
@@ -38,7 +39,7 @@ export const TAG_NAME: Record<AlbumTag, string> = {
 }
 
 const BLOCKED: Record<NonNullable<SplitFinding["blocked"]>, string> = {
-  "other-album": "Another album's tracks are in here. Library check sorts it.",
+  "other-album": "Another album's tracks are in here.",
   copies: "Some tracks are here twice. Duplicates sorts it.",
   "too-big": "Too many tracks to fix at once.",
 }
@@ -80,9 +81,25 @@ export function SplitAlbumsPanel() {
   const client = useQueryClient()
   const me = useMe()
   const [rechecking, setRechecking] = useState(false)
-  const fix = useOptimisticStart<SplitFinding, SplitFixed, LibrarySplits>({
+  const recheckOne = async (id: string) => {
+    try {
+      client.setQueryData(KEY, await post<LibrarySplits>(`/check?id=${encodeURIComponent(id)}`))
+    } catch {
+      void client.invalidateQueries({ queryKey: KEY })
+    }
+  }
+  const fix = useOptimisticStart<SplitFinding, LibraryJob, LibrarySplits>({
     queryKey: [...KEY],
-    start: (finding) => post<SplitFixed>("/fix", { id: finding.id, confirm: true }),
+    // A job on the server. One that changed since the check is checked again by itself, and
+    // leaves the list when it's one album already.
+    start: async (finding) => {
+      try {
+        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true })
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "changed") void recheckOne(finding.id)
+        throw e
+      }
+    },
     show: () => (data) => data,
     key: (finding) => finding.id,
     label: (finding) => finding.album,
@@ -91,6 +108,27 @@ export function SplitAlbumsPanel() {
     onSuccess: (_, finding) => toast(`${finding.album} is one album again`),
   })
   const starts = useStarts<LibrarySplits>([...KEY])
+  const [confirmAll, setConfirmAll] = useState(false)
+  const [fixingAll, setFixingAll] = useState(false)
+  const fixAll = async () => {
+    if (!confirmAll) {
+      setConfirmAll(true)
+      window.setTimeout(() => setConfirmAll(false), 4000)
+      return
+    }
+    setConfirmAll(false)
+    setFixingAll(true)
+    try {
+      const job = await runJob("POST", "/library/splits/fix-all", { confirm: true })
+      toast(job.fixed ? `${plural(job.fixed, "album")} one album again` : "Nothing to change")
+    } catch (e) {
+      toast(errorText(e), "error")
+    } finally {
+      setFixingAll(false)
+      void client.invalidateQueries({ queryKey: KEY })
+      void client.invalidateQueries({ queryKey: ["library", "health"] })
+    }
+  }
 
   const recheck = async () => {
     setRechecking(true)
@@ -117,6 +155,17 @@ export function SplitAlbumsPanel() {
         <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
+        {me.admin && findings.filter((f) => !f.blocked).length > 1 && (
+          <Button
+            variant={confirmAll ? "default" : "outline"}
+            size="sm"
+            onClick={() => void fixAll()}
+            disabled={fixingAll}
+          >
+            {fixingAll && <Spinner />}
+            {fixingAll ? "Fixing" : confirmAll ? "Tap again: fix all" : "Fix all"}
+          </Button>
+        )}
         <Button variant="ghost" size="icon" aria-label="Check again" onClick={() => void recheck()} disabled={busy}>
           <Spinner icon={RefreshCw} spinning={busy} />
         </Button>
@@ -131,7 +180,7 @@ export function SplitAlbumsPanel() {
                 key={finding.id}
                 finding={finding}
                 admin={me.admin}
-                fixing={start?.state === "starting"}
+                fixing={fixingAll || start?.state === "starting"}
                 failed={start?.state === "failed" ? (start.reason ?? "That didn't work.") : null}
                 onFix={() => fix.mutate(finding)}
               />
@@ -169,7 +218,13 @@ function SplitRow({
           <p className="truncate type-footnote text-muted-foreground">
             {finding.artist}, shows as {finding.pieces}
           </p>
-          <p className="truncate type-footnote">{listTags(finding.differs)}</p>
+          <p className="truncate type-footnote">
+            {finding.kind === "folders"
+              ? plural(finding.folders.length, "folder")
+              : finding.kind === "mixed"
+                ? finding.folders[0]
+                : listTags(finding.differs)}
+          </p>
         </button>
         <ChevronDown
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
@@ -184,7 +239,21 @@ function SplitRow({
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
-      {open && (
+      {open && finding.kind !== "tags" && (
+        <ul className="mt-3 space-y-0.5 type-footnote">
+          {finding.folders.map((folder, i) => (
+            <li key={folder} className="flex min-w-0 gap-2">
+              <span className={cn("shrink-0", i === 0 ? "text-q-lossless" : "text-muted-foreground")}>
+                {i === 0 ? "Keep" : "Merge"}
+              </span>
+              <span className="truncate text-muted-foreground" title={folder}>
+                {folder}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && finding.kind === "tags" && (
         <ul className="mt-3 space-y-3 type-footnote">
           {finding.changes.map((file) => (
             <li key={file.file} className="min-w-0">
