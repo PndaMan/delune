@@ -110,7 +110,7 @@ export function SplitAlbumsPanel() {
   const busy = checking || rechecking || splits.isFetching
   return (
     <div className="border-t">
-      <div className="flex items-center gap-3 border-b px-1 py-3">
+      <div className="flex items-center gap-3 border-b py-3">
         <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
@@ -156,7 +156,7 @@ function SplitRow({
   const [open, setOpen] = useState(false)
   const art = useArtwork(finding.artist, finding.album)
   return (
-    <li className="px-1 py-4">
+    <li className="py-4">
       <div className="flex items-center gap-3">
         <AlbumLink artist={finding.artist} title={finding.album} className="shrink-0 rounded-lg">
           <Cover src={art.data?.thumb ?? null} alt={finding.album} className="size-12 rounded-lg" />
@@ -190,7 +190,7 @@ function SplitRow({
               </p>
               <ul className="mt-0.5 space-y-0.5">
                 {file.changes.map((change) => (
-                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-1.5">
+                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
                     <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
                     <s className="truncate text-muted-foreground">{values(change.from)}</s>
                     <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />

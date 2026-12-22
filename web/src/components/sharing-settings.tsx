@@ -380,7 +380,7 @@ export function SharingSettingsPanel() {
   )
 }
 
-const input = "h-10 w-full rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
+const input = "h-10 pointer-coarse:h-11 w-full rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
 
 function Field({
   label,

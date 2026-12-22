@@ -23,8 +23,8 @@ function SharingControls() {
   const setSlots = (n: number) => change.mutate({ slots: clampSlots(n) })
 
   return (
-    <div className="mb-8 max-w-xl">
-      <label className="flex items-center justify-between gap-4 border-b py-3">
+    <div className="mb-section max-w-xl">
+      <label className="flex min-h-12 items-center justify-between gap-4 border-b py-1">
         <span className="type-body">Sharing</span>
         <Switch
           checked={s.settings.enabled}
@@ -32,7 +32,7 @@ function SharingControls() {
           onCheckedChange={(enabled) => change.mutate({ enabled })}
         />
       </label>
-      <div className="flex items-center justify-between gap-4 border-b py-2">
+      <div className="flex min-h-12 items-center justify-between gap-4 border-b py-1">
         <span className="type-body" id="upload-slots">
           Upload slots
         </span>
@@ -79,12 +79,12 @@ function Blocked() {
   if (!banned.length) return null
   const sorted = [...banned].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
   return (
-    <section className="mt-12 max-w-xl">
+    <section className="mt-section max-w-xl">
       <h2 className="type-section">Blocked</h2>
-      <ul className="mt-2">
+      <ul className="mt-1">
         {sorted.map((username) => (
           <li key={username} className="flex items-center gap-3 border-b py-3 last:border-b-0">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">
               {initial(username)}
             </span>
             <span className="min-w-0 flex-1 truncate type-body">{username}</span>

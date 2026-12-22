@@ -18,7 +18,7 @@ import { errorText } from "@/lib/api"
 /**
  * The three things delune connects to: the music folder, Navidrome and Soulseek.
  *
- * One card each, so a connection can be changed on its own and applied straight
+ * One row each, so a connection can be changed on its own and applied straight
  * away. Each card says whether it's working right now, checks what you type before
  * saving it, and — for connections set by a flag or environment variable — shows
  * what's in use instead of fields you can't edit.
@@ -27,7 +27,7 @@ export function ConnectionsForm({ status }: { status: SetupStatus }) {
   const [applying, setApplying] = useState(false)
 
   return (
-    <div className="space-y-3">
+    <div className="divide-y border-y">
       <LibraryCard status={status} applying={applying} onApply={setApplying} />
       <NavidromeCard status={status} applying={applying} onApply={setApplying} />
       <SoulseekCard status={status} applying={applying} onApply={setApplying} />
@@ -359,27 +359,27 @@ function Card({
 }) {
   const [open, setOpen] = useState(startOpen)
   return (
-    <section className="overflow-hidden rounded-2xl border bg-card/50">
+    <section>
       <button
         type="button"
         onClick={() => !locked && setOpen(!open)}
         aria-expanded={locked ? undefined : open}
         disabled={!!locked}
         className={cn(
-          "flex w-full items-center gap-4 px-4 py-3 text-left outline-none sm:px-5",
+          "flex min-h-hit w-full items-center gap-4 py-3 text-left outline-none",
           !locked && "hover:bg-accent/40 focus-visible:bg-accent/40",
         )}
       >
         <span className="relative shrink-0">
           <Icon className="size-5 text-muted-foreground" strokeWidth={1.8} />
           <span
-            className={cn("absolute -right-1 -bottom-1 size-2.5 rounded-full ring-2 ring-card", DOT[state])}
+            className={cn("absolute -right-1 -bottom-1 size-2.5 rounded-full ring-2 ring-background", DOT[state])}
             aria-hidden
           />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block type-body">{title}</span>
-          <span className="block truncate type-footnote text-muted-foreground">
+          <span className="mt-0.5 block truncate type-footnote text-muted-foreground">
             {locked ? `Set by ${locked}` : (live ?? summary)}
           </span>
         </span>
@@ -394,12 +394,12 @@ function Card({
         )}
       </button>
       {locked ? (
-        <div className="border-t px-4 py-3 sm:px-5">
+        <div className="pb-3">
           <p className="type-footnote break-words text-foreground">{summary}</p>
           <p className="mt-1 type-footnote text-muted-foreground">Change it where delune is started, then restart.</p>
         </div>
       ) : (
-        open && <div className="space-y-3 border-t px-4 py-4 sm:px-5">{children}</div>
+        open && <div className="space-y-3 pb-group">{children}</div>
       )}
     </section>
   )

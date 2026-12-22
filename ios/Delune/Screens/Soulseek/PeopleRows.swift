@@ -93,7 +93,7 @@ struct PeopleRows: View {
                              status: offline ? nil : (reachable ? .good : .bad))
                 }
             } header: {
-                Color.clear.frame(height: Spacing.l)
+                Color.clear.frame(height: Spacing.section)
             }
             .listRowSeparator(.hidden)
         }
@@ -120,7 +120,7 @@ struct PeopleRows: View {
                 .controlSize(.large)
                 .disabled(lookup.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .padding(.top, Spacing.xl)
+        .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.xs)
     }
 
@@ -180,7 +180,7 @@ struct PeopleRows: View {
                 ForEach(recent, id: \.self) { name in
                     Button { model.open(.user(name)) } label: {
                         FlatRow(name) {
-                            PeerAvatar(username: name, size: 40)
+                            PeerAvatar(username: name, size: 44)
                         }
                     }
                     .buttonStyle(.plain)

@@ -82,7 +82,7 @@ export function LibraryTagsPanel() {
   const findings = tags.data.findings
   return (
     <div className="border-t">
-      <div className="flex items-center gap-3 border-b px-1 py-3">
+      <div className="flex items-center gap-3 border-b py-3">
         <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "album") : "Nothing to fix"}
         </p>
@@ -134,8 +134,8 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
     onSettled: onDone,
   })
   return (
-    <li className="flex items-start gap-3 px-1 py-4">
-      <div className="flex shrink-0 items-center gap-1.5">
+    <li className="flex items-start gap-3 py-4">
+      <div className="flex shrink-0 items-center gap-2">
         {finding.cover_problem === "missing" && (
           <>
             <span className="flex size-12 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -155,7 +155,7 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
         {finding.changes.length > 0 && (
           <ul className="mt-1 space-y-0.5 type-footnote">
             {finding.changes.map((change) => (
-              <li key={`${change.field}:${change.file ?? ""}`} className="flex min-w-0 flex-wrap gap-x-1.5">
+              <li key={`${change.field}:${change.file ?? ""}`} className="flex min-w-0 flex-wrap gap-x-2">
                 {change.field !== "title" && <span className="text-muted-foreground">{FIELD[change.field]}</span>}
                 {change.from && <s className="truncate text-muted-foreground">{change.from}</s>}
                 {change.from && <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}

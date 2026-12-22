@@ -38,7 +38,7 @@ export function OutNow() {
   return (
     <section>
       <h2 className="type-title mb-3 text-[20px]">Out now</h2>
-      <ul className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:thin]">
+      <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {releases.map((release) => (
           <li key={release.id} className="w-[152px] shrink-0 snap-start">
             <button
@@ -127,7 +127,7 @@ export function ConcertCityRow() {
   const data = concerts.data
   if (!data?.available) return null
   return (
-    <div className="mt-2 border-t px-1 py-3">
+    <div className="mt-2 border-t py-3">
       <form
         className="flex items-center gap-3"
         onSubmit={(e) => {
@@ -235,7 +235,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
           {album.title}
         </AlbumLink>
         <span className="block truncate text-[13px] text-muted-foreground">{album.artist}</span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px]">
+        <span className="mt-0.5 flex items-center gap-2 text-[12.5px]">
           <span className={album.lossy ? "text-muted-foreground" : "text-q-lossless"}>{album.quality}</span>
           <ArrowRight className="size-3 text-muted-foreground" />
           <span className={to.tier === "hires" ? "text-q-hires" : "text-q-lossless"}>{to.label}</span>

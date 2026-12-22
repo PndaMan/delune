@@ -41,14 +41,14 @@ export function DiagnosticsPanel() {
 
   if (diagnostics.isPending) {
     return (
-      <p className="flex items-center gap-2 px-5 py-8 text-muted-foreground">
+      <p className="flex items-center gap-2 py-8 text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" /> Checking everything
       </p>
     )
   }
   if (diagnostics.isError) {
     return (
-      <div className="flex items-center gap-3 px-5 py-6">
+      <div className="flex items-center gap-3 py-6">
         <p className="min-w-0 flex-1 text-destructive">{errorText(diagnostics.error)}</p>
         <Button variant="outline" onClick={() => void diagnostics.refetch()}>
           Try again
@@ -70,7 +70,7 @@ export function DiagnosticsPanel() {
 
   return (
     <div>
-      <div className="flex items-center gap-4 border-b px-5 py-5">
+      <div className="flex items-center gap-4 border-b py-5">
         <span
           className={cn(
             "flex size-12 items-center justify-center rounded-full",
@@ -101,7 +101,7 @@ export function DiagnosticsPanel() {
         const checks = data.checks.filter((c) => c.area === area.id)
         if (!checks.length) return null
         return (
-          <section key={area.id} className="border-b px-5 py-4 last:border-b-0">
+          <section key={area.id} className="border-b py-4 last:border-b-0">
             <h3 className="type-footnote font-semibold tracking-wide text-muted-foreground uppercase">{area.title}</h3>
             <ul className="mt-2 space-y-1">
               {checks.map((check) => (

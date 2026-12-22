@@ -19,7 +19,7 @@ export function MessagesPage() {
   const username = params.username
 
   return (
-    <div className="-mx-4 mb-2 flex min-h-0 flex-1 overflow-hidden sm:mx-0 md:mb-8 lg:rounded-3xl lg:border lg:bg-card/40">
+    <div className="-mx-page mb-2 flex min-h-0 flex-1 overflow-hidden sm:mx-0 md:mb-8 lg:rounded-3xl lg:border lg:bg-card/40">
       <aside className={cn("flex min-h-0 w-full flex-col lg:w-[320px] lg:shrink-0 lg:border-r", username && "hidden lg:flex")}>
         <Conversations active={username} />
       </aside>
@@ -44,7 +44,7 @@ function Conversations({ active }: { active?: string }) {
   return (
     <>
       <form
-        className="flex shrink-0 gap-2 border-b p-3"
+        className="flex shrink-0 gap-2 border-b px-page py-3 sm:px-3"
         onSubmit={(e) => {
           e.preventDefault()
           if (name.trim()) void navigate({ to: "/soulseek/messages/$username", params: { username: name.trim() } })
@@ -59,7 +59,7 @@ function Conversations({ active }: { active?: string }) {
           autoCorrect="off"
           spellCheck={false}
           aria-label="Soulseek username to message"
-          className="h-10 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
+          className="h-10 pointer-coarse:h-11 min-w-0 flex-1 rounded-xl border bg-background/50 px-3 type-body outline-none focus:border-primary/50"
         />
         <Button type="submit" variant="outline" className="h-10 rounded-xl" disabled={!name.trim()} aria-label="Start conversation">
           <PenSquare />

@@ -122,7 +122,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
       <div className="divide-y border-y">
         {editable && tokens.data && tokens.data.length > 0 && (
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex w-full items-center gap-4 px-1 py-3 text-left type-body text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40">
+            <DropdownMenuTrigger className="flex w-full items-center gap-4 py-3 text-left type-body text-primary outline-none hover:bg-accent/40 focus-visible:bg-accent/40">
               <Plus className="size-5 shrink-0" strokeWidth={1.8} />
               Add a field
             </DropdownMenuTrigger>
@@ -195,7 +195,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             maxLength={3}
             readOnly={!editable}
             onChange={(e) => setOptions({ ...options, illegal_replacement: e.target.value })}
-            className="h-9 w-16 rounded-lg bg-background/50 text-center font-mono"
+            className="h-9 pointer-coarse:h-11 w-16 rounded-lg bg-background/50 text-center font-mono"
           />
         </Row>
         {editable && (
@@ -203,7 +203,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             type="button"
             disabled={detect.isPending}
             onClick={() => detect.mutate()}
-            className="flex w-full items-center gap-4 px-1 py-3 text-left type-body outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-60"
+            className="flex w-full items-center gap-4 py-3 text-left type-body outline-none hover:bg-accent/40 focus-visible:bg-accent/40 disabled:opacity-60"
           >
             {detect.isPending ? (
               <LoaderCircle className="size-5 shrink-0 animate-spin text-muted-foreground" />
@@ -218,7 +218,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
             )}
           </button>
         )}
-        {detect.isError && <p className="px-1 py-2 type-footnote text-destructive">{errorText(detect.error)}</p>}
+        {detect.isError && <p className="py-2 type-footnote text-destructive">{errorText(detect.error)}</p>}
       </div>
 
       {editable && (dirty || save.isError) && (
@@ -246,7 +246,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
 /** A flat label/value row. */
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-4 px-1 py-3">
+    <div className="flex items-center gap-4 py-3">
       <label htmlFor={htmlFor} className="min-w-0 flex-1 type-body">
         {label}
       </label>

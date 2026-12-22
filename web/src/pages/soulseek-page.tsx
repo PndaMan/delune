@@ -29,12 +29,12 @@ export function SoulseekLayout() {
   return (
     <div
       className={cn(
-        "mx-auto flex w-full max-w-[1200px] flex-col px-4 sm:px-10",
+        "mx-auto flex w-full max-w-[1200px] flex-col px-page sm:px-10",
         // Exactly the screen between the app's own bars, so the message box sits above the nav.
         fill && "h-[calc(100dvh-var(--chrome-top)-var(--chrome-bottom))] md:h-dvh",
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-8 pb-5 sm:pt-12">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-10 pb-group sm:pt-14">
         <h1 className="type-display">Soulseek</h1>
         {me.permissions.soulseek && <Tabs />}
       </header>
@@ -140,7 +140,7 @@ function Stats() {
     ["Received", formatBytes(s.downloaded_bytes)],
   ]
   return (
-    <dl className="mt-12 max-w-xl">
+    <dl className="mt-section max-w-xl">
       {items.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-4 border-b py-3 last:border-b-0">
           <dt className="type-body text-muted-foreground">{label}</dt>
@@ -168,7 +168,7 @@ function PersonRow({
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary font-semibold text-muted-foreground">
           {initial(username)}
@@ -189,7 +189,7 @@ function Favourites({ onOpen }: { onOpen: (username: string) => void }) {
   return (
     <section className="mt-10 max-w-xl">
       <h2 className="type-section">Favourites</h2>
-      <ul className="mt-2">
+      <ul className="mt-1">
         {list.map((f) => (
           <PersonRow
             key={f.username}
@@ -253,7 +253,7 @@ export function PeopleTab() {
       {recent.length > 0 && (
         <section className="mt-10 max-w-xl">
           <h2 className="type-section">Recently browsed</h2>
-          <ul className="mt-2">
+          <ul className="mt-1">
             {recent.map((username) => (
               <PersonRow
                 key={username}

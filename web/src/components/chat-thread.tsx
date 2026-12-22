@@ -44,7 +44,7 @@ export function ChatThread({ messages, self, placeholder, onSend, disabled, empt
           const el = e.currentTarget
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
         }}
-        className="scrollbar-themed min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6"
+        className="scrollbar-themed min-h-0 flex-1 overflow-y-auto px-page py-4 sm:px-6"
         aria-live="polite"
       >
         {messages.length === 0 ? (
@@ -115,7 +115,7 @@ function Composer({ placeholder, onSend, disabled }: { placeholder: string; onSe
   }
 
   return (
-    <div className="border-t px-3 pt-3 pb-3 sm:px-5">
+    <div className="border-t px-page py-3 sm:px-5">
       {error && <p className="mb-2 type-footnote text-destructive">{error}</p>}
       <div className="flex items-end gap-2 rounded-2xl border border-input bg-card/70 p-2 pl-4 focus-within:border-primary/50">
         <textarea
