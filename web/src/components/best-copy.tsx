@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowDownToLine, CircleCheck, Hand } from "lucide-react"
+import { ArrowDownToLine, Check, CircleCheck, Hand } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { ApiError, errorText } from "@/lib/api"
 import { type HuntRequest, huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
+import { useCreateRequest, useRequests } from "@/lib/requests"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/components/ui/spinner"
@@ -31,7 +32,9 @@ export function BestCopyButton({
   const me = useMe()
   const hunt = useHuntFor(album.artist, album.album)
   const start = useStartHunt()
-  if (!me.permissions.search || !me.permissions.download) return null
+  if (!me.permissions.search || !me.permissions.download) {
+    return me.permissions.request ? <AskForIt album={album} size={size} className={className} /> : null
+  }
 
   if (hunt) {
     return (
@@ -75,6 +78,66 @@ export function BestCopyButton({
         ) : (
           <p className="mt-2 type-detail text-destructive">{errorText(start.error)}</p>
         ))}
+    </div>
+  )
+}
+
+/**
+ * For people who may ask but not download: files a request for the album, as Explore's "Ask for
+ * it" does, in Get best copy's place. Once asked it says so and opens Downloads, where requests are.
+ * An admin's approval gets the copy.
+ */
+function AskForIt({
+  album,
+  size,
+  className,
+}: {
+  album: Album
+  size: "default" | "sm" | "action"
+  className?: string
+}) {
+  const me = useMe()
+  const requests = useRequests()
+  const create = useCreateRequest()
+  const same = (a: string | null | undefined, b: string) => (a ?? "").toLowerCase() === b.toLowerCase()
+  const asked = (requests.data ?? []).some(
+    (r) => r.requested_by === me.username && r.status !== "declined" && same(r.title, album.album) && same(r.artist, album.artist),
+  )
+  if (asked) {
+    return (
+      <Button
+        variant="outline"
+        size={size}
+        className={cn("justify-start", className)}
+        nativeButton={false}
+        render={<Link to="/downloads" />}
+      >
+        <Check className="text-muted-foreground" /> Asked
+      </Button>
+    )
+  }
+  return (
+    <div className={className}>
+      <Button
+        size={size}
+        className="w-full"
+        disabled={create.isPending}
+        onClick={() =>
+          create.mutate({
+            title: album.album,
+            artist: album.artist,
+            query: `${album.artist} ${album.album}`,
+            link: null,
+            download: null,
+            quality_label: null,
+            note: null,
+            cover: album.cover ?? null,
+          })
+        }
+      >
+        {create.isPending ? <Spinner /> : <Hand />} Ask for it
+      </Button>
+      {create.isError && <p className="mt-2 type-detail text-destructive">{errorText(create.error)}</p>}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import {
   ListMusic,
   Pause,
   Play,
+  RotateCw,
   Search,
   Trash2,
   UserRoundSearch,
@@ -275,10 +276,11 @@ export function JobCard({ job }: { job: DownloadJob }) {
                 variant="ghost"
                 size="icon"
                 onClick={() => toggle.mutate({ id: job.id, action: running ? "stop" : "resume" })}
-                aria-label={running ? "Pause download" : "Resume download"}
-                title={running ? "Pause" : "Resume"}
+                aria-label={running ? "Pause download" : job.status === "failed" ? "Try again" : "Resume download"}
+                title={running ? "Pause" : job.status === "failed" ? "Try again" : "Resume"}
               >
-                {running ? <Pause /> : <Play />}
+                {/* A failed one tries again (↻, as on the iPhone); ▷ is only for one you paused. */}
+                {running ? <Pause /> : job.status === "failed" ? <RotateCw /> : <Play />}
               </Button>
             )
           )}

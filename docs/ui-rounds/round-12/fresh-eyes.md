@@ -96,6 +96,76 @@ Invite asks for a name and a username and hands over a password to pass on. Clea
 | 9 | Error titles end in a full stop | both | One-sentence error lines lose the stop when they're a title (`asTitle`, `ErrorState.title`) | Apple: titles never end in a stop |
 | 10 | Playlist: gem on Get, "Mitski 2018" | web | ↓ on Get as everywhere; "Mitski, 2018" | round 11's one symbol per action |
 
+## Task grades
+
+"A new person gets it done without help", 1–10, before → after. Combined is the mean of the two platforms.
+
+| # | Task | Web | iPhone | Combined |
+|---|---|---|---|---|
+| 1 | Install and sign in, or first-run setup | 6 → 8 | 8 → 8 | 7 → 8 |
+| 2 | Pair a phone | 8 → 8 | 8 → 8 | 8 → 8 |
+| 3 | Search an artist, get a full album in the best quality | 7 → 8 | 8 → 8 | 7.5 → 8 |
+| 4 | Watch it download, review and import it | 7 → 8 | 8 → 8 | 7.5 → 8 |
+| 5 | Find it in the library and play it | 3 → 8 | 4 → 8 | 3.5 → 8 |
+| 6 | Add something to the wishlist | 7 → 7 | 7 → 7 | 7 → 7 |
+| 7 | Import a playlist | 8 → 8 | 8 → 8 | 8 → 8 |
+| 8 | Soulseek: search, browse a person, message | 8 → 8 | 8 → 8 | 8 → 8 |
+| 9 | Ask for an album as a non-admin | 2 → 8 | 5 → 8 | 3.5 → 8 |
+| 10 | Change a setting, invite a person | 8 → 8 | 8 → 8 | 8 → 8 |
+| 11 | Recover: server down, Soulseek offline, a failed download | 5 → 8 | 7 → 7 | 6 → 7.5 |
+| | **Mean** | | | **6.73 → 7.86** |
+
+## Screen grades, final state
+
+Every screen the eleven tasks pass through, on the full rubric (**V**erbosity, **H**ierarchy, visual
+**P**olish, **C**ontrols, **S**tates, **Co**nsistency, **Sp**eed). The rest keep their round 11 grades.
+
+| Platform | Screen | V | H | P | C | S | Co | Sp | Overall |
+|---|---|---|---|---|---|---|---|---|---|
+| web | Sign in | 9 | 8 | 8 | 8 | 8 | 8 | 9 | 8.29 |
+| web | First run (setup) | 8 | 8 | 7 | 8 | 8 | 8 | 8 | 7.86 |
+| web | Pair a phone | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| web | Search start | 8 | 8 | 8 | 8 | 8 | 8 | 9 | 8.14 |
+| web | Search results | 7 | 8 | 8 | 8 | 8 | 8 | 8 | 7.86 |
+| web | Album | 9 | 9 | 8 | 9 | 8 | 8 | 8 | 8.43 |
+| web | Release (a copy) | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| web | Downloads | 7 | 8 | 8 | 8 | 8 | 8 | 8 | 7.86 |
+| web | Review | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| web | Wishlist | 9 | 8 | 8 | 7 | 8 | 8 | 8 | 8.00 |
+| web | Playlist import | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| web | Soulseek | 8 | 7 | 8 | 8 | 8 | 8 | 8 | 7.86 |
+| web | Soulseek person | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| web | Messages | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| web | Settings | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| web | People and Invite | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| web | Can't reach delune | 9 | 8 | 7 | 8 | 8 | 8 | 8 | 8.00 |
+| iOS | Sign in | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Pairing | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Search start | 8 | 8 | 9 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Search results | 8 | 8 | 9 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Album (owned, ask) | 9 | 9 | 9 | 9 | 8 | 8 | 8 | 8.57 |
+| iOS | Release sheet | 8 | 9 | 9 | 8 | 8 | 8 | 8 | 8.29 |
+| iOS | Downloads | 8 | 8 | 9 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Review | 8 | 9 | 9 | 8 | 8 | 8 | 8 | 8.29 |
+| iOS | Wishlist | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Playlist import | 8 | 8 | 9 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Soulseek | 8 | 7 | 8 | 8 | 8 | 8 | 8 | 7.86 |
+| iOS | Soulseek person | 8 | 8 | 9 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | Settings | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8.14 |
+| iOS | People and Invite | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 8.00 |
+| iOS | Offline (Downloads, Soulseek) | 8 | 7 | 8 | 8 | 7 | 8 | 8 | 7.71 |
+
+Mean over 32 screens: **8.08**
+
+## Left
+
+- **Wishlist's only way in on the web is the bookmark beside Search** (task 6, 7/10). Apple Music shows its
+  library's sections as rows; a labelled row on Search's start would help, but Search's start belongs to
+  round 10's IA, so it stays.
+- **iPhone offline Downloads says it twice**: the "Can't reach your server" capsule and the screen's own
+  Can't reach your server with Try again. One should go; the capsule is shared by every tab.
+- **"Downloading" can truncate** on a 390 phone row next to FLAC 16/44.1 and the track count.
+
 ## For Aidan
 
 - **An approved album request (no copy picked) goes to the wishlist at any quality.** The server turns an
