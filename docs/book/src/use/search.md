@@ -20,9 +20,9 @@ A playlist link (Spotify, Deezer) offers to put its songs, or their albums, on t
 Results stream in as peers answer (about 20 seconds). Each is one **folder** from one
 person, ranked:
 
-1. lossless before lossy, hi-res first;
-2. complete before partial;
-3. then by quality, a free upload slot, and speed.
+1. full albums before partial ones, then the folder with more of the tracks;
+2. then the highest quality: hi-res, CD-quality lossless, lossy;
+3. then a free upload slot, and speed.
 
 Badges show **In library**, **N missing**, and the quality. Filters narrow by quality
 and "ready now" (a free slot). People you've hidden don't show up.

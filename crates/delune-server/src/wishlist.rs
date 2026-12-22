@@ -115,9 +115,13 @@ fn track_file<'a>(candidate: &'a Candidate, title: &str) -> Option<&'a delune_co
 fn best_match(item: &WishlistItem, mut candidates: Vec<Candidate>) -> (u32, Option<Candidate>) {
     candidates.retain(|c| c.audio_files > 0 && item.min_quality.accepts(QualityTier::of(c.quality)));
     if let Some(title) = &item.track {
+        // Only the one song is downloaded, so how complete its folder is doesn't matter.
         candidates.retain(|c| track_file(c, title).is_some());
+        candidates.sort_by(Candidate::compare);
+    } else {
+        // Full albums first, then the highest quality.
+        Candidate::rank(&mut candidates);
     }
-    Candidate::rank(&mut candidates);
     (u32::try_from(candidates.len()).unwrap_or(u32::MAX), candidates.into_iter().next())
 }
 
@@ -638,6 +642,17 @@ mod tests {
 
         let (matches, _) = best_match(&item(MinQuality::Any), found);
         assert_eq!(matches, 3);
+    }
+
+    #[test]
+    fn albums_take_the_full_copy_over_a_hires_fragment() {
+        let found = vec![
+            candidate("frag-24", Quality::lossless(Codec::Flac, 24, 96_000), 3),
+            candidate("full-16", Quality::lossless(Codec::Flac, 16, 44_100), 12),
+            candidate("full-16b", Quality::lossless(Codec::Flac, 16, 44_100), 12),
+        ];
+        let (_, best) = best_match(&item(MinQuality::Lossless), found);
+        assert_eq!(best.unwrap().id, "full-16");
     }
 
     #[test]

@@ -76,16 +76,20 @@ function looksComplete(c: Candidate, typical: number) {
   return c.audio_files >= Math.min(typical, Math.max(1, Math.floor((typical * 6) / 10)))
 }
 
-const isLossless = (c: Candidate) => tierOf(c.quality) === "hires" || tierOf(c.quality) === "lossless"
+/** How many of a full release's tracks a folder has, capped so bonus tracks don't count. */
+function coverage(c: Candidate, typical: number) {
+  return Math.min(c.audio_files, Math.max(1, typical))
+}
 
 /**
- * Mirrors `Candidate::compare_in` in delune-core: lossless first, then complete
- * folders over fragments, then resolution, consistency and availability.
+ * Mirrors `Candidate::compare_in` in delune-core: full albums first, then the
+ * highest quality. Complete folders over fragments, more of the release's tracks,
+ * then `quality_rank` (hi-res, CD, lossy, unknown), consistency and availability.
  */
 export function compareBest(typical: number): Compare {
   return (a, b) =>
-    Number(isLossless(b)) - Number(isLossless(a)) ||
     Number(looksComplete(b, typical)) - Number(looksComplete(a, typical)) ||
+    coverage(b, typical) - coverage(a, typical) ||
     b.quality_rank - a.quality_rank ||
     Number(a.mixed_quality) - Number(b.mixed_quality) ||
     Number(b.free_slot) - Number(a.free_slot) ||
