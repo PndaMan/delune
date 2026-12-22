@@ -153,6 +153,11 @@ struct SavedPlaylistView: View {
                     Label("Open in Navidrome", systemImage: "play.circle")
                 }
             }
+            if let nautiline = Nautiline.item(for: playlist, installed: Nautiline.installed) {
+                Link(destination: nautiline.url) {
+                    Label(nautiline.title, systemImage: nautiline.symbol)
+                }
+            }
             if playlist.missing > 0 {
                 Button { showingMissing = true } label: {
                     Label("Missing (\(playlist.missing))", systemImage: "circle.dashed")

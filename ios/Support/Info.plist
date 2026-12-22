@@ -31,6 +31,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>nautiline</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
