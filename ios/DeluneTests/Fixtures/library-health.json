@@ -1,7 +1,8 @@
 {
   "albums": 5,
-  "checked_at": 1797830626,
+  "checked_at": 1797915733,
   "checking": false,
+  "error": null,
   "findings": [
     {
       "album": "Kid A",
@@ -40,7 +41,7 @@
         "Radiohead/Kid A",
         "Radiohead/Kid A (2000)"
       ],
-      "id": "9e50b81dd2669b43c12067c5",
+      "id": "e100f10e3084104943f41de5",
       "key": "DuplicateAlbum:Radiohead/Kid A\u001fRadiohead/Kid A (2000)",
       "kind": "duplicate-album",
       "retag": 0,
@@ -55,7 +56,7 @@
       "folders": [
         "Pink Floyd/Wish You Were Here 50 [Explicit]"
       ],
-      "id": "a687fadb0633e0e1e310c1ee",
+      "id": "139d20034d1d7d660f7a09e4",
       "key": "MixedAlbum:Pink Floyd/Wish You Were Here 50 [Explicit]",
       "kind": "mixed-album",
       "retag": 2,
@@ -63,6 +64,7 @@
     }
   ],
   "ignored": 0,
+  "progress": null,
   "tracks": 10,
   "trash": [],
   "trash_days": 30

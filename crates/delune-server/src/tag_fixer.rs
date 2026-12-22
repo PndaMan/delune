@@ -129,8 +129,14 @@ fn pick(app: &AppState) -> &Background<TagsCheck> {
 }
 
 /// Read the library and look up what needs it.
-async fn survey(app: AppState, root: std::path::PathBuf) -> Option<TagsCheck> {
-    let (albums, needing) = tokio::task::spawn_blocking(move || tagcheck::survey(&root)).await.ok()?;
+async fn survey(app: AppState, root: std::path::PathBuf) -> Result<TagsCheck, String> {
+    let reading = app.clone();
+    let (albums, needing) = tokio::task::spawn_blocking(move || {
+        background::readable(&root)?;
+        Ok(tagcheck::survey_with(&root, &|done, total| pick(&reading).progress(done, total)))
+    })
+    .await
+    .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))?;
     let mut proposals = Vec::new();
     let mut unmatched = 0;
     for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
@@ -139,7 +145,7 @@ async fn survey(app: AppState, root: std::path::PathBuf) -> Option<TagsCheck> {
             None => unmatched += 1,
         }
     }
-    Some(TagsCheck { albums, unmatched, proposals })
+    Ok(TagsCheck { albums, unmatched, proposals })
 }
 
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
@@ -157,6 +163,8 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
         unmatched: check.unmatched,
         checking: checked.checking,
         checked_at: checked.at,
+        progress: background::shown(checked.progress),
+        error: checked.error,
     })
     .into_response()
 }

@@ -272,8 +272,25 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
 /// Look the whole library over. Only reads.
 #[must_use]
 pub fn scan(root: &Path) -> Scan {
-    let tracks: Vec<(PathBuf, Read)> =
-        every_track(root).into_iter().filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r))).collect();
+    scan_with(root, &|_, _| {})
+}
+
+/// [`scan`], telling `progress` how many tracks it has read of how many.
+#[must_use]
+pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
+    let paths = every_track(root);
+    let total = paths.len();
+    progress(0, total);
+    let tracks: Vec<(PathBuf, Read)> = paths
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            if i % 50 == 0 {
+                progress(i, total);
+            }
+            album_tags::read(&p).ok().map(|r| (p, r))
+        })
+        .collect();
     let mut result = Scan {
         albums: tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect::<BTreeSet<_>>().len(),
         tracks: tracks.len(),

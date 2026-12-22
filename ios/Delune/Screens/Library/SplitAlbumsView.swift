@@ -21,15 +21,14 @@ final class SplitAlbumsModel {
         do {
             let fresh = try await app.api { try await $0.librarySplits(again: again) }
             withAnimation(.smooth) {
-                // A first check still running shows as loading; `library` arrives when it's done.
-                report = fresh.firstCheckRunning ? nil : fresh
+                report = fresh
                 checking = fresh.checking == true
             }
             error = nil
         } catch {
             checking = false
-            // A request the screen gave up on isn't a failure to show.
-            if APIError.from(error).isCancelled { return }
+            // The screen went away; anything else ends the loading with why.
+            if Task.isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -60,7 +59,7 @@ struct SplitAlbumsView: View {
 
     var body: some View {
         SettingsPage("Split albums") {
-            SettingsLoad(value: model.report, error: model.error, retry: { Task { await model.load(app) } }) { report in
+            CheckLoad(value: model.report, error: model.error, retry: { Task { await model.load(app, again: true) } }) { report in
                 if report.findings.isEmpty {
                     EmptyState("No split albums", illumination: 0.1).titleRow()
                 } else {
@@ -76,6 +75,7 @@ struct SplitAlbumsView: View {
         .refreshable { await model.load(app, again: true) }
         .task { await model.load(app) }
         .onTopic(["library"]) { await model.load(app) }
+        .pollWhileChecking(model.report?.checking == true) { await model.load(app) }
     }
 }
 
@@ -151,10 +151,14 @@ struct SplitAlbumView: View {
 
     private func header(_ finding: SplitFinding) -> some View {
         HStack(spacing: Spacing.s) {
-            CoverArt.folder(artist: finding.artist, album: finding.album, size: 72)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(finding.artist).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                Text("Shows as \(finding.pieces) in Navidrome").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+            AlbumLink(row: finding) {
+                HStack(spacing: Spacing.s) {
+                    CoverArt.folder(artist: finding.artist, album: finding.album, size: 72)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(finding.artist).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                        Text("Shows as \(finding.pieces) in Navidrome").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                    }
+                }
             }
             Spacer(minLength: Spacing.xs)
             if app.me?.admin == true && finding.blocked == nil {

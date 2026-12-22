@@ -295,6 +295,8 @@ export type ChatUpdate =
   | { type: "room"; room: string; message: ChatMessage | null }
   | { type: "rooms" }
 
+export type CheckProgress = { done: number; total: number }
+
 export type CheckState = "problem" | "warning" | "ok" | "info"
 
 export type ClearDownloads = { which: ClearWhich }
@@ -978,6 +980,14 @@ export type LibraryHealth = {
    * When these findings were checked, in seconds since 1970; none before the first.
    */
   checked_at: number | null
+  /**
+   * Why the last check failed, when it did; what's shown is from the one before.
+   */
+  error: string | null
+  /**
+   * How far the running check has got.
+   */
+  progress: CheckProgress | null
 }
 
 export type LibraryMatch = {
@@ -1014,6 +1024,14 @@ export type LibrarySplits = {
    * When these findings were checked, in seconds since 1970; none before the first.
    */
   checked_at: number | null
+  /**
+   * Why the last check failed, when it did; what's shown is from the one before.
+   */
+  error: string | null
+  /**
+   * How far the running check has got.
+   */
+  progress: CheckProgress | null
 }
 
 export type LibraryState = "unknown" | "not-in-library" | "in-library"
@@ -1102,6 +1120,14 @@ export type LibraryTags = {
    * When these findings were checked, in seconds since 1970; none before the first.
    */
   checked_at: number | null
+  /**
+   * Why the last check failed, when it did; what's shown is from the one before.
+   */
+  error: string | null
+  /**
+   * How far the running check has got.
+   */
+  progress: CheckProgress | null
 }
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null }

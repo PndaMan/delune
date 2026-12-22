@@ -211,14 +211,22 @@ fn duplicates_in(dir: &Path) -> Vec<Vec<PathBuf>> {
 
 /// Look the library over.
 #[must_use]
-#[allow(clippy::too_many_lines, reason = "one pass over the folders, then each kind of finding")]
 pub fn scan(root: &Path) -> Scan {
+    scan_with(root, &|_, _| {})
+}
+
+/// [`scan`], telling `progress` how many album folders it has read of how many.
+#[must_use]
+#[allow(clippy::too_many_lines, reason = "one pass over the folders, then each kind of finding")]
+pub fn scan_with(root: &Path, progress: &dyn Fn(usize, usize)) -> Scan {
     let dirs = album_dirs(root);
     let mut result = Scan::default();
+    progress(0, dirs.len());
     let mut groups: HashMap<(String, String), Vec<PathBuf>> = HashMap::new();
     let mut looks: Vec<(PathBuf, crate::tidy::Look)> = Vec::new();
     let mut doubles: Vec<Finding> = Vec::new();
-    for (artist, album, dir) in &dirs {
+    for (read, (artist, album, dir)) in dirs.iter().enumerate() {
+        progress(read, dirs.len());
         let files = audio_files(dir);
         if files.is_empty() {
             continue;

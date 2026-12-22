@@ -19,6 +19,8 @@ use crate::events::{Topic, changed};
 pub const FRESH_FOR: Duration = Duration::from_secs(15 * 60);
 /// How long a request waits for a first result before answering without one.
 pub const FIRST_WAIT: Duration = Duration::from_secs(8);
+/// A check still going after this has failed: it says so, and the next ask starts again.
+pub const CHECK_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug)]
 struct Slot<T> {
@@ -30,6 +32,10 @@ struct Slot<T> {
     again: bool,
     /// Something changed since `value` was checked.
     stale: bool,
+    /// Why the last check failed; cleared when one succeeds.
+    error: Option<String>,
+    /// How far the running check has got: done of total.
+    progress: Option<(u64, u64)>,
 }
 
 /// The last result of one kind of check.
@@ -43,7 +49,15 @@ pub struct Background<T> {
 impl<T> Default for Background<T> {
     fn default() -> Self {
         Self {
-            slot: Mutex::new(Slot { value: None, at: None, running: false, again: false, stale: false }),
+            slot: Mutex::new(Slot {
+                value: None,
+                at: None,
+                running: false,
+                again: false,
+                stale: false,
+                error: None,
+                progress: None,
+            }),
             done: watch::channel(0).0,
         }
     }
@@ -56,6 +70,25 @@ pub struct Snapshot<T> {
     pub value: Option<T>,
     pub at: Option<u64>,
     pub checking: bool,
+    /// Why the last check failed, when it did.
+    pub error: Option<String>,
+    /// How far the running check has got: done of total.
+    pub progress: Option<(u64, u64)>,
+}
+
+/// The music folder can be read: a check of one that can't fails instead of finding nothing.
+///
+/// # Errors
+///
+/// A short line saying the folder can't be read.
+pub fn readable(root: &std::path::Path) -> Result<(), String> {
+    std::fs::read_dir(root).map(drop).map_err(|_| "Can't read the music folder.".to_owned())
+}
+
+/// A check's progress, as the API sends it.
+#[must_use]
+pub fn shown(progress: Option<(u64, u64)>) -> Option<delune_core::api::CheckProgress> {
+    progress.map(|(done, total)| delune_core::api::CheckProgress { done, total })
 }
 
 fn now() -> u64 {
@@ -70,7 +103,21 @@ impl<T: Clone> Background<T> {
     #[must_use]
     pub fn snapshot(&self) -> Snapshot<T> {
         let slot = self.lock();
-        Snapshot { value: slot.value.clone(), at: slot.at, checking: slot.running }
+        Snapshot {
+            value: slot.value.clone(),
+            at: slot.at,
+            checking: slot.running,
+            error: slot.error.clone(),
+            progress: if slot.running { slot.progress } else { None },
+        }
+    }
+
+    /// The running check has read `done` of `total`.
+    pub fn progress(&self, done: usize, total: usize) {
+        let mut slot = self.lock();
+        if slot.running {
+            slot.progress = Some((done as u64, total as u64));
+        }
     }
 
     /// Change the last result in place: a fix taking out what it fixed.
@@ -121,13 +168,22 @@ impl<T: Clone> Background<T> {
         true
     }
 
-    /// Store a result. `true` when something changed while it ran, so it should run again.
-    fn finish(&self, value: Option<T>) -> bool {
+    /// Store a result, or why there isn't one (keeping the last). `true` when something
+    /// changed while it ran, so it should run again.
+    fn finish(&self, result: Result<T, String>) -> bool {
         let mut slot = self.lock();
-        if let Some(value) = value {
-            slot.value = Some(value);
-            slot.at = Some(now());
+        match result {
+            Ok(value) => {
+                slot.value = Some(value);
+                slot.at = Some(now());
+                slot.error = None;
+            }
+            Err(why) => {
+                tracing::warn!("library check failed: {why}");
+                slot.error = Some(why);
+            }
         }
+        slot.progress = None;
         let again = std::mem::take(&mut slot.again);
         if again {
             slot.stale = false;
@@ -154,13 +210,14 @@ impl<T: Clone> Background<T> {
 }
 
 /// Start the check `pick` names when it's due (or `force`), in the background. `job`
-/// is the check; `None` from it keeps the last result. Clients hear `library` changed
-/// when it finishes.
+/// is the check; an error from it keeps the last result and is shown with it. A check
+/// that panics or runs past [`CHECK_LIMIT`] fails the same way. Clients hear `library`
+/// changed when it finishes.
 pub fn start<T, F, Fut>(app: &AppState, pick: fn(&AppState) -> &Background<T>, force: bool, job: F)
 where
     T: Clone + Send + 'static,
     F: Fn(AppState) -> Fut + Send + 'static,
-    Fut: Future<Output = Option<T>> + Send + 'static,
+    Fut: Future<Output = Result<T, String>> + Send + 'static,
 {
     let background = pick(app);
     if !background.wants_check(force) || !background.claim() {
@@ -169,8 +226,16 @@ where
     let app = app.clone();
     tokio::spawn(async move {
         loop {
-            // A check that panics keeps the last result and lets the next one run.
-            let result = tokio::spawn(job(app.clone())).await.ok().flatten();
+            let running = tokio::spawn(job(app.clone()));
+            let stop = running.abort_handle();
+            let result = match tokio::time::timeout(CHECK_LIMIT, running).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err("The check stopped unexpectedly.".to_owned()),
+                Err(_) => {
+                    stop.abort();
+                    Err("The check took too long.".to_owned())
+                }
+            };
             if !pick(&app).finish(result) {
                 break;
             }
@@ -190,7 +255,7 @@ pub async fn answer<T, F, Fut>(
 where
     T: Clone + Send + 'static,
     F: Fn(AppState) -> Fut + Send + 'static,
-    Fut: Future<Output = Option<T>> + Send + 'static,
+    Fut: Future<Output = Result<T, String>> + Send + 'static,
 {
     start(app, pick, force, job);
     let background = pick(app);
@@ -215,7 +280,7 @@ mod tests {
         let job = |runs: std::sync::Arc<std::sync::atomic::AtomicU32>| {
             move |_| {
                 let runs = runs.clone();
-                async move { Some(runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1) }
+                async move { Ok(runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1) }
             }
         };
         let first = answer(&app, counter, false, job(runs.clone())).await;
@@ -238,10 +303,10 @@ mod tests {
             let mut wait = wait.clone();
             async move {
                 let _ = wait.wait_for(|go| *go).await;
-                Some(7)
+                Ok(7)
             }
         };
-        counter(&app).finish(Some(3));
+        counter(&app).finish(Ok(3));
         counter(&app).changed();
         let shown = answer(&app, counter, false, slow).await;
         assert_eq!(shown.value, Some(3), "the last result, without waiting");
@@ -250,5 +315,58 @@ mod tests {
         assert_eq!(events.recv().await.unwrap(), Topic::Library, "clients hear when it's done");
         let done = counter(&app).snapshot();
         assert_eq!((done.value, done.checking), (Some(7), false));
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_says_why_and_the_next_ask_tries_again() {
+        let app = AppState::default();
+        let shown =
+            answer(&app, counter, false, |_| async { Err::<u32, _>("Can't read the music folder.".to_owned()) }).await;
+        assert_eq!(shown.value, None);
+        assert!(!shown.checking, "a failure ends the check: no endless loading");
+        assert_eq!(shown.error.as_deref(), Some("Can't read the music folder."));
+        let fixed = answer(&app, counter, false, |_| async { Ok(5) }).await;
+        assert_eq!((fixed.value, fixed.error), (Some(5), None), "a later success clears it");
+    }
+
+    #[tokio::test]
+    async fn a_check_that_panics_fails_instead_of_hanging() {
+        fn choke() -> Result<u32, String> {
+            panic!("a file the reader chokes on")
+        }
+        let app = AppState::default();
+        let shown = answer(&app, counter, false, |_| async { choke() }).await;
+        assert!(!shown.checking);
+        assert_eq!(shown.error.as_deref(), Some("The check stopped unexpectedly."));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_that_never_ends_fails_at_the_limit() {
+        let app = AppState::default();
+        let shown = answer(&app, counter, false, |_| std::future::pending::<Result<u32, String>>()).await;
+        assert!(shown.checking && shown.error.is_none(), "still going after the first wait");
+        counter(&app).settled(CHECK_LIMIT + Duration::from_secs(1)).await;
+        let after = counter(&app).snapshot();
+        assert!(!after.checking);
+        assert_eq!(after.error.as_deref(), Some("The check took too long."));
+    }
+
+    #[tokio::test]
+    async fn a_running_check_shows_how_far_it_has_got() {
+        let app = AppState::default();
+        let (go, wait) = tokio::sync::watch::channel(false);
+        let job = move |app: AppState| {
+            let mut wait = wait.clone();
+            async move {
+                counter(&app).progress(120, 5000);
+                let _ = wait.wait_for(|go| *go).await;
+                Ok(1)
+            }
+        };
+        let shown = answer(&app, counter, false, job).await;
+        assert_eq!((shown.checking, shown.progress), (true, Some((120, 5000))));
+        go.send(true).unwrap();
+        counter(&app).settled(FIRST_WAIT).await;
+        assert_eq!(counter(&app).snapshot().progress, None, "a finished check has no progress");
     }
 }

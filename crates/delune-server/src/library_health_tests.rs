@@ -398,3 +398,51 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
         );
     }
 }
+
+/// A library far bigger than a phone waits for: the first answer comes at once with how
+/// far the check has got, and the finished one follows. Every screen's loading ends.
+#[tokio::test]
+async fn a_big_library_answers_at_once_with_progress_and_then_its_findings() {
+    let world = world(None);
+    let root = world.library.clone();
+    for n in 0..400 {
+        let dir = root.join(format!("Artist {n}/Album {n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("01 - Song.flac"), vec![0; 10]).unwrap();
+        std::fs::write(dir.join("01 - Song.mp3"), vec![0; 10]).unwrap();
+    }
+    // Tags is left out: its check looks albums up online.
+    for uri in ["/api/v1/library/health", "/api/v1/library/splits"] {
+        let started = std::time::Instant::now();
+        let body = loop {
+            let (status, body, text) = world.call("GET", uri, &world.admin, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {text}");
+            assert!(started.elapsed() < crate::background::FIRST_WAIT * 4, "{uri} took {:?}", started.elapsed());
+            assert!(body["error"].is_null(), "{uri}: {body}");
+            if body["checking"] != true {
+                break body;
+            }
+            assert!(body["progress"]["total"].as_u64().is_some(), "a running check says how far: {body}");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        assert!(body["checked_at"].as_u64().is_some(), "{uri}: {body}");
+        assert!(body["progress"].is_null(), "a finished check has no progress: {body}");
+    }
+    let (_, health, _) = world.call("GET", "/api/v1/library/health", &world.admin, None).await;
+    let doubles = health["findings"].as_array().unwrap().iter().filter(|f| f["kind"] == "duplicate-tracks").count();
+    assert_eq!(doubles, 400, "every album with a song twice is found");
+}
+
+/// A music folder that can't be read ends the check with why, not endless loading.
+#[tokio::test]
+async fn a_check_of_a_folder_that_cant_be_read_says_so() {
+    let world = world(None);
+    std::fs::remove_dir_all(&world.library).unwrap();
+    for uri in ["/api/v1/library/health", "/api/v1/library/tags", "/api/v1/library/splits"] {
+        let (status, body, text) = world.call("GET", uri, &world.admin, None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {text}");
+        assert_eq!(body["checking"], false, "{uri}: {body}");
+        assert_eq!(body["error"], "Can't read the music folder.", "{uri}: {body}");
+        assert!(body["checked_at"].is_null(), "{uri}: {body}");
+    }
+}

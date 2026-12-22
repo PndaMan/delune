@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowDownToLine, ArrowRight, ArrowUpCircle, Gem, LoaderCircle, Ticket } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumLink } from "@/components/library-check-state"
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
 import { useMusicViews } from "@/components/music-views"
@@ -230,7 +231,9 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
     <li className="flex items-center gap-3 py-3">
       <Cover src={album.cover ?? undefined} alt="" className="size-12 shrink-0 rounded-lg" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{album.title}</span>
+        <AlbumLink artist={album.artist} title={album.title} className="block truncate text-[15px] font-medium">
+          {album.title}
+        </AlbumLink>
         <span className="block truncate text-[13px] text-muted-foreground">{album.artist}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px]">
           <span className={album.lossy ? "text-muted-foreground" : "text-q-lossless"}>{album.quality}</span>

@@ -340,10 +340,18 @@ pub fn look(root: &Path, dir: &Path) -> Option<Album> {
 /// Every album with something to fix, and how many albums were looked at.
 #[must_use]
 pub fn survey(root: &Path) -> (usize, Vec<Album>) {
+    survey_with(root, &|_, _| {})
+}
+
+/// [`survey`], telling `progress` how many album folders it has read of how many.
+#[must_use]
+pub fn survey_with(root: &Path, progress: &dyn Fn(usize, usize)) -> (usize, Vec<Album>) {
     let dirs = album_dirs(root);
+    let total = dirs.len();
     let mut looked = 0;
     let mut out = Vec::new();
-    for dir in dirs {
+    for (read, dir) in dirs.into_iter().enumerate() {
+        progress(read, total);
         let Some(album) = look(root, &dir) else { continue };
         looked += 1;
         if album.needs_anything() {

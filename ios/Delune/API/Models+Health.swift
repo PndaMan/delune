@@ -111,6 +111,8 @@ struct LibraryTags: Decodable, Sendable, Equatable, BackgroundCheck {
     var unmatched: Int
     var checking: Bool?
     var checkedAt: Int64?
+    var error: String?
+    var progress: CheckProgress?
 }
 
 /// A check the server runs in the background: a request answers at once with the last result,
@@ -118,11 +120,21 @@ struct LibraryTags: Decodable, Sendable, Equatable, BackgroundCheck {
 protocol BackgroundCheck {
     var checking: Bool? { get }
     var checkedAt: Int64? { get }
+    /// Why the last check failed; what's shown is from the one before, if any.
+    var error: String? { get }
+    var progress: CheckProgress? { get }
 }
 
 extension BackgroundCheck {
     /// Nothing checked yet, and the first check is still running.
     var firstCheckRunning: Bool { checkedAt == nil && checking == true }
+}
+
+/// How far a running check has got: `done` of `total` albums or tracks.
+struct CheckProgress: Codable, Sendable, Equatable {
+    var done: Int
+    var total: Int
+    var fraction: Double { total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0 }
 }
 
 // MARK: - Split albums
@@ -212,6 +224,8 @@ struct LibrarySplits: Decodable, Sendable, Equatable, BackgroundCheck {
     @Lossy var findings: [SplitFinding]
     var checking: Bool?
     var checkedAt: Int64?
+    var error: String?
+    var progress: CheckProgress?
 }
 
 struct SplitFixed: Decodable, Sendable, Equatable {
@@ -313,9 +327,10 @@ extension DeluneAPI {
         try await send("POST", "/library/tags/fix", body: IdBody(id: id))
     }
 
-    func libraryStorage() async throws -> LibraryStorage { try await get("/library/storage") }
+    /// A first measure walks the whole library.
+    func libraryStorage() async throws -> LibraryStorage { try await slow("GET", "/library/storage") }
 
-    func unplayedAlbums() async throws -> UnplayedAlbums { try await get("/library/unplayed") }
+    func unplayedAlbums() async throws -> UnplayedAlbums { try await slow("GET", "/library/unplayed") }
 
     /// Moves the album to the library's trash; the batch puts it back.
     func removeUnplayed(_ id: String) async throws -> UnplayedRemoved {

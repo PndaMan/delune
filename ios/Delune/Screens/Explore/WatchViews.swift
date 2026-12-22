@@ -318,31 +318,35 @@ struct UpgradesView: View {
 
     private func row(_ album: UpgradeAlbum) -> some View {
         HStack(spacing: Spacing.m) {
-            CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 56, cornerRadius: Radius.md)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(album.title)
-                    .font(.plex(.rowTitle))
-                    .foregroundStyle(.ink)
-                    .lineLimit(1)
-                Text(album.artist)
-                    .font(.plex(.detail))
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(album.quality).foregroundStyle(album.lossy ? Color.inkSecondary : Color.qualityLossless)
-                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.inkTertiary)
-                    Text(album.toLabel).foregroundStyle(album.toIsHiRes ? Color.qualityHiRes : Color.qualityLossless)
-                    if album.found != nil {
-                        Text("found").foregroundStyle(.inkSecondary)
+            AlbumLink(row: album) {
+                HStack(spacing: Spacing.m) {
+                    CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 56, cornerRadius: Radius.md)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(album.title)
+                            .font(.plex(.rowTitle))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1)
+                        Text(album.artist)
+                            .font(.plex(.detail))
+                            .foregroundStyle(.inkSecondary)
+                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(album.quality).foregroundStyle(album.lossy ? Color.inkSecondary : Color.qualityLossless)
+                            Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.inkTertiary)
+                            Text(album.toLabel).foregroundStyle(album.toIsHiRes ? Color.qualityHiRes : Color.qualityLossless)
+                            if album.found != nil {
+                                Text("found").foregroundStyle(.inkSecondary)
+                            }
+                        }
+                        .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.top, 2)
+                        if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.didntStart,
+                           let reason = hunt.reason {
+                            ReasonLine(reason: reason)
+                        }
                     }
-                }
-                .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.top, 2)
-                if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.didntStart,
-                   let reason = hunt.reason {
-                    ReasonLine(reason: reason)
                 }
             }
             Spacer(minLength: Spacing.xs)

@@ -139,9 +139,16 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     };
     let scanned = {
         let root = root.clone();
-        background::answer(app, pick, force, move |_| {
+        background::answer(app, pick, force, move |app| {
             let root = root.clone();
-            async move { tokio::task::spawn_blocking(move || health::scan(&root)).await.ok() }
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    background::readable(&root)?;
+                    Ok(health::scan_with(&root, &|done, total| pick(&app).progress(done, total)))
+                })
+                .await
+                .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))
+            }
         })
         .await
     };
@@ -158,6 +165,8 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
         trash_days: app.server_settings.trash_days(),
         checking: scanned.checking,
         checked_at: scanned.at,
+        progress: background::shown(scanned.progress),
+        error: scanned.error,
     })
     .into_response()
 }

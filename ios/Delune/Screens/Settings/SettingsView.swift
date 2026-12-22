@@ -191,6 +191,18 @@ struct SettingsView: View {
             .navigationDestination(for: SettingsRoute.self) { route in
                 destination(route)
             }
+            // Album rows in the library's pages open the album, as in Search.
+            .navigationDestination(for: SearchRoute.self) { route in
+                switch route {
+                case .album(let album): AlbumView(album: album)
+                case .artist(let name): ArtistView(name: name)
+                case .song(let song): SongView(song: song)
+                case .radar: RadarView()
+                case .stats: StatsView()
+                // A copy's page needs Search's own state; nothing here links to one.
+                case .release: EmptyView()
+                }
+            }
             .confirmationDialog("Disconnect from \(serverHost)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) {
                     Haptics.light()

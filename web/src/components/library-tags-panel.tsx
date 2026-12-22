@@ -3,10 +3,12 @@ import { ArrowRight, ImageOff, LoaderCircle, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
 import type { LibraryTags, TagChange, TagFinding, TagFixed } from "@/lib/api.generated"
 import { plural } from "@/lib/format"
+import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
@@ -23,6 +25,7 @@ function useLibraryTags() {
     // Reads every album's tags and asks Deezer: only when asked.
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
+    refetchInterval: pollWhileChecking,
     retry: false,
   })
 }
@@ -70,23 +73,12 @@ export function LibraryTagsPanel() {
     onError: (e) => toast(errorText(e), "error"),
   })
 
-  if (tags.isPending || (tags.data && tags.data.checked_at === null && tags.data.checking)) {
-    return (
-      <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Reading tags
-      </p>
-    )
+  const phase = tags.data ? checkPhase(tags.data) : null
+  if (tags.isPending || phase?.kind === "checking") {
+    return <CheckingLine label="Reading tags" progress={phase?.kind === "checking" ? phase.progress : null} />
   }
-  if (tags.isError) {
-    return (
-      <div className="flex items-center gap-3 px-1 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{errorText(tags.error)}</p>
-        <Button variant="outline" onClick={() => void tags.refetch()}>
-          Try again
-        </Button>
-      </div>
-    )
-  }
+  if (tags.isError) return <CheckFailed reason={errorText(tags.error)} onRetry={() => void tags.refetch()} />
+  if (phase?.kind === "failed") return <CheckFailed reason={phase.reason} onRetry={() => recheck.mutate()} />
   const findings = tags.data.findings
   return (
     <div className="border-t">
@@ -122,6 +114,7 @@ export function LibraryTagsPanel() {
           </Button>
         )}
       </div>
+      <StaleCheck reason={phase?.kind === "ready" ? phase.failed : null} />
       {findings.length > 0 && (
         <ul className="divide-y border-b">
           {findings.map((finding) => (
@@ -154,7 +147,9 @@ function TagRow({ finding, onDone, busy }: { finding: TagFinding; onDone: () => 
         <Cover src={finding.cover} alt="" className="size-12 rounded-lg" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate type-body font-medium">{finding.album}</p>
+        <AlbumLink artist={finding.artist} title={finding.album} className="block truncate type-body font-medium">
+          {finding.album}
+        </AlbumLink>
         <p className="truncate type-footnote text-muted-foreground">{finding.artist}</p>
         {finding.cover_problem === "small" && <p className="mt-1 type-footnote">Bigger cover</p>}
         {finding.changes.length > 0 && (

@@ -255,17 +255,17 @@ async fn measure_again(app: &AppState, root: PathBuf) -> Result<Measured, Box<Re
     }
     let jobs = app.downloads.list();
     let changes = app.library_health.changes();
-    let Ok(measured) = tokio::task::spawn_blocking(move || measure(&root, &jobs)).await else {
+    let Ok(mut measured) = tokio::task::spawn_blocking(move || measure(&root, &jobs)).await else {
         return Err(Box::new(error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "measure-failed",
             "Measuring stopped unexpectedly.",
         )));
     };
-    // Kept only if nothing changed while it ran.
-    if app.library_health.changes() == changes {
-        *app.library_health.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(measured.clone());
-    }
+    // Kept even when the library changed while it ran (on a busy library it always does):
+    // shown, and measured again next time.
+    measured.stale = app.library_health.changes() != changes;
+    *app.library_health.storage.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(measured.clone());
     Ok(measured)
 }
 
