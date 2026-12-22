@@ -41,6 +41,12 @@ struct SearchResults: View {
         model.status == .failed || (model.status == .done && model.candidates.isEmpty)
     }
 
+    /// Copies on Soulseek: only for people who may search it (the server refuses the rest).
+    private var searchesSoulseek: Bool { app.canSearch }
+
+    /// The search finished and nobody on Soulseek shares it.
+    private var soulseekEmpty: Bool { model.status == .done && model.candidates.isEmpty }
+
     /// Nothing from the catalogue either: the empty or failed state gets the whole screen.
     private var showsBigState: Bool {
         finishedEmpty && heroAlbum == nil && model.artist == nil && model.resolved == nil && model.albums.isEmpty
@@ -128,7 +134,8 @@ struct SearchResults: View {
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.xxs)
-            BestCopyButton(artist: album.artist, album: album.title, year: album.year, cover: album.cover)
+            BestCopyButton(artist: album.artist, album: album.title, year: album.year, cover: album.cover,
+                           soulseekEmpty: soulseekEmpty)
                 .padding(.top, Spacing.l)
         }
         .frame(maxWidth: .infinity)
@@ -183,11 +190,14 @@ struct SearchResults: View {
                     .padding(.top, Spacing.xxs)
             }
             if let target = model.bestCopyTarget {
-                BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover)
+                BestCopyButton(artist: target.artist, album: target.album, year: target.year, cover: target.cover,
+                               soulseekEmpty: soulseekEmpty)
                     .padding(.top, Spacing.l)
             }
+            // With an album to hunt for, Fetch with goes through its hunt (above); the bare link
+            // fetch is only for what has none.
             ResolvedLinkActions(link: link, url: model.query ?? model.text,
-                                nothingFound: model.status == .done && model.candidates.isEmpty)
+                                nothingFound: soulseekEmpty && model.bestCopyTarget == nil)
                 .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.xs)
         }
@@ -231,7 +241,10 @@ struct SearchResults: View {
         kindPicker
         switch model.kind {
         case .all:
-            if finishedEmpty {
+            if !searchesSoulseek {
+                // The catalogue alone: the hero above has Ask for it.
+                albumStrip
+            } else if finishedEmpty {
                 // Why there are no copies goes first, above the albums.
                 copies(showHeader: true)
                 albumStrip
@@ -307,7 +320,7 @@ struct SearchResults: View {
             }
             VStack(spacing: 0) {
                 ForEach(hits) { hit in
-                    NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file))) {
+                    NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file), context: model.searchedFor ?? model.query)) {
                         SongRow(hit: hit, context: model.searchedFor ?? model.query)
                     }
                     .buttonStyle(.row)
@@ -350,7 +363,7 @@ struct SearchResults: View {
             .padding(.top, Spacing.xs)
         } else {
             ForEach(model.visible) { candidate in
-                NavigationLink(value: SearchRoute.release(candidate)) {
+                NavigationLink(value: SearchRoute.release(candidate, context: model.searchedFor ?? model.query)) {
                     CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query, knownArtist: knownArtist)
                 }
                 .buttonStyle(.row)
@@ -430,7 +443,11 @@ struct SearchResults: View {
     /// No catalogue match either: the whole screen says it.
     @ViewBuilder
     private var bigState: some View {
-        if model.status == .failed {
+        if !searchesSoulseek {
+            ResultsEmpty(title: model.errorCode == SearchModel.catalogueOnly ? "Search for it by name" : "Nothing by that name") {
+                EmptyView()
+            }
+        } else if model.status == .failed {
             if model.errorCode == "search-excluded" {
                 ResultsEmpty(title: "Soulseek won't search for this") { EmptyView() }
             } else {

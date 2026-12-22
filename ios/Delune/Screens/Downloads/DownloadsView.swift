@@ -83,9 +83,7 @@ struct DownloadsView: View {
                 .searchDestinations()
         }
         .environment(\.reviewZoom, zoom)
-        .glassSheet(item: $navigation.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt) { navigation.path.append(SearchRoute.album($0)) }
-        }
+        .huntSheet($navigation.openHunt) { navigation.path.append(SearchRoute.album($0)) }
         .glassSheet(item: $navigation.openJob, detents: [.medium, .large]) { job in
             JobSheet(jobID: job.id, fallback: job)
         }

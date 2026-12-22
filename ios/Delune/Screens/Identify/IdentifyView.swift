@@ -246,10 +246,11 @@ private struct IdentifiedScreen: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-            } else if let hit, app.canHunt {
+            } else if let hit, app.canHunt || app.canRequest {
+                // Get best copy, or Ask for it for people who may only ask.
                 BestCopyButton(artist: hit.artist, album: hit.title, year: hit.year, cover: hit.cover)
-            } else {
-                Button { Router.shared.search(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery) } label: {
+            } else if app.canSearch {
+                NavigationLink(value: SearchRoute.find(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery)) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
                         .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)

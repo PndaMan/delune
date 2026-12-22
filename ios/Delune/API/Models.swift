@@ -109,6 +109,15 @@ struct Me: Codable, Sendable, Equatable {
     var avatar: Int?
     /// Only present when signing in with `token: true`.
     var token: String?
+    /// The outside downloader, for people who may fetch with it. Older servers leave it out.
+    var external: ExternalDownloader? = nil
+}
+
+/// The server's outside downloader, as `/session` shows it (`Fetch with <name>`).
+struct ExternalDownloader: Codable, Sendable, Equatable {
+    var name: String
+    /// Set up and switched on: a fetch can start now.
+    var ready: Bool
 }
 
 extension Me {
@@ -679,6 +688,10 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     /// Why it stopped or didn't start, in a line. Newer servers may send it; the app sets it when
     /// something tapped here didn't go.
     var reason: String? = nil
+    /// The outside downloader was tried for it, by hand or as a fallback: it's only tried once.
+    var fallbackTried: Bool? = nil
+    /// The copies on offer while the outside downloader fetches it; back on offer if that fails.
+    var keptOptions: [HuntOption]? = nil
 
     /// Only on this phone: shown the moment Get is tapped, until the server's own hunt replaces it.
     var isPlaceholder: Bool { StartKey.isPlaceholder(id) }
@@ -804,9 +817,11 @@ struct HuntRequest: Encodable, Sendable, Equatable {
     var playlist: String? = nil
     /// Get it even though the library already has every track (409 `in-library` otherwise).
     var again = false
+    /// Straight to the outside downloader instead of Soulseek (`via: external`).
+    var external = false
 
     private enum CodingKeys: String, CodingKey {
-        case artist, album, year, cover, deezerId, tracks, minQuality, playlist, again
+        case artist, album, year, cover, deezerId, tracks, minQuality, playlist, again, via
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -820,6 +835,7 @@ struct HuntRequest: Encodable, Sendable, Equatable {
         try c.encode(minQuality, forKey: .minQuality)
         if let playlist { try c.encode(playlist, forKey: .playlist) } else { try c.encodeNil(forKey: .playlist) }
         if again { try c.encode(again, forKey: .again) }
+        if external { try c.encode("external", forKey: .via) }
     }
 }
 

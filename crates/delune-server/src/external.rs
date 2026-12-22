@@ -47,8 +47,8 @@ use axum::{
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use delune_core::api::{
-    ApiError, DEFAULT_FALLBACK_PER_DAY, DownloadJob, ExternalMode, ExternalSource, ExternalSourceUpdate, ExternalTest,
-    Hunt, JobStatus, MAX_FALLBACK_PER_DAY,
+    ApiError, DEFAULT_FALLBACK_PER_DAY, DownloadJob, ExternalDownloader, ExternalMode, ExternalSource,
+    ExternalSourceUpdate, ExternalTest, Hunt, JobStatus, MAX_FALLBACK_PER_DAY,
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -818,19 +818,63 @@ pub enum NotStarted {
     Refused(String),
 }
 
-/// Whether hunt `hunt` should fall back to the outside downloader now: it's set up
-/// and switched on as a fallback, sign-in is on, and the hunt found nothing usable,
-/// has nothing downloading, knows its album on Deezer and hasn't fallen back before.
+/// Whether hunt `hunt` should fall back to the outside downloader by itself now: it's
+/// switched on as a fallback, a fetch may start ([`fetch_refusal`]), and the hunt found
+/// nothing usable. Copies on offer that someone may pick (`pickable`) are left to them:
+/// they can still choose "Fetch with" by hand.
 #[must_use]
-pub fn fallback_wanted(settings: &ExternalSource, open_mode: bool, hunt: &Hunt) -> bool {
+pub fn fallback_wanted(settings: &ExternalSource, open_mode: bool, hunt: &Hunt, pickable: bool) -> bool {
     use delune_core::api::HuntStatus;
     settings.fallback
-        && ready(settings)
-        && !open_mode
-        && !hunt.fallback_tried
-        && hunt.download_id.is_none()
-        && hunt.deezer_id.is_some()
-        && matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick)
+        && fetch_refusal(settings, open_mode, hunt).is_none()
+        && match hunt.status {
+            HuntStatus::Watching => true,
+            HuntStatus::NeedsPick => !pickable,
+            _ => false,
+        }
+}
+
+/// Why hunt `hunt` can't be handed to the outside downloader now, with the status
+/// and code to answer with: none set up, open mode, already tried once, a copy on its
+/// way or found, or no album on Deezer to hand over. `None` when it can.
+#[must_use]
+pub fn fetch_refusal(
+    settings: &ExternalSource,
+    open_mode: bool,
+    hunt: &Hunt,
+) -> Option<(StatusCode, &'static str, String)> {
+    use delune_core::api::HuntStatus;
+    if !ready(settings) || open_mode {
+        return Some((StatusCode::CONFLICT, "no-command", "No downloader is set up.".to_owned()));
+    }
+    if hunt.fallback_tried {
+        return Some((StatusCode::CONFLICT, "tried", format!("Already tried with {}.", settings.name)));
+    }
+    let waiting = matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick)
+        || (hunt.status == HuntStatus::Searching && !hunt.looking_up);
+    if hunt.download_id.is_some() || !waiting {
+        return Some((StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy.".to_owned()));
+    }
+    if hunt.deezer_id.is_none() {
+        return Some((
+            StatusCode::CONFLICT,
+            "not-on-deezer",
+            "It isn't on Deezer, so there's nothing to hand over.".to_owned(),
+        ));
+    }
+    None
+}
+
+/// The outside downloader as `user` sees it on `/session`: only for people who may
+/// fetch with it, and only once one is switched on.
+#[must_use]
+pub fn shown_to(app: &AppState, user: &CurrentUser) -> Option<ExternalDownloader> {
+    if !user.permissions.settings {
+        return None;
+    }
+    let settings = app.external.settings();
+    let open_mode = app.accounts.mode() == delune_core::api::AuthMode::Open;
+    settings.enabled.then(|| ExternalDownloader { ready: ready(&settings) && !open_mode, name: settings.name })
 }
 
 /// Start a hunt's fallback fetch, tied to the hunt so it checks and speaks for the
@@ -1538,20 +1582,51 @@ mod tests {
             "last_searched": null, "deezer_id": 7
         }))
         .unwrap();
-        assert!(fallback_wanted(&on, false, &hunt));
-        assert!(fallback_wanted(&on, false, &Hunt { status: HuntStatus::NeedsPick, ..hunt.clone() }));
-        assert!(!fallback_wanted(&ExternalSource { fallback: false, ..on.clone() }, false, &hunt), "off by default");
-        assert!(!fallback_wanted(&ExternalSource { enabled: false, ..on.clone() }, false, &hunt));
-        assert!(!fallback_wanted(&on, true, &hunt), "never in open mode");
+        assert!(fallback_wanted(&on, false, &hunt, true));
+        let pick = Hunt { status: HuntStatus::NeedsPick, ..hunt.clone() };
+        assert!(!fallback_wanted(&on, false, &pick, true), "copies someone may pick are left to them");
+        assert!(fallback_wanted(&on, false, &pick, false), "but nobody can pick them");
+        assert!(
+            !fallback_wanted(&ExternalSource { fallback: false, ..on.clone() }, false, &hunt, false),
+            "off by default"
+        );
+        assert!(!fallback_wanted(&ExternalSource { enabled: false, ..on.clone() }, false, &hunt, false));
+        assert!(!fallback_wanted(&on, true, &hunt, false), "never in open mode");
         for status in [HuntStatus::Searching, HuntStatus::Downloading, HuntStatus::Review, HuntStatus::Done] {
             assert!(
-                !fallback_wanted(&on, false, &Hunt { status, ..hunt.clone() }),
+                !fallback_wanted(&on, false, &Hunt { status, ..hunt.clone() }, false),
                 "{status:?}: not when it found one"
             );
         }
-        assert!(!fallback_wanted(&on, false, &Hunt { fallback_tried: true, ..hunt.clone() }), "once per hunt");
-        assert!(!fallback_wanted(&on, false, &Hunt { download_id: Some("j".into()), ..hunt.clone() }));
-        assert!(!fallback_wanted(&on, false, &Hunt { deezer_id: None, ..hunt }));
+        assert!(!fallback_wanted(&on, false, &Hunt { fallback_tried: true, ..hunt.clone() }, false), "once per hunt");
+        assert!(!fallback_wanted(&on, false, &Hunt { download_id: Some("j".into()), ..hunt.clone() }, false));
+        assert!(!fallback_wanted(&on, false, &Hunt { deezer_id: None, ..hunt }, false));
+    }
+
+    #[test]
+    fn fetching_by_hand_needs_no_fallback_switch_but_the_same_limits() {
+        use delune_core::api::HuntStatus;
+        let set_up = command("tool", &["{url}", "{output}"]);
+        let hunt: Hunt = serde_json::from_value(serde_json::json!({
+            "id": "h", "artist": "A", "album": "B", "year": null, "cover": null, "tracks": [],
+            "requested_by": "sam", "created_at": 0, "status": "needs-pick", "min_quality": "lossless",
+            "attempts": [], "options": [], "download_id": null, "playlist": null, "message": null,
+            "last_searched": null, "deezer_id": 7
+        }))
+        .unwrap();
+        assert_eq!(fetch_refusal(&set_up, false, &hunt), None, "a pick list doesn't stop a fetch by hand");
+        assert_eq!(fetch_refusal(&set_up, false, &Hunt { status: HuntStatus::Searching, ..hunt.clone() }), None);
+        let code = |h: &Hunt, open: bool, s: &ExternalSource| fetch_refusal(s, open, h).map(|(_, code, _)| code);
+        assert_eq!(code(&hunt, true, &set_up), Some("no-command"), "never in open mode");
+        assert_eq!(code(&hunt, false, &ExternalSource { enabled: false, ..set_up.clone() }), Some("no-command"));
+        assert_eq!(code(&Hunt { fallback_tried: true, ..hunt.clone() }, false, &set_up), Some("tried"));
+        assert_eq!(code(&Hunt { download_id: Some("j".into()), ..hunt.clone() }, false, &set_up), Some("busy"));
+        assert_eq!(code(&Hunt { status: HuntStatus::Review, ..hunt.clone() }, false, &set_up), Some("busy"));
+        assert_eq!(
+            code(&Hunt { status: HuntStatus::Searching, looking_up: true, ..hunt.clone() }, false, &set_up),
+            Some("busy")
+        );
+        assert_eq!(code(&Hunt { deezer_id: None, ..hunt }, false, &set_up), Some("not-on-deezer"));
     }
 
     #[test]

@@ -384,7 +384,7 @@ function Results({
             {resolved ? (
               <>
                 <ResolvedHeading link={resolved} />
-                {resolved.kind !== "playlist" && search.status === "done" && search.candidates.length === 0 && (
+                {resolved.kind !== "playlist" && !bestCopy && search.status === "done" && search.candidates.length === 0 && (
                   <FetchWithCommand link={resolved} url={query} />
                 )}
                 {resolved.kind !== "playlist" && <StatusLine search={search} visible={visible.length} query={query} />}
@@ -397,7 +397,14 @@ function Results({
                 <StatusLine search={search} visible={visible.length} query={query} />
               </>
             )}
-            {bestCopy && <BestCopyButton album={bestCopy} variant="default" className="mt-6 w-fit" />}
+            {bestCopy && (
+              <BestCopyButton
+                album={bestCopy}
+                variant="default"
+                className="mt-6 w-fit"
+                soulseekEmpty={search.status === "done" && search.candidates.length === 0}
+              />
+            )}
           </div>
         </section>
 

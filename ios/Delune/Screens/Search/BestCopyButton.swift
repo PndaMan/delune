@@ -2,21 +2,33 @@ import SwiftUI
 
 /// "Get best copy": delune finds the best complete copy of an album, downloads it, checks every
 /// track and tries someone else's copy when one fails. Once it's going, this says where it's got
-/// to (web: best-copy.tsx). The button and its status morph into each other on glass.
+/// to (web: best-copy.tsx). The button and its status morph into each other on glass. When
+/// Soulseek has nothing (`soulseekEmpty`, or the hunt waits with nothing to pick), "Fetch with
+/// <downloader>" leads for people who may use the server's outside downloader.
 struct BestCopyButton: View {
     let artist: String
     let album: String
     var year: Int? = nil
     var cover: String? = nil
     var prominent = true
+    /// The search finished and nobody shares it.
+    var soulseekEmpty = false
 
     @Environment(AppModel.self) private var app
     @State private var quality: MinQuality = .lossless
     @State private var repeatDownload: RepeatDownload?
     @Namespace private var glass
 
+    /// Fetch with is the main button here.
+    private var fetchLeads: Bool {
+        let hunt = app.hunts.hunt(artist: artist, album: album)
+        return app.getting.fetchWith != nil && GetAbilities.canFetch(hunt)
+            && GetAbilities.fetchLeads(hunt, soulseekEmpty: soulseekEmpty)
+    }
+
     var body: some View {
-        if app.canHunt, !artist.isEmpty, !album.isEmpty {
+        let getting = app.getting
+        if getting.hunt, !artist.isEmpty, !album.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 GlassEffectContainer(spacing: Spacing.xs) {
                     if let hunt = app.hunts.hunt(artist: artist, album: album) {
@@ -33,13 +45,16 @@ struct BestCopyButton: View {
                 }
                 .animation(.smooth, value: app.hunts.hunt(artist: artist, album: album)?.status)
                 if let hunt = app.hunts.hunt(artist: artist, album: album), hunt.didntStart {
-                    ReasonLine(reason: hunt.message ?? "Didn't start") {
-                        Task { try? await app.hunts.retry(hunt) }
-                    }
+                    // Try again only when it could go now; a refusal says why and stops there.
+                    ReasonLine(reason: hunt.message ?? "Didn't start", retry: retry(hunt))
+                }
+                if fetchLeads {
+                    FetchWithButton(artist: artist, album: album, year: year, cover: cover)
                 }
             }
+            .animation(.smooth, value: fetchLeads)
             .repeatDownloadConfirm($repeatDownload)
-        } else if app.canRequest, !artist.isEmpty, !album.isEmpty {
+        } else if getting.ask, !artist.isEmpty, !album.isEmpty {
             AskForItButton(artist: artist, album: album, cover: cover)
         }
     }
@@ -52,7 +67,8 @@ struct BestCopyButton: View {
         }
         .font(.plex(.rowTitle, weight: .semibold))
         .frame(maxWidth: .infinity)
-        if prominent {
+        // Fetch with takes the lead when Soulseek has nothing: one primary button.
+        if prominent, !fetchLeads {
             Button(action: start) { label }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
@@ -85,6 +101,12 @@ struct BestCopyButton: View {
 
     private func start() { start(again: false) }
 
+    /// Try again for a start that failed for a reason trying again could fix; none for a refusal.
+    private func retry(_ hunt: Hunt) -> (() -> Void)? {
+        guard Starts.shared.isTransient(hunt.id) else { return nil }
+        return { Task { try? await app.hunts.retry(hunt) } }
+    }
+
     /// Shows as starting at once (the hunt's placeholder takes the button's place). The server
     /// says 409 `in-library` when the library already has every track at this quality or better:
     /// the placeholder goes, and this asks, then goes again with `again`. Any other refusal stays
@@ -105,18 +127,73 @@ struct BestCopyButton: View {
     }
 }
 
-/// For people who can ask but not download: files a request for the album, as Explore's "Ask for
-/// it" does, and says "Asked" once it's in (it opens Downloads, where their requests are). An admin's
-/// approval gets the best copy.
+/// "Fetch with <downloader>": the server's outside downloader gets the album now, through its
+/// hunt (`HuntsModel.fetchWith`), so the status above says where it is and the result waits in
+/// Review. Only for people who may use it, once per album's hunt.
+struct FetchWithButton: View {
+    let artist: String
+    let album: String
+    var year: Int? = nil
+    var cover: String? = nil
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let hunt = app.hunts.hunt(artist: artist, album: album)
+        if let name = app.getting.fetchWith, GetAbilities.canFetch(hunt) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Button {
+                    app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
+                } label: {
+                    Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+                        .font(.plex(.rowTitle, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                // A hand-over the server refused: the hunt went back, and this says why.
+                if let hunt { StartStatus(id: hunt.id) }
+            }
+        }
+    }
+}
+
+/// Fetch with, under ⋯, where it isn't the page's main button.
+struct FetchWithMenuItem: View {
+    let artist: String
+    let album: String
+    var year: Int? = nil
+    var cover: String? = nil
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let name = app.getting.fetchWith, !artist.isEmpty, GetAbilities.canFetch(app.hunts.hunt(artist: artist, album: album)) {
+            Button {
+                app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
+            } label: {
+                Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+            }
+        }
+    }
+}
+
+/// For people who can ask but not download: files a request for the album, and says "Asked" once
+/// it's in, which pushes Requests where they are. An admin's approval gets the best copy. The one
+/// way to ask, everywhere: a copy's page sends that copy and its note along.
 struct AskForItButton: View {
     let artist: String
     let album: String
     var cover: String? = nil
+    /// One person's copy, when asked for from its page.
+    var download: DownloadJobRequest? = nil
+    var qualityLabel: String? = nil
+    var note: String? = nil
 
     @Environment(AppModel.self) private var app
     @State private var sending = false
     @State private var sent = false
-    @State private var problem: String?
+    @State private var problem: APIError?
 
     /// Asked already, here or anywhere else, and not turned down.
     private var asked: Bool {
@@ -130,14 +207,14 @@ struct AskForItButton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if asked {
-                Button {
-                    Router.shared.go(.tab(.downloads))
+                NavigationLink {
+                    RequestsView()
                 } label: {
                     HStack(spacing: Spacing.s) {
                         Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))
                         Text("Asked").font(.plex(.bodyMedium)).foregroundStyle(.inkSecondary)
                         Spacer(minLength: 0)
-                        Image(systemName: "arrow.right")
+                        Image(systemName: "chevron.right")
                             .font(.glyph(.caption, weight: .semibold))
                             .foregroundStyle(.inkTertiary)
                     }
@@ -159,7 +236,7 @@ struct AskForItButton: View {
                 .disabled(sending)
             }
             if let problem {
-                ReasonLine(reason: problem) { ask() }
+                ReasonLine(error: problem) { ask() }
             }
         }
         .animation(.smooth, value: asked)
@@ -168,49 +245,66 @@ struct AskForItButton: View {
     private func ask() {
         sending = true
         problem = nil
-        let request = NewRequest(title: album, artist: artist, query: "\(artist) \(album)", link: nil, download: nil,
-                                 qualityLabel: nil, note: nil, cover: cover)
+        let request = NewRequest(title: album, artist: artist, query: "\(artist) \(album)", link: nil, download: download,
+                                 qualityLabel: qualityLabel, note: note.flatMap { $0.isEmpty ? nil : String($0.prefix(500)) },
+                                 cover: cover)
         Task {
             defer { sending = false }
             do {
                 try await app.api { try await $0.createRequest(request) }
                 sent = true
                 Haptics.success()
+                // The moment notifications obviously help: they say when it's approved and added.
+                Task { await PushManager.shared.askAfterFirstDownload() }
                 await RequestsModel.shared.refresh()
             } catch {
-                problem = APIError.message(error)
+                problem = APIError.from(error)
                 Haptics.error()
             }
         }
     }
 }
 
-/// A hunt under way, where the "Get best copy" button was. Opens Downloads (or Review once it's ready).
+/// A hunt under way, where the "Get best copy" button was. Opens the hunt's sheet over this page
+/// (or its review, once it's ready for someone who imports), the way Apple Music shows a download
+/// where you are.
 struct HuntStatusButton: View {
     let hunt: Hunt
     @Environment(AppModel.self) private var app
+    @State private var showing: Hunt?
 
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
 
     var body: some View {
-        Button {
-            Router.shared.go(hunt.status == .review ? .review : .tab(.downloads))
-        } label: {
+        Button(action: open) {
             HStack(spacing: Spacing.s) {
                 HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
-                Text(hunt.label)
+                Text(hunt.label(for: app.me))
                     .font(.plex(.bodyMedium))
-                    .foregroundStyle(hunt.labelColor)
+                    .foregroundStyle(hunt.labelColor(for: app.me))
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: "arrow.right")
-                    .font(.glyph(.caption, weight: .semibold))
-                    .foregroundStyle(.inkTertiary)
+                if !hunt.isPlaceholder {
+                    Image(systemName: "chevron.up")
+                        .font(.glyph(.caption, weight: .semibold))
+                        .foregroundStyle(.inkTertiary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.glass)
         .controlSize(.large)
+        .huntSheet($showing)
+    }
+
+    /// Its own sheet, so it opens over a sheet too (the wishlist, Profile).
+    private func open() {
+        guard !hunt.isPlaceholder else { return }
+        if hunt.status == .review, app.me?.canImport ?? true, let job = hunt.downloadId {
+            Router.shared.openReview(job)
+        } else {
+            showing = hunt
+        }
     }
 }
 

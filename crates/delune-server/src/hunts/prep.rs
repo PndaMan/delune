@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use axum::response::Response;
-use delune_core::api::{Hunt, HuntRequest, HuntStatus};
+use delune_core::api::{Hunt, HuntRequest, HuntStatus, HuntVia};
 use futures_util::StreamExt as _;
 
 use super::{changed, create_hunt, in_library, launch, with_deezer};
@@ -125,6 +125,7 @@ fn request_of(hunt: &Hunt) -> HuntRequest {
         min_quality: hunt.min_quality,
         playlist: hunt.playlist.clone(),
         again: false,
+        via: HuntVia::Soulseek,
     }
 }
 
@@ -186,6 +187,7 @@ async fn prepare_with(app: &AppState, username: &str, id: &str, request: HuntReq
     if !app.hunts.get(id).is_some_and(|h| waiting(&h, username)) {
         return Prepared::Skipped;
     }
+    let via = request.via;
     let request = tokio::time::timeout(LOOKUP_FOR, with_deezer(app, request.clone())).await.unwrap_or(request);
     let have = tokio::time::timeout(LOOKUP_FOR, in_library(app, &request)).await.unwrap_or(false);
     let allowed =
@@ -212,7 +214,18 @@ async fn prepare_with(app: &AppState, username: &str, id: &str, request: HuntReq
         };
     });
     if outcome == Prepared::Launched {
-        launch(app, id);
+        if via == HuntVia::External {
+            let (app, id) = (app.clone(), id.to_owned());
+            tokio::spawn(async move {
+                // Refused after all (the downloader went, or it isn't on Deezer): Soulseek it is.
+                if let Err(why) = super::fetch_external(&app, &id).await {
+                    tracing::info!(%id, ?why, "fetch with the outside downloader didn't start");
+                    launch(&app, &id);
+                }
+            });
+        } else {
+            launch(app, id);
+        }
     }
     changed(app);
     outcome

@@ -129,6 +129,9 @@ final class SearchModel {
     }
 
     /// Back from a fixed typo to the words as typed.
+    /// A link from someone who can't search Soulseek: only a search reads links.
+    static let catalogueOnly = "catalogue-only"
+
     func undoFix() {
         guard let typed = correctedFrom else { return }
         submit(typed, exact: true)
@@ -195,7 +198,31 @@ final class SearchModel {
             }
         }
         if Task.isCancelled { return }
-        guard let client = app.client else { return }
+        guard let client = app.client else {
+            // Signed out or not paired yet: say so rather than spin.
+            error = APIError.offline.localizedDescription
+            errorCode = nil
+            status = .failed
+            return
+        }
+        if !GetAbilities(app.me).searchSoulseek {
+            // The server refuses Soulseek without the search permission: the catalogue alone,
+            // where Ask for it stands in for Get best copy. A link can only be read by a search.
+            if Self.looksLikeLink(q) {
+                error = "Search for it by name."
+                errorCode = Self.catalogueOnly
+                status = .failed
+                return
+            }
+            var waited: Task<Void, Never>?
+            while let current = musicTask, current != waited {
+                waited = current
+                await current.value
+            }
+            if Task.isCancelled { return }
+            status = .done
+            return
+        }
 
         do {
             for try await event in client.search(q, exact: exact) {

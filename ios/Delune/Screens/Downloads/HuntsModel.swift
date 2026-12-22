@@ -309,6 +309,23 @@ final class HuntsModel {
                     minQuality: album.target, again: true)
     }
 
+    /// "Fetch with <downloader>": the server's outside downloader gets the album now, through its
+    /// hunt, so the hunt says where it is and what it gets waits in Review. An album with no hunt
+    /// yet starts one `via: external`; a waiting hunt hands over and keeps its picks.
+    func fetchWith(artist: String, album: String, year: Int? = nil, cover: String? = nil) {
+        if let hunt = hunt(artist: artist, album: album), !hunt.isPlaceholder {
+            let id = hunt.id
+            let server = server
+            change(hunt, to: { $0.status = .downloading; $0.fallbackTried = true }) {
+                try await server.api { try await $0.fetchExternal(id) }
+            }
+            return
+        }
+        var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: .lossless)
+        request.external = true
+        begin(request)
+    }
+
     /// Look again. A placeholder that didn't start is started again.
     func retry(_ hunt: Hunt) async throws {
         if let album = upgrading[hunt.id], hunt.isPlaceholder {

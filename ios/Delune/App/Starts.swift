@@ -25,12 +25,19 @@ final class Starts {
     private(set) var pending: Set<String> = []
     /// Why a start didn't go, by id. Stays until the same thing is tried again or `clear`ed.
     private(set) var reasons: [String: String] = [:]
+    /// The ids whose start failed in a way worth trying again as it is (`APIError.isTransient`).
+    private(set) var transient: Set<String> = []
 
     func isStarting(_ id: String) -> Bool { pending.contains(id) }
     func reason(_ id: String) -> String? { reasons[id] }
+    /// Try again would help: the server couldn't be reached or broke. A refusal says the same again.
+    func isTransient(_ id: String) -> Bool { transient.contains(id) }
 
     /// Forget why `id` didn't start (it was stopped, or tried again).
-    func clear(_ id: String) { reasons[id] = nil }
+    func clear(_ id: String) {
+        reasons[id] = nil
+        transient.remove(id)
+    }
 
     /// Marks ids as on their way. `run` does this itself; batches that send in parts use it to
     /// show every part as started before the first one is sent.
@@ -38,6 +45,7 @@ final class Starts {
         for id in ids {
             pending.insert(id)
             reasons[id] = nil
+            transient.remove(id)
         }
     }
 
@@ -46,6 +54,7 @@ final class Starts {
         for id in ids {
             pending.remove(id)
             reasons[id] = error.map(Self.reason)
+            if error?.isTransient == true { transient.insert(id) } else { transient.remove(id) }
         }
     }
 
@@ -81,6 +90,7 @@ final class Starts {
     func reset() {
         pending = []
         reasons = [:]
+        transient = []
     }
 
     /// The line to show for a start that didn't go.

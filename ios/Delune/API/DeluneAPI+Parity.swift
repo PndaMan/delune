@@ -148,7 +148,8 @@ extension DeluneAPI {
     fileprivate static func missingIsNil<T: Sendable>(_ request: () async throws -> T) async throws -> T? {
         do {
             return try await request()
-        } catch APIError.server(let status, _, _) where status == 404 {
+        } catch APIError.server(let status, let code, _) where status == 404 && code != APIError.outdatedServer {
+            // Not found is an answer; a server too old to have the route is an error.
             return nil
         }
     }

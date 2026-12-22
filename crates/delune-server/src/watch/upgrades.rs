@@ -203,6 +203,7 @@ fn hunt_for(album: &UpgradeAlbum) -> HuntRequest {
         playlist: None,
         // The library has it: that's the point.
         again: true,
+        via: delune_core::api::HuntVia::Soulseek,
     }
 }
 

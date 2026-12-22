@@ -9,7 +9,11 @@ struct AlbumView: View {
     @Environment(AppModel.self) private var app
     @State private var info: AlbumInfo?
     @State private var loading = true
+    /// Why the album couldn't be looked up: offline, the server broke, or an older server.
+    @State private var loadError: APIError?
     @State private var wished = false
+    /// Find on Soulseek: the results push over this page.
+    @State private var finding: String?
     @Environment(\.openURL) private var openURL
 
     private var title: String { info?.title ?? album.title }
@@ -50,7 +54,11 @@ struct AlbumView: View {
                         .disabled(wished)
                         FollowMenuItems(artist: artist, album: (info?.tracks.isEmpty ?? true) ? nil : title)
                     }
-                    if huntsHere || asksHere || playLink != nil {
+                    if huntsHere, !fetchLeads {
+                        FetchWithMenuItem(artist: artist, album: title, year: info?.year ?? album.year,
+                                          cover: info?.cover ?? album.cover)
+                    }
+                    if app.canSearch, huntsHere || asksHere || playLink != nil {
                         Divider()
                         Button(action: find) {
                             Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -59,17 +67,35 @@ struct AlbumView: View {
                 }
             }
         }
+        .findDestination($finding)
         .task { await FollowsModel.shared.refreshIfStale() }
-        .task {
-            let (artist, title) = (album.artist, album.title)
-            let found = try? await app.api { try await $0.album(artist: artist.isEmpty ? nil : artist, title: title) }
+        .task { await load() }
+    }
+
+    private func load() async {
+        let (artist, title) = (album.artist, album.title)
+        do {
+            let found = try await app.api { try await $0.album(artist: artist.isEmpty ? nil : artist, title: title) }
             withAnimation(.smooth) {
                 info = found
+                loadError = nil
                 loading = false
             }
-            RecentlyOpened.shared.record(.album(found?.title ?? title, artist: found?.artist ?? artist,
-                                                cover: found?.cover ?? album.cover))
+            RecentlyOpened.shared.record(.album(found.title, artist: found.artist ?? artist, cover: found.cover ?? album.cover))
+        } catch {
+            let failure = APIError.from(error)
+            if failure.isCancelled { return }
+            withAnimation(.smooth) {
+                loadError = failure
+                loading = false
+            }
+            RecentlyOpened.shared.record(.album(title, artist: artist, cover: album.cover))
         }
+    }
+
+    /// Fetch with leads in the action area (Soulseek has nothing); otherwise it waits under ⋯.
+    private var fetchLeads: Bool {
+        GetAbilities.fetchLeads(app.hunts.hunt(artist: artist, album: title), soulseekEmpty: false)
     }
 
     // MARK: Hero
@@ -139,6 +165,9 @@ struct AlbumView: View {
         VStack(spacing: 0) {
             if loading {
                 SkeletonRows(count: 8, art: .number, inset: false)
+            } else if let loadError, info == nil {
+                // Not an empty album: say what went wrong, with Try again when that could help.
+                ErrorState(loadError, retry: loadError.isTransient ? reload : nil)
             } else if let tracks = info?.tracks, !tracks.isEmpty {
                 ForEach(tracks, id: \.self) { track in
                     NavigationLink(value: SearchRoute.song(song(track))) {
@@ -153,10 +182,12 @@ struct AlbumView: View {
                     }
                     .buttonStyle(.row)
                     .contextMenu {
-                        Button {
-                            Router.shared.search("\(track.artist ?? artist) \(track.title)")
-                        } label: {
-                            Label("Find this song", systemImage: "magnifyingglass")
+                        if app.canSearch {
+                            Button {
+                                finding = "\(track.artist ?? artist) \(track.title)"
+                            } label: {
+                                Label("Find this song", systemImage: "magnifyingglass")
+                            }
                         }
                     }
                 }
@@ -197,7 +228,7 @@ struct AlbumView: View {
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-            } else if owned {
+            } else if owned, app.canSearch {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
                         .font(.plex(.bodyMedium))
@@ -207,7 +238,7 @@ struct AlbumView: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
-            } else {
+            } else if app.canSearch, !owned {
                 StickyActionButton(title: "Find on Soulseek", systemImage: "magnifyingglass") { find() }
             }
         }
@@ -216,9 +247,16 @@ struct AlbumView: View {
     }
 
     private func find() {
-        Router.shared.search(query)
+        finding = query
     }
 
+    private func reload() {
+        loading = true
+        loadError = nil
+        Task { await load() }
+    }
+
+    /// A toast says it's on the wishlist, with See; a refusal says why (Apple Music's "Added to Library").
     private func wish() {
         let (query, cover) = (query, info?.cover ?? album.cover)
         Task {
@@ -226,8 +264,9 @@ struct AlbumView: View {
                 try await app.wishlist.add(query: query, cover: cover)
                 wished = true
                 Haptics.success()
+                Toasts.shared.show("On your wishlist", action: ("See", { Router.shared.go(.wishlist) }))
             } catch {
-                Haptics.error()
+                Toasts.shared.error(APIError.message(error))
             }
         }
     }

@@ -25,6 +25,7 @@ export type {
   HuntRequest,
   HuntStatus,
   HuntTrack,
+  HuntVia,
   NavidromePlaylist,
   PlaylistAlbum,
   PlaylistAlbums,
@@ -51,8 +52,45 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
     min_quality: "lossless",
     playlist: null,
     again: false,
+    via: "soulseek",
     ...album,
   }
+}
+
+/** Who sees "Fetch with <name>": the settings permission and a downloader that's ready (iOS: GetAbilities). */
+export function fetchWithName(me: {
+  permissions: { settings: boolean }
+  external?: { name: string; ready: boolean } | null
+}) {
+  return me.permissions.settings && me.external?.ready ? me.external.name : null
+}
+
+/** Fetch with can still go: no hunt yet, or one waiting on Soulseek that hasn't tried the downloader. */
+export function canFetch(hunt: Hunt | undefined): boolean {
+  if (!hunt) return true
+  if (hunt.id.startsWith("starting:") || hunt.fallback_tried || hunt.download_id) return false
+  return hunt.status === "watching" || hunt.status === "needs-pick"
+}
+
+/** Fetch with is the main button when Soulseek has nothing: no copy found, or a hunt waiting with nothing to pick. */
+export function fetchLeads(hunt: Hunt | undefined, soulseekEmpty: boolean): boolean {
+  if (!hunt) return soulseekEmpty
+  return hunt.status === "watching" && (hunt.options.length === 0 || hunt.no_flac)
+}
+
+/** Fetch with the outside downloader, through the album's hunt: hand a waiting one over, or start one `via: external`. */
+export function useFetchWith() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ hunt, album }: { hunt?: Hunt; album: Partial<HuntRequest> & { artist: string; album: string } }) =>
+      hunt && !hunt.id.startsWith("starting:")
+        ? call<Hunt>("POST", `/hunts/${encodeURIComponent(hunt.id)}/external`)
+        : call<Hunt>("POST", "/hunts", huntRequest({ ...album, via: "external" })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["hunts"] })
+      void client.invalidateQueries({ queryKey: ["downloads"] })
+    },
+  })
 }
 
 /** The outside downloader's fetch running for a hunt that found nothing, if one is. */

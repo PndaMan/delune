@@ -598,6 +598,17 @@ export type ExploreRowKind = "because" | "more-from"
 
 export type ExploreStatus = "ready" | "building" | "needs-plays" | "needs-sign-in" | "not-enough"
 
+export type ExternalDownloader = {
+  /**
+   * What to call it, as in "Fetch with {name}".
+   */
+  name: string
+  /**
+   * Switched on, set up, and sign-in is on: a fetch can start now.
+   */
+  ready: boolean
+}
+
 export type ExternalMode = "command" | "webhook"
 
 export type ExternalSource = {
@@ -894,6 +905,11 @@ export type Hunt = {
    * tried once.
    */
   fallback_tried: boolean
+  /**
+   * The copies that were on offer when the outside downloader took over. They go
+   * back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
+   */
+  kept_options: Array<HuntOption>
 }
 
 export type HuntAttempt = {
@@ -965,12 +981,19 @@ export type HuntRequest = {
    * Get it even though the library already has every track.
    */
   again: boolean
+  /**
+   * Where to get it: Soulseek, or straight from the outside downloader (which
+   * needs the settings permission and a downloader that's ready).
+   */
+  via: HuntVia
 }
 
 export type HuntStatus =
   "searching" | "downloading" | "checking" | "review" | "needs-pick" | "watching" | "done" | "cancelled"
 
 export type HuntTrack = { disc: number; position: number; title: string; duration_secs: number | null }
+
+export type HuntVia = "soulseek" | "external"
 
 export type ImportResult = { imported: number; folder: string; scan_started: boolean }
 
@@ -1301,6 +1324,11 @@ export type Me = {
    * Only returned to clients that asked for one, such as the TUI.
    */
   token?: string | null
+  /**
+   * The outside downloader, for people who may fetch with it
+   * (`POST /api/v1/hunts/{id}/external`); none for everyone else or when none is set up.
+   */
+  external: ExternalDownloader | null
 }
 
 export type MemberDefaults = {

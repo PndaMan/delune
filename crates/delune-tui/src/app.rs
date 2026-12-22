@@ -406,6 +406,7 @@ pub fn hunt_request(artist: String, album: String, year: Option<u16>) -> HuntReq
         min_quality: MinQuality::Lossless,
         playlist: None,
         again: false,
+        via: delune_core::api::HuntVia::Soulseek,
     }
 }
 

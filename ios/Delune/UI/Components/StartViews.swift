@@ -18,10 +18,23 @@ struct StartingMark: View {
     }
 }
 
-/// Didn't start: the reason in one line, and Try again when there's a way to.
+/// Didn't start: the reason in one line, and Try again when trying again could help (App Store
+/// and Mail only offer it for network trouble). A refusal shows the reason alone.
 struct ReasonLine: View {
     let reason: String
     var retry: (() -> Void)? = nil
+
+    init(reason: String, retry: (() -> Void)? = nil) {
+        self.reason = reason
+        self.retry = retry
+    }
+
+    /// Try again only when `error` is transient.
+    init(error: any Error, retry: (() -> Void)? = nil) {
+        let error = APIError.from(error)
+        self.reason = error.localizedDescription
+        self.retry = error.isTransient ? retry : nil
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
@@ -56,7 +69,8 @@ struct StartStatus: View {
             if starts.isStarting(id) {
                 StartingMark()
             } else if let reason = starts.reason(id) {
-                ReasonLine(reason: reason, retry: retry)
+                // A refusal would only say the same again: the reason alone.
+                ReasonLine(reason: reason, retry: starts.isTransient(id) ? retry : nil)
             }
         }
         .animation(.smooth, value: starts.isStarting(id))

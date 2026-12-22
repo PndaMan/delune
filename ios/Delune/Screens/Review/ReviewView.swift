@@ -298,10 +298,16 @@ struct ReadyToCheckView: View {
                         ImportedRow(job: job)
                             .flatListRow()
                             .contextMenu {
-                                Button { router.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
-                                    Label("Find another copy", systemImage: "magnifyingglass")
+                                if app.canSearch {
+                                    // The results push here, in Downloads, and Search keeps its own.
+                                    Button {
+                                        DownloadsNavigation.shared.path.append(
+                                            SearchRoute.find("\(job.parent ?? "") \(Format.albumName(job.title))"))
+                                    } label: {
+                                        Label("Find another copy", systemImage: "magnifyingglass")
+                                    }
+                                    Divider()
                                 }
-                                Divider()
                                 Button(role: .destructive) { Task { await app.downloads.remove(job) } } label: {
                                     Label("Remove", systemImage: "minus.circle")
                                 }
@@ -587,10 +593,14 @@ private struct ReviewDetail: View {
 
     private var moreMenu: some View {
         MoreMenu {
-            Button { router.search("\(check?.report.albumArtist ?? job.parent ?? "") \(album)") } label: {
-                Label("Find another copy", systemImage: "magnifyingglass")
+            if app.canSearch {
+                Button {
+                    DownloadsNavigation.shared.path.append(SearchRoute.find("\(check?.report.albumArtist ?? job.parent ?? "") \(album)"))
+                } label: {
+                    Label("Find another copy", systemImage: "magnifyingglass")
+                }
+                Divider()
             }
-            Divider()
             Button(role: .destructive) { ReviewNavigation.discardFromDetail(job) } label: {
                 Label("Delete", systemImage: "trash")
             }

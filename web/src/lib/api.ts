@@ -282,6 +282,8 @@ export type Me = {
   appearance: import("@/lib/appearance").Appearance
   preferences: import("@/lib/appearance").Preferences
   avatar: number | null
+  /** The outside downloader, for people who may fetch with it; null for everyone else. */
+  external: import("@/lib/api.generated").ExternalDownloader | null
 }
 
 export type Person = {

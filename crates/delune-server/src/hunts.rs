@@ -42,8 +42,8 @@ use axum::{
 };
 use delune_core::api::{
     ApiError, AttemptOutcome, Candidate, DownloadJob, DownloadJobRequest, FileStatus, FreeSource, Hunt, HuntAttempt,
-    HuntBatch, HuntOption, HuntPick, HuntRequest, HuntStatus, HuntTrack, JobStatus, NotificationKind, PreferredQuality,
-    QualityTier, RequestedFile, ReviewReport, ReviewState,
+    HuntBatch, HuntOption, HuntPick, HuntRequest, HuntStatus, HuntTrack, HuntVia, JobStatus, NotificationKind,
+    PreferredQuality, QualityTier, RequestedFile, ReviewReport, ReviewState,
 };
 use delune_library::album_check::{self, Assessment, ExpectedTrack, OfferedTrack};
 use delune_resolve::query::{album_queries, without_phrase};
@@ -681,35 +681,91 @@ pub(crate) fn fallback_track_count(app: &AppState, job_id: &str) -> Option<usize
 
 /// The hunt found nothing usable: hand the album to the outside downloader, if
 /// that's switched on as a fallback. Only ever once per hunt, whether it starts or is
-/// refused, so a refusal is never retried in a loop.
+/// refused, so a refusal is never retried in a loop. Copies someone may pick are left
+/// to them (they can still fetch by hand, [`fetch_external`]).
 pub(crate) async fn fall_back(app: &AppState, id: &str) {
+    let Some(hunt) = app.hunts.get(id) else { return };
+    let pickable = someone_may_pick(app, &hunt.requested_by);
     let settings = app.external.settings();
     let open_mode = app.accounts.mode() == delune_core::api::AuthMode::Open;
     let mut claimed = false;
-    let Some(hunt) = app.hunts.update(id, |h| {
-        if crate::external::fallback_wanted(&settings, open_mode, h) {
+    app.hunts.update(id, |h| {
+        if crate::external::fallback_wanted(&settings, open_mode, h, pickable) {
             h.fallback_tried = true;
             claimed = true;
         }
-    }) else {
-        return;
-    };
+    });
     if !claimed {
         return;
     }
-    let name = settings.name.clone();
-    let refuse = |reason: String| {
+    if let Err(NoFetch::Refused(_, _, reason)) = hand_over(app, id, false).await {
         tracing::info!(%id, %reason, "fallback fetch refused");
         app.hunts.update(id, |h| {
-            h.attempts.push(external_attempt(&name, String::new(), AttemptOutcome::Failed, Some(reason)));
+            h.attempts.push(external_attempt(&settings.name, String::new(), AttemptOutcome::Failed, Some(reason)));
         });
         changed(app);
-    };
-    if crate::quotas::refuse(app, &hunt.requested_by, false).is_some() {
-        return refuse("Over the download limit".to_owned());
+    }
+}
+
+/// Why the outside downloader wasn't handed a hunt's album.
+#[derive(Debug)]
+pub(crate) enum NoFetch {
+    /// Not set up, or it moved on meanwhile: nothing worth saying.
+    Off,
+    /// Worth saying, with the status and code to answer with.
+    Refused(StatusCode, &'static str, String),
+    /// Over the download limit, as [`crate::quotas`] answers it.
+    Quota(Box<Response>),
+}
+
+/// `POST /api/v1/hunts/{id}/external`, and a new hunt `via: external`: fetch the album
+/// with the outside downloader now, the hunt's one go at it. A refusal before it starts
+/// leaves that go unused.
+pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoFetch> {
+    let Some(mut hunt) = app.hunts.get(id) else { return Err(NoFetch::Off) };
+    if hunt.deezer_id.is_none() {
+        hunt = fill_tracklist(app, &hunt).await;
+    }
+    let settings = app.external.settings();
+    let open_mode = app.accounts.mode() == delune_core::api::AuthMode::Open;
+    if let Some((status, code, reason)) = crate::external::fetch_refusal(&settings, open_mode, &hunt) {
+        return Err(NoFetch::Refused(status, code, reason));
+    }
+    if let Some(refused) = crate::quotas::refuse(app, &hunt.requested_by, false) {
+        return Err(NoFetch::Quota(Box::new(refused)));
+    }
+    let mut refusal = None;
+    app.hunts.update(id, |h| {
+        refusal = crate::external::fetch_refusal(&settings, open_mode, h);
+        if refusal.is_none() {
+            h.fallback_tried = true;
+        }
+    });
+    if let Some((status, code, reason)) = refusal {
+        return Err(NoFetch::Refused(status, code, reason));
+    }
+    let result = hand_over(app, id, true).await;
+    if result.is_err() {
+        app.hunts.update(id, |h| h.fallback_tried = false);
+    }
+    result
+}
+
+/// Hand hunt `id`, already claimed (`fallback_tried`), to the outside downloader:
+/// within today's limit and, unless someone asked by hand (`manual`, whose quota was
+/// checked already), the owner's download limit. Copies on offer are kept aside.
+async fn hand_over(app: &AppState, id: &str, manual: bool) -> Result<Hunt, NoFetch> {
+    let Some(hunt) = app.hunts.get(id) else { return Err(NoFetch::Off) };
+    let settings = app.external.settings();
+    if !manual && crate::quotas::refuse(app, &hunt.requested_by, false).is_some() {
+        return Err(NoFetch::Refused(StatusCode::FORBIDDEN, "over-quota", "Over the download limit".to_owned()));
     }
     if !app.external.take_fallback() {
-        return refuse(format!("Over today's limit of {}", settings.fallback_per_day));
+        return Err(NoFetch::Refused(
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-limit",
+            format!("Over today's limit of {}", settings.fallback_per_day),
+        ));
     }
     let (upc, isrcs) = match hunt.deezer_id {
         Some(deezer) => crate::explore::sources::deezer_codes(app, deezer).await,
@@ -725,23 +781,38 @@ pub(crate) async fn fall_back(app: &AppState, id: &str) {
     };
     // Someone may have picked a copy or stopped it meanwhile.
     if !app.hunts.get(id).is_some_and(|h| h.download_id.is_none() && active(h.status)) {
-        return;
+        return Err(NoFetch::Off);
     }
     match crate::external::start_fallback(app, &hunt, meta) {
         Ok(job) => {
-            app.hunts.update(id, |h| {
-                h.attempts.push(external_attempt(&name, job.id.clone(), AttemptOutcome::Running, None));
+            let hunt = app.hunts.update(id, |h| {
+                h.attempts.push(external_attempt(&settings.name, job.id.clone(), AttemptOutcome::Running, None));
                 h.status = HuntStatus::Downloading;
                 h.download_id = Some(job.id.clone());
-                h.options.clear();
+                // Kept aside, not thrown away: they're back on offer if the fetch fails.
+                if !h.options.is_empty() {
+                    h.kept_options = std::mem::take(&mut h.options);
+                }
                 h.free_offer = None;
                 h.message = None;
             });
             changed(app);
+            hunt.ok_or(NoFetch::Off)
         }
-        Err(crate::external::NotStarted::Refused(reason)) => refuse(reason),
-        Err(crate::external::NotStarted::Off) => {}
+        Err(crate::external::NotStarted::Refused(reason)) => {
+            Err(NoFetch::Refused(StatusCode::CONFLICT, "no-address", reason))
+        }
+        Err(crate::external::NotStarted::Off) => Err(NoFetch::Off),
     }
+}
+
+/// Hunt `hunt`'s fetch with the outside downloader `name` didn't work out: the copies
+/// kept aside are back on offer, and the reason is a line, not its status.
+fn fetch_missed(hunt: &mut Hunt, name: &str) {
+    hunt.download_id = None;
+    hunt.options = std::mem::take(&mut hunt.kept_options);
+    hunt.status = if hunt.options.is_empty() { HuntStatus::Watching } else { HuntStatus::NeedsPick };
+    hunt.message = Some(format!("Not found with {name}"));
 }
 
 fn external_attempt(name: &str, job_id: String, outcome: AttemptOutcome, reason: Option<String>) -> HuntAttempt {
@@ -1126,6 +1197,7 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         finish_attempt(h, job_id, AttemptOutcome::Ready, None);
         h.status = HuntStatus::Review;
         h.message = None;
+        h.kept_options.clear();
     });
     let tracks = hunt.tracks.len();
     // A playlist's albums are summed up once the whole playlist is done.
@@ -1165,10 +1237,15 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
     {
         let reason = job.error.clone().unwrap_or_else(|| "Stopped.".to_owned());
+        let external = hunt.attempts.iter().rev().find(|a| a.job_id == job.id).and_then(|a| a.external.clone());
         app.hunts.update(&hunt.id, |h| {
             finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
-            h.download_id = None;
-            h.status = HuntStatus::Watching;
+            if let Some(name) = &external {
+                fetch_missed(h, name);
+            } else {
+                h.download_id = None;
+                h.status = HuntStatus::Watching;
+            }
         });
         changed(app);
         return;
@@ -1244,6 +1321,12 @@ fn settled(app: &AppState, hunt: &Hunt) {
         app.notifications.notify_about(&hunt.requested_by, kind, title, detail, "/downloads", hunt_about(hunt));
     }
     crate::events::changed(app, crate::events::Topic::Notifications);
+}
+
+/// Whether anyone may pick a copy of `owner`'s hunt: they themselves, or someone
+/// who manages delune and may ([`pick_for`]).
+fn someone_may_pick(app: &AppState, owner: &str) -> bool {
+    may_pick(app, owner) || app.accounts.managers().iter().any(|m| may_pick(app, m))
 }
 
 /// Whether `username` may pick a copy themselves, as [`pick`] asks.
@@ -1409,6 +1492,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         free_declined: Vec::new(),
         looking_up: false,
         fallback_tried: false,
+        kept_options: Vec::new(),
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1492,6 +1576,15 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Json<Vec<Hu
 pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request): Json<HuntRequest>) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
         return denied;
+    }
+    if request.via == HuntVia::External {
+        if let Some(denied) = user.refuse_unless(|p| p.settings, "fetch with the outside downloader") {
+            return denied;
+        }
+        let settings = app.external.settings();
+        if !crate::external::ready(&settings) || app.accounts.mode() == delune_core::api::AuthMode::Open {
+            return error(StatusCode::CONFLICT, "no-command", "No downloader is set up.");
+        }
     }
     // One album asked for by hand: "already in your library" is the answer straight
     // away (before any quota), so the client can offer to get it anyway. A library
@@ -1613,6 +1706,39 @@ pub async fn pick(
     match app.hunts.get(&id) {
         Some(hunt) if hunt.download_id.is_some() => Json(hunt).into_response(),
         _ => error(StatusCode::CONFLICT, "download-failed", "That copy couldn't be started. Try another."),
+    }
+}
+
+/// `POST /api/v1/hunts/{id}/external`: fetch the album with the outside downloader
+/// now, instead of waiting on Soulseek. Once per hunt; the copies on offer are kept and
+/// come back if it fails. What it gets always waits in Review.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_fetch_external",
+    path = "/api/v1/hunts/{id}/external",
+    tag = "hunts",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, description = "Fetching it", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "No downloader, already tried, busy, or not on Deezer", body = delune_core::api::ApiError),
+        (status = 429, description = "Over today's limit", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn external(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "fetch with the outside downloader") {
+        return denied;
+    }
+    if let Err(response) = owned(&app, &user, &id) {
+        return *response;
+    }
+    match fetch_external(&app, &id).await {
+        Ok(hunt) => Json(hunt).into_response(),
+        Err(NoFetch::Refused(status, code, reason)) => error(status, code, &reason),
+        Err(NoFetch::Quota(response)) => *response,
+        Err(NoFetch::Off) => error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy."),
     }
 }
 
@@ -1866,6 +1992,7 @@ mod tests {
             free_declined: Vec::new(),
             looking_up: false,
             fallback_tried: false,
+            kept_options: Vec::new(),
         }
     }
 
@@ -2878,5 +3005,143 @@ mod tests {
         assert_eq!(after.status, HuntStatus::Watching);
         assert!(after.download_id.is_none());
         assert_eq!(after.attempts[0].outcome, AttemptOutcome::Failed);
+    }
+
+    fn an_option() -> HuntOption {
+        HuntOption {
+            candidate: folder("u", "Music\\Pink Floyd - Animals", &["Dogs.flac"], CD),
+            matched: 1,
+            expected: 5,
+            problems: vec!["4 tracks missing".into()],
+        }
+    }
+
+    /// The outside downloader's fetch fails: the copies that were on offer are back, the
+    /// hunt waits on a pick again, and "Not found with" is a line, not its status.
+    #[test]
+    fn a_failed_fallback_fetch_puts_the_picks_back() {
+        let app = AppState::default();
+        let mut h = hunt(&[("A", 200)]);
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        h.kept_options = vec![an_option()];
+        h.attempts.push(external_attempt("tool", "j".into(), AttemptOutcome::Running, None));
+        app.hunts.lock().push(h.clone());
+        job_changed(&app, &job(JobStatus::Failed, &[], 0));
+        let after = app.hunts.get("h1").unwrap();
+        assert_eq!(after.status, HuntStatus::NeedsPick);
+        assert_eq!(after.options, vec![an_option()], "nothing on offer was lost");
+        assert!(after.kept_options.is_empty() && after.download_id.is_none());
+        assert_eq!(after.message.as_deref(), Some("Not found with tool"));
+        assert_eq!(after.attempts[0].outcome, AttemptOutcome::Failed);
+
+        // With nothing on offer before, it goes back to waiting for Soulseek.
+        app.hunts.lock().clear();
+        app.hunts.lock().push(Hunt { kept_options: Vec::new(), ..h });
+        job_changed(&app, &job(JobStatus::Failed, &[], 0));
+        assert_eq!(app.hunts.get("h1").unwrap().status, HuntStatus::Watching);
+    }
+
+    /// Fetch with the downloader: only for people with the settings permission, only once a
+    /// downloader is ready, once per hunt, and the picks on offer are kept aside.
+    #[tokio::test]
+    async fn fetching_with_the_downloader_by_hand() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (adas, _) = accounts.signed_in("ada", true);
+        let db = Arc::new(crate::store::Database::in_memory());
+        let endpoints = crate::explore::Endpoints {
+            deezer: "http://deezer.invalid".into(),
+            listenbrainz: "http://listenbrainz.invalid".into(),
+            listenbrainz_labs: "http://listenbrainz.invalid".into(),
+            musicbrainz: "http://musicbrainz.invalid".into(),
+        };
+        let explore = Arc::new(crate::explore::Explore::with(&db, endpoints, None));
+        let app = AppState { accounts, db, explore, ..AppState::default() };
+        let mut seeded = hunt(&[("Dogs", 1023)]);
+        seeded.requested_by = "sam".into();
+        seeded.status = HuntStatus::NeedsPick;
+        seeded.options = vec![an_option()];
+        seeded.deezer_id = Some(7);
+        app.hunts.lock().push(seeded);
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: &str, token: &str, body: &str| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body.to_owned()))
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null))
+            }
+        };
+        let fetch = "/api/v1/hunts/h1/external";
+
+        let (status, _) = call("POST", fetch, &sams, "").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "needs the settings permission");
+        assert_eq!(call("GET", "/api/v1/session", &sams, "").await.1["external"], Value::Null);
+        let (status, body) = call("POST", fetch, &adas, "").await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("no-command")));
+        assert_eq!(app.hunts.get("h1").unwrap().options.len(), 1, "a refusal changes nothing");
+
+        let downloader = r#"{"enabled":true,"mode":"command","program":"sh","arguments":["-c","exit 1","{url}","{output}"],"name":"tool"}"#;
+        assert_eq!(call("PUT", "/api/v1/external", &adas, downloader).await.0, StatusCode::OK);
+        let (_, me) = call("GET", "/api/v1/session", &adas, "").await;
+        assert_eq!(me["external"], serde_json::json!({ "name": "tool", "ready": true }));
+
+        let (status, body) = call("POST", fetch, &adas, "").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let started: Hunt = serde_json::from_value(body).unwrap();
+        assert_eq!(started.status, HuntStatus::Downloading);
+        assert!(started.options.is_empty() && started.kept_options.len() == 1, "kept aside, not thrown away");
+        assert!(started.fallback_tried);
+        let (status, body) = call("POST", fetch, &adas, "").await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("tried")), "once per hunt");
+
+        // The program leaves nothing: the picks are back.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while app.hunts.get("h1").unwrap().status == HuntStatus::Downloading && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let after = app.hunts.get("h1").unwrap();
+        assert_eq!(after.status, HuntStatus::NeedsPick);
+        assert_eq!(after.options.len(), 1);
+        assert_eq!(after.message.as_deref(), Some("Not found with tool"));
+    }
+
+    /// A new hunt `via: external` needs the settings permission and a downloader.
+    #[tokio::test]
+    async fn a_new_hunt_via_the_downloader_needs_the_settings_permission() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let (adas, _) = accounts.signed_in("ada", true);
+        let app = AppState { accounts, ..AppState::default() };
+        let router = crate::router(app.clone());
+        let body = r#"{"artist":"Pink Floyd","album":"Animals","via":"external"}"#;
+        for (token, status) in [(&sams, StatusCode::FORBIDDEN), (&adas, StatusCode::CONFLICT)] {
+            let request = Request::builder()
+                .method("POST")
+                .uri("/api/v1/hunts")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body))
+                .unwrap();
+            assert_eq!(router.clone().oneshot(request).await.unwrap().status(), status);
+        }
+        assert!(app.hunts.snapshot().is_empty(), "nothing started");
     }
 }

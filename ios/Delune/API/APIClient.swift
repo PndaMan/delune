@@ -32,6 +32,25 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
 
     var isCancelled: Bool { self == .cancelled }
 
+    /// Worth trying again as it is: the server couldn't be reached, was busy or broke. A refusal
+    /// (no permission, over a limit, already going, an older server) gives the same answer again,
+    /// so it only shows its reason, or the button that fixes it.
+    var isTransient: Bool {
+        switch self {
+        case .offline, .transport: true
+        case .server(let status, let code, _):
+            code != Self.outdatedServer && (status == 408 || status == 429 || status >= 500 || status == 0)
+        case .unauthorized, .decoding, .notDelune, .cancelled: false
+        }
+    }
+
+    /// The server doesn't have this route: it's an older build.
+    static let outdatedServer = "outdated-server"
+    var needsNewerServer: Bool { code == Self.outdatedServer }
+
+    /// Whether `error` is worth trying again as it is (`isTransient`).
+    static func isTransient(_ error: any Error) -> Bool { from(error).isTransient }
+
     /// What to show for any error: `APIError.message(error)`.
     static func message(_ error: any Error) -> String {
         from(error).localizedDescription
@@ -43,8 +62,8 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
         // The server's text for these carries the Soulseek library's own error after a colon.
         case "soulseek-unavailable", "soulseek-offline": return "Soulseek isn't connected."
         case "soulseek-not-configured": return "Soulseek isn't set up."
-        // A bare 404 or 405 is a route this server doesn't have yet: an older build.
-        case "http" where status == 404 || status == 405: return "Update your server to use this."
+        // A route this server doesn't have yet: an older build. Only updating it helps.
+        case outdatedServer: return "Needs a newer delune server."
         case "http": break
         default:
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,6 +192,8 @@ struct APIClient: Sendable {
         if let body = try? decoder.decode(ServerError.self, from: data) {
             return .server(status: status, code: body.code, message: body.message)
         }
+        // A bare 404 or 405 is a route this server doesn't have yet.
+        if status == 404 || status == 405 { return .server(status: status, code: outdatedServer, message: "") }
         return .server(status: status, code: "http", message: "")
     }
 

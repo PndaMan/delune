@@ -1118,6 +1118,7 @@ pub async fn get(
             min_quality: MinQuality::Lossless,
             playlist: None,
             again: params.again,
+            via: delune_core::api::HuntVia::Soulseek,
         };
         let request = crate::hunts::with_deezer(&app, request).await;
         if crate::hunts::in_library(&app, &request).await {

@@ -471,6 +471,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/hunts/{id}", delete(hunts::remove))
         .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
         .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
+        .route("/api/v1/hunts/{id}/external", post(hunts::external))
         .route("/api/v1/hunts/{id}/free", post(hunts::get_free).delete(hunts::decline_free))
         .route("/api/v1/explore", get(explore::explore))
         .route("/api/v1/explore/refresh", post(explore::refresh))

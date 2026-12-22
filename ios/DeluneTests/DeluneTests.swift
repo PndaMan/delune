@@ -732,7 +732,8 @@ import Testing
         #expect(APIClient.failure(status: 500, data: Data()).localizedDescription == "Something went wrong on your server.")
         #expect(APIClient.failure(status: 403, data: Data()).localizedDescription == "You don't have permission for that.")
         // No body: a route an older server doesn't have.
-        #expect(APIClient.failure(status: 404, data: Data()).localizedDescription == "Update your server to use this.")
+        #expect(APIClient.failure(status: 404, data: Data()).localizedDescription == "Needs a newer delune server.")
+        #expect(!APIClient.failure(status: 404, data: Data()).isTransient)
         let missing = APIClient.failure(status: 404, data: Data(#"{"code":"not-found","message":"Not found."}"#.utf8))
         #expect(missing.localizedDescription == "Not found.")
         for status in [400, 403, 404, 500, 502] {

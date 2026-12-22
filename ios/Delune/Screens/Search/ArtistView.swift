@@ -13,6 +13,10 @@ struct ArtistView: View {
     @State private var missingProblem: String?
     /// Why the lookup failed: nil while it hasn't, `.server(404, ...)` when Deezer doesn't know them.
     @State private var failure: APIError?
+    /// Find on Soulseek: the results push over this page.
+    @State private var finding: String?
+    /// "Get 7 albums?", before starting more than a few at once.
+    @State private var confirmingMissing = false
 
     private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
                            GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
@@ -21,11 +25,15 @@ struct ArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if let failure, case .server(404, _, _) = failure {
-                    EmptyState("Nothing found for \u{201C}\(name)\u{201D}", illumination: 0.2,
-                               actionTitle: "Search Soulseek anyway") { Router.shared.search(name) }
+                if let failure, case .server(404, let code, _) = failure, code != APIError.outdatedServer {
+                    if app.canSearch {
+                        EmptyState("Nothing found for \u{201C}\(name)\u{201D}", illumination: 0.2,
+                                   actionTitle: "Search Soulseek anyway") { finding = name }
+                    } else {
+                        EmptyState("Nothing found for \u{201C}\(name)\u{201D}", illumination: 0.2)
+                    }
                 } else if let failure {
-                    ErrorState(failure) { Task { await load() } }
+                    ErrorState(failure, retry: failure.isTransient ? reload : nil)
                 } else if let info {
                     // The albums come first; dates follow them, as on Apple Music.
                     discography(info)
@@ -44,17 +52,29 @@ struct ArtistView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 MoreMenu {
                     FollowMenuItems(artist: info?.name ?? name)
-                    Button {
-                        Router.shared.search(info?.name ?? name)
-                    } label: {
-                        Label("Search Soulseek", systemImage: "magnifyingglass")
+                    if app.canSearch {
+                        Button {
+                            finding = info?.name ?? name
+                        } label: {
+                            Label("Search Soulseek", systemImage: "magnifyingglass")
+                        }
                     }
                 }
             }
         }
+        .findDestination($finding)
+        .confirmationDialog(
+            "Get \(Format.plural(missing.count, "album"))?", isPresented: $confirmingMissing, titleVisibility: .visible
+        ) {
+            Button("Get \(Format.plural(missing.count, "album"))") { getMissing(confirmed: true) }
+        }
         .task { await load() }
         // The ⋯ menu's Follow shows whether you already do.
         .task { await FollowsModel.shared.refreshIfStale() }
+    }
+
+    private func reload() {
+        Task { await load() }
     }
 
     private func load() async {
@@ -145,16 +165,15 @@ struct ArtistView: View {
     @ViewBuilder
     private var downloadMissing: some View {
         if let gotMissing {
-            Button { Router.shared.go(.tab(.downloads)) } label: {
-                Label("Getting \(gotMissing)", systemImage: "checkmark")
-                    .font(.plex(.bodyMedium))
-                    .foregroundStyle(.ink)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Spacing.xs)
-            }
-            .buttonStyle(.glass)
+            // Each album's own status shows on its page; this one says it went, and stays here.
+            Label("Getting \(gotMissing)", systemImage: "checkmark")
+                .font(.plex(.bodyMedium))
+                .foregroundStyle(.ink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.xs)
+                .glassEffect(.regular, in: .capsule)
         } else {
-            Button(action: getMissing) {
+            Button { getMissing(confirmed: false) } label: {
                 HStack(spacing: Spacing.xs) {
                     if gettingMissing {
                         InlineSpinner(.small, tint: .onBrand)
@@ -172,12 +191,19 @@ struct ArtistView: View {
         }
     }
 
-    private func getMissing() {
+    /// More than a few at once asks first.
+    static let confirmAbove = 3
+
+    private func getMissing(confirmed: Bool) {
         guard let info else { return }
         let requests = missing.map {
             HuntRequest(artist: info.name, album: $0.title, year: $0.year, cover: $0.cover, minQuality: .lossless)
         }
         guard !requests.isEmpty else { return }
+        if !confirmed, requests.count > Self.confirmAbove {
+            confirmingMissing = true
+            return
+        }
         gettingMissing = true
         missingProblem = nil
         Task {

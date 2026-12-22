@@ -1262,6 +1262,21 @@ pub struct Me {
     /// Only returned to clients that asked for one, such as the TUI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// The outside downloader, for people who may fetch with it
+    /// (`POST /api/v1/hunts/{id}/external`); none for everyone else or when none is set up.
+    #[serde(default)]
+    pub external: Option<ExternalDownloader>,
+}
+
+/// The outside downloader as `/session` shows it to people who may use it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExternalDownloader {
+    /// What to call it, as in "Fetch with {name}".
+    pub name: String,
+    /// Switched on, set up, and sign-in is on: a fetch can start now.
+    pub ready: bool,
 }
 
 /// `POST /api/v1/session`
@@ -2508,6 +2523,10 @@ pub struct Hunt {
     /// tried once.
     #[serde(default)]
     pub fallback_tried: bool,
+    /// The copies that were on offer when the outside downloader took over. They go
+    /// back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
+    #[serde(default)]
+    pub kept_options: Vec<HuntOption>,
 }
 
 /// Where a free, legal lossless copy of an album was found.
@@ -2559,6 +2578,23 @@ pub struct HuntRequest {
     /// Get it even though the library already has every track.
     #[serde(default)]
     pub again: bool,
+    /// Where to get it: Soulseek, or straight from the outside downloader (which
+    /// needs the settings permission and a downloader that's ready).
+    #[serde(default)]
+    pub via: HuntVia,
+}
+
+/// Where a new hunt gets its copy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum HuntVia {
+    /// Search Soulseek for the best complete copy.
+    #[default]
+    Soulseek,
+    /// Hand the album to the outside downloader straight away.
+    External,
 }
 
 /// `POST /api/v1/hunts/{id}/pick`: take one of the options.

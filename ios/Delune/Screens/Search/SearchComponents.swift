@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Everything the Search tab pushes.
 enum SearchRoute: Hashable {
-    /// One person's copy, or one song of it.
-    case release(Candidate)
+    /// One person's copy, or one song of it, with the words it was found for (for its artwork).
+    case release(Candidate, context: String? = nil)
     /// A catalogue album.
     case album(AlbumHit)
     case artist(String)
@@ -11,6 +11,8 @@ enum SearchRoute: Hashable {
     case stats
     /// One song and its words.
     case song(SongRef)
+    /// Soulseek's results for these words, pushed in this stack (`FindResultsPage`).
+    case find(String)
 }
 
 extension AlbumHit {
@@ -34,15 +36,14 @@ struct SearchDestination: View {
 
     var body: some View {
         switch route {
-        case .release(let candidate):
-            if let model {
-                zoomed(ReleaseView(candidate: candidate, context: model.searchedFor ?? model.query), candidate.zoomID)
-            }
+        case .release(let candidate, let context):
+            zoomed(ReleaseView(candidate: candidate, context: context ?? model?.searchedFor ?? model?.query), candidate.zoomID)
         case .album(let album): zoomed(AlbumView(album: album), album.zoomID)
         case .artist(let name): ArtistView(name: name)
         case .radar: RadarView()
         case .stats: StatsView()
         case .song(let song): SongView(song: song)
+        case .find(let query): FindResultsPage(query: query)
         }
     }
 
@@ -60,6 +61,49 @@ extension View {
     /// Pushes Search's pages (album, artist, song, …) in this stack.
     func searchDestinations() -> some View {
         navigationDestination(for: SearchRoute.self) { SearchDestination(route: $0) }
+    }
+
+    /// "Find on Soulseek" from a page: the results push here, in this stack, and the Search tab
+    /// keeps its own search (Apple Music's "See All" and Spotify's "Search in…" push in place).
+    func findDestination(_ query: Binding<String?>) -> some View {
+        navigationDestination(item: query) { FindResultsPage(query: $0) }
+    }
+}
+
+/// Soulseek's results for some words, pushed over the page that asked, with a search of its own.
+struct FindResultsPage: View {
+    let query: String
+    @State private var model = SearchModel()
+    /// A song's page, from a song row's menu.
+    @State private var song: SongRef?
+
+    var body: some View {
+        Group {
+            if let link = model.resolved, link.isPlaylist {
+                PlaylistImportView(link: link, url: model.query ?? query)
+            } else {
+                SearchResults { model.submit($0) }
+            }
+        }
+        .environment(model)
+        .nightSky()
+        .detailPage(model.query ?? query)
+        .toolbar {
+            if !model.candidates.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ResultFilterMenu().environment(model)
+                }
+            }
+        }
+        .onChange(of: model.openSong) { _, opened in
+            guard let opened else { return }
+            model.openSong = nil
+            song = opened
+        }
+        .navigationDestination(item: $song) { SongView(song: $0) }
+        .task {
+            if model.status == .idle { model.submit(query) }
+        }
     }
 }
 
