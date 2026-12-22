@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, getRouteApi } from "@tanstack/react-router"
 import { useWindowVirtualizer } from "@tanstack/react-virtual"
 import { ChevronRight, Folder, FolderOpen, Lock, MessageCircle, Search } from "lucide-react"
@@ -8,8 +8,9 @@ import { Cover, type CoverStatus } from "@/components/cover"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
 import { Button } from "@/components/ui/button"
-import { ReleaseModal } from "@/components/release-modal"
-import { api, type Candidate, type ShareFolder, type SoulseekUser, errorText } from "@/lib/api"
+import { BackLink } from "@/components/back-link"
+import { ReleasePage } from "@/components/release-modal"
+import { api, type ShareFolder, type SoulseekUser, errorText } from "@/lib/api"
 import { SearchContext, useArtwork } from "@/lib/artwork"
 import { useDownloads } from "@/lib/downloads"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
@@ -28,9 +29,22 @@ const ROW = 44
 /** Album folders show their cover, so they're taller. */
 const ALBUM_ROW = 64
 
-/** Another Soulseek user: who they are, and everything they share, to open and download. */
+/** One shared folder as a copy, for the release page. */
+const folderQuery = (username: string, path: string) => ({
+  queryKey: ["shared-folder", username, path],
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.sharedFolder(username, path, signal),
+  staleTime: 5 * 60_000,
+  retry: false,
+})
+
+/**
+ * Another Soulseek user: who they are, and everything they share, to open and download.
+ * A shared album opens as a page over their shares (`?copy=<folder>`), which stay
+ * mounted underneath so back finds them as they were.
+ */
 export function UserPage() {
   const { username } = route.useParams()
+  const { copy } = route.useSearch()
   const { remember } = useRecentList("delune.recent-users")
   const user = useQuery({
     queryKey: ["soulseek-user", username],
@@ -43,17 +57,44 @@ export function UserPage() {
   }, [user.data, remember])
 
   return (
+    <>
+      {copy && <SharedRelease username={username} path={copy} />}
+      <div className="pb-24" hidden={!!copy}>
+        <BackLink parent={{ to: "/soulseek", label: "Soulseek" }} className="mt-2 mb-group sm:mt-6" />
+        <Profile username={username} user={user.data} pending={user.isPending} />
+        {user.isError && !user.data ? (
+          <ErrorState error={user.error} retry={() => void user.refetch()} />
+        ) : user.data?.exists === false ? (
+          <EmptyState illumination={0} title={`There's nobody called ${username}`} />
+        ) : user.data?.presence === "offline" ? (
+          <EmptyState illumination={0.05} title={`${username} is offline`} />
+        ) : user.data ? (
+          <Shares username={username} />
+        ) : null}
+      </div>
+    </>
+  )
+}
+
+/** A shared album, as a page: the same release page as a search result's. */
+function SharedRelease({ username, path }: { username: string; path: string }) {
+  const folder = useQuery(folderQuery(username, path))
+  const parent = { to: `/soulseek/users/${encodeURIComponent(username)}`, label: username }
+  if (folder.data) {
+    return (
+      <SearchContext.Provider value={path.replaceAll("\\", " ")}>
+        <ReleasePage candidate={folder.data} parent={parent} />
+      </SearchContext.Provider>
+    )
+  }
+  return (
     <div className="pb-24">
-      <Profile username={username} user={user.data} pending={user.isPending} />
-      {user.isError && !user.data ? (
-        <ErrorState error={user.error} retry={() => void user.refetch()} />
-      ) : user.data?.exists === false ? (
-        <EmptyState illumination={0} title={`There's nobody called ${username}`} />
-      ) : user.data?.presence === "offline" ? (
-        <EmptyState illumination={0.05} title={`${username} is offline`} />
-      ) : user.data ? (
-        <Shares username={username} />
-      ) : null}
+      <BackLink parent={parent} className="mt-2 mb-group sm:mt-6" />
+      {folder.isError ? (
+        <ErrorState error={folder.error} retry={() => void folder.refetch()} />
+      ) : (
+        <LoadingState />
+      )}
     </div>
   )
 }
@@ -161,7 +202,8 @@ function Shares({ username }: { username: string }) {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState("")
   const [loading, setLoading] = useState<string | null>(null)
-  const [release, setRelease] = useState<Candidate | null>(null)
+  const client = useQueryClient()
+  const navigate = route.useNavigate()
   const [openError, setOpenError] = useState<string | null>(null)
 
   // Open the top folders once; a fresh list replacing a saved copy keeps what's open.
@@ -185,7 +227,9 @@ function Shares({ username }: { username: string }) {
     setLoading(path)
     setOpenError(null)
     try {
-      setRelease(await api.sharedFolder(username, path))
+      // Fetched before the push, so the page opens with the album already there.
+      await client.fetchQuery(folderQuery(username, path))
+      void navigate({ search: { copy: path } })
     } catch (e) {
       setOpenError(errorText(e))
     } finally {
@@ -243,9 +287,6 @@ function Shares({ username }: { username: string }) {
           onOpen={openFolder}
         />
       )}
-      <SearchContext.Provider value={release ? release.folder.replaceAll("\\", " ") : null}>
-        <ReleaseModal candidate={release} onClose={() => setRelease(null)} />
-      </SearchContext.Provider>
     </section>
   )
 }

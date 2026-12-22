@@ -26,6 +26,8 @@ export function SoulseekLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   // Chat fills the window and scrolls inside; everything else scrolls the page.
   const fill = /^\/soulseek\/(messages|rooms)/.test(path)
+  // Someone's page is pushed: their name is its title, with back to where you were.
+  const pushed = path.startsWith("/soulseek/users/")
 
   return (
     <div
@@ -35,11 +37,13 @@ export function SoulseekLayout() {
         fill && "h-[calc(100dvh-var(--chrome-top)-var(--chrome-bottom))] md:h-dvh",
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-10 pb-group sm:pt-14">
-        <h1 className="type-display">Soulseek</h1>
-        {me.permissions.soulseek && <Tabs />}
-      </header>
-      {!fill && <SharingBar />}
+      {!pushed && (
+        <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-10 pb-group sm:pt-14">
+          <h1 className="type-display">Soulseek</h1>
+          {me.permissions.soulseek && <Tabs />}
+        </header>
+      )}
+      {!fill && !pushed && <SharingBar />}
       <div className={cn("flex min-h-0 flex-col", fill && "flex-1")}>
         <Outlet />
       </div>

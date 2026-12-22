@@ -1,4 +1,3 @@
-import { Dialog } from "@base-ui/react/dialog"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
@@ -21,7 +20,6 @@ import {
   UserRound,
   UserRoundCheck,
   UserRoundPlus,
-  X,
 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
@@ -54,35 +52,6 @@ import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
-type Props = {
-  candidate: Candidate | null
-  onClose: () => void
-}
-
-/**
- * A release, large: artwork, facts and Download on the left, every track on the
- * right. On desktop it's laid out to fit the window without scrolling; long
- * tracklists flow into more columns instead. Phones stack it in the same order.
- */
-export function ReleaseModal({ candidate, onClose }: Props) {
-  return (
-    <Dialog.Root open={candidate !== null} onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup
-          className={cn(
-            "fixed inset-0 z-50 m-auto flex h-[100dvh] w-full flex-col overflow-hidden bg-card outline-none",
-            "sm:h-[min(90dvh,860px)] sm:w-[min(94vw,1280px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)]",
-            "transition-[opacity,scale] duration-200 ease-out data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-starting-style:scale-[0.97] data-starting-style:opacity-0",
-          )}
-        >
-          {candidate && <ReleaseDetail candidate={candidate} />}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
-}
-
 /**
  * A release as a page pushed over the search it came from: the same layout, with
  * back at the top left (and Escape) instead of a close button. It's content you
@@ -111,10 +80,6 @@ export function ReleasePage({
   )
 }
 
-function DialogDescription(props: React.ComponentProps<"div">) {
-  return <Dialog.Description {...props} render={<div />} />
-}
-
 /** Phones scroll the whole sheet; the scrollbar only appears while scrolling. */
 const sheetScroll = "overflow-y-auto scrollbar-themed"
 
@@ -123,8 +88,8 @@ function ReleaseDetail({
   back,
 }: {
   candidate: Candidate
-  /** As a page: the back button, in place of the sheet's close. */
-  back?: { label: string; go: () => void }
+  /** The back button, at the top left. */
+  back: { label: string; go: () => void }
 }) {
   const artwork = useArtwork(c.parent, c.title)
   const accent = useAccentColour(artwork.data?.thumb)
@@ -152,9 +117,6 @@ function ReleaseDetail({
     })
   const picked = excluded.size ? audio.filter((f) => !excluded.has(f.path)) : null
   const artist = artwork.data?.artist ?? c.parent
-  // A page's heading is the page's own; a sheet's names the dialog.
-  const Title = back ? "h1" : Dialog.Title
-  const Description = back ? "div" : DialogDescription
 
   return (
     <div
@@ -172,29 +134,17 @@ function ReleaseDetail({
         aria-hidden
       />
 
-      {back ? (
-        <button
-          type="button"
-          onClick={back.go}
-          className="absolute top-2 left-3 z-10 inline-flex min-h-11 max-w-[60%] items-center gap-0.5 rounded-lg pr-2 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:left-7 lg:top-4"
-        >
-          <ChevronLeft className="size-5 shrink-0" />
-          <span className="truncate">{back.label}</span>
-        </button>
-      ) : (
-        <Dialog.Close
-          className="absolute top-4 right-4 z-10 flex size-10 items-center justify-center rounded-full bg-background/60 text-muted-foreground backdrop-blur transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Close"
-        >
-          <X className="size-5" />
-        </Dialog.Close>
-      )}
+      <button
+        type="button"
+        onClick={back.go}
+        className="absolute top-2 left-3 z-10 inline-flex min-h-11 max-w-[60%] items-center gap-0.5 rounded-lg pr-2 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:left-7 lg:top-4"
+      >
+        <ChevronLeft className="size-5 shrink-0" />
+        <span className="truncate">{back.label}</span>
+      </button>
 
       <aside
-        className={cn(
-          "relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pb-8 lg:text-left lg:border-r",
-          back ? "lg:pt-16" : "lg:pt-9",
-        )}
+        className="relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-16 lg:pb-8 lg:text-left lg:border-r"
       >
         <Cover
           src={artwork.data?.cover}
@@ -205,10 +155,10 @@ function ReleaseDetail({
           alt={artwork.data ? `${artwork.data.album} cover` : ""}
           className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
         />
-        <Title className="mt-group line-clamp-2 w-full type-title text-balance break-words">
+        <h1 className="mt-group line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
-        </Title>
-        <Description className="mt-1 w-full truncate type-headline font-normal text-muted-foreground">
+        </h1>
+        <div className="mt-1 w-full truncate type-headline font-normal text-muted-foreground">
           {artist ? (
             <Link
               to="/artist/$name"
@@ -220,7 +170,7 @@ function ReleaseDetail({
           ) : (
             <span className="text-muted-foreground">Unknown artist</span>
           )}
-        </Description>
+        </div>
         <Facts candidate={c} owned={owned} />
 
         {/* Apple Music's order: cover, title, facts, then the one action, then the tracks. */}

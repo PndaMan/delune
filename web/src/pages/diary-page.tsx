@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import { ChevronLeft } from "lucide-react"
 
+import { BackLink } from "@/components/back-link"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { Stars } from "@/components/stars"
@@ -16,6 +16,7 @@ import {
   useRateAlbum,
   useRateSong,
 } from "@/lib/diary"
+import { albumParams } from "@/lib/library-checks"
 import { useMe, useSignOut } from "@/lib/session"
 import { PageFrame } from "@/pages/placeholder-pages"
 
@@ -36,14 +37,7 @@ function CantRate() {
 }
 
 function BackToDiary() {
-  return (
-    <Link
-      to="/diary"
-      className="-ml-2 inline-flex items-center gap-0.5 pt-8 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:pt-10"
-    >
-      <ChevronLeft className="size-4" /> Diary
-    </Link>
-  )
+  return <BackLink parent={{ to: "/diary", label: "Diary" }} className="mt-2 sm:mt-6" />
 }
 
 /** Albums you've logged, by month, newest first. */
@@ -111,12 +105,11 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
   const rateSong = useRateSong(albumId)
   const canRate = diary.data?.can_rate ?? true
 
-  if (album.isPending) return <LoadingState />
-  if (album.isError) {
+  if (album.isPending || album.isError) {
     return (
       <div className="mx-auto max-w-[900px] px-page sm:px-10">
         <BackToDiary />
-        <ErrorState error={album.error} retry={() => void album.refetch()} />
+        {album.isError ? <ErrorState error={album.error} retry={() => void album.refetch()} /> : <LoadingState />}
       </div>
     )
   }
@@ -131,8 +124,15 @@ export function DiaryAlbumPage({ albumId }: { albumId: string }) {
     <div className="mx-auto w-full max-w-[900px] px-page pb-24 sm:px-10">
       <BackToDiary />
       <div className="mt-group flex flex-col items-center text-center">
-        <Cover src={data.cover} alt={data.album} className="size-56 rounded-xl shadow-lg sm:size-64" />
-        <h1 className="type-title mt-group text-balance">{data.album}</h1>
+        {/* The album itself, as everywhere else an album shows. */}
+        <Link
+          to="/album/$artist/$title"
+          params={albumParams(data.artist, data.album)}
+          className="flex flex-col items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Cover src={data.cover} alt="" className="size-56 rounded-xl shadow-lg sm:size-64" />
+          <h1 className="type-title mt-group text-balance">{data.album}</h1>
+        </Link>
         <p className="mt-0.5 type-headline font-normal text-muted-foreground">{data.artist ?? "Unknown artist"}</p>
         {data.entry && <p className="mt-1 type-footnote text-muted-foreground">{loggedLine(data.entry.logged_at)}</p>}
         <div className="mt-group flex items-center gap-3">

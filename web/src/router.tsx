@@ -79,6 +79,9 @@ const exploreRoute = createRoute({
 const shelfRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/shelf/$id",
+  // `?title=` is the shelf's name from the row that opened it, for its title and back.
+  validateSearch: (search: Record<string, unknown>): { title?: string } =>
+    typeof search.title === "string" && search.title ? { title: search.title } : {},
   component: lazyRouteComponent(() => import("@/pages/shelf-page"), "ShelfPage"),
 })
 const artistRoute = createRoute({
@@ -188,6 +191,9 @@ const peopleRoute = createRoute({
 const userRoute = createRoute({
   getParentRoute: () => soulseekRoute,
   path: "/users/$username",
+  // `?copy=<folder>` is one of their shared albums, pushed over their shares.
+  validateSearch: (search: Record<string, unknown>): { copy?: string } =>
+    typeof search.copy === "string" && search.copy ? { copy: search.copy } : {},
   component: lazyRouteComponent(() => import("@/pages/user-page"), "UserPage"),
 })
 const messagesRoute = createRoute({

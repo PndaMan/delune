@@ -23,7 +23,11 @@ export function ExploreShelves() {
 function ShelfRow({ shelf }: { shelf: Shelf }) {
   return (
     <section>
-      <SectionHeader title={shelf.title} to={`/shelf/${encodeURIComponent(shelf.id)}`} />
+      <SectionHeader
+        title={shelf.title}
+        to={`/shelf/${encodeURIComponent(shelf.id)}`}
+        search={{ title: shelf.title }}
+      />
       <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin]">
         {shelf.items.map((item) => (
           <li key={item.id} className="w-[152px] shrink-0 snap-start">

@@ -24,6 +24,8 @@ enum Destination: Equatable, Sendable {
     case review
     /// Profile (the avatar sheet), at its top.
     case settings
+    /// One settings section in Profile (`/settings/<section>`, the web's section names).
+    case settingsSection(SettingsRoute)
     /// Upgrades, in Profile's Library (a better-copy alert's Get).
     case upgrades
     case wishlist
@@ -56,9 +58,9 @@ enum Destination: Equatable, Sendable {
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
-    /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, other `settings` and
-    /// `profile` → Profile, `wishlist` or `?wishlist` on any page → the
-    /// wishlist, `history` → History in Downloads, `radar` → new releases, `notifications` → the inbox,
+    /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, `settings/<section>` →
+    /// that section in Profile, other `settings` and `profile` → Profile, `wishlist` or `?wishlist` on
+    /// any page → the wishlist, `history` → History in Downloads, `radar` → new releases, `notifications` → the inbox,
     /// `diary` → the Diary and `diary/<album id>` that album, `album/<artist>/<title>`,
     /// `song/<artist>/<title>`, `stats`, `playlists/<id>`, `shelf/<id>` and `/?q=` → those pages
     /// (the web's own routes, so a web link opens the same page here), anything else → Search.
@@ -91,6 +93,10 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/explore") { return .tab(.explore) }
         if matches(path, "/soulseek") { return .soulseek(SoulseekLink.from(path: original) ?? .home) }
         if matches(path, "/settings/library") { return .upgrades }
+        if path.hasPrefix("/settings/"), let section = bareSegments(original).dropFirst().first,
+           let route = settingsSection(section) {
+            return .settingsSection(route)
+        }
         if matches(path, "/settings") || matches(path, "/profile") { return .settings }
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
@@ -143,6 +149,27 @@ enum Destination: Equatable, Sendable {
             return .search(query)
         default:
             return nil
+        }
+    }
+
+    /// A web settings section by its path name; nil for one the iPhone shows at Profile's top.
+    private static func settingsSection(_ name: String) -> SettingsRoute? {
+        switch name.lowercased() {
+        case "account": .account
+        case "notifications": .notifications
+        case "appearance": .appearance
+        case "bandcamp": .bandcamp
+        case "unplayed": .unplayed
+        case "sharing": .sharing
+        case "transfers": .transfers
+        case "automation": .automation
+        case "people": .people
+        case "server": .server
+        case "connections": .connections
+        case "sources": .sources
+        case "services": .services
+        case "health": .health
+        default: nil
         }
     }
 
@@ -272,6 +299,9 @@ final class Router {
             reviewFocus += 1
         case .settings:
             SettingsNavigation.shared.path = NavigationPath()
+            sheet = .profile
+        case .settingsSection(let route):
+            SettingsNavigation.shared.path = NavigationPath([route])
             sheet = .profile
         case .upgrades:
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])

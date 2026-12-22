@@ -50,7 +50,10 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
           sideOffset={12}
           className="w-72 p-2 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
         >
-          <DropdownMenuItem onClick={() => void navigate({ to: "/settings" })} className="pt-2 pb-3">
+          <DropdownMenuItem
+            onClick={() => void navigate({ to: "/settings/$section", params: { section: "account" } })}
+            className="pt-2 pb-3"
+          >
             <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} />
             <div className="min-w-0">
               <p className="truncate type-body font-semibold">{me.username}</p>
