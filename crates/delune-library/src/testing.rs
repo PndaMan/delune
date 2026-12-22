@@ -14,10 +14,19 @@ use lofty::ogg::tag::VorbisComments;
 ///
 /// When the file can't be written.
 pub fn flac(path: &Path, comments: &[(&str, &str)]) {
+    flac_at(path, comments, 16, 44_100);
+}
+
+/// [`flac`], at this bit depth and sample rate.
+///
+/// # Panics
+///
+/// When the file can't be written.
+pub fn flac_at(path: &Path, comments: &[(&str, &str)], bits: u64, rate: u64) {
     let mut bytes = b"fLaC".to_vec();
     bytes.extend_from_slice(&[0x80, 0, 0, 34]);
     bytes.extend_from_slice(&[0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0]);
-    let packed: u64 = (44_100u64 << 44) | (1 << 41) | (15 << 36);
+    let packed: u64 = (rate << 44) | (1 << 41) | ((bits - 1) << 36);
     bytes.extend_from_slice(&packed.to_be_bytes());
     bytes.extend_from_slice(&[0; 16]);
     fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -783,7 +783,8 @@ export type HealthFinding = {
    */
   strays: Array<string>
   /**
-   * For a duplicate album: each copy, the one kept first.
+   * For a duplicate album: each copy, the one kept first. For mixed quality: each
+   * quality its tracks are at, the most tracks first.
    */
   copies: Array<HealthCopy>
 }
@@ -802,7 +803,7 @@ export type HealthFixed = {
 
 export type HealthIgnoreRequest = { key: string }
 
-export type HealthKind = "split-album" | "duplicate-tracks" | "mixed-album" | "duplicate-album"
+export type HealthKind = "split-album" | "duplicate-tracks" | "mixed-album" | "duplicate-album" | "mixed-quality"
 
 export type HealthStatus = "ok" | "degraded"
 

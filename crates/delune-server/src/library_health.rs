@@ -88,6 +88,7 @@ fn finding(f: &health::Finding) -> HealthFinding {
             health::Kind::DuplicateTracks => HealthKind::DuplicateTracks,
             health::Kind::MixedAlbum => HealthKind::MixedAlbum,
             health::Kind::DuplicateAlbum => HealthKind::DuplicateAlbum,
+            health::Kind::MixedQuality => HealthKind::MixedQuality,
         },
         folders: f.folders.clone(),
         duplicates: f.duplicates.clone(),
@@ -237,6 +238,7 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
             tracing::warn!(error = %e, "a library fix failed and was undone");
             return error(StatusCode::CONFLICT, "fix-failed", &format!("That didn't work, and nothing changed: {e}."));
         }
+        Ok(Err(e @ health::FixError::FlagOnly)) => return error(StatusCode::CONFLICT, "flag-only", &e.to_string()),
         Ok(Err(e)) => return error(StatusCode::CONFLICT, "changed", &e.to_string()),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "fix-failed", "The fix stopped unexpectedly."),
     };

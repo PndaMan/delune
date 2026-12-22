@@ -158,6 +158,55 @@ pub fn assess(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Assessmen
 /// [`assess`], with or without near titles. Without is how hunts matched before
 /// near titles counted, kept to measure what they add.
 pub(crate) fn assess_with(expected: &[ExpectedTrack], offered: &[OfferedTrack], near: bool) -> Assessment {
+    let pairs = pair_with(expected, offered, near);
+    let mut used = vec![false; offered.len()];
+    for j in pairs.iter().flatten() {
+        used[*j] = true;
+    }
+    let mut out = Assessment {
+        expected: expected.len(),
+        uniform: same_quality(offered.iter().filter_map(|o| o.quality)),
+        ..Assessment::default()
+    };
+    for (track, pair) in expected.iter().zip(&pairs) {
+        match pair {
+            Some(j) => {
+                out.matched += 1;
+                if lengths_differ(track.duration_secs, offered[*j].duration_secs) {
+                    out.wrong_length.push(track.title.clone());
+                }
+            }
+            None => out.missing.push(track.title.clone()),
+        }
+    }
+    out.extras = used.iter().filter(|u| !**u).count();
+    out
+}
+
+/// The files that stand in for every one of `missing`, one each, all at the `kept`
+/// quality (see [`same_quality`]) and none clearly another length: indexes into
+/// `offered`, in the order of `missing`. `None` when any track has no such file, so
+/// an album finished this way is never part one copy, part another quality.
+#[must_use]
+pub fn fill_in(missing: &[ExpectedTrack], offered: &[OfferedTrack], kept: Quality) -> Option<Vec<usize>> {
+    if missing.is_empty() {
+        return None;
+    }
+    pair_with(missing, offered, true)
+        .into_iter()
+        .zip(missing)
+        .map(|(pair, track)| {
+            let j = pair?;
+            let file = &offered[j];
+            let fits = file.quality.is_some_and(|q| same_quality([kept, q]))
+                && !lengths_differ(track.duration_secs, file.duration_secs);
+            fits.then_some(j)
+        })
+        .collect()
+}
+
+/// Pair each track with a file, as [`assess`] describes: `None` for a track no file is.
+fn pair_with(expected: &[ExpectedTrack], offered: &[OfferedTrack], near: bool) -> Vec<Option<usize>> {
     let discs = expected.iter().map(|t| t.disc).max().unwrap_or(1);
     let keys: Vec<String> = offered.iter().map(|o| title_key(&o.title)).collect();
     let mut used = vec![false; offered.len()];
@@ -213,25 +262,7 @@ pub(crate) fn assess_with(expected: &[ExpectedTrack], offered: &[OfferedTrack], 
             used[j] = true;
         }
     }
-
-    let mut out = Assessment {
-        expected: expected.len(),
-        uniform: same_quality(offered.iter().filter_map(|o| o.quality)),
-        ..Assessment::default()
-    };
-    for (track, pair) in expected.iter().zip(&pairs) {
-        match pair {
-            Some(j) => {
-                out.matched += 1;
-                if lengths_differ(track.duration_secs, offered[*j].duration_secs) {
-                    out.wrong_length.push(track.title.clone());
-                }
-            }
-            None => out.missing.push(track.title.clone()),
-        }
-    }
-    out.extras = used.iter().filter(|u| !**u).count();
-    out
+    pairs
 }
 
 /// How alike two titles must be to pair a file with a track: lower when its place
@@ -524,6 +555,31 @@ mod tests {
 
     fn dark_side() -> Vec<ExpectedTrack> {
         release(&[("Speak to Me", 67), ("Breathe (In the Air)", 169), ("On the Run", 225), ("Time", 413)])
+    }
+
+    #[test]
+    fn only_the_missing_tracks_are_fetched_and_only_at_the_kept_quality() {
+        // Breathe and Time failed; another copy has the whole album.
+        let missing = vec![
+            ExpectedTrack { disc: 1, position: 2, title: "Breathe (In the Air)".into(), duration_secs: None },
+            ExpectedTrack { disc: 1, position: 4, title: "Time".into(), duration_secs: None },
+        ];
+        let at = |q| {
+            vec![
+                file("01 - Speak to Me.flac", Some(67), q),
+                file("02 - Breathe (In the Air).flac", Some(169), q),
+                file("03 - On the Run.flac", Some(225), q),
+                file("04 - Time.flac", Some(413), q),
+            ]
+        };
+        assert_eq!(fill_in(&missing, &at(CD), CD), Some(vec![1, 3]));
+        // Never hi-res tracks into a CD-quality album, nor a copy without one of them.
+        assert_eq!(fill_in(&missing, &at(HIRES), CD), None);
+        assert_eq!(fill_in(&missing, &at(CD)[..2], CD), None);
+        // A file whose quality the peer doesn't say isn't known to match.
+        let unknown = vec![OfferedTrack::from_file_name("04 - Time.flac", None, None)];
+        assert_eq!(fill_in(&missing[1..], &unknown, CD), None);
+        assert_eq!(fill_in(&[], &at(CD), CD), None);
     }
 
     #[test]

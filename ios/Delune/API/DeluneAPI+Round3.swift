@@ -16,6 +16,9 @@ struct LibraryCheckReport: Codable, Sendable, Equatable, BackgroundCheck {
     var checkedAt: Int64?
     var error: String?
     var progress: CheckProgress?
+
+    /// What a fix here can change; mixed quality has its own screen and is only flagged.
+    var fixable: [CheckFinding] { findings.filter { $0.kind != "mixed-quality" } }
 }
 
 struct CheckFinding: Codable, Sendable, Equatable, Identifiable {

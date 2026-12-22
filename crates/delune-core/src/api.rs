@@ -2838,6 +2838,9 @@ pub enum HealthKind {
     /// The same album whole in more than one folder: the best copy has every track the
     /// others have, at least as good.
     DuplicateAlbum,
+    /// One folder whose tracks aren't all one quality (format and bitrate band, or bit
+    /// depth and sample rate). Only flagged: a fix refuses it.
+    MixedQuality,
 }
 
 /// One copy of an album the library holds twice.
@@ -2880,7 +2883,8 @@ pub struct HealthFinding {
     /// For a mixed album: tracks of other albums, which move to those albums' folders.
     #[serde(default)]
     pub strays: Vec<String>,
-    /// For a duplicate album: each copy, the one kept first.
+    /// For a duplicate album: each copy, the one kept first. For mixed quality: each
+    /// quality its tracks are at, the most tracks first.
     #[serde(default)]
     pub copies: Vec<HealthCopy>,
 }

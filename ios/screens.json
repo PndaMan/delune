@@ -28,6 +28,7 @@
     "devices": ["@settings-all"],
     "library-hub": ["@settings-all"],
     "library-duplicates": ["@settings-all"],
+    "library-mixed-quality": ["@settings-all"],
     "library-tags": ["@settings-all"],
     "library-storage": ["@settings-all"],
     "library-splits": ["@settings-all", "ios/Delune/Screens/Library/"],

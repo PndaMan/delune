@@ -5,10 +5,16 @@
 //! on Soulseek agree on). It searches Soulseek and only considers folders that hold
 //! every track of the release at one quality ([`delune_library::album_check`]),
 //! takes the best of those by the preferred quality, and downloads it. If a file
-//! fails, the person goes away, nothing moves for half an hour, or the copy turns out
-//! not to be the whole album once its files are checked, the copy is thrown away and
-//! the next best person's is tried, up to [`MAX_SOURCES`]. After that the hunt waits
-//! and searches again on the wishlist's schedule.
+//! fails, the person goes away or nothing moves for half an hour, the tracks that
+//! arrived whole are kept and the next person is asked only for the rest, at the same
+//! quality; when nobody has them, the next best whole copy is tried instead. A copy
+//! that turns out not to be the whole album once its files are checked is thrown away.
+//! That goes on up to [`MAX_SOURCES`] people; after that the hunt waits and searches
+//! again on the wishlist's schedule, and Search again starts the same way.
+//!
+//! A hunt keeps at most one unfinished copy, and only its whole tracks. When it ends
+//! (imported, stopped, removed from Review) nothing it fetched is left in staging; see
+//! `downloads::forget_stopped`.
 //!
 //! When nobody has a complete copy, the closest ones are kept as options for someone
 //! to pick from, and the hunt keeps looking meanwhile.
@@ -172,6 +178,12 @@ const fn active(status: HuntStatus) -> bool {
     !matches!(status, HuntStatus::Done | HuntStatus::Cancelled)
 }
 
+/// Whether an album hunt that's still going looks after this download: starting it
+/// again by hand would race the hunt for it.
+pub(crate) fn looks_after(app: &AppState, job: &DownloadJob) -> bool {
+    job.hunt_id.as_deref().and_then(|id| app.hunts.get(id)).is_some_and(|h| active(h.status))
+}
+
 fn to_expected(t: &HuntTrack) -> ExpectedTrack {
     ExpectedTrack { disc: t.disc.max(1), position: t.position, title: t.title.clone(), duration_secs: t.duration_secs }
 }
@@ -194,16 +206,26 @@ fn offered(candidate: &Candidate) -> Vec<OfferedTrack> {
         .files
         .iter()
         .filter(|f| f.audio)
-        .map(|f| {
-            let mut track = OfferedTrack::from_file_name(&f.name, f.duration_secs, f.quality);
-            let folder = f.path.rsplit_once(['\\', '/']).map_or("", |(folder, _)| folder);
-            let last = folder.rsplit(['\\', '/']).next().unwrap_or_default();
-            if folder != candidate.folder && crate::search::is_disc_folder(last) {
-                track.disc = last.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok();
-            }
-            track
-        })
+        .map(|f| offered_file(&candidate.folder, &f.path, f.duration_secs, f.quality))
         .collect()
+}
+
+/// What one shared file in folder `top` says about itself, its disc taken from a disc
+/// folder it's in.
+pub(crate) fn offered_file(
+    top: &str,
+    path: &str,
+    duration_secs: Option<u32>,
+    quality: Option<delune_core::Quality>,
+) -> OfferedTrack {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let mut track = OfferedTrack::from_file_name(name, duration_secs, quality);
+    let folder = path.rsplit_once(['\\', '/']).map_or("", |(folder, _)| folder);
+    let last = folder.rsplit(['\\', '/']).next().unwrap_or_default();
+    if folder != top && crate::search::is_disc_folder(last) {
+        track.disc = last.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok();
+    }
+    track
 }
 
 /// Albums on several discs are shared as one folder per disc. Put each person's disc
@@ -601,6 +623,12 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     if app.hunts.get(id).is_some_and(|h| resume_download(app, &h)) {
         return;
     }
+    // Tracks already here are kept: finishing that copy beats fetching a whole new one.
+    if let Some(partial) = partial_of(app, &hunt)
+        && finish_partial(app, id, &partial, &candidates).await
+    {
+        return;
+    }
     let preferred = app.automation.preferred_quality();
     let choice = choose(&hunt, &expected(&hunt), &candidates, &tried(&hunt), preferred);
     if let Some(best) = choice.best {
@@ -828,6 +856,9 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
     match crate::downloads::begin_with(app, request, &hunt.requested_by, Some(id.to_owned())) {
         Ok(job) => {
             tracing::info!(%id, from = %candidate.username, folder = %candidate.folder, "hunt downloading");
+            // A whole new copy: whatever the last one left is no use now.
+            let (app2, hunt_id, keep) = (app.clone(), id.to_owned(), job.id.clone());
+            tokio::spawn(async move { crate::downloads::forget_stopped(&app2, &hunt_id, Some(&keep)).await });
             let updated = app.hunts.update(id, |h| {
                 h.attempts.push(attempt(job.id.clone(), AttemptOutcome::Running, None));
                 h.status = HuntStatus::Downloading;
@@ -881,7 +912,9 @@ fn watch_download(app: &AppState, id: &str, job_id: &str) {
                 }
                 Verdict::GiveUp(outcome, reason) => {
                     app.downloads.cancel(&job_id);
-                    give_up(&app, &id, &job_id, outcome, reason, true).await;
+                    // Tracks that arrived whole stay: the next copy only brings the rest.
+                    let keep = job.files.iter().any(|f| f.status == FileStatus::Done);
+                    give_up(&app, &id, &job_id, outcome, reason, !keep).await;
                     return;
                 }
             }
@@ -952,8 +985,95 @@ async fn give_up(app: &AppState, id: &str, job_id: &str, outcome: AttemptOutcome
     });
     if discard {
         crate::downloads::discard(app, job_id).await;
+    } else {
+        // One unfinished copy per hunt, and only its whole tracks.
+        crate::downloads::forget_stopped(app, id, Some(job_id)).await;
+        app.downloads.trim(&app.data_dir, job_id).await;
     }
     next_source(app, id);
+}
+
+/// The hunt's last copy, stopped part way with some tracks whole: what a next copy
+/// only has to finish.
+fn partial_of(app: &AppState, hunt: &Hunt) -> Option<DownloadJob> {
+    if hunt.download_id.is_some() {
+        return None;
+    }
+    let last = hunt.attempts.iter().rev().find(|a| !a.job_id.is_empty() && a.free.is_none())?;
+    app.downloads.get(&last.job_id).filter(|job| {
+        job.hunt_id.as_deref() == Some(hunt.id.as_str())
+            && !crate::downloads::is_external(job)
+            && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
+            && job.files.iter().any(|f| f.status == FileStatus::Done)
+    })
+}
+
+/// The best copy that has every one of `missing` at the `kept` quality, and the files
+/// to fetch from it, leaving out the people in `tried`.
+#[must_use]
+pub fn pick_fill<S: std::hash::BuildHasher>(
+    missing: &[ExpectedTrack],
+    kept: delune_core::Quality,
+    candidates: &[Candidate],
+    tried: &HashSet<(String, String), S>,
+) -> Option<(Candidate, Vec<RequestedFile>)> {
+    let mut usable: Vec<&Candidate> = candidates
+        .iter()
+        .filter(|c| c.audio_files > 0 && !tried.contains(&(c.username.clone(), c.folder.clone())))
+        .collect();
+    usable.sort_by(|a, b| Candidate::compare_in(a, b, 1));
+    usable.into_iter().find_map(|c| {
+        let audio: Vec<_> = c.files.iter().filter(|f| f.audio).collect();
+        let picks = album_check::fill_in(missing, &offered(c), kept)?;
+        let files = picks.iter().map(|&j| RequestedFile { path: audio[j].path.clone(), size: audio[j].size }).collect();
+        Some((c.clone(), files))
+    })
+}
+
+/// Finish hunt `id`'s stopped copy from someone else, fetching only the tracks it
+/// lacks. True when that's on its way.
+async fn finish_partial(app: &AppState, id: &str, partial: &DownloadJob, candidates: &[Candidate]) -> bool {
+    let Some(hunt) = app.hunts.get(id) else { return false };
+    let (data_dir, job) = (app.data_dir.clone(), partial.clone());
+    let needed = tokio::task::spawn_blocking(move || crate::downloads::still_needed(&data_dir, &job)).await;
+    let Ok(Some((missing, kept))) = needed else { return false };
+    let Some((candidate, files)) = pick_fill(&missing, kept, candidates, &tried(&hunt)) else { return false };
+    match crate::downloads::fill(app, &partial.id, &candidate.username, &candidate.folder, &files).await {
+        Ok(job) => {
+            tracing::info!(%id, from = %candidate.username, tracks = files.len(), "hunt finishing a copy");
+            let updated = app.hunts.update(id, |h| {
+                h.attempts.push(HuntAttempt {
+                    username: candidate.username.clone(),
+                    folder: candidate.folder.clone(),
+                    quality_label: candidate.quality_label.clone(),
+                    job_id: job.id.clone(),
+                    outcome: AttemptOutcome::Running,
+                    reason: None,
+                    picked: false,
+                    started_at: now(),
+                    free: None,
+                    external: None,
+                });
+                h.status = HuntStatus::Downloading;
+                h.no_flac = false;
+                h.download_id = Some(job.id.clone());
+                h.options.clear();
+                h.free_offer = None;
+                h.last_searched = Some(now());
+                h.message = None;
+            });
+            changed(app);
+            if let Some(hunt) = updated {
+                settled(app, &hunt);
+            }
+            watch_download(app, id, &job.id);
+            true
+        }
+        Err(reason) => {
+            tracing::info!(%id, %reason, "couldn't finish the copy; looking for a whole one");
+            false
+        }
+    }
 }
 
 /// Try the next person, or wait for the wishlist's schedule after too many failures.
@@ -1069,6 +1189,9 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         // Explore stops offering it, and a newer pick takes its place.
         crate::explore::changed(app);
     }
+    // The hunt is over: nothing it left part way is wanted.
+    let (app, hunt_id) = (app.clone(), hunt.id.clone());
+    tokio::spawn(async move { crate::downloads::forget_stopped(&app, &hunt_id, None).await });
 }
 
 /// The wishlist's turn went to a waiting hunt: search again with its allowance.
@@ -1656,6 +1779,8 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         app.downloads.cancel(job);
         crate::downloads::discard(&app, job).await;
     }
+    // Nor is anything it left part way.
+    crate::downloads::forget_stopped(&app, &id, None).await;
     changed(&app);
     StatusCode::NO_CONTENT.into_response()
 }
@@ -2078,6 +2203,116 @@ mod tests {
             faults_accepted: false,
             finding_another: false,
         }
+    }
+
+    #[test]
+    fn a_copy_that_failed_part_way_is_finished_from_someone_with_the_same_quality() {
+        // Dogs and Sheep didn't arrive; the CD-quality tracks that did stay.
+        let missing = vec![
+            ExpectedTrack { disc: 1, position: 2, title: "Dogs".into(), duration_secs: None },
+            ExpectedTrack { disc: 1, position: 4, title: "Sheep".into(), duration_secs: None },
+        ];
+        let found = [
+            folder("hires", "@@h\\Animals", WHOLE, HIRES),
+            folder("tried", "@@t\\Animals", WHOLE, CD),
+            folder("half", "@@x\\Animals", &WHOLE[..2], CD),
+            folder("cd", "@@c\\Animals", WHOLE, CD),
+        ];
+        let tried: HashSet<(String, String)> = [("tried".to_owned(), "@@t\\Animals".to_owned())].into();
+        let (from, files) = pick_fill(&missing, CD, &found, &tried).expect("someone has both at CD quality");
+        assert_eq!(from.username, "cd", "never hi-res into a CD album, nor a copy without Sheep");
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["@@c\\Animals\\02 - Dogs.flac", "@@c\\Animals\\04 - Sheep.flac"], "only what's missing");
+        assert!(pick_fill(&missing, MP3, &found, &tried).is_none());
+    }
+
+    /// A copy that fails part way keeps only its whole tracks, and once the hunt is
+    /// stopped nothing it fetched is left: no partial files, no staging folders.
+    #[tokio::test]
+    async fn a_failed_then_stopped_hunt_leaves_nothing_behind() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt as _;
+
+        let data_dir = std::env::temp_dir().join(format!("delune-hunt-sweep-{}", std::process::id()));
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sams, _) = accounts.signed_in("sam", false);
+        let app = AppState { accounts, data_dir: data_dir.clone(), ..AppState::default() };
+        let attempt = |job: &str| HuntAttempt {
+            username: "u".into(),
+            folder: "f".into(),
+            quality_label: None,
+            job_id: job.into(),
+            outcome: AttemptOutcome::Running,
+            reason: None,
+            picked: false,
+            started_at: now(),
+            free: None,
+            external: None,
+        };
+        let mut h = hunt(ANIMALS);
+        h.requested_by = "sam".into();
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some("j".into());
+        h.attempts = vec![attempt("old"), attempt("lost"), attempt("j")];
+        app.hunts.lock().push(h);
+        let file = |name: &str, status| delune_core::api::JobFile {
+            path: format!("f\\{name}"),
+            name: name.into(),
+            size: 10,
+            status,
+            bytes: 0,
+            place_in_queue: None,
+            error: None,
+        };
+        let stopped = |id: &str, files| DownloadJob { id: id.into(), files, ..job(JobStatus::Failed, &[], 0) };
+        app.downloads.insert_checked(
+            stopped("j", vec![file("01 - Pigs.flac", FileStatus::Done), file("02 - Dogs.flac", FileStatus::Failed)]),
+            None,
+        );
+        app.downloads.insert_checked(stopped("old", vec![file("01 - Pigs.flac", FileStatus::Done)]), None);
+        app.downloads.insert_checked(stopped("lost", vec![file("01 - Pigs.flac", FileStatus::Failed)]), None);
+        for (job, names) in [
+            ("j", &["01 - Pigs.flac", "02 - Dogs.flac.part"][..]),
+            ("old", &["01 - Pigs.flac"]),
+            ("lost", &["01 - Pigs.flac.part"]),
+        ] {
+            let staging = crate::downloads::staging_dir(&data_dir, job);
+            std::fs::create_dir_all(&staging).unwrap();
+            for name in names {
+                std::fs::write(staging.join(name), "bytes").unwrap();
+            }
+        }
+        let left = |job: &str| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(crate::downloads::staging_dir(&data_dir, job))
+                .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+                .unwrap_or_default();
+            names.sort();
+            names
+        };
+
+        // Nothing whole came: that copy goes, staged files and all.
+        give_up(&app, "h1", "lost", AttemptOutcome::Failed, "Gone.".into(), true).await;
+        assert!(app.downloads.get("lost").is_none() && left("lost").is_empty());
+        // Part of it came: only the whole tracks stay, and only this copy's.
+        give_up(&app, "h1", "j", AttemptOutcome::Failed, "Gone.".into(), false).await;
+        assert_eq!(left("j"), ["01 - Pigs.flac"], "no partial file");
+        assert!(app.downloads.get("old").is_none() && left("old").is_empty(), "one unfinished copy per hunt");
+        let partial = partial_of(&app, &app.hunts.get("h1").unwrap()).map(|j| j.id);
+        assert_eq!(partial.as_deref(), Some("j"), "kept for the next copy to finish");
+
+        let request = Request::builder()
+            .method("DELETE")
+            .uri("/api/v1/hunts/h1")
+            .header("authorization", format!("Bearer {sams}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = crate::router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(app.downloads.get("j").is_none());
+        let staged = std::fs::read_dir(data_dir.join("staging")).map_or(0, Iterator::count);
+        assert_eq!(staged, 0, "a stopped hunt leaves nothing in staging");
+        let _ = std::fs::remove_dir_all(&data_dir);
     }
 
     /// Each step a hunt takes reaches clients: downloading, checking, then Review.
