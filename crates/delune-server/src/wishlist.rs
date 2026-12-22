@@ -678,7 +678,7 @@ mod tests {
             candidate("full-16", Quality::lossless(Codec::Flac, 16, 44_100), 12),
             candidate("full-16b", Quality::lossless(Codec::Flac, 16, 44_100), 12),
         ];
-        let (_, best) = best_match(&item(MinQuality::Lossless), found);
+        let (_, best) = best_match(&item(MinQuality::Lossless), found, None);
         assert_eq!(best.unwrap().id, "full-16");
     }
 

@@ -1061,7 +1061,11 @@ async fn known_release_tracks(app: &AppState, job: &DownloadJob) -> Option<u32> 
     if let Some(hunt) = job.hunt_id.as_deref().and_then(|id| app.hunts.get(id)) {
         return hunt_release_tracks(hunt.tracks.len(), hunt.tracks_guessed);
     }
-    let item = app.wishlist.snapshot().into_iter().find(|i| i.download_id.as_deref() == Some(job.id.as_str()))?;
+    // A stopped download frees its wishlist item, but the item still holds the copy it started.
+    let item = app.wishlist.snapshot().into_iter().find(|i| {
+        i.download_id.as_deref() == Some(job.id.as_str())
+            || i.best.as_ref().is_some_and(|b| b.username == job.username && b.folder == job.folder)
+    })?;
     if item.track.is_some() {
         return None;
     }
@@ -1780,7 +1784,7 @@ mod tests {
         };
         let hires = copy("ten-24", Quality::lossless(delune_core::Codec::Flac, 24, 96_000), 10);
         let full = copy("full-16", Quality::lossless(delune_core::Codec::Flac, 16, 44_100), 12);
-        let mut found = vec![hires, full];
+        let mut found = [hires, full];
         found.sort_by(|a, b| Candidate::compare_with(a, b, other_copy_bar(10, Some(12))));
         assert_eq!(found[0].id, "full-16");
         found.sort_by(|a, b| Candidate::compare_with(a, b, other_copy_bar(10, None)));
