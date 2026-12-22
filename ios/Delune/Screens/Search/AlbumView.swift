@@ -167,7 +167,7 @@ struct AlbumView: View {
                 SkeletonRows(count: 8, art: .number, inset: false)
             } else if let loadError, info == nil {
                 // Not an empty album: say what went wrong, with Try again when that could help.
-                ErrorState(loadError, retry: loadError.isTransient ? reload : nil)
+                ErrorState(loadError, retry: retryLoad)
             } else if let tracks = info?.tracks, !tracks.isEmpty {
                 ForEach(tracks, id: \.self) { track in
                     NavigationLink(value: SearchRoute.song(song(track))) {
@@ -248,6 +248,12 @@ struct AlbumView: View {
 
     private func find() {
         finding = query
+    }
+
+    /// Try again, only when asking again could help.
+    private var retryLoad: (() -> Void)? {
+        guard let loadError, loadError.isTransient else { return nil }
+        return { reload() }
     }
 
     private func reload() {

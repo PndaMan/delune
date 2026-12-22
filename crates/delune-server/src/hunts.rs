@@ -3108,11 +3108,17 @@ mod tests {
         let (status, body) = call("POST", fetch, &adas, "").await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("tried")), "once per hunt");
 
-        // The program leaves nothing: the picks are back.
+        // The program leaves nothing: once its job fails, the picks are back.
+        let id = started.download_id.clone().expect("a job");
         let deadline = Instant::now() + Duration::from_secs(20);
-        while app.hunts.get("h1").unwrap().status == HuntStatus::Downloading && Instant::now() < deadline {
+        let failed = loop {
+            let job = app.downloads.get(&id).expect("the job");
+            if job.status == JobStatus::Failed || Instant::now() > deadline {
+                break job;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        };
+        job_changed(&app, &failed);
         let after = app.hunts.get("h1").unwrap();
         assert_eq!(after.status, HuntStatus::NeedsPick);
         assert_eq!(after.options.len(), 1);

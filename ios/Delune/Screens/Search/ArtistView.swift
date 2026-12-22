@@ -33,7 +33,7 @@ struct ArtistView: View {
                         EmptyState("Nothing found for \u{201C}\(name)\u{201D}", illumination: 0.2)
                     }
                 } else if let failure {
-                    ErrorState(failure, retry: failure.isTransient ? reload : nil)
+                    ErrorState(failure, retry: retryLoad)
                 } else if let info {
                     // The albums come first; dates follow them, as on Apple Music.
                     discography(info)
@@ -71,6 +71,12 @@ struct ArtistView: View {
         .task { await load() }
         // The ⋯ menu's Follow shows whether you already do.
         .task { await FollowsModel.shared.refreshIfStale() }
+    }
+
+    /// Try again, only when asking again could help.
+    private var retryLoad: (() -> Void)? {
+        guard let failure, failure.isTransient else { return nil }
+        return { reload() }
     }
 
     private func reload() {

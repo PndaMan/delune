@@ -193,7 +193,7 @@ struct APIClient: Sendable {
             return .server(status: status, code: body.code, message: body.message)
         }
         // A bare 404 or 405 is a route this server doesn't have yet.
-        if status == 404 || status == 405 { return .server(status: status, code: outdatedServer, message: "") }
+        if status == 404 || status == 405 { return .server(status: status, code: APIError.outdatedServer, message: "") }
         return .server(status: status, code: "http", message: "")
     }
 

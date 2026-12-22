@@ -70,6 +70,12 @@ struct SongView: View {
         }
     }
 
+    /// Try again, only when asking again could help.
+    private var retryLoad: (() -> Void)? {
+        guard let loadError, loadError.isTransient else { return nil }
+        return { reload() }
+    }
+
     private func reload() {
         loading = true
         loadError = nil
@@ -143,7 +149,7 @@ struct SongView: View {
                     }
                 }
             } else if let loadError {
-                ErrorState(loadError, retry: loadError.isTransient ? reload : nil)
+                ErrorState(loadError, retry: retryLoad)
             } else if lines.isEmpty {
                 EmptyLine("No words for this one yet")
             } else {
