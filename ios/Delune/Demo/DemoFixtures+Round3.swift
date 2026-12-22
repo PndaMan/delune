@@ -228,7 +228,13 @@ extension Router {
         case .readyToCheck:
             go(.review)
             reviewOpened()
-            DownloadsNavigation.shared.path = [.readyToCheck]
+            DownloadsNavigation.shared.show(.readyToCheck)
+        case .importedAlbum:
+            // Recently imported's row opens the album in Downloads, not in the Search tab.
+            go(.review)
+            reviewOpened()
+            DownloadsNavigation.shared.show(.readyToCheck)
+            DownloadsNavigation.shared.openAlbum(title: DemoCatalogue.inRainbows.title, artist: DemoCatalogue.inRainbows.artist)
         case .reviewPlaying, .reviewSpectrogram:
             openReview("job-punisher")
             Task {

@@ -14,10 +14,10 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumRowLink } from "@/components/album-row-link"
 import { UploadButton } from "@/components/upload-dialog"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
-import { useMusicViews } from "@/components/music-views"
 import { HuntsSection } from "@/components/hunts-section"
 import { RequestsSection } from "@/components/requests-section"
 import { Button } from "@/components/ui/button"
@@ -46,6 +46,7 @@ import { toast } from "@/lib/toast"
 import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
 import { isActive, useHunts } from "@/lib/hunts"
 import { useRequests } from "@/lib/requests"
+import { useOpenWishlist } from "@/lib/wishlist"
 import { canRemove } from "@/lib/roles"
 import { personName, requesterLabel, useMe } from "@/lib/session"
 import { formatBytes } from "@/lib/format"
@@ -145,12 +146,12 @@ export function DownloadsPage() {
   )
 }
 
-/** Everything at once: pause what's running, clear what's done or failed. */
 /** The page's ⋯: Wishlist and History, then the bulk actions that apply. */
 function BulkMenu({ running, finished, failed }: { running: boolean; finished: boolean; failed: boolean }) {
   const bulk = useBulkDownloads()
   const clear = useUndoableClear()
   const navigate = useNavigate()
+  const openWishlist = useOpenWishlist()
   const me = useMe()
   const pauseAll = () => bulk.mutate("pause-all", { onError: (error) => toast(errorText(error), "error") })
   const anyBulk = running || finished || failed
@@ -164,7 +165,7 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {me.permissions.search && me.permissions.download && (
-          <DropdownMenuItem onClick={() => void navigate({ to: "/", search: { wishlist: true } })}>
+          <DropdownMenuItem onClick={openWishlist}>
             <Bookmark /> Wishlist
           </DropdownMenuItem>
         )}
@@ -193,7 +194,6 @@ function BulkMenu({ running, finished, failed }: { running: boolean; finished: b
 export function JobCard({ job }: { job: DownloadJob }) {
   const [open, setOpen] = useState(false)
   const artwork = useArtwork(job.parent, job.title)
-  const views = useMusicViews()
   // Mail's delete: the row goes at once, Undo for six seconds, the files go when the toast does.
   const remove = useUndoableRemoveDownload()
   const toggle = useToggleDownload()
@@ -215,23 +215,16 @@ export function JobCard({ job }: { job: DownloadJob }) {
   return (
     <li className="border-b last:border-b-0">
       <StartingRow starting={starting} className="flex items-center gap-4 py-3">
-        <button
-          type="button"
-          onClick={() =>
-            views.openAlbum({ artist: artwork.data?.artist ?? job.parent, title: artwork.data?.album ?? job.title })
-          }
-          aria-label={`About ${artwork.data?.album ?? job.title}`}
-          className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        {/* Cover and title open the album, as every album row does; the row's buttons sit beside. */}
+        <AlbumRowLink artist={artwork.data?.artist ?? job.parent} title={artwork.data?.album ?? job.title}>
           {/* Progress is a ring over the cover, as on the iPhone, not a bar under the row. */}
           <Cover
             src={artwork.data?.thumb}
             pending={artwork.isPending}
             alt=""
             status={running ? { kind: "downloading", progress } : undefined}
-            className="size-14 rounded-xl sm:size-16"
+            className="size-14 shrink-0 rounded-xl sm:size-16"
           />
-        </button>
         {/* Two lines, as on History and the wishlist: the album, then its artist and where it's at, in its colour. */}
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{artwork.data?.album ?? job.title}</p>
@@ -260,6 +253,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
             )}
           </p>
         </div>
+        </AlbumRowLink>
         {running && (
           <div className="hidden shrink-0 text-right type-detail text-muted-foreground tabular-nums sm:block">
             <p className="font-medium text-foreground">{Math.round(progress * 100)}%</p>

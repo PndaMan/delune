@@ -4,22 +4,28 @@ import { AppShell } from "@/components/app-shell"
 import { RouteError } from "@/components/route-error"
 import { trackBack } from "@/lib/back"
 import { pickParam } from "@/lib/explore-links"
+import { HISTORY_FILTERS, type HistoryFilter } from "@/lib/history-filters"
 import { SearchPage } from "@/pages/search-page"
 
 // Search is the front page, so it ships with the app; every other page loads when
 // it's first opened (or hovered, with `defaultPreload: "intent"`).
 
-const rootRoute = createRootRoute({ component: AppShell })
+// `?wishlist` opens the wishlist over whichever page you're on, as the iPhone's sheet does.
+const rootRoute = createRootRoute({
+  validateSearch: (search: Record<string, unknown>): { wishlist?: boolean } =>
+    search.wishlist === true || search.wishlist === "true" ? { wishlist: true } : {},
+  component: AppShell,
+})
 
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  // `?q=` makes a search shareable; `?wishlist` opens the wishlist over it.
+  // `?q=` makes a search shareable.
   // `?purchases` opens what you've bought on Bandcamp. `?exact` searches without fixing typos.
   // `?copy=<id>` is one person's copy, pushed over the results (`&song=<path>`: one song of it).
   validateSearch: (
     search: Record<string, unknown>,
-  ): { q?: string; exact?: boolean; wishlist?: boolean; purchases?: boolean; copy?: string; song?: string } => {
+  ): { q?: string; exact?: boolean; purchases?: boolean; copy?: string; song?: string } => {
     const q = typeof search.q === "string" ? search.q.trim() : ""
     const flag = (value: unknown) => value === true || value === "true"
     const text = (value: unknown) => (q && typeof value === "string" && value ? value : undefined)
@@ -30,7 +36,6 @@ const searchRoute = createRoute({
       ...(q && flag(search.exact) ? { exact: true } : {}),
       ...(copy ? { copy } : {}),
       ...(song ? { song } : {}),
-      ...(flag(search.wishlist) ? { wishlist: true } : {}),
       ...(flag(search.purchases) ? { purchases: true } : {}),
     }
   },
@@ -141,6 +146,13 @@ const playlistMissingRoute = createRoute({
 const historyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/history",
+  // `?show=` the filter and `?who=` whose history, so back and a shared link keep them.
+  validateSearch: (search: Record<string, unknown>): { show?: HistoryFilter; who?: string } => ({
+    ...(HISTORY_FILTERS.includes(search.show as HistoryFilter) && search.show !== "all"
+      ? { show: search.show as HistoryFilter }
+      : {}),
+    ...(typeof search.who === "string" && search.who ? { who: search.who } : {}),
+  }),
   component: lazyRouteComponent(() => import("@/pages/history-page"), "HistoryPage"),
 })
 const settingsRoute = createRoute({

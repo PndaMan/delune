@@ -2,13 +2,15 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Screens pushed inside the Downloads tab.
+/// Screens pushed inside the Downloads tab. Search's pages (an album, its artist) push here too.
 enum DownloadsRoute: Hashable, Sendable {
     case requests
     /// Everything ready to check, and what was imported lately.
     case readyToCheck
     /// One download's check, by job id.
     case review(String)
+    /// Everything downloaded and requested, from ⋯.
+    case history
 }
 
 /// The Downloads tab's navigation, so links (and demo screenshots) can push into it.
@@ -16,11 +18,24 @@ enum DownloadsRoute: Hashable, Sendable {
 @Observable
 final class DownloadsNavigation {
     static let shared = DownloadsNavigation()
-    var path: [DownloadsRoute] = []
+    /// Downloads' own pages and Search's (an album opened from a row stays in this tab).
+    var path = NavigationPath()
     /// The download whose sheet is open.
     var openJob: DownloadJob?
     /// The hunt whose sheet is open.
     var openHunt: Hunt?
+    /// How deep each open check sits, so one can be closed by job id (`ReviewNavigation.close`).
+    var reviewDepth: [String: Int] = [:]
+
+    /// Downloads at this page alone.
+    func show(_ route: DownloadsRoute) {
+        path = NavigationPath([route])
+    }
+
+    /// An album's page, pushed here: every album row opens the album, in the tab you're in.
+    func openAlbum(title: String, artist: String?) {
+        path.append(SearchRoute.album(AlbumHit(title: title, artist: artist ?? "")))
+    }
 }
 
 /// Ready to check, requests, best copies and every download on the way: covers first, progress
@@ -63,12 +78,14 @@ struct DownloadsView: View {
                         // a black page. The detail view keeps what it first saw and goes back by itself.
                         ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
                             .navigationTransition(.zoom(sourceID: id, in: zoom))
+                    case .history: HistoryScreen()
                     }
                 }
+                .searchDestinations()
         }
         .environment(\.reviewZoom, zoom)
         .glassSheet(item: $navigation.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt)
+            HuntDetailView(huntID: hunt.id, fallback: hunt) { navigation.path.append(SearchRoute.album($0)) }
         }
         .glassSheet(item: $navigation.openJob, detents: [.medium, .large]) { job in
             JobSheet(jobID: job.id, fallback: job)
@@ -87,9 +104,9 @@ struct DownloadsView: View {
         guard router.pendingReview else { return }
         let album = router.reviewAlbum.map { Format.albumName($0).lowercased() }
         if let album, let job = ready.first(where: { Format.albumName($0.title).lowercased() == album }) {
-            navigation.path = [.review(job.id)]
+            navigation.show(.review(job.id))
         } else if ready.count == 1 {
-            navigation.path = [.review(ready[0].id)]
+            navigation.show(.review(ready[0].id))
         } else if !ready.isEmpty {
             withAnimation { proxy.scrollTo("ready-to-check", anchor: .top) }
         } else if !model.loaded {
@@ -137,7 +154,7 @@ struct DownloadsView: View {
                     Section {
                         ReadyToCheckRows(jobs: ready)
                     } header: {
-                        SectionHeader("Ready to check") { navigation.path.append(.readyToCheck) }
+                        SectionHeader("Ready to check") { navigation.path.append(DownloadsRoute.readyToCheck) }
                             .id("ready-to-check")
                     }
                 }
@@ -151,7 +168,7 @@ struct DownloadsView: View {
                         }
                     } header: {
                         SectionHeader(app.canApprove ? "Requests" : "Your requests") {
-                            navigation.path.append(.requests)
+                            navigation.path.append(DownloadsRoute.requests)
                         }
                     }
                 }
@@ -220,7 +237,7 @@ struct DownloadsView: View {
                 }
 
                 if requests.current.isEmpty, !requests.requests.isEmpty {
-                    Button { navigation.path.append(.requests) } label: {
+                    Button { navigation.path.append(DownloadsRoute.requests) } label: {
                         HStack {
                             Text("Requests")
                             Spacer()
@@ -262,7 +279,8 @@ struct DownloadsView: View {
         }
     }
 
-    /// Wishlist, History and the bulk actions, under ⋯ in the top bar; Add music is its own +.
+    /// Wishlist (a sheet: a task) and History (a page: content), then the bulk actions, under ⋯ in
+    /// the top bar; Add music is its own +.
     @ViewBuilder
     private var moreMenu: some View {
         if app.canDownload {
@@ -270,7 +288,7 @@ struct DownloadsView: View {
                 Label("Wishlist", systemImage: "bookmark")
             }
         }
-        Button { router.present(.history) } label: {
+        Button { navigation.path.append(DownloadsRoute.history) } label: {
             Label("History", systemImage: "clock.arrow.circlepath")
         }
         if !model.pausable.isEmpty || !model.clearableFinished.isEmpty || !model.clearableFailed.isEmpty {
@@ -513,8 +531,9 @@ struct JobSheet: View {
             .listSectionSeparator(.hidden)
             .nightSky()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                // A sheet closes at its top left, or by a swipe down (HIG Sheets).
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark", role: .close) { dismiss() }
                 }
             }
         }
@@ -526,7 +545,21 @@ struct JobSheet: View {
         .task { await app.downloads.refresh() }
     }
 
+    /// The cover and title open the album, pushed in Downloads behind the sheet (every album row
+    /// opens the album).
     private var header: some View {
+        Button {
+            let job = job
+            dismiss()
+            DownloadsNavigation.shared.openAlbum(title: Format.albumName(job.title), artist: job.parent)
+        } label: {
+            headerContent.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the album")
+    }
+
+    private var headerContent: some View {
         HStack(alignment: .center, spacing: Spacing.m) {
             JobArtwork(job: job, size: 104, progress: job.isRunning ? job.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)

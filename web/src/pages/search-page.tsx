@@ -1,4 +1,4 @@
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { ArrowDownToLine, Bookmark, History, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -20,7 +20,6 @@ import {
   TrackList,
 } from "@/components/results/search-kinds"
 import { SearchField, type SearchFieldHandle } from "@/components/search-field"
-import { WishlistSheet } from "@/components/wishlist-sheet"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SkeletonRows } from "@/components/ui/skeleton"
@@ -35,7 +34,7 @@ import { type AlbumHit, useMusicSearch } from "@/lib/music"
 import { artistOfAlbums, namedArtist, narrowTo, trackHits } from "@/lib/search-kinds"
 import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
-import { useAddToWishlist, useWishlist } from "@/lib/wishlist"
+import { useAddToWishlist, useOpenWishlist, useWishlist } from "@/lib/wishlist"
 import { matchLink, relevance, ResolvedContext } from "@/lib/tracklist"
 import { type SearchState, searchAgain, useSearch } from "@/lib/use-search"
 import { useRemembered } from "@/lib/remembered"
@@ -44,7 +43,7 @@ import { cn } from "@/lib/utils"
 const route = getRouteApi("/")
 
 export function SearchPage() {
-  const { q, exact, wishlist, purchases, copy, song } = route.useSearch()
+  const { q, exact, purchases, copy, song } = route.useSearch()
   const navigate = route.useNavigate()
   const search = useSearch(q ?? null, !!exact)
   const { recent, remember, forget } = useRecentSearches()
@@ -63,14 +62,12 @@ export function SearchPage() {
     if (q && link) rememberLabel(q, [link.title, link.artist].filter(Boolean).join(", "))
   }, [q, search.resolved])
 
-  const closeWishlist = () => void navigate({ search: (old) => ({ ...old, wishlist: undefined }) })
   const closePurchases = () => void navigate({ search: (old) => ({ ...old, purchases: undefined }) })
   if (!q) {
     return (
       <>
         <Idle onSubmit={submit} recent={recent} onForget={forget} />
         <HomeFeed />
-        <WishlistSheet open={!!wishlist} onClose={closeWishlist} />
         <PurchasesSheet open={!!purchases} onClose={closePurchases} />
       </>
     )
@@ -93,7 +90,6 @@ export function SearchPage() {
           onUndoFix={(typed) => void navigate({ search: { q: typed, exact: true } })}
           onClear={() => void navigate({ search: {} })}
         />
-        <WishlistSheet open={!!wishlist} onClose={closeWishlist} />
         <PurchasesSheet open={!!purchases} onClose={closePurchases} />
       </ResolvedContext.Provider>
     </SearchContext.Provider>
@@ -102,7 +98,7 @@ export function SearchPage() {
 
 /** Opens the wishlist, with however many things are on it. */
 function WishlistButton({ withLabel }: { withLabel?: boolean }) {
-  const navigate = useNavigate()
+  const openWishlist = useOpenWishlist()
   const me = useMe()
   const wishlist = useWishlist()
   const waiting = (wishlist.data ?? []).filter((item) => !item.download_id && !item.paused).length
@@ -115,7 +111,7 @@ function WishlistButton({ withLabel }: { withLabel?: boolean }) {
       aria-label={waiting ? `Wishlist, ${waiting} waiting` : "Wishlist"}
       title="Wishlist"
       className="relative shrink-0"
-      onClick={() => void navigate({ to: "/", search: (old: { q?: string }) => ({ ...old, wishlist: true }) })}
+      onClick={openWishlist}
     >
       <Bookmark />
       {withLabel && "Wishlist"}

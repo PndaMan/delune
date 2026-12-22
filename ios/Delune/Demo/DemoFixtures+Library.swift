@@ -281,7 +281,7 @@ extension Router {
         case .reviewEmpty: go(.review)
         case .requests:
             go(.tab(.downloads))
-            DownloadsNavigation.shared.path = [.requests]
+            DownloadsNavigation.shared.show(.requests)
         case .reviewDetail, .reviewDeleted:
             openReview("job-punisher")
             guard screen == .reviewDeleted else { return }

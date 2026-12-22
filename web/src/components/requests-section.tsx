@@ -1,6 +1,7 @@
 import { Check, Trash2, X } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumRowLink } from "@/components/album-row-link"
 import { Cover } from "@/components/cover"
 import { SectionHeader } from "@/components/section-header"
 import { FailedLine, StartingRow } from "@/components/starting"
@@ -49,11 +50,12 @@ function RequestRow({ request }: { request: MusicRequest }) {
   return (
     <li className="border-b last:border-b-0">
       <StartingRow starting={isStarting(request)} className="flex items-center gap-4 py-3">
+        <AlbumRowLink artist={request.artist} title={request.title}>
         <Cover
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
           alt=""
-          className="size-14 rounded-xl sm:size-16"
+          className="size-14 shrink-0 rounded-xl sm:size-16"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{request.title}</p>
@@ -85,6 +87,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
             </p>
           )}
         </div>
+        </AlbumRowLink>
         <div className="flex shrink-0 items-center gap-1">
           {canDecide && !declining && (
             <>

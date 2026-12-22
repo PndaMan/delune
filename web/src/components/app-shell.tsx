@@ -7,6 +7,7 @@ import { Moon } from "@/components/moon"
 import { NotificationsButton } from "@/components/notifications-button"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Toaster } from "@/components/toaster"
+import { WishlistOverPage } from "@/components/wishlist-sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useDownloads } from "@/lib/downloads"
 import { useLiveUpdates } from "@/lib/live"
@@ -171,6 +172,7 @@ function SignedIn() {
           <Outlet />
         </main>
         <Toaster />
+        <WishlistOverPage />
 
         <nav
           aria-label="Main"

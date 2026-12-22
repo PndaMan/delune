@@ -266,7 +266,7 @@ struct MissingView: View {
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }
         .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt)
+            HuntDetailView(huntID: hunt.id, fallback: hunt) { SettingsNavigation.shared.path.append(SearchRoute.album($0)) }
         }
     }
 

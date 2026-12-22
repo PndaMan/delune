@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Everything downloaded and requested, newest first (web: /history, spec B §3). A sheet from the
-/// avatar menu and the Downloads title.
+/// Everything downloaded and requested, newest first (web: /history, spec B §3). Content, so a page
+/// pushed in Downloads from its ⋯; each row opens its album there, and back keeps the filter.
 struct HistoryScreen: View {
     enum Filter: String, CaseIterable, Identifiable {
         case everything = "All"
@@ -86,61 +86,67 @@ struct HistoryScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                PageTitle("History") { if app.canApprove, everyone.count > 1 { personMenu } }.titleRow()
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .titleRow()
-                .padding(.bottom, Spacing.xs)
+        List {
+            PageTitle("History") { if app.canApprove, everyone.count > 1 { personMenu } }.titleRow()
+            Picker("Show", selection: $filter) {
+                ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .titleRow()
+            .padding(.bottom, Spacing.xs)
 
-                let shown = entries
-                if shown.isEmpty {
-                    Group {
-                        if app.downloads.loaded || requests.loaded {
-                            EmptyState("Nothing here yet", illumination: 0.2, actionTitle: "Find an album") {
-                                router.go(.tab(.search))
-                            }
-                        } else if let error = app.loadFailure(app.downloads.error ?? requests.error) {
-                            ErrorState(error) {
-                                Task {
-                                    async let downloads: Void = app.downloads.refresh()
-                                    async let others: Void = requests.refresh()
-                                    _ = await (downloads, others)
-                                }
-                            }
-                        } else {
-                            LoadingState(inList: true)
+            let shown = entries
+            if shown.isEmpty {
+                Group {
+                    if app.downloads.loaded || requests.loaded {
+                        EmptyState("Nothing here yet", illumination: 0.2, actionTitle: "Find an album") {
+                            router.go(.tab(.search))
                         }
+                    } else if let error = app.loadFailure(app.downloads.error ?? requests.error) {
+                        ErrorState(error) {
+                            Task {
+                                async let downloads: Void = app.downloads.refresh()
+                                async let others: Void = requests.refresh()
+                                _ = await (downloads, others)
+                            }
+                        }
+                    } else {
+                        LoadingState(inList: true)
                     }
-                    .titleRow()
                 }
-                ForEach(shown) { entry in
+                .titleRow()
+            }
+            ForEach(shown) { entry in
+                Button {
+                    DownloadsNavigation.shared.openAlbum(title: entry.title, artist: entry.artist)
+                } label: {
                     row(entry)
-                        .flatListRow()
-                        .contextMenu {
-                            Button { router.search(entry.query) } label: {
-                                Label("Search for it", systemImage: "magnifyingglass")
-                            }
-                        }
+                }
+                .buttonStyle(.row)
+                .flatListRow()
+                .contextMenu {
+                    Button { router.search(entry.query) } label: {
+                        Label("Search for it", systemImage: "magnifyingglass")
+                    }
                 }
             }
-            .listStyle(.plain)
-            .nightSky()
-            .animation(.smooth, value: filter)
-            .navigationTitle("History")
-            // A sheet: no bar above the title, which sits a page margin under the grabber.
-            .toolbarVisibility(.hidden, for: .navigationBar)
-            .contentMargins(.top, Spacing.l, for: .scrollContent)
         }
-        // A sheet, so no pull to refresh: it loads when it opens, and live updates do the rest.
-        .task {
-            async let jobs: Void = app.downloads.refresh()
-            async let asked: Void = requests.refresh()
-            _ = await (jobs, asked)
+        .listStyle(.plain)
+        .nightSky()
+        .animation(.smooth, value: filter)
+        .detailPage("History")
+        .refreshable {
+            Haptics.impact()
+            await refresh()
         }
+        // Fresh when it opens; live updates do the rest.
+        .task { await refresh() }
+    }
+
+    private func refresh() async {
+        async let jobs: Void = app.downloads.refresh()
+        async let asked: Void = requests.refresh()
+        _ = await (jobs, asked)
     }
 
     private var personMenu: some View {
@@ -227,5 +233,5 @@ struct HistoryScreen: View {
 }
 
 #Preview {
-    HistoryScreen().environment(AppModel.shared).environment(Router.shared)
+    NavigationStack { HistoryScreen() }.environment(AppModel.shared).environment(Router.shared)
 }

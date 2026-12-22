@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import Delune
@@ -98,7 +99,7 @@ import Testing
         #expect(Destination.from(link: link) == expected)
     }
 
-    @MainActor @Test func tabsCloseSheetsAndWishlistOpensOverSearch() {
+    @MainActor @Test func tabsCloseSheetsAndWishlistOpensOverTheTab() {
         let router = Router()
         router.go(.inbox)
         #expect(router.sheet == .inbox)
@@ -108,14 +109,20 @@ import Testing
         #expect(router.reviewFocus == 1)
         router.openReview("job-1")
         #expect(router.tab == .downloads)
-        #expect(DownloadsNavigation.shared.path == [.review("job-1")])
+        #expect(DownloadsNavigation.shared.path == NavigationPath([DownloadsRoute.review("job-1")]))
         router.open(link: "/settings")
         #expect(router.sheet == .profile, "Profile opens from the avatar, over the tabs")
         router.open(link: "/profile")
         #expect(router.sheet == .profile)
         router.open(link: "/?wishlist=true")
-        #expect(router.tab == .search)
+        #expect(router.tab == .downloads, "The wishlist opens over the tab you're in, as on the web")
         #expect(router.showingWishlist)
+        router.open(link: "/downloads?wishlist=true")
+        #expect(router.showingWishlist)
+        router.open(link: "/history")
+        #expect(router.sheet == nil)
+        #expect(router.tab == .downloads, "History is a page in Downloads")
+        #expect(DownloadsNavigation.shared.path == NavigationPath([DownloadsRoute.history]))
         router.goHome()
         #expect(router.sheet == nil)
         #expect(router.searchReset == 1)

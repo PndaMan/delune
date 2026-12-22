@@ -1,7 +1,8 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, ListMusic, MoreHorizontal, Trash2 } from "lucide-react"
+import { ChevronRight, Copy, ExternalLink, ListMusic, MoreHorizontal, Trash2 } from "lucide-react"
 import { useState } from "react"
 
+import { BackLink } from "@/components/back-link"
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { MissingSections, Mosaic, TrackList } from "@/components/saved-playlist"
@@ -25,6 +26,7 @@ import {
   useSavedPlaylists,
   useUndoableRemovePlaylist,
 } from "@/lib/playlists"
+import { useNameForBack } from "@/lib/back"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -33,7 +35,7 @@ import { PageFrame } from "@/pages/placeholder-pages"
 export function PlaylistsPage() {
   const playlists = useSavedPlaylists()
   return (
-    <PageFrame title="Playlists">
+    <PageFrame title="Playlists" back={{ to: "/settings", label: "Settings" }}>
       {playlists.isPending ? (
         <SkeletonRows art="large" count={4} className="mt-4" />
       ) : playlists.isError ? (
@@ -74,17 +76,9 @@ export function PlaylistsPage() {
   )
 }
 
-function Back({ to, params, label }: { to: "/playlists" | "/playlists/$id"; params?: { id: string }; label: string }) {
-  return (
-    <Link
-      to={to}
-      params={params as never}
-      className="-ml-1 inline-flex max-w-full items-center gap-0.5 rounded-md type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <ChevronLeft className="size-4 shrink-0" />
-      <span className="truncate">{label}</span>
-    </Link>
-  )
+/** Back to where you came from: the page's parent when opened from a link. */
+function Back({ to, label }: { to: string; label: string }) {
+  return <BackLink parent={{ to, label }} />
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
@@ -141,6 +135,8 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
   // Only taking it out of Navidrome too asks first: Undo can't bring Navidrome's copy back.
   const [confirming, setConfirming] = useState(false)
   const mine = playlist.owner === me.username
+  // What's missing names it in its back button.
+  useNameForBack(playlist.title)
 
   const copy = () =>
     void navigator.clipboard.writeText(missingList(playlist)).then(
@@ -256,7 +252,7 @@ export function PlaylistMissingPage({ id }: { id: string }) {
     )
   return (
     <Frame>
-      <Back to="/playlists/$id" params={{ id }} label={p.title} />
+      <Back to={`/playlists/${encodeURIComponent(id)}`} label={p.title} />
       <div className="mt-3 mb-group flex items-end justify-between gap-4">
         <h1 className="type-display">Missing</h1>
         {p.missing > 0 && (

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { cameFromLabel, forgetNavigation, noteNavigation, pageLabel } from "../src/lib/back"
+import { cameFromLabel, forgetNavigation, nameForBack, noteNavigation, pageLabel } from "../src/lib/back"
 
 // The web's routes and the iPhone's link table (ios/DeluneTests/Fixtures/links.json) must
 // agree: every route has a row, and every row's link really is that route. The iPhone's
@@ -96,5 +96,15 @@ describe("back names where you came from", () => {
     expect(cameFromLabel(at("/album/Burial/Untrue", "b"))).toBe("Search")
     // Opened straight from a link: nothing to go back to, so the page names its section.
     expect(cameFromLabel(at("/artist/Four Tet", "z"))).toBeNull()
+  })
+
+  test("a page that names itself is named by its title, not its section", () => {
+    forgetNavigation()
+    nameForBack(at("/playlists/pl-1", "p"), "Night drive")
+    noteNavigation(at("/playlists/pl-1", "p"), at("/playlists/pl-1/missing", "m"), "PUSH")
+    expect(cameFromLabel(at("/playlists/pl-1/missing", "m"))).toBe("Night drive")
+    // Without a name, the section.
+    noteNavigation(at("/playlists", "l"), at("/playlists/pl-2", "q"), "PUSH")
+    expect(cameFromLabel(at("/playlists/pl-2", "q"))).toBe("Playlists")
   })
 })

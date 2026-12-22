@@ -110,6 +110,20 @@ struct RequestRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s) {
+            // Cover and words open the album, pushed in Downloads; Approve keeps its own taps.
+            Button {
+                DownloadsNavigation.shared.openAlbum(title: request.title, artist: request.artist)
+            } label: {
+                about
+            }
+            .buttonStyle(.row)
+            if canDecide { decideButtons }
+        }
+        .animation(.smooth, value: request.status)
+    }
+
+    private var about: some View {
+        HStack(alignment: .center, spacing: Spacing.s) {
             CoverArt.album(request.cover, artist: request.artist, album: request.title, size: CoverSize.row)
             VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(request.title)
@@ -131,11 +145,9 @@ struct RequestRow: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if canDecide { decideButtons }
         }
         .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
-        .animation(.smooth, value: request.status)
     }
 
     /// Approve on the row; Decline is a swipe or a long press away.

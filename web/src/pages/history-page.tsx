@@ -1,15 +1,15 @@
-import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { getRouteApi, Link } from "@tanstack/react-router"
 
+import { AlbumRowLink } from "@/components/album-row-link"
 import { Choice } from "@/components/choice"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
-import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
 import { SkeletonRows } from "@/components/ui/skeleton"
 import type { DownloadJob } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads } from "@/lib/downloads"
+import { type HistoryFilter } from "@/lib/history-filters"
 import { type MusicRequest, REQUEST_STATUS, useRequests } from "@/lib/requests"
 import { personName, useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -28,13 +28,14 @@ type Entry = {
   cover?: string | null
 }
 
-const FILTERS = [
+const FILTERS: [HistoryFilter, string][] = [
   ["all", "All"],
   ["imported", "Added"],
   ["requests", "Requests"],
   ["problems", "Failed"],
-] as const
-type Filter = (typeof FILTERS)[number][0]
+]
+
+const route = getRouteApi("/history")
 
 function fromJob(job: DownloadJob): Entry {
   const imported = job.status === "imported"
@@ -84,9 +85,16 @@ export function HistoryPage() {
   const me = useMe()
   const downloads = useDownloads()
   const requests = useRequests()
-  const [filter, setFilter] = useState<Filter>("all")
+  // The filter and whose history are in the link, so back (and a shared link) keeps them.
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+  const filter = search.show ?? "all"
   // Your own history first; people who approve can switch to someone else's, or everyone's.
-  const [person, setPerson] = useState<string>(me.username)
+  const person = search.who ?? me.username
+  const setFilter = (show: HistoryFilter) =>
+    void navigate({ search: (old) => ({ ...old, show: show === "all" ? undefined : show }), replace: true })
+  const setPerson = (who: string) =>
+    void navigate({ search: (old) => ({ ...old, who: who === me.username ? undefined : who }), replace: true })
 
   const entries = [
     ...(downloads.data ?? []).map(fromJob).filter(() => filter !== "requests"),
@@ -110,6 +118,7 @@ export function HistoryPage() {
     <PageFrame
       title="History"
       wide
+      back={{ to: "/downloads", label: "Downloads" }}
       action={
         me.permissions.approve &&
         people.length > 1 && (
@@ -175,7 +184,6 @@ const THIS_YEAR = new Date().getFullYear()
 
 function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   const artwork = useArtwork(entry.artist, entry.title)
-  const views = useMusicViews()
   // Day and month, as on the iPhone; the year only when it isn't this one.
   const date = new Date(entry.at * 1000)
   const when = date.toLocaleDateString(undefined, {
@@ -186,17 +194,12 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   return (
     <li className="border-b last:border-b-0">
       <div className="flex items-center gap-inline py-2">
-        <button
-          type="button"
-          onClick={() => views.openAlbum({ artist: artwork.data?.artist ?? entry.artist, title: entry.title })}
-          aria-label={`About ${entry.title}`}
-          className="flex min-w-0 flex-1 items-center gap-inline text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <AlbumRowLink artist={artwork.data?.artist ?? entry.artist} title={entry.title} className="gap-inline">
           <Cover
             src={entry.cover ?? artwork.data?.thumb}
             pending={!entry.cover && artwork.isPending}
             alt=""
-            className="size-14 rounded-xl"
+            className="size-14 shrink-0 rounded-xl"
           />
           {/* The album, then its artist and what happened, in the outcome's colour: two lines, as on the wishlist. */}
           <div className="min-w-0 flex-1">
@@ -213,7 +216,7 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
               {showWho && entry.who && `, for ${personName(entry.who)}`}
             </p>
           </div>
-        </button>
+        </AlbumRowLink>
         <Link
           to={entry.link}
           className="shrink-0 type-footnote text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline"
