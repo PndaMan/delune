@@ -597,6 +597,9 @@ struct ExternalSourceRows: View {
     @State private var check = ""
     @State private var webhook = ""
     @State private var secret = ""
+    @State private var name = ""
+    @State private var fallback = false
+    @State private var perDay = 5
     @State private var working = false
     @State private var result: ExternalTest?
     @State private var problem: String?
@@ -610,6 +613,9 @@ struct ExternalSourceRows: View {
             || check != (saved.checkArguments ?? []).joined(separator: " ")
             || webhook != (saved.webhookUrl ?? "")
             || !secret.isEmpty
+            || name != (saved.customName ?? "")
+            || fallback != (saved.fallback ?? false)
+            || perDay != (saved.fallbackPerDay ?? 5)
     }
 
     var body: some View {
@@ -618,6 +624,7 @@ struct ExternalSourceRows: View {
                 SettingsHeader("Your own downloader")
                 SettingsToggle(title: "Use my own downloader", isOn: $enabled).flatListRow()
                 if enabled {
+                    field("Name", text: $name, placeholder: saved?.displayName ?? "yt-dlp")
                     Picker("Mode", selection: $mode) {
                         Text("Command").tag("command")
                         Text("Webhook").tag("webhook")
@@ -658,6 +665,14 @@ struct ExternalSourceRows: View {
                         .padding(.vertical, 4)
                         .flatListRow()
                         field("Check with", text: $check, placeholder: "--version")
+                    }
+                    SettingsToggle(title: "Use as fallback", isOn: $fallback).flatListRow()
+                    if fallback {
+                        Stepper("\(perDay) a day", value: $perDay, in: 0...50)
+                            .font(.plex(.body))
+                            .foregroundStyle(.ink)
+                            .padding(.vertical, 6)
+                            .flatListRow()
                     }
                 }
                 actions
@@ -725,6 +740,9 @@ struct ExternalSourceRows: View {
         check = (source.checkArguments ?? []).joined(separator: " ")
         webhook = source.webhookUrl ?? ""
         secret = ""
+        name = source.customName ?? ""
+        fallback = source.fallback ?? false
+        perDay = source.fallbackPerDay ?? 5
     }
 
     private func load() async {
@@ -740,7 +758,8 @@ struct ExternalSourceRows: View {
         let update = ExternalSourceUpdate(
             enabled: enabled, mode: mode, program: program.trimmingCharacters(in: .whitespaces),
             arguments: words(arguments, "\n"), checkArguments: words(check, " "),
-            webhookUrl: webhook.trimmingCharacters(in: .whitespaces), secret: secret.isEmpty ? nil : secret
+            webhookUrl: webhook.trimmingCharacters(in: .whitespaces), secret: secret.isEmpty ? nil : secret,
+            name: name.trimmingCharacters(in: .whitespaces), fallback: fallback, fallbackPerDay: perDay
         )
         working = true
         problem = nil

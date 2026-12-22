@@ -2225,9 +2225,28 @@ pub struct ExternalSource {
     /// Whether a webhook secret is saved.
     #[serde(default)]
     pub secret_set: bool,
-    /// What to call it in the apps: the program's name, or the webhook's host.
+    /// What to call it in the apps: `custom_name`, or else the program's file name
+    /// or the webhook's host. Never a path.
     #[serde(default)]
     pub name: String,
+    /// The name someone gave it, empty when none.
+    #[serde(default)]
+    pub custom_name: String,
+    /// Fetch an album with it, once, when a hunt finds no usable copy. Off by default.
+    #[serde(default)]
+    pub fallback: bool,
+    /// Fallback fetches allowed a day, across everyone.
+    #[serde(default = "default_fallback_per_day")]
+    pub fallback_per_day: u32,
+}
+
+/// Fallback fetches a day, unless set otherwise.
+pub const DEFAULT_FALLBACK_PER_DAY: u32 = 5;
+/// The most fallback fetches a day can be set to.
+pub const MAX_FALLBACK_PER_DAY: u32 = 50;
+
+const fn default_fallback_per_day() -> u32 {
+    DEFAULT_FALLBACK_PER_DAY
 }
 
 /// `PUT /api/v1/external`: the settings to save. `secret` is write-only: leave it out
@@ -2249,6 +2268,14 @@ pub struct ExternalSourceUpdate {
     pub webhook_url: String,
     #[serde(default)]
     pub secret: Option<String>,
+    /// What to call it in the apps; empty or left out uses the program's or host's name.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub fallback: bool,
+    /// Left out keeps the saved limit.
+    #[serde(default)]
+    pub fallback_per_day: Option<u32>,
 }
 
 /// Leaves the secret out, so it can't end up in a log.
@@ -2260,6 +2287,8 @@ impl std::fmt::Debug for ExternalSourceUpdate {
             .field("program", &self.program)
             .field("webhook_url", &self.webhook_url)
             .field("secret", &self.secret.as_ref().map(|_| "<hidden>"))
+            .field("name", &self.name)
+            .field("fallback", &self.fallback)
             .finish_non_exhaustive()
     }
 }
@@ -2403,6 +2432,9 @@ pub struct HuntAttempt {
     /// Fetched from a free source instead of Soulseek.
     #[serde(default)]
     pub free: Option<FreeSource>,
+    /// Fetched with the outside downloader, as a fallback: its name.
+    #[serde(default)]
+    pub external: Option<String>,
 }
 
 /// A copy someone can pick when there's no complete one, and what's wrong with it.
@@ -2421,6 +2453,7 @@ pub struct HuntOption {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[allow(clippy::struct_excessive_bools, reason = "independent facts about a hunt, each saved")]
 pub struct Hunt {
     pub id: String,
     pub artist: String,
@@ -2471,6 +2504,10 @@ pub struct Hunt {
     /// meanwhile. An album the library already has ends `done`, with a `message`.
     #[serde(default)]
     pub looking_up: bool,
+    /// The outside downloader was tried (or refused) for this hunt: it's only ever
+    /// tried once.
+    #[serde(default)]
+    pub fallback_tried: bool,
 }
 
 /// Where a free, legal lossless copy of an album was found.

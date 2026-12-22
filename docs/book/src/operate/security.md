@@ -13,13 +13,19 @@
 - **Imports** can't write outside the music folder, and downloaded zips can't unpack
   outside their staging folder.
 - **The fetch command** runs a program directly, without a shell, substituting only the
-  link and the folder, and is disabled without sign-in.
+  link, the folder and the album's details, each inside the one argument it was
+  written in, and is disabled without sign-in. Its log line hides arguments that look
+  like credentials, and web addresses past their host.
+- **The fallback fetch** is off by default, only people who manage settings can
+  switch it on, and it runs at most once per hunt and a set number of times a day.
 - **The webhook downloader** never sends to link-local or cloud-metadata addresses
   (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254` and the like), checked after DNS
   and with redirects off; plain http only goes to this machine or the local network.
   Its secret is sealed in the database, never sent back to the apps, and never
   logged. Callbacks are capped at 16 KiB, need a single-use token that lapses with
-  the job, and an HMAC signature checked in constant time.
+  the job, and an HMAC signature checked in constant time. Only then is the body
+  read, and only exactly `{"status": "ok" | "failed", "error"?}`: unknown fields, an
+  unknown status or an `error` over 300 characters get `400`.
 
 ## What you should do
 

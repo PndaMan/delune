@@ -16,7 +16,12 @@ export type ExternalSource = {
   check_arguments: string[]
   webhook_url: string
   secret_set: boolean
+  /** What the apps call it: `custom_name`, or the program's file name, or the webhook's host. Never a path. */
   name: string
+  custom_name: string
+  /** Fetch an album with it, once, when a hunt finds no usable copy. */
+  fallback: boolean
+  fallback_per_day: number
 }
 
 /** What's saved. `secret`: null keeps the saved one, "" removes it. */
@@ -28,6 +33,10 @@ export type ExternalSourceUpdate = {
   check_arguments: string[]
   webhook_url: string
   secret: string | null
+  name: string | null
+  fallback: boolean
+  /** null keeps the saved limit. */
+  fallback_per_day: number | null
 }
 
 export type ExternalTest = { ok: boolean; line: string }

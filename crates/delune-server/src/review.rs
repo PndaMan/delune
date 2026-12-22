@@ -193,6 +193,24 @@ pub fn apply_faults(checked: &mut Checked, album: &Album<'_>, accepted: bool) {
     report.faults = faults;
 }
 
+/// A fetch must hold exactly the album's `expected` tracks: any other count is a
+/// fault, which blocks importing unless someone accepted it.
+pub fn apply_track_count(checked: &mut Checked, expected: usize, accepted: bool) {
+    let report = &mut checked.report;
+    let got = report.tracks.len();
+    if expected == 0 || got == expected {
+        return;
+    }
+    report.faults.push(if got < expected {
+        format!("Got {got} of {expected} tracks")
+    } else {
+        format!("Got {got} tracks, expected {expected}")
+    });
+    if !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+}
+
 /// Lossy files are a fault: delune keeps and shares lossless music only. Unless
 /// someone accepted them, they block importing like any other fault.
 pub fn apply_lossless_only(checked: &mut Checked, accepted: bool) {
@@ -782,6 +800,26 @@ pub(crate) mod tests {
         let mut no_list = checked_with(&["A", "B"]);
         apply_faults(&mut no_list, &Album { expected: &[], had: &[], whole: true }, false);
         assert!(no_list.report.blocked_reason.is_some(), "a hunt's download can't pass unchecked");
+    }
+
+    #[test]
+    fn a_fetch_with_the_wrong_track_count_is_flagged_not_imported() {
+        let mut short = checked_with(&["A", "B"]);
+        apply_track_count(&mut short, 3, false);
+        assert_eq!(short.report.faults, ["Got 2 of 3 tracks"]);
+        assert!(short.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+        assert!(!imports_itself(&short.report));
+
+        let mut extra = checked_with(&["A", "B", "C"]);
+        apply_track_count(&mut extra, 2, false);
+        assert_eq!(extra.report.faults, ["Got 3 tracks, expected 2"]);
+        assert!(!imports_itself(&extra.report));
+
+        let mut right = checked_with(&["A", "B"]);
+        apply_track_count(&mut right, 2, false);
+        assert!(right.report.faults.is_empty() && right.report.blocked_reason.is_none());
+        apply_track_count(&mut right, 0, false);
+        assert!(right.report.faults.is_empty(), "an unknown count isn't a fault");
     }
 
     #[test]

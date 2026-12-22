@@ -625,9 +625,22 @@ export type ExternalSource = {
    */
   secret_set: boolean
   /**
-   * What to call it in the apps: the program's name, or the webhook's host.
+   * What to call it in the apps: `custom_name`, or else the program's file name
+   * or the webhook's host. Never a path.
    */
   name: string
+  /**
+   * The name someone gave it, empty when none.
+   */
+  custom_name: string
+  /**
+   * Fetch an album with it, once, when a hunt finds no usable copy. Off by default.
+   */
+  fallback: boolean
+  /**
+   * Fallback fetches allowed a day, across everyone.
+   */
+  fallback_per_day: number
 }
 
 export type ExternalSourceUpdate = {
@@ -638,6 +651,15 @@ export type ExternalSourceUpdate = {
   check_arguments: Array<string>
   webhook_url: string
   secret: string | null
+  /**
+   * What to call it in the apps; empty or left out uses the program's or host's name.
+   */
+  name: string | null
+  fallback: boolean
+  /**
+   * Left out keeps the saved limit.
+   */
+  fallback_per_day: number | null
 }
 
 export type ExternalTest = {
@@ -858,6 +880,11 @@ export type Hunt = {
    * meanwhile. An album the library already has ends `done`, with a `message`.
    */
   looking_up: boolean
+  /**
+   * The outside downloader was tried (or refused) for this hunt: it's only ever
+   * tried once.
+   */
+  fallback_tried: boolean
 }
 
 export type HuntAttempt = {
@@ -882,6 +909,10 @@ export type HuntAttempt = {
    * Fetched from a free source instead of Soulseek.
    */
   free: FreeSource | null
+  /**
+   * Fetched with the outside downloader, as a fallback: its name.
+   */
+  external: string | null
 }
 
 export type HuntBatch = { started: number; already: number; in_library: number }

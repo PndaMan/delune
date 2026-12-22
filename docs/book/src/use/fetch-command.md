@@ -9,13 +9,17 @@ Settings → Other sources → **Use my own downloader**, then pick a **Mode**. 
 it, and the **Test** button, need the permission to manage settings. It's switched off
 when delune runs in open mode.
 
+**Name** is what the apps call it, as in **Fetch with …**. Left empty, it's the
+program's file name (never its full path) or the webhook's host.
+
 ## Command
 
 delune runs a program on the server.
 
 - **Program**: for example `yt-dlp`, found on delune's `PATH`, or a full path.
 - **Arguments**: one per line. `{url}` is replaced with the link and `{output}` with
-  the folder to write into; both are required.
+  the folder to write into; both are required. The album's details can go in too
+  (see [Placeholders](#placeholders)).
 - **Check with**: arguments for **Test**, such as `--version`. Left empty, Test only
   looks for the program.
 
@@ -28,10 +32,35 @@ flac
 {url}
 ```
 
-The program is started directly, not through a shell, and only `{url}` and `{output}`
-are substituted, so a link can't become a command. It runs as the delune service, with
-an hour's limit, and can be stopped from Downloads. delune reviews what's in the
-folder when the program exits.
+The program is started directly, not through a shell, and only the placeholders below
+are substituted, in one pass, each value staying inside the argument it was written
+in, so a link or an album title can't become a command or another argument. It runs
+as the delune service, with an hour's limit, and can be stopped from Downloads. delune
+reviews what's in the folder when the program exits.
+
+When it exits without leaving any files, the download says so with its exit code and
+the last line it printed on either stream, such as `yt-dlp finished (exit 0) but left
+no files. Last line: ERROR: Unsupported URL`. Each run is logged once at info level,
+with the program, its arguments (credentials and web addresses past their host
+hidden), the exit status and the folder.
+
+### Placeholders
+
+| Placeholder     | Value                                         |
+| --------------- | --------------------------------------------- |
+| `{url}`         | The link                                      |
+| `{output}`      | The folder to write into                      |
+| `{artist}`      | The album's artist                            |
+| `{album}`       | The album's title                             |
+| `{deezer_url}`  | `https://www.deezer.com/album/<id>`           |
+| `{deezer_id}`   | The album's Deezer id                         |
+| `{upc}`         | Its barcode                                   |
+| `{isrcs}`       | Its tracks' ISRCs, comma-separated            |
+| `{track_count}` | How many tracks it has                        |
+
+Anything delune doesn't know is empty. Other text in braces is left as written. For a
+link pasted into Search only `{url}`, `{output}`, `{album}` and `{artist}` are known;
+a [fallback](#use-as-fallback) knows them all.
 
 ## Webhook
 
@@ -45,14 +74,22 @@ delune POSTs the link to a downloader that runs as its own service.
   signing callbacks. It's never shown again once saved; leave the field empty to keep
   it.
 
-For each link delune sends:
+For each link delune sends the same details as the [placeholders](#placeholders),
+`null` (or `[]`) when unknown:
 
 ```json
 {
-  "url": "https://example.com/some/album",
+  "url": "https://www.deezer.com/album/302127",
   "output": "/var/lib/delune/staging/18c2f0a1b2c30001",
   "job_id": "18c2f0a1b2c30001",
-  "callback": "https://delune.example.com/api/v1/external/callback/18c2f0a1b2c30001/<token>"
+  "callback": "https://delune.example.com/api/v1/external/callback/18c2f0a1b2c30001/<token>",
+  "artist": "Daft Punk",
+  "album": "Discovery",
+  "deezer_url": "https://www.deezer.com/album/302127",
+  "deezer_id": 302127,
+  "upc": "724384960650",
+  "isrcs": ["GBDUW0000053", "GBDUW0000054"],
+  "track_count": 14
 }
 ```
 
@@ -64,11 +101,15 @@ POST /api/v1/external/callback/<job_id>/<token>
 Content-Type: application/json
 X-Delune-Signature: sha256=<hex HMAC-SHA256 of the exact body>
 
-{"ok": true}
+{"status": "ok"}
 ```
 
-or `{"ok": false, "error": "what went wrong"}`. The HMAC key is the secret, or the
-callback's token when no secret is set. delune then reviews what's in `output`.
+or `{"status": "failed", "error": "what went wrong"}`. The HMAC key is the secret, or
+the callback's token when no secret is set. delune then reviews what's in `output`.
+
+The token and signature are checked before the body is read. The body must be exactly
+that: `status` is `ok` or `failed`, `error` is optional and at most 300 characters, and
+any other field gets `400`.
 
 - The callback address works once, and lapses when the job does (an hour, or when
   it's stopped). A stale or unknown token, or a bad signature, gets `401`.
@@ -80,3 +121,19 @@ callback's token when no secret is set. delune then reviews what's in `output`.
 long it took, such as `200 in 84 ms`.
 
 Once it's set up, pasting a link delune can't search for offers **Fetch with …**.
+
+## Use as fallback
+
+With **Use as fallback** on, a Get best copy hunt that ends without a
+usable copy on Soulseek hands the album to the downloader on its own, with `{url}`
+set to the album's Deezer link and the other details filled in. The hunt and the
+release show **Fetching with …**, then the result.
+
+- Off by default; only people who manage settings can switch it on or change it.
+- At most once per hunt, and **A day** times a day across everyone (5 unless set, at
+  most 50). A refused fetch is noted on the hunt and not tried again; the hunt keeps
+  watching Soulseek. The requester's own download limit applies too.
+- Only for albums delune found on Deezer, and not in open mode.
+- What it fetches always waits in Review, never imports itself, and is checked like
+  any other copy. When it doesn't hold exactly the album's tracks (`Got 9 of 12
+  tracks`), that's flagged and blocks the import until someone accepts it.

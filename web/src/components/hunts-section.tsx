@@ -207,7 +207,11 @@ function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
   return (
     <li className="flex items-start gap-3 type-detail">
       <span className="relative mt-0.5 size-5 shrink-0">
-        <SharerAvatar username={attempt.username || "?"} className="inset-0 ring-0" />
+        {attempt.external ? (
+          <ArrowDownToLine className="size-4 text-muted-foreground" />
+        ) : (
+          <SharerAvatar username={attempt.username || "?"} className="inset-0 ring-0" />
+        )}
       </span>
       <span className="min-w-0">
         <span className="font-medium">{attempt.username || "Nobody"}</span>

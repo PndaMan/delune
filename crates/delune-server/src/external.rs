@@ -10,12 +10,18 @@
 //!
 //! - **Command**: a program and its arguments, from settings, never from the
 //!   request, run directly (no shell), so a pasted link can't turn into a command.
-//!   Only `{url}` and `{output}` are substituted.
-//! - **Webhook**: delune POSTs `{url, output, job_id, callback}` to an address from
-//!   settings, with an optional bearer secret. The downloader writes into `output`
-//!   and then POSTs to `callback`, a single-use address that lapses with the job,
-//!   with the body signed: HMAC-SHA256 with the secret (or, with no secret, the
-//!   callback's own token), checked in constant time.
+//!   Only the placeholders in [`PLACEHOLDERS`] are substituted, in one pass, each
+//!   value staying inside the argument it was written in.
+//! - **Webhook**: delune POSTs `{url, output, job_id, callback}` and the album's
+//!   metadata to an address from settings, with an optional bearer secret. The
+//!   downloader writes into `output` and then POSTs to `callback`, a single-use
+//!   address that lapses with the job, with the body signed: HMAC-SHA256 with the
+//!   secret (or, with no secret, the callback's own token), checked in constant
+//!   time. Only then is the body read, strictly: `{"status": "ok" | "failed",
+//!   "error"?}` and nothing else.
+//!
+//! With "Use as fallback" on, a Get best copy hunt that finds no usable copy hands
+//! its album to the downloader once ([`crate::hunts`]), within a daily limit.
 //!
 //! Whoever can set this can run programs as the delune server or make it send
 //! requests, which is why it needs the manage permission and is off by default.
@@ -40,9 +46,12 @@ use axum::{
 };
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use delune_core::api::{ApiError, ExternalMode, ExternalSource, ExternalSourceUpdate, ExternalTest, JobStatus};
+use delune_core::api::{
+    ApiError, DEFAULT_FALLBACK_PER_DAY, DownloadJob, ExternalMode, ExternalSource, ExternalSourceUpdate, ExternalTest,
+    Hunt, JobStatus, MAX_FALLBACK_PER_DAY,
+};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::oneshot;
 
 use crate::AppState;
@@ -66,9 +75,23 @@ const SECRET_FILE: &str = "external.secret";
 /// Seals the webhook secret to this use.
 const SEAL_AAD: &[u8] = b"external-webhook-secret";
 const MAX_SECRET: usize = 512;
+/// The longest name the apps show.
+const MAX_NAME: usize = 40;
+/// Fallback fetches started today, across restarts.
+const FALLBACK_KEY: &str = "external-fallbacks";
+/// The longest line of a program's output kept.
+const LINE_LIMIT: usize = 300;
+/// How long a "left no files" message may get.
+const NOTE_LIMIT: usize = 200;
+/// The longest `error` a callback may send.
+pub const MAX_CALLBACK_ERROR: usize = 300;
+
+/// What the command's arguments may hold; anything else in braces is left as written.
+pub const PLACEHOLDERS: &[&str] =
+    &["url", "output", "artist", "album", "deezer_url", "deezer_id", "upc", "isrcs", "track_count"];
 
 /// What's saved: the settings, with the webhook secret sealed.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Saved {
     enabled: bool,
     #[serde(default)]
@@ -84,6 +107,111 @@ struct Saved {
     /// Sealed with the key in `external.secret`, base64.
     #[serde(default)]
     secret: Option<String>,
+    /// The name someone gave it.
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    fallback: bool,
+    #[serde(default = "per_day")]
+    fallback_per_day: u32,
+}
+
+const fn per_day() -> u32 {
+    DEFAULT_FALLBACK_PER_DAY
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: ExternalMode::default(),
+            program: String::new(),
+            arguments: Vec::new(),
+            check_arguments: Vec::new(),
+            webhook_url: String::new(),
+            secret: None,
+            name: String::new(),
+            fallback: false,
+            fallback_per_day: DEFAULT_FALLBACK_PER_DAY,
+        }
+    }
+}
+
+/// Fallback fetches started on one day.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Used {
+    /// Days since 1970, UTC.
+    day: u64,
+    count: u32,
+}
+
+/// What delune knows about the album being fetched. Every field may be missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Metadata {
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub deezer_id: Option<u64>,
+    pub upc: Option<String>,
+    pub isrcs: Vec<String>,
+    pub track_count: Option<usize>,
+}
+
+impl Metadata {
+    #[must_use]
+    pub fn deezer_url(&self) -> Option<String> {
+        self.deezer_id.map(|id| format!("https://www.deezer.com/album/{id}"))
+    }
+
+    /// A placeholder's value; empty when unknown.
+    fn value(&self, key: &str) -> String {
+        match key {
+            "artist" => self.artist.clone().unwrap_or_default(),
+            "album" => self.album.clone().unwrap_or_default(),
+            "deezer_url" => self.deezer_url().unwrap_or_default(),
+            "deezer_id" => self.deezer_id.map(|id| id.to_string()).unwrap_or_default(),
+            "upc" => self.upc.clone().unwrap_or_default(),
+            "isrcs" => self.isrcs.join(","),
+            "track_count" => self.track_count.map(|n| n.to_string()).unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    /// The fields a webhook gets.
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "artist": self.artist,
+            "album": self.album,
+            "deezer_url": self.deezer_url(),
+            "deezer_id": self.deezer_id,
+            "upc": self.upc,
+            "isrcs": self.isrcs,
+            "track_count": self.track_count,
+        })
+    }
+}
+
+/// `template` with each `{placeholder}` replaced, in one pass: a value that itself
+/// looks like a placeholder stays as it is.
+#[must_use]
+pub fn fill(template: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}').map(|close| (close, &after[..close])) {
+            Some((close, key)) if PLACEHOLDERS.contains(&key) => {
+                out.push_str(&value(key).unwrap_or_default());
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A webhook fetch waiting for its callback.
@@ -99,6 +227,7 @@ pub struct External {
     store: Option<Arc<Database>>,
     cipher: LessSafeKey,
     saved: Mutex<Saved>,
+    used: Mutex<Used>,
     waiting: Mutex<HashMap<String, Waiting>>,
 }
 
@@ -112,6 +241,11 @@ impl Default for External {
     fn default() -> Self {
         Self::with(None, &random_bytes::<32>())
     }
+}
+
+/// Days since 1970, UTC.
+fn today() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -131,8 +265,9 @@ impl External {
 
     fn with(store: Option<Arc<Database>>, key: &[u8; 32]) -> Self {
         let saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
+        let used = store.as_ref().and_then(|db| db.load(FALLBACK_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("32 bytes is an AES-256 key"));
-        Self { store, cipher, saved: Mutex::new(saved), waiting: Mutex::default() }
+        Self { store, cipher, saved: Mutex::new(saved), used: Mutex::new(used), waiting: Mutex::default() }
     }
 
     /// The settings as the apps see them: the secret only as `secret_set`.
@@ -141,7 +276,10 @@ impl External {
         let saved = lock(&self.saved).clone();
         let secret_set = saved.secret.as_deref().and_then(|s| self.unseal(s)).is_some();
         ExternalSource {
-            name: name_of(saved.mode, &saved.program, &saved.webhook_url),
+            name: name_of(&saved.name, saved.mode, &saved.program, &saved.webhook_url),
+            custom_name: saved.name,
+            fallback: saved.fallback,
+            fallback_per_day: saved.fallback_per_day,
             enabled: saved.enabled,
             mode: saved.mode,
             program: saved.program,
@@ -186,6 +324,27 @@ impl External {
         }
     }
 
+    /// Count one fallback fetch against today's limit: false when it's used up.
+    pub fn take_fallback(&self) -> bool {
+        self.take_fallback_on(today())
+    }
+
+    fn take_fallback_on(&self, day: u64) -> bool {
+        let limit = lock(&self.saved).fallback_per_day;
+        let mut used = lock(&self.used);
+        if used.day != day {
+            *used = Used { day, count: 0 };
+        }
+        if used.count >= limit {
+            return false;
+        }
+        used.count += 1;
+        if let Some(db) = &self.store {
+            db.save(FALLBACK_KEY, &*used);
+        }
+        true
+    }
+
     /// Wait for job `id`'s callback, which must carry `token` and be signed with `key`.
     fn expect_callback(
         self: &Arc<Self>,
@@ -211,15 +370,9 @@ impl External {
         if tag.is_none_or(|tag| hmac::verify(&entry.key, body, &tag).is_err()) {
             return Err(Refusal::BadSignature);
         }
-        let report: Callback = serde_json::from_slice(body).map_err(|_| Refusal::BadBody)?;
+        // Only a genuine callback's body is read, and only as exactly a `Callback`.
+        let outcome = Callback::parse(body)?;
         let entry = waiting.remove(id).expect("found above");
-        let outcome = if report.ok {
-            Ok(())
-        } else {
-            let reason = report.error.unwrap_or_default();
-            let reason: String = reason.chars().take(300).collect();
-            Err(if reason.trim().is_empty() { "The downloader said it failed.".to_owned() } else { reason })
-        };
         let _ = entry.done.send(outcome);
         Ok(())
     }
@@ -244,22 +397,112 @@ enum Refusal {
     BadBody,
 }
 
-/// What a downloader POSTs to its callback address.
+/// What a downloader POSTs to its callback address: `{"status": "ok"}` or
+/// `{"status": "failed", "error": "…"}`, nothing else.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Callback {
-    ok: bool,
+    status: CallbackStatus,
     #[serde(default)]
     error: Option<String>,
 }
 
-/// What to call the downloader in the apps.
-fn name_of(mode: ExternalMode, program: &str, webhook_url: &str) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum CallbackStatus {
+    Ok,
+    Failed,
+}
+
+impl Callback {
+    /// The fetch's outcome, from a body already known to be genuine.
+    fn parse(body: &[u8]) -> Result<Result<(), String>, Refusal> {
+        let report: Self = serde_json::from_slice(body).map_err(|_| Refusal::BadBody)?;
+        let error = report.error.unwrap_or_default();
+        if error.chars().count() > MAX_CALLBACK_ERROR {
+            return Err(Refusal::BadBody);
+        }
+        let error: String = error.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        Ok(match report.status {
+            CallbackStatus::Ok => Ok(()),
+            CallbackStatus::Failed if error.trim().is_empty() => Err("The downloader said it failed.".to_owned()),
+            CallbackStatus::Failed => Err(error.trim().to_owned()),
+        })
+    }
+}
+
+/// The last part of a path, whichever way its slashes lean.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or_default()
+}
+
+/// What to call the downloader in the apps: the name someone gave it, or else the
+/// program's file name or the webhook's host. Never a path.
+fn name_of(custom: &str, mode: ExternalMode, program: &str, webhook_url: &str) -> String {
+    let custom = file_name(custom.trim()).trim();
+    if !custom.is_empty() {
+        return custom.chars().take(MAX_NAME).collect();
+    }
     match mode {
-        ExternalMode::Command => Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or(program).to_owned(),
+        ExternalMode::Command => file_name(program).to_owned(),
         ExternalMode::Webhook => {
             url::Url::parse(webhook_url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
         }
     }
+}
+
+/// Whether the downloader is switched on and has what it needs to run.
+#[must_use]
+pub fn ready(settings: &ExternalSource) -> bool {
+    settings.enabled
+        && match settings.mode {
+            ExternalMode::Command => !settings.program.is_empty(),
+            ExternalMode::Webhook => !settings.webhook_url.is_empty(),
+        }
+}
+
+/// Words in an argument that suggest it carries a credential.
+const SECRETISH: &[&str] = &["token", "secret", "key", "pass", "auth", "bearer", "cookie", "session", "sig", "cred"];
+
+/// A web address as it may be logged: scheme and host only, since a path or query
+/// can hold a token.
+fn loggable_url(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    match url::Url::parse(text) {
+        Ok(url) => format!("{}://{}/…", url.scheme(), url.host_str().unwrap_or_default()),
+        Err(_) => "<address>".to_owned(),
+    }
+}
+
+/// Arguments as they may be logged: anything that looks like a credential, the
+/// value after a flag that names one, and web addresses past their host are hidden.
+fn loggable_args(arguments: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(arguments.len());
+    let mut hide_next = false;
+    for argument in arguments {
+        if std::mem::take(&mut hide_next) {
+            out.push("<hidden>".to_owned());
+            continue;
+        }
+        let lower = argument.to_ascii_lowercase();
+        let secretish = SECRETISH.iter().any(|w| lower.contains(w));
+        if let Some(scheme) = argument.find("://") {
+            let start = argument[..scheme].rfind(|c: char| !c.is_ascii_alphanumeric()).map_or(0, |i| i + 1);
+            out.push(format!("{}{}", &argument[..start], loggable_url(&argument[start..])));
+        } else if secretish && let Some((flag, _)) = argument.split_once('=') {
+            out.push(format!("{flag}=<hidden>"));
+        } else if secretish && argument.starts_with('-') {
+            out.push(argument.clone());
+            hide_next = true;
+        } else if secretish {
+            out.push("<hidden>".to_owned());
+        } else {
+            out.push(argument.clone());
+        }
+    }
+    out
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -324,6 +567,19 @@ pub async fn update(
     let tidy = |list: &[String]| -> Vec<String> {
         list.iter().map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect()
     };
+    let current = lock(&app.external.saved).clone();
+    let name = update.name.as_deref().unwrap_or_default().trim().to_owned();
+    if name.chars().count() > MAX_NAME || name.contains(['/', '\\']) || name.chars().any(char::is_control) {
+        return error(StatusCode::BAD_REQUEST, "bad-name", "Keep the name short, with no slashes.");
+    }
+    let fallback_per_day = update.fallback_per_day.unwrap_or(current.fallback_per_day);
+    if fallback_per_day > MAX_FALLBACK_PER_DAY {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "bad-limit",
+            &format!("At most {MAX_FALLBACK_PER_DAY} fallback fetches a day."),
+        );
+    }
     let mut saved = Saved {
         enabled: update.enabled,
         mode: update.mode,
@@ -331,7 +587,10 @@ pub async fn update(
         arguments: tidy(&update.arguments),
         check_arguments: tidy(&update.check_arguments),
         webhook_url: update.webhook_url.trim().to_owned(),
-        secret: lock(&app.external.saved).secret.clone(),
+        secret: current.secret,
+        name,
+        fallback: update.fallback,
+        fallback_per_day,
     };
     if !saved.webhook_url.is_empty()
         && let Err(reason) = check_webhook_url(&saved.webhook_url)
@@ -384,9 +643,10 @@ pub async fn update(
         by = %user.username,
         mode = ?saved.mode,
         program = %saved.program,
-        webhook = %saved.webhook_url,
+        webhook = %loggable_url(&saved.webhook_url),
         secret_changed,
         enabled = saved.enabled,
+        fallback = saved.fallback,
         "outside downloader changed"
     );
     app.external.set(saved);
@@ -433,11 +693,7 @@ pub async fn fetch(
         return refused;
     }
     let settings = app.external.settings();
-    let ready = match settings.mode {
-        ExternalMode::Command => !settings.program.is_empty(),
-        ExternalMode::Webhook => !settings.webhook_url.is_empty(),
-    };
-    if !settings.enabled || !ready {
+    if !ready(&settings) {
         return error(
             StatusCode::CONFLICT,
             "no-command",
@@ -471,13 +727,33 @@ pub async fn fetch(
 
     let (job, cancelled) =
         crate::downloads::begin_external(&app, &settings.name, title, request.artist.as_deref(), &user.username);
-    let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
     tracing::info!(id = %job.id, by = %user.username, downloader = %settings.name, mode = ?settings.mode, "fetching with an outside downloader");
-    let (app, id, url) = (app.clone(), job.id.clone(), url.to_owned());
+    let meta = Metadata {
+        artist: request.artist.as_deref().map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned),
+        album: Some(title.to_owned()),
+        ..Metadata::default()
+    };
+    spawn(&app, settings, &job, cancelled, url.to_owned(), meta, callback_base);
+    (StatusCode::CREATED, Json(job)).into_response()
+}
+
+/// Run the fetch for `job` in the background; what it leaves goes on to review.
+fn spawn(
+    app: &AppState,
+    settings: ExternalSource,
+    job: &DownloadJob,
+    cancelled: tokio::sync::watch::Receiver<bool>,
+    url: String,
+    meta: Metadata,
+    callback_base: String,
+) {
+    let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+    let (app, id) = (app.clone(), job.id.clone());
     tokio::spawn(async move {
         match settings.mode {
             ExternalMode::Command => {
-                crate::downloads::run_external(&app, &id, cancelled, run(&settings, &url, &staging)).await;
+                let work = run(&settings, &url, &staging, &meta);
+                crate::downloads::run_fetch(&app, &id, cancelled, work).await;
             }
             ExternalMode::Webhook => {
                 let hook = Hook {
@@ -486,11 +762,66 @@ pub async fn fetch(
                     secret: app.external.secret(),
                     callback_base,
                 };
-                crate::downloads::run_external(&app, &id, cancelled, hook.run(&id, &url, &staging)).await;
+                let work = hook.run(&id, &url, &staging, &meta);
+                crate::downloads::run_fetch(&app, &id, cancelled, work).await;
             }
         }
     });
-    (StatusCode::CREATED, Json(job)).into_response()
+}
+
+/// Why a hunt's fallback fetch didn't start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotStarted {
+    /// Not switched on, not set up, or open mode: nothing is said about it.
+    Off,
+    /// Something worth showing on the hunt.
+    Refused(String),
+}
+
+/// Whether hunt `hunt` should fall back to the outside downloader now: it's set up
+/// and switched on as a fallback, sign-in is on, and the hunt found nothing usable,
+/// has nothing downloading, knows its album on Deezer and hasn't fallen back before.
+#[must_use]
+pub fn fallback_wanted(settings: &ExternalSource, open_mode: bool, hunt: &Hunt) -> bool {
+    use delune_core::api::HuntStatus;
+    settings.fallback
+        && ready(settings)
+        && !open_mode
+        && !hunt.fallback_tried
+        && hunt.download_id.is_none()
+        && hunt.deezer_id.is_some()
+        && matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick)
+}
+
+/// Start a hunt's fallback fetch, tied to the hunt so it checks and speaks for the
+/// job. The caller has already checked [`fallback_wanted`] and the daily limit.
+///
+/// # Errors
+/// When there's no way to hand it over.
+pub fn start_fallback(app: &AppState, hunt: &Hunt, meta: Metadata) -> Result<DownloadJob, NotStarted> {
+    let settings = app.external.settings();
+    if !ready(&settings) {
+        return Err(NotStarted::Off);
+    }
+    let Some(url) = meta.deezer_url() else { return Err(NotStarted::Off) };
+    let callback_base = match settings.mode {
+        ExternalMode::Command => String::new(),
+        ExternalMode::Webhook => match crate::server_settings::public_url(app) {
+            Some(base) => base.trim_end_matches('/').to_owned(),
+            None => return Err(NotStarted::Refused("Set delune's address under Server, so it can call back.".into())),
+        },
+    };
+    let (job, cancelled) = crate::downloads::begin_fetch(
+        app,
+        &settings.name,
+        &hunt.album,
+        Some(&hunt.artist),
+        &hunt.requested_by,
+        Some(hunt.id.clone()),
+    );
+    tracing::info!(id = %job.id, hunt = %hunt.id, downloader = %settings.name, mode = ?settings.mode, "falling back to the outside downloader");
+    spawn(app, settings, &job, cancelled, url, meta, callback_base);
+    Ok(job)
 }
 
 /// Where a webhook downloader reaches delune: its public address, or the one this
@@ -518,7 +849,7 @@ struct Hook {
 
 impl Hook {
     /// Hand the link over, then wait for the signed callback.
-    async fn run(self, id: &str, url: &str, staging: &Path) -> Result<(), String> {
+    async fn run(self, id: &str, url: &str, staging: &Path, meta: &Metadata) -> Result<Option<Ending>, String> {
         if let Err(e) = tokio::fs::create_dir_all(staging).await {
             return Err(format!("Couldn't make a folder to download into: {e}"));
         }
@@ -526,18 +857,22 @@ impl Hook {
         let key = hmac::Key::new(hmac::HMAC_SHA256, self.secret.as_deref().unwrap_or(&token).as_bytes());
         let callback = format!("{}/api/v1/external/callback/{id}/{token}", self.callback_base);
         let (answer, _forget) = self.external.expect_callback(id, token, key);
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "url": url,
             "output": staging.display().to_string(),
             "job_id": id,
             "callback": callback,
         });
+        if let (Some(payload), serde_json::Value::Object(fields)) = (payload.as_object_mut(), meta.json()) {
+            payload.extend(fields);
+        }
         let status = post(&self.webhook_url, self.secret.as_deref(), &payload).await?;
+        tracing::info!(%id, webhook = %loggable_url(&self.webhook_url), status = status.as_u16(), staging = %staging.display(), "handed the fetch to the webhook");
         if !status.is_success() {
             return Err(format!("The webhook answered {}.", status.as_u16()));
         }
         match tokio::time::timeout(TIMEOUT, answer).await {
-            Ok(Ok(outcome)) => outcome,
+            Ok(Ok(outcome)) => outcome.map(|()| Some(Ending::default())),
             Ok(Err(_)) => Err("The downloader never called back.".to_owned()),
             Err(_) => Err("The downloader took longer than an hour; gave up.".to_owned()),
         }
@@ -703,7 +1038,7 @@ fn local(ip: IpAddr) -> bool {
         ("id" = String, Path, description = "The job"),
         ("token" = String, Path, description = "The job's callback token"),
     ),
-    request_body(content = String, description = r#"`{"ok": true}`, or `{"ok": false, "error": "…"}`"#),
+    request_body(content = String, description = r#"`{"status": "ok"}`, or `{"status": "failed", "error": "…"}` (at most 300 characters); nothing else"#),
     responses(
         (status = 204, description = "Taken"),
         (status = 400, description = "Not a callback", body = delune_core::api::ApiError),
@@ -731,9 +1066,11 @@ pub async fn callback(
             tracing::warn!(%id, "refused a callback with a bad signature");
             error(StatusCode::UNAUTHORIZED, "bad-signature", "The signature doesn't match.")
         }
-        Err(Refusal::BadBody) => {
-            error(StatusCode::BAD_REQUEST, "bad-callback", r#"Send {"ok": true} or {"ok": false}."#)
-        }
+        Err(Refusal::BadBody) => error(
+            StatusCode::BAD_REQUEST,
+            "bad-callback",
+            r#"Send {"status": "ok"} or {"status": "failed", "error": "…"}, nothing else."#,
+        ),
     }
 }
 
@@ -839,48 +1176,142 @@ fn find_program(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(program)).find(|p| runnable(p))
 }
 
-/// Run the command, returning what went wrong if anything did.
-async fn run(settings: &ExternalSource, url: &str, staging: &Path) -> Result<(), String> {
+/// How a fetch that worked ended, for when it left nothing behind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ending {
+    /// Such as `exit 0`; none for a webhook.
+    pub exit: Option<String>,
+    /// The last line it printed, on either stream.
+    pub last_line: Option<String>,
+}
+
+/// What to say when `name` finished but left no files.
+#[must_use]
+pub fn left_nothing(name: &str, ending: &Ending) -> String {
+    let mut note = match &ending.exit {
+        Some(exit) => format!("{name} finished ({exit}) but left no files."),
+        None => format!("{name} finished but left no files."),
+    };
+    if let Some(line) = &ending.last_line {
+        note.push_str(" Last line: ");
+        note.push_str(line);
+    }
+    if note.chars().count() > NOTE_LIMIT {
+        note = note.chars().take(NOTE_LIMIT - 1).collect::<String>() + "…";
+    }
+    note
+}
+
+/// The last lines a program printed, on stdout and stderr together.
+#[derive(Default)]
+struct Tail(std::collections::VecDeque<String>);
+
+impl Tail {
+    fn push(&mut self, line: &str) {
+        let line = line.trim();
+        if line.is_empty() {
+            return;
+        }
+        if self.0.len() == KEEP_OUTPUT {
+            self.0.pop_front();
+        }
+        self.0.push_back(line.chars().take(LINE_LIMIT).collect());
+    }
+
+    fn joined(&self) -> String {
+        self.0.iter().map(String::as_str).collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// Read `stream` to its end, keeping its last lines in `tail`. A line is ended by
+/// `\n` or `\r` (progress bars), and only its first [`LINE_LIMIT`] characters are
+/// kept, so a program that never ends a line can't fill memory.
+async fn drain(mut stream: impl AsyncRead + Unpin, tail: &Mutex<Tail>) {
+    let mut buffer = vec![0u8; 8 * 1024];
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        let read = match stream.read(&mut buffer).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        for &byte in &buffer[..read] {
+            if byte == b'\n' || byte == b'\r' {
+                lock(tail).push(&String::from_utf8_lossy(&line));
+                line.clear();
+            } else if line.len() < LINE_LIMIT * 4 {
+                line.push(byte);
+            }
+        }
+    }
+    lock(tail).push(&String::from_utf8_lossy(&line));
+}
+
+/// The command's arguments with the link, folder and album's details filled in.
+/// Each value lands inside the argument it was written in; none can add an argument.
+fn arguments_for(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metadata) -> Vec<String> {
+    let output = staging.display().to_string();
+    let value = |key: &str| {
+        Some(match key {
+            "url" => url.to_owned(),
+            "output" => output.clone(),
+            _ => meta.value(key),
+        })
+    };
+    settings.arguments.iter().map(|a| fill(a, value)).collect()
+}
+
+/// Run the command, returning how it ended, or what went wrong if anything did.
+async fn run(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metadata) -> Result<Option<Ending>, String> {
     if let Err(e) = tokio::fs::create_dir_all(staging).await {
         return Err(format!("Couldn't make a folder to download into: {e}"));
     }
-    let output = staging.display().to_string();
-    let arguments: Vec<String> =
-        settings.arguments.iter().map(|a| a.replace("{url}", url).replace("{output}", &output)).collect();
+    let arguments = arguments_for(settings, url, staging, meta);
+    let name = if settings.name.is_empty() { file_name(&settings.program).to_owned() } else { settings.name.clone() };
     let mut child = match tokio::process::Command::new(&settings.program)
         .args(&arguments)
         .current_dir(staging)
         .stdin(Stdio::null())
-        // Downloaders print progress to stdout; an unread pipe would fill and stall them.
-        .stdout(Stdio::null())
+        // Both streams are read as they come, so a full pipe can't stall the program.
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
     {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!("{} isn't installed where delune can see it.", settings.program));
+            return Err(format!("{name} isn't installed where delune can see it."));
         }
-        Err(e) => return Err(format!("Couldn't run {}: {e}", settings.program)),
+        Err(e) => return Err(format!("Couldn't run {name}: {e}")),
     };
 
-    // Keep the last few lines of output; a failure is usually explained there.
-    let mut tail: Vec<String> = Vec::new();
-    let mut lines = BufReader::new(child.stderr.take().expect("stderr is piped")).lines();
+    // Keep the last few lines of output; what happened is usually explained there.
+    let tail = Mutex::new(Tail::default());
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let stderr = child.stderr.take().expect("stderr is piped");
     let wait = async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            if tail.len() == KEEP_OUTPUT {
-                tail.remove(0);
-            }
-            tail.push(line);
-        }
+        tokio::join!(drain(stdout, &tail), drain(stderr, &tail));
         child.wait().await
     };
-    match tokio::time::timeout(TIMEOUT, wait).await {
-        Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => Err(format!("{} stopped ({status}). {}", settings.program, tail.join(" "))),
-        Ok(Err(e)) => Err(format!("Couldn't wait for {}: {e}", settings.program)),
-        Err(_) => Err(format!("{} took longer than an hour; gave up.", settings.program)),
+    let waited = tokio::time::timeout(TIMEOUT, wait).await;
+    let tail = tail.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let status = match &waited {
+        Ok(Ok(status)) => status.code().map_or_else(|| status.to_string(), |code| format!("exit {code}")),
+        Ok(Err(_)) => "unknown".to_owned(),
+        Err(_) => "timed out".to_owned(),
+    };
+    // Once per fetch, with anything that looks like a credential hidden.
+    tracing::info!(
+        program = %settings.program,
+        args = ?loggable_args(&arguments),
+        %status,
+        staging = %staging.display(),
+        "fetch command finished"
+    );
+    match waited {
+        Ok(Ok(exit)) if exit.success() => Ok(Some(Ending { exit: Some(status), last_line: tail.0.back().cloned() })),
+        Ok(Ok(_)) => Err(format!("{name} stopped ({status}). {}", tail.joined())),
+        Ok(Err(e)) => Err(format!("Couldn't wait for {name}: {e}")),
+        Err(_) => Err(format!("{name} took longer than an hour; gave up.")),
     }
 }
 
@@ -911,22 +1342,178 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("delune-external-{}", std::process::id()));
         let settings =
             command("sh", &["-c", "printf %s \"$1\" > \"$2/what-it-got.txt\"", "delune", "{url}", "{output}"]);
-        run(&settings, "https://example.com/song", &dir).await.unwrap();
+        let none = Metadata::default();
+        run(&settings, "https://example.com/song", &dir, &none).await.unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("what-it-got.txt")).unwrap(), "https://example.com/song");
 
         // A link can't become a command: arguments are passed as arguments.
         let sneaky = "https://example.com/x;touch%20/tmp/delune-should-not-exist";
-        run(&settings, sneaky, &dir).await.unwrap();
+        run(&settings, sneaky, &dir, &none).await.unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("what-it-got.txt")).unwrap(), sneaky);
         assert!(!Path::new("/tmp/delune-should-not-exist").exists());
 
-        let failing =
-            run(&command("sh", &["-c", "echo nope >&2; exit 3", "delune", "{url}", "{output}"]), "https://x/y", &dir)
-                .await;
+        let failing = run(
+            &command("sh", &["-c", "echo nope >&2; exit 3", "delune", "{url}", "{output}"]),
+            "https://x/y",
+            &dir,
+            &none,
+        )
+        .await;
         assert!(failing.unwrap_err().contains("nope"));
-        let missing = run(&command("delune-not-a-program", &["{url}", "{output}"]), "https://x/y", &dir).await;
+        let missing = run(&command("delune-not-a-program", &["{url}", "{output}"]), "https://x/y", &dir, &none).await;
         assert!(missing.unwrap_err().contains("isn't installed"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("delune-external-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[tokio::test]
+    async fn placeholders_are_filled_in_as_separate_arguments_that_cant_inject() {
+        let dir = scratch("placeholders");
+        let settings = command(
+            "sh",
+            &[
+                "-c",
+                "for a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$1\"/args.txt",
+                "delune",
+                "{output}",
+                "{artist}",
+                "--album={album}",
+                "{deezer_url}",
+                "{deezer_id}",
+                "{upc}",
+                "{isrcs}",
+                "{track_count}",
+                "{unknown}",
+            ],
+        );
+        let meta = Metadata {
+            artist: Some("Bad\"; touch /tmp/delune-injected; echo \"".into()),
+            album: Some("$(touch /tmp/delune-injected) {output}".into()),
+            deezer_id: Some(302_127),
+            upc: Some("724384960650".into()),
+            isrcs: vec!["GBAYE0000351".into(), "GBAYE0000352".into()],
+            track_count: Some(12),
+        };
+        run(&settings, "https://example.com/a", &dir, &meta).await.unwrap();
+        let got = std::fs::read_to_string(dir.join("args.txt")).unwrap();
+        let got: Vec<&str> = got.lines().collect();
+        assert_eq!(
+            got[1..],
+            [
+                "Bad\"; touch /tmp/delune-injected; echo \"",
+                // A value that looks like a placeholder is left as it is.
+                "--album=$(touch /tmp/delune-injected) {output}",
+                "https://www.deezer.com/album/302127",
+                "302127",
+                "724384960650",
+                "GBAYE0000351,GBAYE0000352",
+                "12",
+                "{unknown}",
+            ]
+        );
+        assert!(!Path::new("/tmp/delune-injected").exists());
+        // Unknown details are empty, never left as braces.
+        assert_eq!(fill("{upc}|{isrcs}", |k| Some(Metadata::default().value(k))), "|");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_command_that_leaves_nothing_says_how_it_ended() {
+        let dir = scratch("nothing");
+        // Many downloaders only ever print to stdout.
+        let settings = command("sh", &["-c", "echo starting; echo 'No results for this album'", "delune", "{url}"]);
+        let ending = run(&settings, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
+        assert_eq!(ending.exit.as_deref(), Some("exit 0"));
+        assert_eq!(ending.last_line.as_deref(), Some("No results for this album"));
+        let note = left_nothing("tool", &ending);
+        assert_eq!(note, "tool finished (exit 0) but left no files. Last line: No results for this album");
+        let long = left_nothing("tool", &Ending { exit: Some("exit 0".into()), last_line: Some("x".repeat(900)) });
+        assert!(long.chars().count() <= NOTE_LIMIT, "{long}");
+
+        // Lots of output on both streams, and a line that never ends, don't stall it.
+        let noisy = command("sh", &["-c", "head -c 2000000 /dev/zero | tr '\\0' a; seq 1 50000 >&2; echo done"]);
+        let ending = run(&noisy, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
+        assert!(ending.last_line.is_some_and(|l| l.chars().count() <= LINE_LIMIT));
+
+        let failing = command("sh", &["-c", "echo 'only on stdout'; exit 2"]);
+        let reason = run(&failing, "https://x/y", &dir, &Metadata::default()).await.unwrap_err();
+        assert!(reason.contains("exit 2") && reason.contains("only on stdout"), "{reason}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_name_shown_is_never_a_path() {
+        let command = ExternalMode::Command;
+        assert_eq!(name_of("", command, "/opt/tools/bin/fetch-album", ""), "fetch-album");
+        assert_eq!(name_of("", command, r"C:\Tools\fetch.exe", ""), "fetch.exe");
+        assert_eq!(name_of("", command, "fetch-album", ""), "fetch-album");
+        assert_eq!(name_of("  My tool ", command, "/opt/tools/bin/fetch-album", ""), "My tool");
+        assert_eq!(name_of("/home/me/secret/tool", command, "x", ""), "tool");
+        assert_eq!(name_of("", ExternalMode::Webhook, "", "https://hooks.example.com/a/b?t=1"), "hooks.example.com");
+        let external = External::default();
+        external.set(Saved { program: "/usr/local/bin/getter".into(), ..Saved::default() });
+        let shown = external.settings();
+        assert_eq!(shown.name, "getter");
+        assert!(!shown.name.contains('/'));
+    }
+
+    #[test]
+    fn logs_never_hold_tokens() {
+        let args: Vec<String> =
+            ["--token", "abc123", "--api-key=xyz", "https://h.example.com/a?sig=s3", "plain", "sessionid"]
+                .map(str::to_owned)
+                .to_vec();
+        let logged = loggable_args(&args).join(" ");
+        for secret in ["abc123", "xyz", "s3", "sessionid"] {
+            assert!(!logged.contains(secret), "{logged}");
+        }
+        assert!(logged.contains("plain") && logged.contains("h.example.com"), "{logged}");
+        assert_eq!(loggable_url("https://hooks.example.com/T0/B0/XXXX"), "https://hooks.example.com/…");
+    }
+
+    #[test]
+    fn the_fallback_has_a_daily_limit() {
+        let external = External::default();
+        external.set(Saved { fallback_per_day: 2, ..Saved::default() });
+        assert!(external.take_fallback_on(100));
+        assert!(external.take_fallback_on(100));
+        assert!(!external.take_fallback_on(100), "the third today is refused");
+        assert!(!external.take_fallback_on(100), "and stays refused");
+        assert!(external.take_fallback_on(101), "a new day starts again");
+        external.set(Saved { fallback_per_day: 0, ..Saved::default() });
+        assert!(!external.take_fallback_on(102));
+    }
+
+    #[test]
+    fn the_fallback_fires_only_when_on_and_the_hunt_found_nothing() {
+        use delune_core::api::HuntStatus;
+        let on = ExternalSource { fallback: true, ..command("tool", &["{url}", "{output}"]) };
+        let hunt: Hunt = serde_json::from_value(serde_json::json!({
+            "id": "h", "artist": "A", "album": "B", "year": null, "cover": null, "tracks": [],
+            "requested_by": "sam", "created_at": 0, "status": "watching", "min_quality": "lossless",
+            "attempts": [], "options": [], "download_id": null, "playlist": null, "message": null,
+            "last_searched": null, "deezer_id": 7
+        }))
+        .unwrap();
+        assert!(fallback_wanted(&on, false, &hunt));
+        assert!(fallback_wanted(&on, false, &Hunt { status: HuntStatus::NeedsPick, ..hunt.clone() }));
+        assert!(!fallback_wanted(&ExternalSource { fallback: false, ..on.clone() }, false, &hunt), "off by default");
+        assert!(!fallback_wanted(&ExternalSource { enabled: false, ..on.clone() }, false, &hunt));
+        assert!(!fallback_wanted(&on, true, &hunt), "never in open mode");
+        for status in [HuntStatus::Searching, HuntStatus::Downloading, HuntStatus::Review, HuntStatus::Done] {
+            assert!(
+                !fallback_wanted(&on, false, &Hunt { status, ..hunt.clone() }),
+                "{status:?}: not when it found one"
+            );
+        }
+        assert!(!fallback_wanted(&on, false, &Hunt { fallback_tried: true, ..hunt.clone() }), "once per hunt");
+        assert!(!fallback_wanted(&on, false, &Hunt { download_id: Some("j".into()), ..hunt.clone() }));
+        assert!(!fallback_wanted(&on, false, &Hunt { deezer_id: None, ..hunt }));
     }
 
     #[test]
@@ -994,7 +1581,7 @@ mod tests {
         let external = Arc::new(External::default());
         let key = hmac::Key::new(hmac::HMAC_SHA256, b"s3cret");
         let (mut answer, forget) = external.expect_callback("job1", "tok".into(), key);
-        let body = br#"{"ok": true}"#;
+        let body = br#"{"status": "ok"}"#;
         assert_eq!(external.answer("job1", "nope", Some(&sign(b"s3cret", body)), body), Err(Refusal::Stale));
         assert_eq!(external.answer("job2", "tok", Some(&sign(b"s3cret", body)), body), Err(Refusal::Stale));
         assert_eq!(external.answer("job1", "tok", Some(&sign(b"wrong", body)), body), Err(Refusal::BadSignature));
@@ -1011,6 +1598,33 @@ mod tests {
         let (_answer, forget) = external.expect_callback("job3", "tok".into(), hmac::Key::new(hmac::HMAC_SHA256, b"k"));
         drop(forget);
         assert_eq!(external.answer("job3", "tok", Some(&sign(b"k", body)), body), Err(Refusal::Stale));
+    }
+
+    #[test]
+    fn callback_bodies_are_read_strictly_and_only_once_genuine() {
+        let external = Arc::new(External::default());
+        let (mut answer, _forget) =
+            external.expect_callback("job", "tok".into(), hmac::Key::new(hmac::HMAC_SHA256, b"k"));
+        let long = format!(r#"{{"status": "failed", "error": "{}"}}"#, "x".repeat(MAX_CALLBACK_ERROR + 1));
+        for bad in [
+            r#"{"status": "ok", "extra": 1}"#,
+            r#"{"ok": true}"#,
+            r#"{"status": "done"}"#,
+            r#"{"status": "OK"}"#,
+            r#"{"status": 1}"#,
+            r#"{"error": "no status"}"#,
+            long.as_str(),
+            "[]",
+        ] {
+            // The token and signature come first: unsigned, it's refused as unsigned.
+            assert_eq!(external.answer("job", "tok", None, bad.as_bytes()), Err(Refusal::BadSignature), "{bad}");
+            let signed = sign(b"k", bad.as_bytes());
+            assert_eq!(external.answer("job", "tok", Some(&signed), bad.as_bytes()), Err(Refusal::BadBody), "{bad}");
+        }
+        assert!(answer.try_recv().is_err(), "nothing refused got through");
+        let failed = format!(r#"{{"status": "failed", "error": "{}"}}"#, "y".repeat(MAX_CALLBACK_ERROR));
+        external.answer("job", "tok", Some(&sign(b"k", failed.as_bytes())), failed.as_bytes()).unwrap();
+        assert_eq!(answer.try_recv().unwrap(), Err("y".repeat(MAX_CALLBACK_ERROR)));
     }
 
     #[test]
