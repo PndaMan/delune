@@ -17,8 +17,8 @@
 //!   downloader writes into `output` and then POSTs to `callback`, a single-use
 //!   address that lapses with the job, with the body signed: HMAC-SHA256 with the
 //!   secret (or, with no secret, the callback's own token), checked in constant
-//!   time. Only then is the body read, strictly: `{"status": "ok" | "failed",
-//!   "error"?}` and nothing else.
+//!   time. Only then is the body read, strictly and by hand: `status=ok`, or
+//!   `status=failed&error=…`, nothing else.
 //!
 //! With "Use as fallback" on, a Get best copy hunt that finds no usable copy hands
 //! its album to the downloader once ([`crate::hunts`]), within a daily limit.
@@ -370,8 +370,8 @@ impl External {
         if tag.is_none_or(|tag| hmac::verify(&entry.key, body, &tag).is_err()) {
             return Err(Refusal::BadSignature);
         }
-        // Only a genuine callback's body is read, and only as exactly a `Callback`.
-        let outcome = Callback::parse(body)?;
+        // Only a genuine callback's body is read, and only as exactly that form.
+        let outcome = parse_callback(body)?;
         let entry = waiting.remove(id).expect("found above");
         let _ = entry.done.send(outcome);
         Ok(())
@@ -397,37 +397,77 @@ enum Refusal {
     BadBody,
 }
 
-/// What a downloader POSTs to its callback address: `{"status": "ok"}` or
-/// `{"status": "failed", "error": "…"}`, nothing else.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Callback {
-    status: CallbackStatus,
-    #[serde(default)]
-    error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// What a downloader POSTs to its callback address, as a fixed form:
+/// `status=ok`, or `status=failed` with an optional `&error=…` (percent-encoded, `+`
+/// for a space, at most [`MAX_CALLBACK_ERROR`] characters). Nothing else: no other
+/// key, no key twice, no other status. Parsed by hand rather than by a general
+/// deserializer, since the body comes from outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CallbackStatus {
     Ok,
     Failed,
 }
 
-impl Callback {
-    /// The fetch's outcome, from a body already known to be genuine.
-    fn parse(body: &[u8]) -> Result<Result<(), String>, Refusal> {
-        let report: Self = serde_json::from_slice(body).map_err(|_| Refusal::BadBody)?;
-        let error = report.error.unwrap_or_default();
-        if error.chars().count() > MAX_CALLBACK_ERROR {
-            return Err(Refusal::BadBody);
+/// The longest callback body taken: the status and a full-length error, every
+/// character percent-encoded as up to four UTF-8 bytes.
+const MAX_CALLBACK_BODY: usize = 64 + MAX_CALLBACK_ERROR * 12;
+
+/// `text` percent-decoded, `+` as a space; `None` when it's malformed or not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' => {
+                let hex = bytes.get(i + 1..i + 3)?;
+                let hex = std::str::from_utf8(hex).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 2;
+            }
+            byte if byte.is_ascii_graphic() => out.push(byte),
+            _ => return None,
         }
-        let error: String = error.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        Ok(match report.status {
-            CallbackStatus::Ok => Ok(()),
-            CallbackStatus::Failed if error.trim().is_empty() => Err("The downloader said it failed.".to_owned()),
-            CallbackStatus::Failed => Err(error.trim().to_owned()),
-        })
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The fetch's outcome, from a callback body already known to be genuine.
+fn parse_callback(body: &[u8]) -> Result<Result<(), String>, Refusal> {
+    if body.len() > MAX_CALLBACK_BODY {
+        return Err(Refusal::BadBody);
+    }
+    let body = std::str::from_utf8(body).map_err(|_| Refusal::BadBody)?.trim();
+    let mut status = None;
+    let mut error = None;
+    for pair in body.split('&') {
+        let (key, value) = pair.split_once('=').ok_or(Refusal::BadBody)?;
+        match key {
+            "status" if status.is_none() => {
+                status = Some(match value {
+                    "ok" => CallbackStatus::Ok,
+                    "failed" => CallbackStatus::Failed,
+                    _ => return Err(Refusal::BadBody),
+                });
+            }
+            "error" if error.is_none() => {
+                let text = percent_decode(value).ok_or(Refusal::BadBody)?;
+                if text.chars().count() > MAX_CALLBACK_ERROR {
+                    return Err(Refusal::BadBody);
+                }
+                error = Some(text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>());
+            }
+            _ => return Err(Refusal::BadBody),
+        }
+    }
+    let error = error.unwrap_or_default();
+    match status.ok_or(Refusal::BadBody)? {
+        CallbackStatus::Ok if !error.is_empty() => Err(Refusal::BadBody),
+        CallbackStatus::Ok => Ok(Ok(())),
+        CallbackStatus::Failed if error.trim().is_empty() => Ok(Err("The downloader said it failed.".to_owned())),
+        CallbackStatus::Failed => Ok(Err(error.trim().to_owned())),
     }
 }
 
@@ -1038,7 +1078,7 @@ fn local(ip: IpAddr) -> bool {
         ("id" = String, Path, description = "The job"),
         ("token" = String, Path, description = "The job's callback token"),
     ),
-    request_body(content = String, description = r#"`{"status": "ok"}`, or `{"status": "failed", "error": "…"}` (at most 300 characters); nothing else"#),
+    request_body(content = String, description = "`status=ok`, or `status=failed&error=…` (percent-encoded, at most 300 characters); nothing else"),
     responses(
         (status = 204, description = "Taken"),
         (status = 400, description = "Not a callback", body = delune_core::api::ApiError),
@@ -1066,11 +1106,9 @@ pub async fn callback(
             tracing::warn!(%id, "refused a callback with a bad signature");
             error(StatusCode::UNAUTHORIZED, "bad-signature", "The signature doesn't match.")
         }
-        Err(Refusal::BadBody) => error(
-            StatusCode::BAD_REQUEST,
-            "bad-callback",
-            r#"Send {"status": "ok"} or {"status": "failed", "error": "…"}, nothing else."#,
-        ),
+        Err(Refusal::BadBody) => {
+            error(StatusCode::BAD_REQUEST, "bad-callback", "Send status=ok, or status=failed&error=…, nothing else.")
+        }
     }
 }
 
@@ -1581,7 +1619,7 @@ mod tests {
         let external = Arc::new(External::default());
         let key = hmac::Key::new(hmac::HMAC_SHA256, b"s3cret");
         let (mut answer, forget) = external.expect_callback("job1", "tok".into(), key);
-        let body = br#"{"status": "ok"}"#;
+        let body = b"status=ok";
         assert_eq!(external.answer("job1", "nope", Some(&sign(b"s3cret", body)), body), Err(Refusal::Stale));
         assert_eq!(external.answer("job2", "tok", Some(&sign(b"s3cret", body)), body), Err(Refusal::Stale));
         assert_eq!(external.answer("job1", "tok", Some(&sign(b"wrong", body)), body), Err(Refusal::BadSignature));
@@ -1605,16 +1643,23 @@ mod tests {
         let external = Arc::new(External::default());
         let (mut answer, _forget) =
             external.expect_callback("job", "tok".into(), hmac::Key::new(hmac::HMAC_SHA256, b"k"));
-        let long = format!(r#"{{"status": "failed", "error": "{}"}}"#, "x".repeat(MAX_CALLBACK_ERROR + 1));
+        let long = format!("status=failed&error={}", "x".repeat(MAX_CALLBACK_ERROR + 1));
         for bad in [
-            r#"{"status": "ok", "extra": 1}"#,
-            r#"{"ok": true}"#,
-            r#"{"status": "done"}"#,
-            r#"{"status": "OK"}"#,
-            r#"{"status": 1}"#,
-            r#"{"error": "no status"}"#,
+            "status=ok&extra=1",
+            "status=ok&status=failed",
+            "status=failed&error=a&error=b",
+            r#"{"status": "ok"}"#,
+            "status=done",
+            "status=OK",
+            "status",
+            "error=no+status",
+            "status=ok&error=but+it+failed",
+            "status=failed&error=%zz",
+            "status=failed&error=%FF",
+            "status=failed&error=raw space",
+            "",
             long.as_str(),
-            "[]",
+            "x".repeat(MAX_CALLBACK_BODY + 1).as_str(),
         ] {
             // The token and signature come first: unsigned, it's refused as unsigned.
             assert_eq!(external.answer("job", "tok", None, bad.as_bytes()), Err(Refusal::BadSignature), "{bad}");
@@ -1622,9 +1667,12 @@ mod tests {
             assert_eq!(external.answer("job", "tok", Some(&signed), bad.as_bytes()), Err(Refusal::BadBody), "{bad}");
         }
         assert!(answer.try_recv().is_err(), "nothing refused got through");
-        let failed = format!(r#"{{"status": "failed", "error": "{}"}}"#, "y".repeat(MAX_CALLBACK_ERROR));
+        let failed = format!("status=failed&error={}", "%C3%A9".repeat(MAX_CALLBACK_ERROR));
         external.answer("job", "tok", Some(&sign(b"k", failed.as_bytes())), failed.as_bytes()).unwrap();
-        assert_eq!(answer.try_recv().unwrap(), Err("y".repeat(MAX_CALLBACK_ERROR)));
+        assert_eq!(answer.try_recv().unwrap(), Err("é".repeat(MAX_CALLBACK_ERROR)));
+        assert_eq!(parse_callback(b"status=failed&error=No+match%3A+B%26W"), Ok(Err("No match: B&W".to_owned())));
+        assert_eq!(parse_callback(b"error=&status=failed"), Ok(Err("The downloader said it failed.".to_owned())));
+        assert_eq!(parse_callback(b"status=ok\n"), Ok(Ok(())));
     }
 
     #[test]

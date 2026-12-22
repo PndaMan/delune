@@ -1133,7 +1133,7 @@ async fn the_webhook_secret_stays_out_of_responses_and_logs_and_signs_callbacks(
     };
     assert_eq!(payload["album"], "A", "the album's details go along: {payload}");
     assert_eq!(payload["isrcs"], json!([]));
-    let done = br#"{"status": "failed", "error": "nothing there"}"#.to_vec();
+    let done = b"status=failed&error=nothing+there".to_vec();
     // A bad signature, or none, is refused, and the job keeps waiting.
     for signature in [None, Some(sign(b"guess", &done)), Some("sha256=00".to_owned())] {
         let response = callback_with(path, signature, done.clone()).await.unwrap();

@@ -98,18 +98,19 @@ needs to see delune's data folder), then report back by POSTing to `callback`:
 
 ```http
 POST /api/v1/external/callback/<job_id>/<token>
-Content-Type: application/json
+Content-Type: application/x-www-form-urlencoded
 X-Delune-Signature: sha256=<hex HMAC-SHA256 of the exact body>
 
-{"status": "ok"}
+status=ok
 ```
 
-or `{"status": "failed", "error": "what went wrong"}`. The HMAC key is the secret, or
-the callback's token when no secret is set. delune then reviews what's in `output`.
+or `status=failed&error=what+went+wrong`. The HMAC key is the secret, or the
+callback's token when no secret is set. delune then reviews what's in `output`.
 
-The token and signature are checked before the body is read. The body must be exactly
-that: `status` is `ok` or `failed`, `error` is optional and at most 300 characters, and
-any other field gets `400`.
+The token and signature are checked before the body is read, and the body is parsed by
+hand, not by a general deserializer. It must be exactly that form: `status` is `ok` or
+`failed`; `error` is optional, only with `failed`, percent-encoded (`+` for a space)
+and at most 300 characters. Any other key, a key twice, or anything else gets `400`.
 
 - The callback address works once, and lapses when the job does (an hour, or when
   it's stopped). A stale or unknown token, or a bad signature, gets `401`.

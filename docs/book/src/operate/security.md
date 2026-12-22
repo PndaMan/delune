@@ -24,8 +24,9 @@
   Its secret is sealed in the database, never sent back to the apps, and never
   logged. Callbacks are capped at 16 KiB, need a single-use token that lapses with
   the job, and an HMAC signature checked in constant time. Only then is the body
-  read, and only exactly `{"status": "ok" | "failed", "error"?}`: unknown fields, an
-  unknown status or an `error` over 300 characters get `400`.
+  read, by hand rather than a general deserializer, and only exactly `status=ok` or
+  `status=failed&error=…`: other keys, an unknown status or an `error` over 300
+  characters get `400`.
 
 ## What you should do
 
