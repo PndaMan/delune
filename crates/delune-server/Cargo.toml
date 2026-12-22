@@ -57,3 +57,4 @@ http-body-util = "0.1.5"
 lofty = "0.25.2"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
+tokio = { version = "1.53.1", features = ["full", "test-util"] }

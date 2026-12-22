@@ -249,12 +249,10 @@ async fn look_again(app: &AppState) -> Result<Found, Box<Response>> {
         at: Instant::now(),
         unix_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         albums: found,
-        stale: false,
+        // Kept even when the library changed while it ran: shown, and looked at again next time.
+        stale: app.library_health.changes() != changes,
     };
-    // Kept only if nothing changed while it ran.
-    if app.library_health.changes() == changes {
-        *app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.clone());
-    }
+    *app.library_health.unplayed.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.clone());
     Ok(found)
 }
 

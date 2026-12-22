@@ -19,9 +19,9 @@ struct LibraryHubSettings: View {
                 link(.upgrades, "Upgrades", "arrow.up.circle", value: nil)
             }
             if app.canDelete {
-                link(.duplicates, "Duplicates", "square.on.square", value: health.map { "\($0.duplicates.count)" })
+                link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
                 link(.tags, "Tags and covers", "tag", value: nil)
-                link(.splitAlbums, "Split albums", "square.split.2x1", value: splits.report.map { "\($0.findings.count)" })
+                link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
                 link(.libraryCheck, "Library check", "checkmark.seal", value: nil)
             }
             if app.canPeople || app.canSettings {
@@ -29,20 +29,29 @@ struct LibraryHubSettings: View {
             }
             link(.unplayed, "Never played", "moon.zzz", value: nil)
         }
+        // Each on its own: a slow measure doesn't hold up the counts.
         .task {
             if app.canPeople || app.canSettings {
                 storage = try? await app.api { try await $0.libraryStorage() }
             }
-            if app.canDelete {
-                health = try? await app.api { try await $0.libraryHealth() }
-                await splits.load(app)
-            }
+        }
+        .task {
+            if app.canDelete { health = try? await app.api { try await $0.libraryHealth() } }
+        }
+        .task {
+            if app.canDelete { await splits.load(app) }
         }
         .onTopic(["library"]) {
             guard app.canDelete else { return }
             health = try? await app.api { try await $0.libraryHealth() }
             await splits.load(app)
         }
+    }
+
+    /// A count once there's a finished check to count; none while the first is running.
+    static func count<Value: BackgroundCheck>(_ value: Value?, _ of: (Value) -> Int) -> String? {
+        guard let value, value.checkedAt != nil else { return nil }
+        return "\(of(value))"
     }
 
     private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String?) -> some View {
@@ -74,7 +83,7 @@ struct DuplicatesSettings: View {
 
     var body: some View {
         SettingsPage("Duplicates") {
-            SettingsLoad(value: report, error: error, retry: { Task { await load() } }) { report in
+            CheckLoad(value: report, error: error, retry: { Task { await load(again: true) } }) { report in
                 let found = report.duplicates
                 if found.isEmpty {
                     EmptyState("No duplicates", illumination: 0.1).titleRow()
@@ -98,6 +107,7 @@ struct DuplicatesSettings: View {
         .refreshable { await load(again: true) }
         .task { await load() }
         .onTopic(["library"]) { await load() }
+        .pollWhileChecking(report?.checking == true) { await load() }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible, presenting: confirm) { choice in
             Button("Move to trash", role: .destructive) {
@@ -125,10 +135,14 @@ struct DuplicatesSettings: View {
             }
         } header: {
             HStack(spacing: Spacing.s) {
-                CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                    Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                AlbumLink(row: finding) {
+                    HStack(spacing: Spacing.s) {
+                        CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                            Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                        }
+                    }
                 }
                 Spacer(minLength: Spacing.xs)
                 if busy.contains(finding.id) {
@@ -179,13 +193,11 @@ struct DuplicatesSettings: View {
 
     private func load(again: Bool = false) async {
         do {
-            let fresh = try await app.api { try await $0.libraryHealth(again: again) }
-            // A first check still running shows as loading; `library` arrives when it's done.
-            report = fresh.firstCheckRunning ? nil : fresh
+            report = try await app.api { try await $0.libraryHealth(again: again) }
             error = nil
         } catch {
-            // A request the screen gave up on isn't a failure to show.
-            if APIError.from(error).isCancelled { return }
+            // The screen went away; anything else ends the loading with why.
+            if Task.isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -223,13 +235,7 @@ struct TagsSettings: View {
 
     var body: some View {
         SettingsPage("Tags and covers") {
-            SettingsLoad(value: tags, error: tags == nil ? error : nil, retry: { Task { await load() } }) { tags in
-                if let error {
-                    Label(error, systemImage: "exclamationmark.circle")
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.danger)
-                        .titleRow()
-                }
+            CheckLoad(value: tags, error: error, retry: { Task { await load(again: true) } }) { tags in
                 if tags.findings.isEmpty {
                     EmptyState("Nothing to fix", illumination: 0.1).titleRow()
                 } else {
@@ -252,6 +258,7 @@ struct TagsSettings: View {
         .refreshable { await load(again: true) }
         .task { await load() }
         .onTopic(["library"]) { await load() }
+        .pollWhileChecking(tags?.checking == true) { await load() }
         .confirmationDialog("Fix \(Format.plural(tags?.findings.count ?? 0, "album"))?", isPresented: $confirmingAll,
                             titleVisibility: .visible) {
             Button("Fix all") { Task { await fix(tags?.findings ?? []) } }
@@ -260,27 +267,7 @@ struct TagsSettings: View {
 
     private func row(_ finding: TagFinding) -> some View {
         HStack(alignment: .top, spacing: Spacing.s) {
-            ZStack(alignment: .bottomTrailing) {
-                CoverArt.album(finding.cover, artist: finding.artist, album: finding.album, size: 64)
-                if finding.coverProblem == .missing {
-                    // The cover it's getting, marked as new.
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 18))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Color.brand)
-                        .offset(x: 5, y: 5)
-                        .accessibilityLabel("New cover")
-                }
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
-                if finding.coverProblem == .small {
-                    Text("Bigger cover").font(.plex(.footnote)).foregroundStyle(.qualityLossless)
-                }
-                ForEach(finding.changes) { change in changeLine(change) }
-            }
-            .padding(.top, 2)
+            AlbumLink(row: finding) { tagAlbum(finding) }
             Spacer(minLength: Spacing.xs)
             if busy.contains(finding.id) {
                 ProgressView().controlSize(.small).frame(width: 44, height: 44)
@@ -307,6 +294,33 @@ struct TagsSettings: View {
         }
     }
 
+    /// Cover, titles and what the fix changes: the part of a row that opens the album.
+    private func tagAlbum(_ finding: TagFinding) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s) {
+            ZStack(alignment: .bottomTrailing) {
+                CoverArt.album(finding.cover, artist: finding.artist, album: finding.album, size: 64)
+                if finding.coverProblem == .missing {
+                    // The cover it's getting, marked as new.
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 18))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.brand)
+                        .offset(x: 5, y: 5)
+                        .accessibilityLabel("New cover")
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                if finding.coverProblem == .small {
+                    Text("Bigger cover").font(.plex(.footnote)).foregroundStyle(.qualityLossless)
+                }
+                ForEach(finding.changes) { change in changeLine(change) }
+            }
+            .padding(.top, 2)
+        }
+    }
+
     private func changeLine(_ change: TagChange) -> some View {
         HStack(spacing: 5) {
             if !change.field.label.isEmpty {
@@ -323,12 +337,11 @@ struct TagsSettings: View {
 
     private func load(again: Bool = false) async {
         do {
-            let fresh = try await app.api { try await $0.libraryTags(again: again) }
-            tags = fresh.firstCheckRunning ? nil : fresh
+            tags = try await app.api { try await $0.libraryTags(again: again) }
             error = nil
         } catch {
-            // A request the screen gave up on isn't a failure to show.
-            if APIError.from(error).isCancelled { return }
+            // The screen went away; anything else ends the loading with why.
+            if Task.isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -417,14 +430,16 @@ struct StorageSettings: View {
                 if !storage.biggest.isEmpty {
                     Section {
                         ForEach(storage.biggest) { album in
-                            HStack(spacing: Spacing.s) {
-                                CoverArt.folder(artist: album.artist, album: album.album, size: 44)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                                    Text(album.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                            AlbumLink(row: album) {
+                                HStack(spacing: Spacing.s) {
+                                    CoverArt.folder(artist: album.artist, album: album.album, size: 44)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                                        Text(album.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
                                 }
-                                Spacer()
-                                Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
                             }
                             .padding(.vertical, 6)
                             .flatListRow()
@@ -444,8 +459,8 @@ struct StorageSettings: View {
             storage = try await app.api { try await $0.libraryStorage() }
             error = nil
         } catch {
-            // A request the screen gave up on isn't a failure to show.
-            if APIError.from(error).isCancelled { return }
+            // The screen went away; anything else ends the loading with why.
+            if Task.isCancelled { return }
             self.error = APIError.message(error)
         }
         if app.canPeople { people = try? await app.api { try await $0.people() } }

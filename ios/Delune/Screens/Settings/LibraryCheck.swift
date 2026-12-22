@@ -16,7 +16,7 @@ struct LibraryCheckSettings: View {
 
     var body: some View {
         SettingsPage("Library check") {
-            SettingsLoad(value: health, error: error, retry: { Task { await load() } }) { health in
+            CheckLoad(value: health, error: error, retry: { Task { await load(again: true) } }) { health in
                 header(health).titleRow()
                 if let problem {
                     Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
@@ -51,6 +51,7 @@ struct LibraryCheckSettings: View {
         .refreshable { await load(again: true) }
         .task { await load() }
         .onTopic(["library"]) { await load() }
+        .pollWhileChecking(health?.checking == true) { await load() }
         .confirmationDialog(
             "Change \(confirming.map { Format.plural($0.files, "file") } ?? "")?",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
@@ -66,12 +67,12 @@ struct LibraryCheckSettings: View {
             let fresh = try await app.api { try await $0.libraryCheckReport(again: again) }
             // The server checks in the background: the arrow keeps turning until `library` arrives.
             checking = fresh.checking == true
-            withAnimation(.smooth) { health = fresh.firstCheckRunning ? nil : fresh }
+            withAnimation(.smooth) { health = fresh }
             error = nil
         } catch {
             checking = false
-            // A request the screen gave up on isn't a failure to show.
-            if APIError.from(error).isCancelled { return }
+            // The screen went away; anything else ends the loading with why.
+            if Task.isCancelled { return }
             self.error = APIError.message(error)
         }
     }
@@ -101,17 +102,22 @@ struct LibraryCheckSettings: View {
         let words = finding.wording
         let busy = working.contains(finding.id)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(words.title)
-                .font(.plex(.rowTitle))
-                .foregroundStyle(.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(lines(finding), id: \.self) { line in
-                    Text(line).lineLimit(1).truncationMode(.middle)
+            AlbumLink(row: finding) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(words.title)
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(lines(finding), id: \.self) { line in
+                            Text(line).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.plex(.footnote))
-            .foregroundStyle(.inkSecondary)
             HStack(spacing: Spacing.xs) {
                 Button {
                     if finding.files > Self.confirmOver { confirming = finding } else { fix(finding) }

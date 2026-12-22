@@ -1,0 +1,91 @@
+import SwiftUI
+
+/// What a library check's screen shows. Every state but `loading` is an answer, and `loading`
+/// only lasts until the first request does: a check that's running says how far it has got, and
+/// one that failed says why with Try again.
+enum CheckPhase: Equatable {
+    case loading
+    case failed(String)
+    /// The first check is running: nothing to show yet but how far it has got.
+    case checking(CheckProgress?)
+    /// Results, with why the newest check failed when it did (these are from the one before).
+    case ready(failed: String?)
+
+    static func of<Value: BackgroundCheck>(_ value: Value?, error: String?) -> CheckPhase {
+        guard let value else { return error.map(CheckPhase.failed) ?? .loading }
+        if value.checkedAt == nil {
+            if let why = value.error, value.checking != true { return .failed(why) }
+            if value.checking == true { return .checking(value.progress) }
+        }
+        return .ready(failed: value.error ?? error)
+    }
+}
+
+/// `SettingsLoad` for a check the server runs in the background.
+struct CheckLoad<Value: BackgroundCheck, Content: View>: View {
+    var value: Value?
+    var error: String?
+    /// Asks the server to check again.
+    var retry: () -> Void
+    @ViewBuilder var content: (Value) -> Content
+
+    var body: some View {
+        switch CheckPhase.of(value, error: error) {
+        case .loading:
+            LoadingState().titleRow()
+        case .failed(let why):
+            ErrorState(why, retry: retry).titleRow()
+        case .checking(let progress):
+            CheckingState(progress: progress).titleRow()
+        case .ready(let failed):
+            if let failed {
+                Label(failed, systemImage: "exclamationmark.circle")
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.danger)
+                    .titleRow()
+            }
+            if let value { content(value) }
+        }
+    }
+}
+
+/// A first check under way: the moon fills as it goes.
+struct CheckingState: View {
+    var progress: CheckProgress?
+
+    var body: some View {
+        VStack(spacing: Spacing.s) {
+            if let progress, progress.total > 0 {
+                MoonView(illumination: max(0.08, progress.fraction), size: 56, glow: true)
+                    .animation(.smooth, value: progress.done)
+                Text("\(progress.done.formatted()) of \(progress.total.formatted())")
+                    .font(.plex(.detail))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+            } else {
+                LoadingState()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Checking")
+    }
+}
+
+extension View {
+    /// While the server is checking, ask again now and then: `library` over the events stream
+    /// says when it's done, and this covers a stream that dropped.
+    func pollWhileChecking(_ checking: Bool, _ load: @escaping @MainActor () async -> Void) -> some View {
+        task(id: checking) {
+            guard checking else { return }
+            var wait = 1.5
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                await load()
+                wait = min(wait * 1.5, 10)
+            }
+        }
+    }
+}

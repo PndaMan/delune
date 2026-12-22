@@ -3,11 +3,13 @@ import { ArrowRight, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
+import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
 import type { AlbumTag, LibrarySplits, SplitFinding, SplitFixed } from "@/lib/api.generated"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
+import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { useOptimisticStart, useStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
@@ -61,6 +63,7 @@ function useSplits() {
     // The server checks in the background and says `library` when it's done.
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
+    refetchInterval: pollWhileChecking,
     retry: false,
   })
 }
@@ -97,23 +100,12 @@ export function SplitAlbumsPanel() {
     }
   }
 
-  if (splits.isPending || (splits.data && splits.data.checked_at === null && splits.data.checking)) {
-    return (
-      <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Reading every album
-      </p>
-    )
+  const phase = splits.data ? checkPhase(splits.data) : null
+  if (splits.isPending || phase?.kind === "checking") {
+    return <CheckingLine label="Reading every album" progress={phase?.kind === "checking" ? phase.progress : null} />
   }
-  if (splits.isError) {
-    return (
-      <div className="flex items-center gap-3 px-1 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{errorText(splits.error)}</p>
-        <Button variant="outline" onClick={() => void splits.refetch()}>
-          Try again
-        </Button>
-      </div>
-    )
-  }
+  if (splits.isError) return <CheckFailed reason={errorText(splits.error)} onRetry={() => void splits.refetch()} />
+  if (phase?.kind === "failed") return <CheckFailed reason={phase.reason} onRetry={() => void recheck()} />
   const { findings, checking } = splits.data
   const busy = checking || rechecking || splits.isFetching
   return (
@@ -126,6 +118,7 @@ export function SplitAlbumsPanel() {
           <RefreshCw className={cn(busy && "animate-spin")} />
         </Button>
       </div>
+      <StaleCheck reason={phase?.kind === "ready" ? phase.failed : null} />
       {findings.length > 0 && (
         <ul className="divide-y border-b">
           {findings.map((finding) => {
@@ -165,7 +158,9 @@ function SplitRow({
   return (
     <li className="px-1 py-4">
       <div className="flex items-center gap-3">
-        <Cover src={art.data?.thumb ?? null} alt="" className="size-12 shrink-0 rounded-lg" />
+        <AlbumLink artist={finding.artist} title={finding.album} className="shrink-0 rounded-lg">
+          <Cover src={art.data?.thumb ?? null} alt={finding.album} className="size-12 rounded-lg" />
+        </AlbumLink>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
           <p className="truncate type-body font-medium">{finding.album}</p>
           <p className="truncate type-footnote text-muted-foreground">

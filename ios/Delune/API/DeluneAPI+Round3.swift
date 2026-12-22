@@ -14,6 +14,8 @@ struct LibraryCheckReport: Codable, Sendable, Equatable, BackgroundCheck {
     var ignored: Int
     var checking: Bool?
     var checkedAt: Int64?
+    var error: String?
+    var progress: CheckProgress?
 }
 
 struct CheckFinding: Codable, Sendable, Equatable, Identifiable {

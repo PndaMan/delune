@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
+import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
 import type { HealthFinding, HealthFixed, LibraryHealth, TrashBatch, TrashRestored } from "@/lib/api.generated"
 import { formatAgo, formatBytes, plural } from "@/lib/format"
+import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { tierOf } from "@/lib/quality"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -43,6 +45,7 @@ function useLibraryHealth() {
     // Checking reads every folder of the library; do it when asked, not on a timer.
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
+    refetchInterval: pollWhileChecking,
     retry: false,
   })
 }
@@ -65,23 +68,14 @@ export function LibraryHealthPanel() {
     onError: (e) => toast(errorText(e), "error"),
   })
 
-  if (health.isPending || (health.data && health.data.checked_at === null && health.data.checking)) {
+  const phase = health.data ? checkPhase(health.data) : null
+  if (health.isPending || phase?.kind === "checking") {
     return (
-      <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Looking through your library
-      </p>
+      <CheckingLine label="Looking through your library" progress={phase?.kind === "checking" ? phase.progress : null} />
     )
   }
-  if (health.isError) {
-    return (
-      <div className="flex items-center gap-3 px-1 py-6">
-        <p className="min-w-0 flex-1 text-destructive">{errorText(health.error)}</p>
-        <Button variant="outline" onClick={() => void health.refetch()}>
-          Try again
-        </Button>
-      </div>
-    )
-  }
+  if (health.isError) return <CheckFailed reason={errorText(health.error)} onRetry={() => void health.refetch()} />
+  if (phase?.kind === "failed") return <CheckFailed reason={phase.reason} onRetry={() => recheck.mutate()} />
 
   const data = health.data
   const tidy = data.findings.length === 0
@@ -104,6 +98,8 @@ export function LibraryHealthPanel() {
           <RefreshCw className={cn((health.isFetching || recheck.isPending || data.checking) && "animate-spin")} />
         </Button>
       </div>
+
+      <StaleCheck reason={phase?.kind === "ready" ? phase.failed : null} />
 
       {!tidy && (
         <ul className="divide-y border-b">
@@ -216,7 +212,13 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
     <li className="flex items-start gap-3 px-1 py-4">
       <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
       <div className="min-w-0 flex-1">
-        <p className="type-body font-medium text-pretty">{words.title}</p>
+        <AlbumLink
+          artist={finding.album_artist ?? parts(finding.folders[0]).artist}
+          title={finding.album ?? parts(finding.folders[0]).album}
+          className="block type-body font-medium text-pretty"
+        >
+          {words.title}
+        </AlbumLink>
         {finding.kind === "split-album" && (
           <ul className="mt-1.5 space-y-0.5 type-footnote">
             {finding.folders.map((folder, i) => (

@@ -85,9 +85,16 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let scanned = background::answer(app, pick, force, move |_| {
+    let scanned = background::answer(app, pick, force, move |app| {
         let root = root.clone();
-        async move { tokio::task::spawn_blocking(move || splits::scan(&root)).await.ok() }
+        async move {
+            tokio::task::spawn_blocking(move || {
+                background::readable(&root)?;
+                Ok(splits::scan_with(&root, &|done, total| pick(&app).progress(done, total)))
+            })
+            .await
+            .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))
+        }
     })
     .await;
     let scan = scanned.value.unwrap_or_default();
@@ -97,6 +104,8 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
         findings: scan.findings.iter().map(shown).collect(),
         checking: scanned.checking,
         checked_at: scanned.at,
+        progress: background::shown(scanned.progress),
+        error: scanned.error,
     })
     .into_response()
 }

@@ -168,6 +168,7 @@ fn main() {
         HealthFinding,
         TrashBatch,
         TrashChange,
+        CheckProgress,
         LibraryHealth,
         HealthFixRequest,
         HealthIgnoreRequest,

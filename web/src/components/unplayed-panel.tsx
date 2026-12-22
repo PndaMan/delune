@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { AlbumLink } from "@/components/library-check-state"
 import { ConfirmStrip } from "@/components/confirm-strip"
 import { Cover } from "@/components/cover"
 import { Button } from "@/components/ui/button"
@@ -58,12 +59,12 @@ function Row({
     <li>
       <div className="flex items-center gap-3 px-1 py-2.5" title={album.folder}>
         <Cover src={album.cover} alt="" className="size-12 rounded-lg" />
-        <span className="min-w-0 flex-1">
+        <AlbumLink artist={album.artist} title={album.album} className="min-w-0 flex-1">
           <span className="block truncate type-body">{album.album}</span>
           <span className="block truncate type-footnote text-muted-foreground">
             {when ? `${album.artist}, added ${when}` : album.artist}
           </span>
-        </span>
+        </AlbumLink>
         <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(album.bytes)}</span>
         <Button variant="ghost" size="sm" onClick={onAsk} disabled={asking}>
           Remove

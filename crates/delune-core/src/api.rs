@@ -2874,6 +2874,15 @@ pub struct TrashChange {
     pub to: Option<String>,
 }
 
+/// How far a running library check has got: `done` of `total` albums or tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CheckProgress {
+    pub done: u64,
+    pub total: u64,
+}
+
 /// `GET /api/v1/library/health`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -2893,6 +2902,12 @@ pub struct LibraryHealth {
     /// When these findings were checked, in seconds since 1970; none before the first.
     #[serde(default)]
     pub checked_at: Option<u64>,
+    /// Why the last check failed, when it did; what's shown is from the one before.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// How far the running check has got.
+    #[serde(default)]
+    pub progress: Option<CheckProgress>,
 }
 
 /// `POST /api/v1/library/health/ignore`
@@ -3024,6 +3039,12 @@ pub struct LibraryTags {
     /// When these findings were checked, in seconds since 1970; none before the first.
     #[serde(default)]
     pub checked_at: Option<u64>,
+    /// Why the last check failed, when it did; what's shown is from the one before.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// How far the running check has got.
+    #[serde(default)]
+    pub progress: Option<CheckProgress>,
 }
 
 /// `POST /api/v1/library/tags/fix`
@@ -3136,6 +3157,12 @@ pub struct LibrarySplits {
     pub checking: bool,
     /// When these findings were checked, in seconds since 1970; none before the first.
     pub checked_at: Option<u64>,
+    /// Why the last check failed, when it did; what's shown is from the one before.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// How far the running check has got.
+    #[serde(default)]
+    pub progress: Option<CheckProgress>,
 }
 
 /// `POST /api/v1/library/splits/fix`: retag one split album exactly as its dry run says.

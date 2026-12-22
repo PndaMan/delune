@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { AlbumLink } from "@/components/library-check-state"
 import { Avatar } from "@/components/profile-menu"
 import { api, toApiError } from "@/lib/api"
 import type { LibraryStorage } from "@/lib/api.generated"
@@ -107,10 +108,10 @@ export function StoragePanel() {
           <ul className="divide-y border-y">
             {data.biggest.map((album) => (
               <li key={album.folder} className="flex items-center gap-3 px-1 py-2.5" title={album.folder}>
-                <span className="min-w-0 flex-1">
+                <AlbumLink artist={album.artist} title={album.album} className="min-w-0 flex-1">
                   <span className="block truncate type-body">{album.album}</span>
                   <span className="block truncate type-footnote text-muted-foreground">{album.artist}</span>
-                </span>
+                </AlbumLink>
                 <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(album.bytes)}</span>
               </li>
             ))}
