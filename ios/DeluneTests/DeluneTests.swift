@@ -137,7 +137,7 @@ import Testing
         #expect(SoulseekNavigation.shared.path.isEmpty)
         #expect(router.pendingSoulseek == .conversation("vinylghost"))
         #expect(router.pendingSoulseek?.section == .messages)
-        #expect(router.pendingSoulseek?.route == .conversation("vinylghost"))
+        #expect(router.pendingSoulseek?.routes == [.conversation("vinylghost")])
     }
 
     @MainActor @Test func radarLinksOpenNewReleasesOverSearch() {
