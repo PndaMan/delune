@@ -1,4 +1,4 @@
-import { Check, Trash2, X } from "lucide-react"
+import { Check, CircleMinus, X } from "lucide-react"
 import { useState } from "react"
 
 import { AlbumRowLink } from "@/components/album-row-link"
@@ -55,7 +55,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
           src={request.cover ?? artwork.data?.thumb}
           pending={!request.cover && artwork.isPending}
           alt=""
-          className="size-14 shrink-0 rounded-xl"
+          className="cover-row"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{request.title}</p>
@@ -113,7 +113,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               title="Remove"
               onClick={() => remove(request.id)}
             >
-              <Trash2 />
+              <CircleMinus />
             </Button>
           )}
         </div>

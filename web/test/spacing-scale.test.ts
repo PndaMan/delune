@@ -13,9 +13,7 @@ import { join, relative } from "node:path"
  * overlap). BASELINE lists files other open PRs were editing when the scale landed; counts may only go
  * down, and a file at zero loses its line.
  */
-const BASELINE: Record<string, number> = {
-  "web/src/components/app-shell.tsx": 2,
-}
+const BASELINE: Record<string, number> = {}
 
 const repo = join(import.meta.dir, "../..")
 

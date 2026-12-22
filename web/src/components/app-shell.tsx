@@ -104,7 +104,7 @@ function SignedIn() {
     <>
       <div
         className={cn(
-          "night-sky min-h-dvh md:pl-[76px]",
+          "night-sky min-h-dvh md:pl-[76px]", // spacing: the rail's width, drawn not spaced
           // How much of the screen the app's own bars take, so a page can fill exactly
           // what's left instead of guessing and ending up scrollable.
           "[--chrome-bottom:calc(4.25rem+env(safe-area-inset-bottom))] [--chrome-top:calc(3.5rem+env(safe-area-inset-top))]",
@@ -123,7 +123,7 @@ function SignedIn() {
           >
             <Moon illumination={Math.max(tonight.illumination, 0.18)} waxing={tonight.waxing} size={30} />
           </Link>
-          <ul className="flex flex-col gap-1.5">
+          <ul className="flex flex-col gap-2">
             {nav.map(({ to, label, icon: Icon }) => (
               <li key={to}>
                 <Tooltip>

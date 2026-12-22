@@ -5,9 +5,8 @@ before, the same after), then read from code for the states the harness doesn't 
 with its iOS twin, read from `ios/Delune`. The question each time: does the same thing look and behave the same
 everywhere?
 
-The leftovers PR (#164) owns `best-copy.tsx`, `hunts-section.tsx`, `requests-section.tsx` and
-`downloads-page.tsx` this round, so the fixes for those four files are listed under "After #164" instead of
-made here.
+The leftovers PR (#164) owned `best-copy.tsx`, `hunts-section.tsx`, `requests-section.tsx` and
+`downloads-page.tsx` this round, so the fixes for those four files went in after it merged ("After #164").
 
 ## What was inconsistent, and what changed
 
@@ -43,12 +42,15 @@ copy, Get, Get anyway, Get all); **Download** is one person's copy you picked (R
 start yourself (Find on Soulseek, Find another copy, Find a better copy). **Remove** takes something off a list,
 **Delete** loses files.
 
-### After #164 (files the leftovers PR owns)
+### After #164 (done once the leftovers PR merged)
 
-- `downloads-page.tsx`, `requests-section.tsx`, `hunts-section.tsx`: row covers to `cover-row` (they're
-  56 on a phone and 64 from `sm`), the row gap to `gap-inline`, the request row's Remove from the bin to
-  `CircleMinus`.
-- `best-copy.tsx`: take `size="action"`, then drop the album page's `[&_[data-slot=button]]` overrides.
+- `downloads-page.tsx`, `requests-section.tsx`, `hunts-section.tsx`: row covers are `cover-row` (56, the
+  small-cover corner) instead of hand-rolled `size-14 rounded-xl`; the row gap was already `gap-inline` from #164;
+  the request row's Remove is `CircleMinus`, not the bin.
+- `best-copy.tsx` takes `size="action"`, and the album page's `[&_[data-slot=button]]` overrides are gone.
+- Last.fm says **Unlink**, like ListenBrainz, Bandcamp and the iPhone. Disconnect is kept for a server.
+- The last spacing baseline line (`app-shell.tsx`: the rail's half-step gap is `gap-2`, its width an opt-out) and
+  the empty type baseline are gone, so both scales hold for every file.
 
 ## Pattern library
 
@@ -101,7 +103,7 @@ Rubric 1–10: Verbosity, Hierarchy, Visual polish, Controls, States, Consistenc
 | New releases | 8.5 | 8 | 8→8.5 | 8 | 7.5→8.5 | 7→8.5 | 8.5 | 7.9→8.4 |
 | Shelf | 8.5 | 7→8.5 | 8→8.5 | 8 | 8 | 6.5→8.5 | 8.5 | 7.8→8.4 |
 | Your library (stats) | 8 | 8 | 8 | 8 | 8.5 | 7.5→8.5 | 8.5 | 8.1→8.2 |
-| Downloads | 8 | 8.5 | 8 | 8 | 8.5 | 7.5 | 8.5 | 8.1 (rows after #164) |
+| Downloads | 8 | 8.5 | 8→8.5 | 8 | 8.5 | 7.5→8.5 | 8.5 | 8.1→8.4 |
 | Review | 8 | 8.5 | 8→8.5 | 8→8.5 | 7.5→8.5 | 7→8.5 | 8.5 | 7.9→8.4 |
 | History | 8.5 | 8.5 | 8→8.5 | 8 | 8.5 | 7→8.5 | 8.5 | 8.1→8.4 |
 | Wishlist | 8 | 8 | 8 | 8→8.5 | 8.5 | 7.5→8.5 | 8.5 | 8.1→8.3 |
@@ -118,7 +120,8 @@ Rubric 1–10: Verbosity, Hierarchy, Visual polish, Controls, States, Consistenc
 | Avatar menu | 8.5 | 8.5 | 8 | 8.5 | 8.5 | 8→8.5 | 8.5 | 8.4→8.5 |
 | Sign in, setup | 8.5 | 8.5 | 8.5 | 8.5 | 8 | 8 | 8.5 | 8.4 |
 
-Consistency across the web app: 7.1 → 8.5. Overall: 8.0 → 8.4.
+Consistency across the web app: 7.1 → 8.5. Overall: 8.0 → 8.4. (Downloads' row covers and the album's
+Get best copy came after #164.)
 
 ## Shots
 

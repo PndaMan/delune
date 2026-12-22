@@ -139,6 +139,7 @@ struct UploadsRows: View {
             Button { soulseek.open(.user(upload.username)) } label: {
                 Label("\(upload.username)'s shares", systemImage: "folder")
             }
+            Divider()
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
                 Label("Cancel", systemImage: "xmark")
             }
@@ -181,7 +182,7 @@ struct UploadsRows: View {
                 ForEach(history.topPeople.prefix(8)) { person in
                     Button { soulseek.open(.user(person.username)) } label: {
                         FlatRow(person.username, detail: "\(Format.plural(person.files, "file")), \(Format.ago(person.lastAt))") {
-                            PeerAvatar(username: person.username, size: 40)
+                            PeerAvatar(username: person.username, size: AvatarSize.row)
                         } trailing: {
                             Text(Format.bytes(person.bytes))
                                 .font(.plex(.footnote))
