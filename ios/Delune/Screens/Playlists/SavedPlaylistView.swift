@@ -78,11 +78,10 @@ struct SavedPlaylistView: View {
         .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
             HuntDetailView(huntID: hunt.id, fallback: hunt)
         }
-        .confirmationDialog("Remove \(playlist?.title ?? "playlist")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { remove(navidrome: false) }
-            if playlist?.navidromeId != nil {
-                Button("Remove from Navidrome too", role: .destructive) { remove(navidrome: true) }
-            }
+        // Only Navidrome's copy asks first: Undo can't bring that back. Removing it here has Undo.
+        .confirmationDialog("Remove \(playlist?.title ?? "playlist") from Navidrome too?",
+                            isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { remove(navidrome: true) }
         }
     }
 
@@ -168,8 +167,13 @@ struct SavedPlaylistView: View {
             }
             if !readOnly {
                 Divider()
-                Button(role: .destructive) { confirmingRemove = true } label: {
+                Button(role: .destructive) { remove(navidrome: false) } label: {
                     Label("Remove", systemImage: "trash")
+                }
+                if playlist.navidromeId != nil {
+                    Button(role: .destructive) { confirmingRemove = true } label: {
+                        Label("Remove from Navidrome too", systemImage: "trash")
+                    }
                 }
             }
         } label: {
@@ -196,9 +200,10 @@ struct SavedPlaylistView: View {
         } else {
             dismiss()
         }
-        Task {
-            try? await Task.sleep(for: Removals.afterTransition)
-            await playlists.remove(id, navidrome: navidrome)
+        if navidrome {
+            Task { await playlists.remove(id, navidrome: true) }
+        } else {
+            playlists.removeWithUndo(id)
         }
     }
 }

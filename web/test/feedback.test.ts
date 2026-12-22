@@ -17,11 +17,9 @@ import { join, relative } from "node:path"
  * Counts may only go down; delete a line at zero.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Downloads/Requests.swift": 1,
   "ios/Delune/Screens/Explore/WatchViews.swift": 1,
   "ios/Delune/Screens/Identify/IdentifyView.swift": 1,
   "ios/Delune/Screens/Library/SplitAlbumsView.swift": 1,
-  "ios/Delune/Screens/Pairing/PairingView.swift": 1,
   "ios/Delune/Screens/Settings/AccountSettings.swift": 1,
   "ios/Delune/Screens/Settings/AdminSettings.swift": 2,
   "ios/Delune/Screens/Settings/LibraryCheck.swift": 1,
@@ -35,7 +33,6 @@ const BASELINE: Record<string, number> = {
   "web/src/components/connections-form.tsx": 3,
   "web/src/components/diagnostics-panel.tsx": 2,
   "web/src/components/external-source.tsx": 2,
-  "web/src/components/hunts-section.tsx": 1,
   "web/src/components/lastfm-link.tsx": 1,
   "web/src/components/library-health-panel.tsx": 2,
   "web/src/components/library-tags-panel.tsx": 3,

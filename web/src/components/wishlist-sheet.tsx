@@ -4,12 +4,13 @@ import { ArrowDownToLine, Check, CircleCheck, CircleMinus, Ellipsis, Pause, Play
 import { useState } from "react"
 
 import { Cover } from "@/components/cover"
-import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
+import { EmptyState, ErrorState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
 import { SoundcloudGlyph } from "@/components/soundcloud"
 import { FailedStarts, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -112,7 +113,7 @@ export function WishlistSheet({ open, onClose }: { open: boolean; onClose: () =>
             ) : wishlist.isError && !wishlist.data ? (
               <ErrorState error={wishlist.error} retry={() => void wishlist.refetch()} className="py-14" />
             ) : empty && lists.some((list) => list.isPending) ? (
-              <LoadingState />
+              <SkeletonRows art="large" count={5} className="px-3 pt-group" />
             ) : empty ? (
               <EmptyState illumination={0.15} title="Nothing on the wishlist" className="py-14" />
             ) : (
@@ -190,13 +191,7 @@ function Results({
           ))}
         </Group>
       ) : null}
-      {pending && !search && (
-        <div className="space-y-2 p-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-14 animate-pulse rounded-xl bg-muted/40" />
-          ))}
-        </div>
-      )}
+      {pending && !search && <SkeletonRows count={4} className="px-3 pt-group" />}
       {failed && !search && (
         <div className="px-4 py-8 text-center">
           <p className="type-row-title text-muted-foreground">Search is down</p>
@@ -369,7 +364,7 @@ function WishRow({ item }: { item: WishlistItem }) {
               </>
             )}
             {canRemove(me, item.added_by) && (
-              <DropdownMenuItem variant="destructive" onClick={() => remove.mutate(item.id)}>
+              <DropdownMenuItem variant="destructive" onClick={() => remove(item.id)}>
                 <CircleMinus /> Remove
               </DropdownMenuItem>
             )}

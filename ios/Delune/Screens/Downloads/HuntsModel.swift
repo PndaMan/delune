@@ -354,9 +354,9 @@ final class HuntsModel {
         }
     }
 
-    /// Stops getting it. A copy downloading for it is thrown away, so ask first when there is one
-    /// (`needsConfirmToStop`). A placeholder only goes from this phone (and stops the real hunt
-    /// if the server makes it after all).
+    /// Stops getting it now (a copy downloading for it is thrown away); screens use `stopWithUndo`.
+    /// A placeholder only goes from this phone (and stops the real hunt if the server makes it
+    /// after all).
     func stop(_ hunt: Hunt) async {
         let id = hunt.id
         if hunt.isPlaceholder {
@@ -377,12 +377,32 @@ final class HuntsModel {
         await app.downloads.refresh()
     }
 
-    /// From the hunt's sheet: let it close first, so the row is seen going.
-    func stopAfterTransition(_ hunt: Hunt) {
-        Task {
-            try? await Task.sleep(for: Removals.afterTransition)
-            await stop(hunt)
+    /// Stops getting it at once with Undo, so nothing asks first: the server (which throws away a
+    /// copy downloading for it) hears only when the toast goes.
+    func stopWithUndo(_ hunt: Hunt) {
+        if hunt.isPlaceholder {
+            Task { await stop(hunt) }
+            return
         }
+        let id = hunt.id
+        let before = hunts
+        Removals.shared.runWithUndo(
+            "Stopped", id: id,
+            take: { hunts.removeAll { $0.id == id } },
+            putBack: { [weak self] in
+                guard let self, !self.hunts.contains(where: { $0.id == id }),
+                      let old = before.first(where: { $0.id == id }) else { return }
+                self.hunts.insert(old, at: min(before.firstIndex { $0.id == id } ?? 0, self.hunts.count))
+            },
+            { [weak self] in
+                guard let self else { return }
+                try await self.server.api { try await $0.stopHunt(id) }
+            },
+            then: { [weak self] in
+                await self?.refresh()
+                await self?.app.downloads.refresh()
+            }
+        )
     }
 
     func upsert(_ hunt: Hunt) {

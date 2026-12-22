@@ -127,7 +127,7 @@ struct PairingView: View {
                 ScannerFrame()
                 if working {
                     Rectangle().fill(.black.opacity(0.45))
-                    ProgressView().tint(.white).controlSize(.large)
+                    InlineSpinner(.large, tint: .white)
                 }
             }
         case .unknown:

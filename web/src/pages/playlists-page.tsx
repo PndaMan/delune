@@ -6,6 +6,7 @@ import { ConfirmStrip } from "@/components/confirm-strip"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { MissingSections, Mosaic, TrackList } from "@/components/saved-playlist"
 import { Button } from "@/components/ui/button"
+import { Skeleton, SkeletonRows } from "@/components/ui/skeleton"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +16,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PROVIDER_NAMES } from "@/lib/api"
 import { plural } from "@/lib/format"
-import { type SavedPlaylist, missingList, mosaicOf, useRemovePlaylist, useSavedPlaylist, useSavedPlaylists } from "@/lib/playlists"
+import {
+  type SavedPlaylist,
+  missingList,
+  mosaicOf,
+  useRemovePlaylist,
+  useSavedPlaylist,
+  useSavedPlaylists,
+  useUndoableRemovePlaylist,
+} from "@/lib/playlists"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -26,11 +35,7 @@ export function PlaylistsPage() {
   return (
     <PageFrame title="Playlists">
       {playlists.isPending ? (
-        <ul className="mt-4 space-y-2">
-          {[0, 1, 2].map((i) => (
-            <li key={i} className="h-18 animate-pulse rounded-2xl bg-muted/40" />
-          ))}
-        </ul>
+        <SkeletonRows art="large" count={4} className="mt-4" />
       ) : playlists.isError ? (
         <ErrorState error={playlists.error} retry={() => void playlists.refetch()} />
       ) : playlists.data.length === 0 ? (
@@ -89,12 +94,15 @@ function Frame({ children }: { children: React.ReactNode }) {
 function Loading() {
   return (
     <Frame>
-      <div className="h-36 animate-pulse rounded-2xl bg-muted/40" />
-      <ul className="mt-group space-y-2">
-        {[0, 1, 2, 3].map((i) => (
-          <li key={i} className="h-14 animate-pulse rounded-xl bg-muted/40" />
-        ))}
-      </ul>
+      <Skeleton className="h-4 w-24" />
+      <div className="mt-group flex flex-col items-center gap-group sm:flex-row sm:items-end" role="status" aria-label="Loading">
+        <Skeleton className="size-44 rounded-2xl sm:size-36" />
+        <div className="w-full flex-1 space-y-2 max-sm:flex max-sm:flex-col max-sm:items-center">
+          <Skeleton className="h-9 w-2/3" />
+          <Skeleton className="h-4 w-1/3 bg-muted/50" />
+        </div>
+      </div>
+      <SkeletonRows count={6} className="mt-group" />
     </Frame>
   )
 }
@@ -129,8 +137,9 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
   const me = useMe()
   const navigate = useNavigate()
   const remove = useRemovePlaylist()
+  const removeHere = useUndoableRemovePlaylist()
+  // Only taking it out of Navidrome too asks first: Undo can't bring Navidrome's copy back.
   const [confirming, setConfirming] = useState(false)
-  const [fromNavidrome, setFromNavidrome] = useState(false)
   const mine = playlist.owner === me.username
 
   const copy = () =>
@@ -187,9 +196,20 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
             {mine && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    void navigate({ to: "/playlists" })
+                    removeHere(playlist.id)
+                  }}
+                >
                   <Trash2 /> Remove
                 </DropdownMenuItem>
+                {playlist.navidrome_id && (
+                  <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+                    <Trash2 /> Remove from Navidrome too
+                  </DropdownMenuItem>
+                )}
               </>
             )}
           </DropdownMenuContent>
@@ -199,26 +219,14 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
       {confirming && (
         <ConfirmStrip
           className="mt-6 rounded-2xl"
-          question={`Remove ${playlist.title}?`}
+          question={`Remove ${playlist.title} here and from Navidrome?`}
           action="Remove"
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
-            remove.mutate({ id: playlist.id, navidrome: fromNavidrome })
+            remove.mutate({ id: playlist.id, navidrome: true })
             void navigate({ to: "/playlists" })
           }}
-        >
-          {playlist.navidrome_id && (
-            <label className="order-last flex basis-full items-center gap-2 type-detail">
-              <input
-                type="checkbox"
-                checked={fromNavidrome}
-                onChange={(e) => setFromNavidrome(e.target.checked)}
-                className="size-4 accent-[var(--destructive)]"
-              />
-              Remove from Navidrome too
-            </label>
-          )}
-        </ConfirmStrip>
+        />
       )}
 
       <div className="mt-group">

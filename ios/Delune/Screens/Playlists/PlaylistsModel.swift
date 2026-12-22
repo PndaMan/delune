@@ -163,6 +163,24 @@ final class PlaylistsModel {
     /// Why the last Get on this playlist didn't go.
     func reason(_ id: String) -> String? { Starts.shared.reason(id) }
 
+    /// Out of delune at once with Undo (Navidrome keeps its copy); the server hears when the toast goes.
+    func removeWithUndo(_ id: String) {
+        let before = summaries
+        Removals.shared.runWithUndo(
+            "Removed", id: id,
+            take: { summaries.removeAll { $0.id == id } },
+            putBack: { [weak self] in
+                guard let self, !self.summaries.contains(where: { $0.id == id }),
+                      let old = before.first(where: { $0.id == id }) else { return }
+                self.summaries.insert(old, at: min(before.firstIndex { $0.id == id } ?? 0, self.summaries.count))
+            },
+            { [weak self] in
+                guard let self else { return }
+                try await self.server.api { try await $0.removeSavedPlaylist(id, navidrome: false) }
+            }
+        )
+    }
+
     /// Takes it out of delune, and out of Navidrome too when asked. Gone from the list at once;
     /// back if the server says no.
     func remove(_ id: String, navidrome: Bool) async {

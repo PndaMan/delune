@@ -108,8 +108,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               size="icon"
               aria-label="Remove"
               title="Remove"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(request.id)}
+              onClick={() => remove(request.id)}
             >
               <Trash2 />
             </Button>

@@ -112,7 +112,7 @@ struct HistoryScreen: View {
                                 }
                             }
                         } else {
-                            LoadingState()
+                            LoadingState(inList: true)
                         }
                     }
                     .titleRow()

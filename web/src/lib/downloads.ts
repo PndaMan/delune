@@ -15,7 +15,7 @@ import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type { BulkResult, ClearDownloads } from "@/lib/api.generated"
 import { isStarting, markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
-import { useRemoval, useUndoableRemoval, withoutId } from "@/lib/removal"
+import { useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
 const DOWNLOADS = ["downloads"]
@@ -123,18 +123,42 @@ export function useStartDownload() {
   return useOptimisticStart(startDownloadOptions(useMe()))
 }
 
-/** Stop a running download (keeping what arrived) or resume a stopped or failed one. */
+type Toggle = { id: string; action: "stop" | "resume" | "prioritise" }
+
+/** The job as it looks the moment Pause or Resume is tapped. */
+export const toggled =
+  ({ id, action }: Toggle) =>
+  (jobs: DownloadJob[] | undefined): DownloadJob[] | undefined =>
+    action === "prioritise"
+      ? jobs
+      : jobs?.map((job) =>
+          job.id === id ? { ...job, status: action === "stop" ? ("cancelled" as const) : ("queued" as const), error: null } : job,
+        )
+
+/**
+ * Stop a running download (keeping what arrived) or resume a stopped or failed one. The row flips at
+ * once; a refusal puts it back and the mutation cache's toast says why.
+ */
 export function useToggleDownload() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: "stop" | "resume" | "prioritise" }) => {
+    mutationFn: async ({ id, action }: Toggle) => {
       // A job still starting has nothing on the server to act on yet.
       if (isPlaceholderId(id)) return
       const res = await fetch(`/api/v1/downloads/${encodeURIComponent(id)}/${action}`, { method: "POST" })
       if (!res.ok) throw await toApiError(res)
     },
+    onMutate: async (vars: Toggle) => {
+      await client.cancelQueries({ queryKey: DOWNLOADS })
+      const before = client.getQueryData<DownloadJob[]>(DOWNLOADS)
+      client.setQueryData<DownloadJob[]>(DOWNLOADS, toggled(vars))
+      return { before }
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.before) client.setQueryData(DOWNLOADS, context.before)
+    },
     // Settle on the server's answer; the list follows without holding up the button.
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["downloads"] }),
+    onSettled: () => void client.invalidateQueries({ queryKey: DOWNLOADS }),
   })
 }
 
@@ -164,15 +188,6 @@ export function useAnotherSource() {
 /** Whether a job id is a placeholder's, with nothing on the server yet. */
 export const isPlaceholderId = (id: string) => id.startsWith("starting:")
 
-/** Delete a download and its files: gone from the list at once, back with a toast if it fails. */
-export function useRemoveDownload() {
-  return useRemoval({
-    queryKey: DOWNLOADS,
-    remove: (id: string) => (isPlaceholderId(id) ? Promise.resolve() : api.removeDownload(id)),
-    drop: withoutId<DownloadJob>(),
-    alsoRefresh: [["hunts"], ["requests"]],
-  })
-}
 
 /** Delete with Undo (Mail): the row goes at once and the server hears when the toast goes. */
 export function useUndoableRemoveDownload(message = "Deleted") {
@@ -298,4 +313,21 @@ export const bulkDownloadsOptions = (
 
 export function useBulkDownloads() {
   return useOptimisticStart(bulkDownloadsOptions(useMe()))
+}
+
+/**
+ * Clear every failed (or finished) download with Undo, as Mail clears a folder: the rows go at once
+ * and the server hears when the toast goes.
+ */
+export function useUndoableClear() {
+  const me = useMe()
+  return useUndoableRemoval<"clear-finished" | "clear-failed", DownloadJob[]>(
+    {
+      queryKey: DOWNLOADS,
+      remove: (action) => bulkDownloadsOptions(me).start(action),
+      drop: (jobs, action) => withBulk(action, me)(jobs) ?? jobs,
+      alsoRefresh: [["hunts"]],
+    },
+    "Cleared",
+  )
 }

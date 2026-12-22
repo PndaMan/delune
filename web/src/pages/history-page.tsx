@@ -6,6 +6,7 @@ import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { useMusicViews } from "@/components/music-views"
 import { Button } from "@/components/ui/button"
+import { SkeletonRows } from "@/components/ui/skeleton"
 import type { DownloadJob } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads } from "@/lib/downloads"
@@ -140,7 +141,7 @@ export function HistoryPage() {
       </div>
 
       {downloads.isPending || requests.isPending ? (
-        <div className="mt-3 h-40 animate-pulse rounded-2xl bg-muted/40" />
+        <SkeletonRows art="large" count={6} className="mt-3" />
       ) : entries.length === 0 && (downloads.isError || requests.isError) ? (
         <ErrorState
           error={downloads.error ?? requests.error}
