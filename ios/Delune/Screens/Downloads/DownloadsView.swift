@@ -311,7 +311,7 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private func huntMenu(_ hunt: Hunt) -> some View {
-        if hunt.canRetry {
+        if hunt.controls(for: app.me).retry {
             Button { Task { try? await app.hunts.retry(hunt) } } label: {
                 Label("Search again", systemImage: "arrow.clockwise")
             }

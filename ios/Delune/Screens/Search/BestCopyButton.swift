@@ -264,4 +264,9 @@ extension Hunt {
         default: .ink
         }
     }
+
+    /// Quiet for a pick someone else makes for you.
+    func labelColor(for me: Me?) -> Color {
+        status == .needsPick && !Hunt.mayPickCopies(me) ? .ink : labelColor
+    }
 }

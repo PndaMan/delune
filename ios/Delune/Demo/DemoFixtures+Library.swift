@@ -63,9 +63,9 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty
                     ? .ok([Hunt]())
-                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) }.map {
+                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
                         // A listener sees only their own (the server's `can_see`).
-                        var hunt = $0
+                        var hunt = found
                         if !me.permissions.approve { hunt.requestedBy = me.username }
                         return hunt
                     })

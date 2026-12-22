@@ -2,11 +2,12 @@ import SwiftUI
 
 extension Hunt {
     /// Orange when it needs you, sea green when it's ready, quiet otherwise (web: hunts-section).
-    var tone: Color {
+    /// A pick someone else makes for you is quiet.
+    func tone(for me: Me?) -> Color {
         if freeOffer != nil { return .statusGood }
         return switch status {
         case .review: .statusGood
-        case .needsPick: .warning
+        case .needsPick: Hunt.mayPickCopies(me) ? .warning : .inkSecondary
         default: .inkSecondary
         }
     }
@@ -40,7 +41,7 @@ struct HuntRow: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if hunt.status == .needsPick, !hunt.options.isEmpty, hunt.freeOffer == nil {
+            if hunt.controls(for: app.me).pick, hunt.freeOffer == nil {
                 Text("\(hunt.options.count)")
                     .font(.plex(.caption, weight: .semibold))
                     .monospacedDigit()
@@ -60,8 +61,8 @@ struct HuntRow: View {
     private var detailLine: Text {
         var who = hunt.artist
         if hunt.requestedBy != app.me?.username { who += ", for \(hunt.requestedBy.firstName)" }
-        let state = (hunt.freeOffer?.label ?? hunt.label).lowercasedFirst
-        return Text("\(who), \(Text(state).foregroundStyle(hunt.tone))")
+        let state = (hunt.freeOffer?.label ?? hunt.label(for: app.me)).lowercasedFirst
+        return Text("\(who), \(Text(state).foregroundStyle(hunt.tone(for: app.me)))")
     }
 }
 
@@ -147,6 +148,8 @@ struct HuntDetailView: View {
 
     private var hunt: Hunt { app.hunts.hunt(id: huntID) ?? fallback }
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
+    /// Only what the server would take from this person: someone who may only ask sees where it is.
+    private var controls: HuntControls { hunt.controls(for: app.me) }
 
     var body: some View {
         NavigationStack {
@@ -157,7 +160,7 @@ struct HuntDetailView: View {
                     freeActions(offer).titleRow()
                 }
 
-                if hunt.status == .review {
+                if hunt.status == .review, controls.review {
                     Button {
                         dismiss()
                         if let id = hunt.downloadId { Router.shared.openReview(id) } else { Router.shared.go(.review) }
@@ -172,7 +175,7 @@ struct HuntDetailView: View {
                     .titleRow()
                 }
 
-                if hunt.status == .needsPick, !hunt.options.isEmpty {
+                if controls.pick {
                     Section {
                         ForEach(hunt.options) { option in
                             optionRow(option).flatListRow()
@@ -182,7 +185,7 @@ struct HuntDetailView: View {
                     }
                 }
 
-                if hunt.status == .watching, hunt.freeOffer == nil, !hunt.offersLossy {
+                if controls.findByHand {
                     // Nothing to pick yet: look by hand, or leave it to keep looking.
                     Button(action: findByHand) {
                         Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -194,7 +197,7 @@ struct HuntDetailView: View {
                     .titleRow()
                 }
 
-                if hunt.offersLossy {
+                if controls.anyway {
                     if gettingAnyway {
                         Section {
                             ForEach(hunt.options) { option in
@@ -217,7 +220,7 @@ struct HuntDetailView: View {
                     }
                 }
 
-                let tried = hunt.failedAttempts
+                let tried = Hunt.mayPickCopies(app.me) ? hunt.failedAttempts : []
                 if !tried.isEmpty {
                     Section {
                         Button {
@@ -262,17 +265,17 @@ struct HuntDetailView: View {
 
     /// A free copy to get or an album to review: that's the sheet's main button.
     private var hasPrimary: Bool {
-        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || hunt.status == .review
+        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || (hunt.status == .review && controls.review)
     }
 
     /// Open by default when you need to pick, like the web.
-    private var defaultOpen: Bool { hunt.status == .needsPick }
+    private var defaultOpen: Bool { controls.waitsOnYou }
     private var triedOpen: Bool { showingTried ?? defaultOpen }
 
     @ViewBuilder
     private var bottomBar: some View {
         // Search again shows for stopped hunts too (the old sheet hid it with the bar).
-        if hunt.isActive || hunt.canRetry {
+        if hunt.isActive || controls.retry {
             GlassEffectContainer(spacing: Spacing.s) {
                 HStack(spacing: Spacing.s) {
                     if hunt.isActive {
@@ -284,7 +287,7 @@ struct HuntDetailView: View {
                         .buttonStyle(.glass)
                         .controlSize(.large)
                     }
-                    if hunt.canRetry {
+                    if controls.retry {
                         let retryButton = Button(action: retry) {
                             Label("Search again", systemImage: "arrow.clockwise")
                                 .font(.plex(.bodyMedium))
@@ -338,7 +341,8 @@ struct HuntDetailView: View {
                     .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                StatusLine(text: hunt.freeOffer?.label ?? hunt.label, color: hunt.tone, spinning: hunt.isBusy, role: .body)
+                StatusLine(text: hunt.freeOffer?.label ?? hunt.label(for: app.me), color: hunt.tone(for: app.me),
+                           spinning: hunt.isBusy, role: .body)
                 if hunt.status == .downloading, let job, job.isRunning {
                     Text(JobDescription.describe(job))
                         .font(.plex(.footnote))
@@ -346,7 +350,7 @@ struct HuntDetailView: View {
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(2)
                 }
-                if let reason = hunt.reason, hunt.canRetry {
+                if let reason = hunt.reason, controls.retry {
                     ReasonLine(reason: reason) { retry() }
                 } else if let reason = hunt.reason {
                     ReasonLine(reason: reason)
