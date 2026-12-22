@@ -64,8 +64,9 @@ final class SplitAlbumsModel {
     /// the one above, else none (back to the list). Mail's "show next message" after a delete.
     static func next(after id: String, in findings: [SplitFinding], skipping: (String) -> Bool = { _ in false }) -> SplitFinding? {
         guard let index = findings.firstIndex(where: { $0.id == id }) else { return nil }
-        let ready = { (finding: SplitFinding) in finding.blocked == nil && !skipping(finding.id) }
-        return findings[(index + 1)...].first(where: ready) ?? findings[..<index].last(where: ready)
+        let ready = findings.map { $0.blocked == nil && !skipping($0.id) }
+        let after = findings.indices[(index + 1)...].first { ready[$0] }
+        return (after ?? findings.indices[..<index].last { ready[$0] }).map { findings[$0] }
     }
 
     /// Demo screens start from their fixture without a request.
