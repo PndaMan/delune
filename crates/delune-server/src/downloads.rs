@@ -1924,6 +1924,7 @@ mod tests {
                     picked: false,
                     started_at: 1,
                     free: None,
+                    external: None,
                 })
                 .collect();
             hunt

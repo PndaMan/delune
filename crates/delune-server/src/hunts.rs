@@ -1052,6 +1052,7 @@ async fn finish_partial(app: &AppState, id: &str, partial: &DownloadJob, candida
                     picked: false,
                     started_at: now(),
                     free: None,
+                    external: None,
                 });
                 h.status = HuntStatus::Downloading;
                 h.no_flac = false;
@@ -2247,6 +2248,7 @@ mod tests {
             picked: false,
             started_at: now(),
             free: None,
+            external: None,
         };
         let mut h = hunt(ANIMALS);
         h.requested_by = "sam".into();
