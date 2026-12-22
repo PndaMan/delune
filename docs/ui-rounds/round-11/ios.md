@@ -6,8 +6,8 @@ run). Each screen was compared with its web equivalent; where the iPhone differe
 iPhone moved. The question for every pattern: does the same thing look and behave the same everywhere?
 
 Rubric, 1–10: **V**erbosity, **H**ierarchy, visual **P**olish, **C**ontrols, **S**tates, consistency (**Cn**),
-**Sp**eed. Overall is the rounded mean. Mean over the 42 screens below: **Consistency 7.38 → 8.24**, overall
-**7.99 → 8.22**.
+**Sp**eed. Overall is the rounded mean. Mean over the 42 screens below: **Consistency 7.38 → 8.44**, overall
+**7.99 → 8.30** (8.24 and 8.22 before the fixes held for #164 went in).
 
 ## What was inconsistent, and what happened
 
@@ -30,14 +30,14 @@ Rubric, 1–10: **V**erbosity, **H**ierarchy, visual **P**olish, **C**ontrols, *
 | 15 | Type scale drift | 44 raw sizes left from round 6 in Search home, results, playlist import, upgrades/concerts and Library | All on `TypeRole` (the library count is `hero`); the baseline lines are gone |
 | 16 | Spacing drift | 52 raw numbers left from round 8 in Settings (Admin, Library check, Library, SettingsKit) | All on `Spacing`; the baseline lines are gone |
 
-### Held for #164
+### Held for #164, now in
 
-Round 11's leftovers PR (#164) was editing nine of the files these fixes touch, so the same fixes for them are
-parked and go in once it merges, in this PR or the next: Downloads and its hunt and download sheets (close, Pause
-all, Get, the Review row button, menus), Requests (Approve, menu), Ready to check and Review (Import tint,
-Spectrogram tint, play/pause, ⋯), saved playlist (⋯), Messages, favourites, recents, blocked and uploads rows
-(avatars, Unblock, menus). `web/test/ios-consistency.test.ts` lists them as pending, so CI holds them to the rules
-once the list is emptied. Identify's close (no `role: .close`) belongs to the same PR.
+Round 11's leftovers PR (#164) was editing nine of the files these fixes touch, so the same fixes for them waited
+and went in after it merged: Downloads and its hunt and download sheets (close, Pause all, Get, the Review row
+button, menus), Requests (Approve, menu), Ready to check and Review (Import tint, Spectrogram tint, play/pause, ⋯),
+saved playlist (⋯), Messages, favourites, recents, blocked and uploads rows (avatars, Unblock, menus), and
+Identify's close (`SheetCloseButton`, `role: .close`). `web/test/ios-consistency.test.ts` has no pending files
+left, so CI holds every screen to the rules.
 
 ### Checked and the same
 
@@ -107,20 +107,20 @@ Before → after. Screens with several demo states are one row; the states are i
 | Playlist import | 8→8 | 8→8 | 8→8 | 7→8 | 8→8 | 6.5→8 | 8→8 | 7.5→8 | Make playlist / Cancel, not Yes/No; 7 raw sizes on roles |
 | Hidden people | 8→8.5 | 7→8 | 7→8 | 6.5→8.5 | 6→8.5 | 5.5→8.5 | 8→8 | 7→8.5 | x at the top left, not Done; 28 title; `EmptyState` instead of an overlay line; `.rowButton()`; 44 avatars |
 | Link Bandcamp, SoundCloud | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | Checked |
-| Downloads (downloads, empty, offline) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 7.5→8 | 8→8 | 8→8.5 | Offline banner says Try again; the rest held for #164 |
-| Download and hunt sheets (download-sheet, hunt-free) | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
-| Requests | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
+| Downloads (downloads, empty, offline) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8.5→8.5 | 7.5→8.5 | 8→8 | 8→8.5 | Offline banner says Try again; Review is `.rowButton()`, Pause all `pause.fill`, a divider before Stop |
+| Download and hunt sheets (download-sheet, hunt-free) | 8→8 | 8→8 | 8→8 | 8→8.5 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | The shared close x; Get is `arrow.down.to.line` |
+| Requests | 8→8 | 8→8 | 8→8 | 8→8.5 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | Approve is `.rowButton()`; a divider before Remove |
 | Add music (add-music, add-music-failed) | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | Checked |
 | Wishlist (wishlist, wishlist-failed) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8→8 | 8.5→8.5 | `SheetTitle` and `.sheetBar` |
-| Ready to check, Review (review, review-empty, ready-to-check, imported-album) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 7.5→7.5 | 8→8 | 8.5→8.5 | Held for #164 |
-| Review detail (review-detail, review-deleted, review-playing) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
+| Ready to check, Review (review, review-empty, ready-to-check, imported-album) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 7.5→8.5 | 8→8 | 8.5→8.5 | Import swipes in the accent; dividers before Delete and Remove |
+| Review detail (review-detail, review-deleted, review-playing) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8.5→8.5 | 7.5→8.5 | 8→8 | 8→8.5 | `MoreMenu`; filled play and pause; Spectrogram swipe neutral |
 | Spectrogram (review-spectrogram) | 8.5→8.5 | 7.5→8 | 8→8.5 | 6→8 | 8→8 | 6→8.5 | 8→8 | 7.5→8 | Had no close and an 18 pt title; now the x and `SheetTitle` |
 | History (history, history-empty) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 8→8 | 8→8 | 8.5→8.5 | Checked |
 | Notifications (inbox, inbox-empty) | 8.5→8.5 | 7.5→8.5 | 8→8.5 | 8.5→8.5 | 8.5→8.5 | 7→8.5 | 8→8 | 8→8.5 | 28 title in the content like Wishlist; day headers are `SectionHeader` |
-| Soulseek people (soulseek, soulseek-offline) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
-| Messages, conversation | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | Conversation ⋯ is `MoreMenu` with a divider before Delete; Messages rows held for #164 |
+| Soulseek people (soulseek, soulseek-offline) | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8.5→8.5 | 7.5→8.5 | 8→8 | 8→8.5 | Avatars `AvatarSize.row`; Unblock is `.rowButton()`; No rooms is `EmptyLine` |
+| Messages, conversation | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | Conversation ⋯ is `MoreMenu` with a divider before Delete; Messages rows take `AvatarSize.row` and a divider before Delete |
 | Rooms, room (soulseek-rooms, soulseek-room) | 8.5→8.5 | 8→8 | 8→8.5 | 7.5→8.5 | 8→8.5 | 7→8.5 | 8→8 | 8→8.5 | No rooms is `EmptyLine`; People here is a sheet with the x, its title the menu's label, 44 avatars |
-| Uploads | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8→8 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
+| Uploads | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | Avatars `AvatarSize.row`; a divider before Cancel |
 | Person (soulseek-user) | 8.5→8.5 | 7.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 7→8.5 | 8→8 | 8→8.5 | Named once; no folders match is `EmptyLine`; Message is `bubble.left` |
 | Explore (all nine states), shelf, pick | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | Checked |
 | Upgrades, concert city | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 7→8.5 | 8→8 | 8→8 | 13 raw sizes on roles |
@@ -135,9 +135,9 @@ Before → after. Screens with several demo states are one row; the states are i
 | Transfers, sharing, follows | 8→8 | 8→8 | 8→8 | 8→8 | 8→8 | 7.5→8.5 | 8→8 | 8→8 | Unblock is `.rowButton()`; 44 avatars |
 | Bandcamp | 8→8 | 8→8 | 8→8 | 7.5→8 | 8→8 | 7→8.5 | 8→8 | 8→8 | Unlink is `.rowButton()` |
 | Diary, diary album | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8→8 | 7.5→8.5 | 8→8 | 8→8.5 | Remove is `minus.circle` (the album stays); the note sheet closes at the top left with a 28 title |
-| Playlists, playlist, missing | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 7.5→7.5 | 8→8 | 8→8 | Held for #164 |
+| Playlists, playlist, missing | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8.5 | 8.5→8.5 | 7.5→8.5 | 8→8 | 8→8.5 | The saved playlist's ⋯ is `MoreMenu` |
 | Sign in, pairing | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8.5→8.5 | 8→8 | 8.5→8.5 | Checked (Cancel at `.cancellationAction`, the top left) |
-| Identify (five states) | 8→8 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8→8 | 7.5→7.5 | 8→8 | 8→8 | The leftovers PR's; Remove on its shelf is `minus.circle` |
+| Identify (five states) | 8→8 | 8.5→8.5 | 8.5→8.5 | 8→8 | 8→8 | 7.5→8.5 | 8→8 | 8→8 | The shared close x (`role: .close`); Remove on its shelf is `minus.circle` |
 
 ## Web, read from code
 

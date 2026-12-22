@@ -223,7 +223,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
             pending={artwork.isPending}
             alt=""
             status={running ? { kind: "downloading", progress } : undefined}
-            className="size-14 shrink-0 rounded-xl"
+            className="cover-row"
           />
         {/* Two lines, as on History and the wishlist: the album, then its artist and where it's at, in its colour. */}
         <div className="min-w-0 flex-1">

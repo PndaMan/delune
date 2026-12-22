@@ -9,8 +9,7 @@ import { join, relative } from "node:path"
  * BASELINE lists files other open PRs were editing when the scale landed, with the raw sizes they still
  * had. Counts may only go down; when a file reaches zero, delete its line.
  */
-const BASELINE: Record<string, number> = {
-}
+const BASELINE: Record<string, number> = {}
 
 const repo = join(import.meta.dir, "../..")
 

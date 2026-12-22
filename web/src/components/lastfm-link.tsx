@@ -26,7 +26,7 @@ async function call<T>(method: "GET" | "POST" | "DELETE", path: string, body?: u
   return { status: res.status, data: (await res.json()) as T }
 }
 
-/** Last.fm as one flat row: Connect opens last.fm to approve delune; linked shows the account and Disconnect. */
+/** Last.fm as one flat row: Connect opens last.fm to approve delune; linked shows the account and Unlink. */
 export function LastfmLink() {
   const client = useQueryClient()
   const account = useQuery({
@@ -107,7 +107,7 @@ export function LastfmLink() {
       </span>
       {linked ? (
         <Button variant="outline" size="sm" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
-          Disconnect
+          Unlink
         </Button>
       ) : (
         <Button size="sm" onClick={() => connect.mutate()} disabled={connect.isPending}>

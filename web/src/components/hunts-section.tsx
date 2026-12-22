@@ -83,7 +83,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
           src={hunt.cover ?? artwork.data?.thumb}
           pending={!hunt.cover && artwork.isPending}
           alt=""
-          className="size-14 shrink-0 rounded-xl"
+          className="cover-row"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate type-row-title font-medium">{hunt.album}</p>

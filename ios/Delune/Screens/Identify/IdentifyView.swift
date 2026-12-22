@@ -17,10 +17,7 @@ struct IdentifyView: View {
             content
                 .toolbar {
                     if model.phase != .listening {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button { dismiss() } label: { Image(systemName: "xmark") }
-                                .accessibilityLabel("Close")
-                        }
+                        ToolbarItem(placement: .topBarLeading) { SheetCloseButton() }
                     }
                     if model.song != nil {
                         ToolbarItem(placement: .topBarTrailing) {

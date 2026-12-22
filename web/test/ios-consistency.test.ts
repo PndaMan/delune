@@ -9,13 +9,7 @@ import { join, relative } from "node:path"
  *
  * PENDING lists files an open PR was editing when this landed; they're held to the rules once it merges.
  */
-const PENDING = new Set<string>([
-  "ios/Delune/Screens/Downloads/DownloadsView.swift",
-  "ios/Delune/Screens/Downloads/HuntViews.swift",
-  "ios/Delune/Screens/Identify/IdentifyView.swift",
-  "ios/Delune/Screens/Playlists/SavedPlaylistView.swift",
-  "ios/Delune/Screens/Review/ReviewView.swift",
-])
+const PENDING = new Set<string>()
 
 const repo = join(import.meta.dir, "../..")
 
