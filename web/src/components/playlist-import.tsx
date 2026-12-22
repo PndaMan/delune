@@ -94,10 +94,10 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
 
   if (albums.isPending) {
     return (
-      <div className="pb-24">
+      <div className="mt-group pb-24">
         <ul className="space-y-2">
           {[0, 1, 2, 3].map((i) => (
-            <li key={i} className="h-20 animate-pulse rounded-2xl bg-muted/40" />
+            <li key={i} className="h-18 animate-pulse rounded-2xl bg-muted/40" />
           ))}
         </ul>
       </div>
@@ -114,9 +114,9 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
 
   if (saved.data) {
     return (
-      <div className="pb-28">
+      <div className="mt-group pb-30">
         {(asking || mirror.isPending || mirror.data || mirror.isError) && (
-          <div className="mb-6 flex min-h-12 flex-wrap items-center justify-end gap-3 border-b pb-3">
+          <div className="mb-group flex min-h-12 flex-wrap items-center justify-end gap-3 border-b pb-3">
             {asking ? (
               <>
                 <span className="min-w-0 flex-1 text-[15px] font-medium">Make it a Navidrome playlist?</span>
@@ -154,8 +154,8 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
   }
 
   return (
-    <div className="pb-28">
-      <ul className="space-y-1">
+    <div className="mt-group pb-30">
+      <ul>
         {list.map((album) => {
           const key = keyOf(album)
           const on = !album.in_library && !skipped.has(key)
@@ -231,7 +231,7 @@ function AlbumRow({
   const body = (
     <>
       <span className="relative shrink-0">
-        <Cover src={album.cover} alt="" className={cn("size-16 rounded-xl", album.in_library && "grayscale")} />
+        <Cover src={album.cover} alt="" className={cn("size-14 rounded-xl", album.in_library && "grayscale")} />
         {album.deezer_id !== null && <CatalogueMark className="right-1 bottom-1 scale-90" />}
       </span>
       <span className="min-w-0 flex-1">
@@ -276,7 +276,7 @@ function AlbumRow({
       )}
     </>
   )
-  const row = "-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-2xl px-2 py-2 text-left"
+  const row = "-mx-2 flex w-[calc(100%+1rem)] items-center gap-inline rounded-2xl px-2 py-2 text-left"
   if (!onToggle || hunt) return <div className={row}>{body}</div>
   return (
     <button
@@ -294,7 +294,7 @@ function AlbumRow({
 function Unmatched({ songs }: { songs: string[] }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="mt-4">
+    <div className="mt-group">
       <button
         type="button"
         aria-expanded={open}

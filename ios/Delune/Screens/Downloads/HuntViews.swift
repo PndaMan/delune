@@ -55,7 +55,7 @@ struct HuntRow: View {
                 ProgressView().controlSize(.small).tint(.inkSecondary)
             }
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 

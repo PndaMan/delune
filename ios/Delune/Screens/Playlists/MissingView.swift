@@ -118,7 +118,7 @@ struct MissingAlbumRow: View {
                 action
             }
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 
@@ -255,7 +255,7 @@ struct MissingView: View {
             } else {
                 LoadingState().titleRow()
             }
-            Color.clear.frame(height: Spacing.xxl).titleRow()
+            Color.clear.frame(height: Spacing.end).titleRow()
         }
         .listStyle(.plain)
         .listSectionSeparator(.hidden)

@@ -26,9 +26,9 @@ export function PlaylistsPage() {
   return (
     <PageFrame title="Playlists">
       {playlists.isPending ? (
-        <ul className="mt-6 space-y-2">
+        <ul className="mt-4 space-y-2">
           {[0, 1, 2].map((i) => (
-            <li key={i} className="h-20 animate-pulse rounded-2xl bg-muted/40" />
+            <li key={i} className="h-18 animate-pulse rounded-2xl bg-muted/40" />
           ))}
         </ul>
       ) : playlists.isError ? (
@@ -44,15 +44,15 @@ export function PlaylistsPage() {
           }
         />
       ) : (
-        <ul className="mt-4 space-y-0.5">
+        <ul className="-mx-2 mt-4">
           {playlists.data.map((p) => (
             <li key={p.id}>
               <Link
                 to="/playlists/$id"
                 params={{ id: p.id }}
-                className="flex items-center gap-4 rounded-2xl px-2 py-2 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center gap-inline rounded-2xl px-2 py-2 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Mosaic covers={p.covers} className="size-16" />
+                <Mosaic covers={p.covers} className="size-14" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate type-row-title font-medium">{p.title}</span>
                   <span className="block truncate type-detail text-muted-foreground">
@@ -83,14 +83,14 @@ function Back({ to, params, label }: { to: "/playlists" | "/playlists/$id"; para
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto w-full max-w-[900px] px-5 pt-8 pb-16 sm:px-10 sm:pt-12">{children}</div>
+  return <div className="mx-auto w-full max-w-[900px] px-page pt-8 pb-16 sm:px-10 sm:pt-12">{children}</div>
 }
 
 function Loading() {
   return (
     <Frame>
       <div className="h-36 animate-pulse rounded-2xl bg-muted/40" />
-      <ul className="mt-8 space-y-2">
+      <ul className="mt-group space-y-2">
         {[0, 1, 2, 3].map((i) => (
           <li key={i} className="h-14 animate-pulse rounded-xl bg-muted/40" />
         ))}
@@ -142,7 +142,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
   return (
     <Frame>
       <Back to="/playlists" label="Playlists" />
-      <header className="relative mt-5 flex flex-col items-center gap-5 text-center sm:flex-row sm:items-end sm:text-left">
+      <header className="relative mt-group flex flex-col items-center gap-group text-center sm:flex-row sm:items-end sm:text-left">
         <Mosaic covers={mosaicOf(playlist)} className="size-44 shadow-[0_24px_50px_-20px_rgb(0_0_0/0.9)] sm:size-36" />
         <div className="min-w-0 flex-1">
           <h1 className="type-display text-balance break-words">{playlist.title}</h1>
@@ -161,7 +161,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="More"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted/60 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:absolute max-sm:top-0 max-sm:right-0"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted/60 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:absolute max-sm:top-0 max-sm:right-0"
           >
             <MoreHorizontal className="size-5" />
           </DropdownMenuTrigger>
@@ -221,7 +221,7 @@ function PlaylistView({ playlist }: { playlist: SavedPlaylist }) {
         </ConfirmStrip>
       )}
 
-      <div className="mt-8">
+      <div className="mt-group">
         <TrackList playlist={playlist} />
       </div>
     </Frame>
@@ -249,7 +249,7 @@ export function PlaylistMissingPage({ id }: { id: string }) {
   return (
     <Frame>
       <Back to="/playlists/$id" params={{ id }} label={p.title} />
-      <div className="mt-3 mb-6 flex items-end justify-between gap-4">
+      <div className="mt-3 mb-group flex items-end justify-between gap-4">
         <h1 className="type-display">Missing</h1>
         {p.missing > 0 && (
           <Button variant="outline" size="sm" className="mb-2 rounded-full px-3" onClick={copy}>

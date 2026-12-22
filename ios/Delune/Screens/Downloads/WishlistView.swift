@@ -70,11 +70,9 @@ struct WishlistView: View {
             .nightSky()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Wishlist")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+            // A sheet: no bar above the title, which sits a page margin under the grabber.
+            .toolbarVisibility(.hidden, for: .navigationBar)
+            .contentMargins(.top, Spacing.l, for: .scrollContent)
         }
         .task { await model.refresh() }
         // A sheet: the tabs' alert can't show over it.

@@ -20,7 +20,7 @@ export function RequestsSection() {
   if (!items.length) return null
 
   return (
-    <section className="mt-10">
+    <section className="mt-section">
       <SectionHeader title="Requests" />
       <ul>
         {items.map((request) => (

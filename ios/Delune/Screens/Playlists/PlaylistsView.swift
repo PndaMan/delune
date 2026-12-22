@@ -61,7 +61,7 @@ struct PlaylistsView: View {
             } else {
                 LoadingState().titleRow()
             }
-            Color.clear.frame(height: Spacing.xxl).titleRow()
+            Color.clear.frame(height: Spacing.end).titleRow()
         }
         .listStyle(.plain)
         .listSectionSeparator(.hidden)
@@ -95,7 +95,7 @@ struct PlaylistRow: View {
             }
             Spacer(minLength: Spacing.xs)
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 

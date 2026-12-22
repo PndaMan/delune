@@ -117,7 +117,7 @@ struct RequestRow: View {
             Spacer(minLength: Spacing.xs)
             if canDecide { decideButtons }
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .opacity(model.deciding.contains(request.id) ? 0.6 : 1)
         .animation(.smooth, value: request.status)

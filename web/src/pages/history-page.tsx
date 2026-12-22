@@ -140,7 +140,7 @@ export function HistoryPage() {
       </div>
 
       {downloads.isPending || requests.isPending ? (
-        <div className="mt-8 h-40 animate-pulse rounded-2xl bg-muted/40" />
+        <div className="mt-3 h-40 animate-pulse rounded-2xl bg-muted/40" />
       ) : entries.length === 0 && (downloads.isError || requests.isError) ? (
         <ErrorState
           error={downloads.error ?? requests.error}
@@ -160,7 +160,7 @@ export function HistoryPage() {
           }
         />
       ) : (
-        <ol className="mt-4 pb-24">
+        <ol className="mt-3 pb-4">
           {entries.map((entry) => (
             <HistoryRow key={entry.key} entry={entry} showWho={person === "everyone" && entry.who !== me.username} />
           ))}
@@ -184,12 +184,12 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   })
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-4 py-3">
+      <div className="flex items-center gap-inline py-2">
         <button
           type="button"
           onClick={() => views.openAlbum({ artist: artwork.data?.artist ?? entry.artist, title: entry.title })}
           aria-label={`About ${entry.title}`}
-          className="flex min-w-0 flex-1 items-center gap-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 items-center gap-inline text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Cover
             src={entry.cover ?? artwork.data?.thumb}

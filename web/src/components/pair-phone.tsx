@@ -50,7 +50,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-y-auto rounded-t-3xl border-t bg-card p-6 outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:w-[min(94vw,420px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
+        <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-y-auto rounded-t-3xl border-t bg-card p-page outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:w-[min(94vw,420px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <div className="flex items-center gap-3">
             <Dialog.Title className="flex-1 type-title">Pair a phone</Dialog.Title>
             <Dialog.Close
@@ -63,7 +63,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
 
           <div
             className={cn(
-              "relative mx-auto mt-6 aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl",
+              "relative mx-auto mt-group aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl",
               pair.data ? "bg-white" : "border border-dashed bg-muted/40",
             )}
           >
@@ -86,7 +86,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
           </div>
 
           {pair.data && !expired && (
-            <div className="mt-5 flex items-baseline justify-center gap-3">
+            <div className="mt-4 flex items-baseline justify-center gap-3">
               {/* The QR is what the phone reads; the code backs it up, a step under the title. */}
               <p className="font-mono type-section font-semibold tracking-[0.12em]">{pair.data.code}</p>
               <p className="type-detail text-muted-foreground tabular-nums">
@@ -97,7 +97,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
           {pair.isError && <p className="mt-4 text-center type-detail text-destructive">{errorText(pair.error)}</p>}
 
           <form
-            className="mt-6 flex gap-2"
+            className="mt-group flex gap-2"
             onSubmit={(event) => {
               event.preventDefault()
               pair.mutate(server)
@@ -109,7 +109,7 @@ export function PairPhoneSheet({ open, onClose }: { open: boolean; onClose: () =
               placeholder="https://music.example.com"
               aria-label="Address your phone reaches delune at"
               inputMode="url"
-              className="h-10 min-w-0 flex-1 rounded-xl border bg-background px-3 type-row-title outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-w-0 flex-1 rounded-xl border bg-background px-3 type-row-title outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             {server !== pair.data?.server && (
               <Button type="submit" variant="outline" disabled={!server || pair.isPending}>

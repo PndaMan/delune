@@ -260,7 +260,7 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
             }
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { model.cancel() } label: {

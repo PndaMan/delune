@@ -165,7 +165,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
             onDragLeave={() => setDragging(false)}
             onDrop={(e) => void onDrop(e)}
             className={cn(
-              "mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition-colors",
+              "mt-group flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition-colors",
               dragging ? "border-primary bg-primary/10" : "border-border",
             )}
           >
@@ -205,7 +205,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
           </div>
 
           {files.length > 0 && (
-            <div className="mt-4 space-y-4">
+            <div className="mt-group space-y-4">
               <div className="flex items-center gap-3 rounded-xl bg-accent/40 px-4 py-3">
                 <FolderUp className="size-5 shrink-0 text-muted-foreground" />
                 <p className="min-w-0 flex-1 type-row-title tabular-nums">
@@ -251,7 +251,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
           {error && <p className="mt-4 rounded-xl bg-destructive/10 px-4 py-3 type-detail text-destructive">{error}</p>}
 
-          <div className="mt-5">
+          <div className="mt-group">
             {busy ? (
               <div>
                 <div className="flex items-center justify-between type-detail text-muted-foreground">

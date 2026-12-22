@@ -97,12 +97,12 @@ const STATE_TEXT: Record<MissingState, string> = {
 /** The playlist's songs in order: title, artist and length, the ones not in the library dimmed. */
 export function TrackList({ playlist, songs = playlist.songs }: { playlist: SavedPlaylist; songs?: SavedSong[] }) {
   return (
-    <ol className="space-y-0.5">
+    <ol>
       {songs.map((song, i) => {
         const state = songState(playlist, song)
         const album = song.album === null ? null : playlist.albums[song.album]
         return (
-          <li key={`${i}-${song.title}`} className="flex items-center gap-4 py-2">
+          <li key={`${i}-${song.title}`} className="flex items-center gap-inline py-2">
             <Cover src={album?.cover} alt="" className={cn("size-11 rounded-lg", state && "opacity-40")} />
             {/* Not in the library: tertiary ink, still readable, rather than a faded row. */}
             <span className="min-w-0 flex-1">
@@ -149,7 +149,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
   const getAll = mayGet && indexed.some(({ album }) => getsAll(album))
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-section">
       {GROUPS.map((group) => {
         const rows = indexed.filter(({ album }) => album.state && GROUP_OF[album.state] === group.id)
         const extra = group.id === "unavailable" ? loose : []
@@ -166,7 +166,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
               )}
             </div>
             {group.id === "available" && <FailedStarts queryKey={["playlists", playlist.id]} />}
-            <ul className="mt-1 space-y-0.5">
+            <ul className="mt-1">
               {rows.map(({ album, index }) => (
                 <MissingAlbumRow
                   key={index}
@@ -176,7 +176,7 @@ export function MissingSections({ playlist }: { playlist: SavedPlaylist }) {
                 />
               ))}
               {extra.map((song, i) => (
-                <li key={`song-${i}`} className="flex items-center gap-4 py-2">
+                <li key={`song-${i}`} className="flex items-center gap-inline py-2">
                   <Cover src={null} alt="" className="size-14 rounded-xl opacity-60" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate type-row-title font-medium">{song.title}</span>
@@ -212,7 +212,7 @@ function MissingAlbumRow({
 
   return (
     <li>
-      <div className="flex items-center gap-4 py-2">
+      <div className="flex items-center gap-inline py-2">
         <Cover src={album.cover} alt="" className="size-14 rounded-xl" />
         <span className="min-w-0 flex-1">
           <span className="block truncate type-row-title font-medium">{album.album}</span>
@@ -257,7 +257,7 @@ function MissingAlbumRow({
         )}
       </div>
       {choosable && picking && hunt && (
-        <ul className="mb-3 ml-18 divide-y divide-border/60">
+        <ul className="mb-3 ml-17 divide-y divide-border/60">
           {options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
           ))}
@@ -299,7 +299,7 @@ function StateLine({ album }: { album: SavedAlbum }) {
 export function SavedPlaylistBody({ playlist }: { playlist: SavedPlaylist }) {
   const owned = playlist.songs.filter((s) => s.in_library)
   return (
-    <div className="space-y-8">
+    <div className="space-y-section">
       <MissingSections playlist={playlist} />
       {owned.length > 0 && (
         <section>

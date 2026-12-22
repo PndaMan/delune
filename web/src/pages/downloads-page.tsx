@@ -92,7 +92,7 @@ export function DownloadsPage() {
       }
     >
       {ready.length > 0 && (
-        <section className="mt-6">
+        <section className="mt-group">
           <SectionHeader title="Ready to check" to="/review" />
           <ul>
             {ready.map((job) => (
@@ -104,7 +104,7 @@ export function DownloadsPage() {
       <RequestsSection />
       <HuntsSection />
       {downloads.isPending ? (
-        <ul className="mt-6" aria-label="Loading">
+        <ul className="mt-group" aria-label="Loading">
           {[0, 1, 2].map((i) => (
             <li key={i} className="flex items-center gap-4 py-3">
               <div className="size-14 shrink-0 animate-pulse rounded-xl bg-muted/40 sm:size-16" />
@@ -130,7 +130,7 @@ export function DownloadsPage() {
       ) : (
         <>
           {onTheWay.length > 0 && (
-            <section className={ready.length || asked || hunting ? "mt-10" : "mt-6"}>
+            <section className={ready.length || asked || hunting ? "mt-section" : "mt-group"}>
               {(ready.length > 0 || asked || hunting) && <SectionHeader title="On the way" />}
               <ul>
                 {onTheWay.map((job) => (
@@ -140,7 +140,7 @@ export function DownloadsPage() {
             </section>
           )}
           {failed.length > 0 && (
-            <section className="mt-10">
+            <section className="mt-section">
               <SectionHeader title="Failed" />
               <ul>
                 {failed.map((job) => (
