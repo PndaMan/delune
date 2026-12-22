@@ -35,7 +35,10 @@ address to open, usually `http://<this machine>:7474`.
 
 - Open the web app and sign in with your Navidrome account. Navidrome admins are
   delune admins.
-- Search for an album, open a result and press **Download**. It arrives in **Review**.
-- Approve it, and it's in Navidrome a moment later.
+- Search for an album and press **Get best copy**. delune finds the best complete copy,
+  downloads it and checks it; follow it in **Downloads**. It then waits in **Review**.
+- Press **Import**, and it's in Navidrome a moment later. **Play in Navidrome** on the
+  album's page opens it there.
+- To pair the iPhone app, open your profile picture and choose **Pair a phone**.
 - On your phone, use **Add to Home Screen** for the app version. See
   [On your phone](use/phone.md).

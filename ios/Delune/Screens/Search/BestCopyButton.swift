@@ -39,6 +39,8 @@ struct BestCopyButton: View {
                 }
             }
             .repeatDownloadConfirm($repeatDownload)
+        } else if app.canRequest, !artist.isEmpty, !album.isEmpty {
+            AskForItButton(artist: artist, album: album, cover: cover)
         }
     }
 
@@ -98,6 +100,86 @@ struct BestCopyButton: View {
                 repeatDownload = RepeatDownload(album: album, fact: LibraryCopy.fact(holding)) { start(again: true) }
             } catch {
                 // Shown on the placeholder.
+            }
+        }
+    }
+}
+
+/// For people who can ask but not download: files a request for the album, as Explore's "Ask for
+/// it" does, and says "Asked" once it's in (it opens Downloads, where their requests are). An admin's
+/// approval gets the best copy.
+struct AskForItButton: View {
+    let artist: String
+    let album: String
+    var cover: String? = nil
+
+    @Environment(AppModel.self) private var app
+    @State private var sending = false
+    @State private var sent = false
+    @State private var problem: String?
+
+    /// Asked already, here or anywhere else, and not turned down.
+    private var asked: Bool {
+        sent || RequestsModel.shared.requests.contains {
+            $0.requestedBy == app.me?.username && $0.status != .declined
+                && $0.title.caseInsensitiveCompare(album) == .orderedSame
+                && ($0.artist ?? "").caseInsensitiveCompare(artist) == .orderedSame
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if asked {
+                Button {
+                    Router.shared.go(.tab(.downloads))
+                } label: {
+                    HStack(spacing: Spacing.s) {
+                        Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))
+                        Text("Asked").font(.plex(.bodyMedium)).foregroundStyle(.inkSecondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.right")
+                            .font(.glyph(.caption, weight: .semibold))
+                            .foregroundStyle(.inkTertiary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+            } else {
+                Button(action: ask) {
+                    HStack(spacing: Spacing.xs) {
+                        if sending { StartingMark(size: 16) } else { Image(systemName: "hand.raised") }
+                        Text("Ask for it")
+                    }
+                    .font(.plex(.rowTitle, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .disabled(sending)
+            }
+            if let problem {
+                ReasonLine(reason: problem) { ask() }
+            }
+        }
+        .animation(.smooth, value: asked)
+    }
+
+    private func ask() {
+        sending = true
+        problem = nil
+        let request = NewRequest(title: album, artist: artist, query: "\(artist) \(album)", link: nil, download: nil,
+                                 qualityLabel: nil, note: nil, cover: cover)
+        Task {
+            defer { sending = false }
+            do {
+                try await app.api { try await $0.createRequest(request) }
+                sent = true
+                Haptics.success()
+                await RequestsModel.shared.refresh()
+            } catch {
+                problem = APIError.message(error)
+                Haptics.error()
             }
         }
     }

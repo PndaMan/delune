@@ -15,6 +15,8 @@ export type LibraryMatch = {
   tracks: LibraryTrack[]
   quality_label: string | null
   quality: Quality | null
+  /** The album's page in Navidrome's web app, where it plays. */
+  navidrome_link: string | null
 }
 
 /** What your Navidrome library already holds of this release. Cached briefly, like the server. */

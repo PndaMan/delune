@@ -150,6 +150,7 @@ pub fn perform(action: Action, cx: &Context) {
                     tracks: Vec::new(),
                     quality_label: None,
                     quality: None,
+                    navidrome_link: None,
                 });
                 let _ = cx.tx.send(Message::Library(key, found));
                 return;

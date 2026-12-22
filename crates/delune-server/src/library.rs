@@ -128,6 +128,7 @@ fn unknown() -> LibraryMatch {
         tracks: vec![],
         quality_label: None,
         quality: None,
+        navidrome_link: None,
     }
 }
 
@@ -185,7 +186,10 @@ pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: 
     let result = match matched {
         None => LibraryMatch { state: LibraryState::NotInLibrary, ..unknown() },
         Some(summary) => match navidrome.album(&summary.id).await {
-            Ok(full) => describe(&full),
+            Ok(full) => LibraryMatch {
+                navidrome_link: album_link(crate::server_settings::navidrome_url(app), &full.id),
+                ..describe(&full)
+            },
             Err(_) => unknown(),
         },
     };
@@ -231,6 +235,12 @@ pub fn good_enough(found: &LibraryMatch, wanted: delune_core::api::MinQuality) -
     found.quality.is_none_or(|q| wanted.accepts(delune_core::api::QualityTier::of(Some(q))))
 }
 
+/// The album's page in Navidrome's web app (`/app/#/album/<id>/show`), where it plays.
+fn album_link(navidrome_url: Option<String>, id: &str) -> Option<String> {
+    let base = navidrome_url.filter(|url| !url.trim().is_empty())?;
+    Some(format!("{}/app/#/album/{id}/show", base.trim().trim_end_matches('/')))
+}
+
 fn describe(album: &AlbumWithSongs) -> LibraryMatch {
     let worst = album.song.iter().filter_map(song_quality).min_by_key(Quality::rank);
     LibraryMatch {
@@ -245,6 +255,7 @@ fn describe(album: &AlbumWithSongs) -> LibraryMatch {
             .collect(),
         quality_label: worst.map(|q| q.to_string()),
         quality: worst,
+        navidrome_link: None,
     }
 }
 
@@ -276,6 +287,16 @@ mod tests {
             .zip(titles)
             .map(|(position, t)| HuntTrack { disc: 1, position, title: (*t).into(), duration_secs: None })
             .collect()
+    }
+
+    #[test]
+    fn an_album_links_to_its_page_in_navidrome() {
+        assert_eq!(
+            album_link(Some("https://music.example.com/".into()), "al-1").as_deref(),
+            Some("https://music.example.com/app/#/album/al-1/show")
+        );
+        assert_eq!(album_link(None, "al-1"), None, "no address, no link");
+        assert_eq!(album_link(Some(" ".into()), "al-1"), None);
     }
 
     #[test]

@@ -335,6 +335,8 @@ struct AlbumTrack: Codable, Sendable, Equatable, Hashable {
 struct LibraryMatch: Codable, Sendable, Equatable {
     var state: String
     var qualityLabel: String?
+    /// The album's page in Navidrome's web app, where it plays.
+    var navidromeLink: String? = nil
     var inLibrary: Bool { state == "in-library" }
 }
 

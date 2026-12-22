@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { CircleCheck, Copy, Quote, Search } from "lucide-react"
+import { CircleCheck, Copy, Play, Quote, Search } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { EmptyLine } from "@/components/empty-state"
@@ -69,6 +69,7 @@ export function AlbumBody({
   const title = info.data?.title ?? album?.title ?? ""
   const artist = info.data?.artist ?? album?.artist ?? null
   const owned = info.data?.in_library.state === "in-library"
+  const playLink = owned ? info.data?.in_library.navidrome_link : null
   const remember = useRememberOpened()
   const known = info.data
   useEffect(() => {
@@ -104,6 +105,17 @@ export function AlbumBody({
             {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
           <div className="mt-group flex items-start justify-center gap-2 sm:justify-start">
+            {/* Owned: play it, Apple Music's first button on an album you have. Navidrome is where it plays. */}
+            {owned && playLink && (
+              <Button
+                size="action"
+                className="min-w-0 flex-1 sm:max-w-72"
+                nativeButton={false}
+                render={<a href={playLink} target="_blank" rel="noreferrer" />}
+              >
+                <Play className="fill-current" /> Play in Navidrome
+              </Button>
+            )}
             {artist && !owned && (
               <BestCopyButton
                 album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}

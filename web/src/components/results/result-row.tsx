@@ -167,19 +167,20 @@ function LibraryBadge({ owned }: { owned: Ownership | null }) {
 
 function JobBadge({ exact, sameAlbum }: { exact?: DownloadJob; sameAlbum?: DownloadJob }) {
   const job = exact ?? sameAlbum
-  if (!job) return null
+  // Someone else's copy failing says nothing about this one.
+  if (!job || (!exact && job.status === "failed")) return null
   const pct = job.total_bytes ? Math.round((job.bytes / job.total_bytes) * 100) : 0
-  const label = !exact
-    ? job.status === "imported"
-      ? "Imported"
-      : "Another copy"
-    : job.status === "imported"
+  // Another person's copy of the same album says where that one is, in the same words.
+  const label =
+    job.status === "imported"
       ? "Imported"
       : job.status === "ready"
         ? "In review"
         : job.status === "failed"
           ? "Failed"
-          : `${pct}%`
+          : exact
+            ? `${pct}%`
+            : "Downloading"
   const title = !exact ? "You're already downloading a copy of this album from someone else" : undefined
   const tone =
     job.status === "imported" || job.status === "ready"

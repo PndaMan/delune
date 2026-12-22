@@ -15,6 +15,12 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 12, general check B: fresh eyes (2026-12-22)
+
+- [Fresh eyes](round-12/fresh-eyes.md): a new person's eleven first-run tasks on web and iPhone. Play in Navidrome on
+  an album you own, Ask for it for people who can't download, a one-step-at-a-time first run, errors that reconnect
+  and point at the fix. Tasks 6.73 → 7.86; 32 screens on the path average 8.08.
+
 ## Round 11, general check A: consistency (2026-12-22)
 
 - [iOS](round-11/ios.md): every iPhone screen for the same thing looking and behaving the same. One close at a

@@ -3589,6 +3589,9 @@ pub struct LibraryMatch {
     /// The same, to compare with a copy about to be downloaded.
     #[serde(default)]
     pub quality: Option<Quality>,
+    /// The album's page in Navidrome's web app, to play it there, when its address is known.
+    #[serde(default)]
+    pub navidrome_link: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

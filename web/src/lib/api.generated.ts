@@ -1039,6 +1039,10 @@ export type LibraryMatch = {
    * The same, to compare with a copy about to be downloaded.
    */
   quality: Quality | null
+  /**
+   * The album's page in Navidrome's web app, to play it there, when its address is known.
+   */
+  navidrome_link: string | null
 }
 
 export type LibrarySplits = {

@@ -428,6 +428,7 @@ mod tests {
             tracks: vec![LibraryTrack { title: "Sixtyniner".into(), track: Some(1), disc: None }],
             quality_label: None,
             quality: None,
+            navidrome_link: None,
         };
         assert_eq!(ownership(&candidate, &library), Some(Ownership { owned: 1, total: 2 }));
         assert!(matches!(mark(&candidate, &[], Some(&library)), Some(Mark::Partial(_))));
