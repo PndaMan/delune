@@ -167,6 +167,6 @@ private func folder(_ title: String) -> Candidate {
         #expect(model.job(id: placeholder.id) == nil, "nobody else: the placeholder goes")
         #expect(model.job(id: stopped.id) != nil, "the stopped one stays")
         #expect(Starts.shared.reason(stopped.id) == "Nobody else has it.")
-        #expect(model.error == "Nobody else has it.")
+        #expect(model.error == nil, "the reason shows on the row, not a banner nobody sees")
     }
 }
