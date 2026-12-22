@@ -4,7 +4,6 @@ import { ArrowDownToLine, Earth, Inbox, Search } from "lucide-react"
 
 import { ErrorState } from "@/components/empty-state"
 import { Moon } from "@/components/moon"
-import { MusicViewsProvider } from "@/components/music-views"
 import { NotificationsButton } from "@/components/notifications-button"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Toaster } from "@/components/toaster"
@@ -101,7 +100,7 @@ function SignedIn() {
   if (setup.data?.needed && !skipped) return <SetupPage status={setup.data} onSkip={() => setSkipped(true)} />
 
   return (
-    <MusicViewsProvider>
+    <>
       <div
         className={cn(
           "night-sky min-h-dvh md:pl-[76px]",
@@ -195,6 +194,6 @@ function SignedIn() {
           ))}
         </nav>
       </div>
-    </MusicViewsProvider>
+    </>
   )
 }

@@ -30,6 +30,7 @@ struct SongView: View {
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: song.cover, artist: song.artist, album: song.album ?? song.title) }
         .nightSky()
+        .backTitle(song.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {

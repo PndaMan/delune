@@ -5,13 +5,14 @@ import { useEffect } from "react"
 import { Cover } from "@/components/cover"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { FollowButton } from "@/components/follow-button"
-import { useMusicViews } from "@/components/music-views"
+import { BackLink } from "@/components/back-link"
 import { SoundcloudSection } from "@/components/soundcloud"
 import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SkeletonTiles } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
+import { albumParams } from "@/lib/library-checks"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -19,7 +20,6 @@ import { PageFrame } from "@/pages/placeholder-pages"
 /** One artist: what your library has by them, and everything else they've released. */
 export function ArtistPage({ name }: { name: string }) {
   const artist = useArtist(name)
-  const views = useMusicViews()
   const remember = useRememberOpened()
   const opened = artist.data
   useEffect(() => {
@@ -28,14 +28,14 @@ export function ArtistPage({ name }: { name: string }) {
 
   if (artist.isError && !(artist.error instanceof ApiError && artist.error.status === 404)) {
     return (
-      <PageFrame title={name} wide>
+      <PageFrame title={name} wide back={SEARCH}>
         <ErrorState error={artist.error} retry={() => void artist.refetch()} />
       </PageFrame>
     )
   }
   if (artist.isError) {
     return (
-      <PageFrame title={name} wide>
+      <PageFrame title={name} wide back={SEARCH}>
         <EmptyState
           illumination={0.2}
           title={`Nothing found for “${name}”`}
@@ -100,7 +100,6 @@ export function ArtistPage({ name }: { name: string }) {
                 title={album.title}
                 year={album.year}
                 owned
-                onOpen={() => views.openAlbum({ artist: info.name, title: album.title })}
               />
             ))}
           </div>
@@ -113,12 +112,12 @@ export function ArtistPage({ name }: { name: string }) {
         <>
           {!!releases.length && (
             <Section title="Albums">
-              <Discography albums={releases} artist={info?.name ?? name} onOpen={views.openAlbum} />
+              <Discography albums={releases} artist={info?.name ?? name} />
             </Section>
           )}
           {!!rest.length && (
             <Section title="Singles and EPs">
-              <Discography albums={rest} artist={info?.name ?? name} onOpen={views.openAlbum} />
+              <Discography albums={rest} artist={info?.name ?? name} />
             </Section>
           )}
         </>
@@ -131,8 +130,16 @@ export function ArtistPage({ name }: { name: string }) {
 
 /** PageFrame's width and gutters, with the name under the picture instead of above it. */
 function ArtistFrame({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto w-full max-w-[1100px] px-page pt-6 pb-16 sm:px-10 sm:pt-10">{children}</div>
+  return (
+    <div className="mx-auto w-full max-w-[1100px] px-page pt-2 pb-16 sm:px-10 sm:pt-6">
+      <BackLink parent={SEARCH} className="mb-4" />
+      {children}
+    </div>
+  )
 }
+
+/** Where an artist opened from a link goes back to. */
+const SEARCH = { to: "/", label: "Search" }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -143,15 +150,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-function Discography({
-  albums,
-  artist,
-  onOpen,
-}: {
-  albums: ArtistAlbum[]
-  artist: string
-  onOpen: (album: { artist: string; title: string }) => void
-}) {
+function Discography({ albums, artist }: { albums: ArtistAlbum[]; artist: string }) {
   return (
     <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
       {albums.map((album) => (
@@ -162,7 +161,6 @@ function Discography({
           year={album.year}
           cover={album.cover}
           owned={album.in_library}
-          onOpen={() => onOpen({ artist, title: album.title })}
         />
       ))}
     </div>
@@ -175,21 +173,20 @@ function AlbumTile({
   year,
   cover,
   owned,
-  onOpen,
 }: {
   artist: string
   title: string
   year: number | null
   cover?: string | null
   owned?: boolean
-  onOpen: () => void
 }) {
+  // A link to the album's page, so it preloads on hover and opens in a new tab too.
   return (
-    <button
-      type="button"
-      onClick={onOpen}
+    <Link
+      to="/album/$artist/$title"
+      params={albumParams(artist, title)}
       aria-label={`${title} by ${artist}`}
-      className="group rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+      className="group block rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
     >
       {/* No box around the tile: the covers line up with the headings. */}
       <Cover
@@ -202,6 +199,6 @@ function AlbumTile({
         {year ?? ""}
         {owned && <CircleCheck className="size-3.5 text-q-lossless" aria-label="In library" />}
       </p>
-    </button>
+    </Link>
   )
 }

@@ -98,7 +98,8 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
                   key={n.id}
                   onClick={() => {
                     if (!n.read) markRead.mutate([n.id])
-                    if (n.link) void navigate({ to: n.link })
+                    // A link with a query (`/explore?pick=`) keeps it: `href`, not `to`.
+                    if (n.link) void navigate({ href: n.link })
                   }}
                   className="items-start gap-3 rounded-lg px-3 py-3"
                 >

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
   Check,
+  ChevronLeft,
   CircleCheck,
   Ellipsis,
   Eye,
@@ -22,7 +23,7 @@ import {
   UserRoundPlus,
   X,
 } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { useAlbumFollow, useArtistFollow } from "@/components/follow-button"
@@ -48,6 +49,7 @@ import { matchLink, useResolved } from "@/lib/tracklist"
 import { useHiddenUsers } from "@/lib/hidden-users"
 import { huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { REQUEST_STATUS, useCreateRequest, useRequests } from "@/lib/requests"
+import { useBack } from "@/lib/back"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -81,10 +83,49 @@ export function ReleaseModal({ candidate, onClose }: Props) {
   )
 }
 
+/**
+ * A release as a page pushed over the search it came from: the same layout, with
+ * back at the top left (and Escape) instead of a close button. It's content you
+ * drill into, so it's a push, as on the iPhone.
+ */
+export function ReleasePage({
+  candidate,
+  parent,
+}: {
+  candidate: Candidate
+  parent: { to: string; label: string; search?: Record<string, unknown> }
+}) {
+  const back = useBack(parent)
+  const { go } = back
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && document.activeElement?.closest("[role=menu]") == null) go()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [go])
+  return (
+    <div className="mx-auto w-full max-w-[1280px] lg:h-[calc(100dvh-var(--chrome-top)-var(--chrome-bottom))]">
+      <ReleaseDetail candidate={candidate} back={back} />
+    </div>
+  )
+}
+
+function DialogDescription(props: React.ComponentProps<"div">) {
+  return <Dialog.Description {...props} render={<div />} />
+}
+
 /** Phones scroll the whole sheet; the scrollbar only appears while scrolling. */
 const sheetScroll = "overflow-y-auto scrollbar-themed"
 
-function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
+function ReleaseDetail({
+  candidate: c,
+  back,
+}: {
+  candidate: Candidate
+  /** As a page: the back button, in place of the sheet's close. */
+  back?: { label: string; go: () => void }
+}) {
   const artwork = useArtwork(c.parent, c.title)
   const accent = useAccentColour(artwork.data?.thumb)
   const audio = c.files.filter((f) => f.audio)
@@ -111,6 +152,9 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
     })
   const picked = excluded.size ? audio.filter((f) => !excluded.has(f.path)) : null
   const artist = artwork.data?.artist ?? c.parent
+  // A page's heading is the page's own; a sheet's names the dialog.
+  const Title = back ? "h1" : Dialog.Title
+  const Description = back ? "div" : DialogDescription
 
   return (
     <div
@@ -128,14 +172,30 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         aria-hidden
       />
 
-      <Dialog.Close
-        className="absolute top-4 right-4 z-10 flex size-10 items-center justify-center rounded-full bg-background/60 text-muted-foreground backdrop-blur transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Close"
-      >
-        <X className="size-5" />
-      </Dialog.Close>
+      {back ? (
+        <button
+          type="button"
+          onClick={back.go}
+          className="absolute top-2 left-3 z-10 inline-flex min-h-11 max-w-[60%] items-center gap-0.5 rounded-lg pr-2 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:left-7 lg:top-4"
+        >
+          <ChevronLeft className="size-5 shrink-0" />
+          <span className="truncate">{back.label}</span>
+        </button>
+      ) : (
+        <Dialog.Close
+          className="absolute top-4 right-4 z-10 flex size-10 items-center justify-center rounded-full bg-background/60 text-muted-foreground backdrop-blur transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Close"
+        >
+          <X className="size-5" />
+        </Dialog.Close>
+      )}
 
-      <aside className="relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-9 lg:pb-8 lg:text-left lg:border-r">
+      <aside
+        className={cn(
+          "relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pb-8 lg:text-left lg:border-r",
+          back ? "lg:pt-16" : "lg:pt-9",
+        )}
+      >
         <Cover
           src={artwork.data?.cover}
           preview={artwork.data?.thumb}
@@ -145,10 +205,10 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           alt={artwork.data ? `${artwork.data.album} cover` : ""}
           className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
         />
-        <Dialog.Title className="mt-group line-clamp-2 w-full type-title text-balance break-words">
+        <Title className="mt-group line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
-        </Dialog.Title>
-        <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-muted-foreground" render={<div />}>
+        </Title>
+        <Description className="mt-1 w-full truncate type-headline font-normal text-muted-foreground">
           {artist ? (
             <Link
               to="/artist/$name"
@@ -160,7 +220,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           ) : (
             <span className="text-muted-foreground">Unknown artist</span>
           )}
-        </Dialog.Description>
+        </Description>
         <Facts candidate={c} owned={owned} />
 
         {/* Apple Music's order: cover, title, facts, then the one action, then the tracks. */}

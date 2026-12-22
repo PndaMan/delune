@@ -44,26 +44,41 @@ enum Destination: Equatable, Sendable {
     case pick(String)
     /// A catalogue album's page in Search.
     case album(AlbumHit)
+    /// One song's page in Search.
+    case song(SongRef)
+    /// Search, searching for this.
+    case search(String)
+    /// Stats, in the Search tab.
+    case stats
+    /// Saved playlists in Profile, one of them, or what one is missing.
+    case playlists(String?, missing: Bool)
+    /// One Explore shelf's page, by shelf id.
+    case shelf(String)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
     /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
     /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, other `settings` and
     /// `profile` → Profile, `wishlist` → the
     /// wishlist, `history` → History, `radar` → new releases, `notifications` → the inbox,
-    /// `diary` → the Diary and `diary/<album id>` that album, anything else → Search.
+    /// `diary` → the Diary and `diary/<album id>` that album, `album/<artist>/<title>`,
+    /// `song/<artist>/<title>`, `stats`, `playlists/<id>`, `shelf/<id>` and `/?q=` → those pages
+    /// (the web's own routes, so a web link opens the same page here), anything else → Search.
+    /// ios/DeluneTests/Fixtures/links.json is the table both apps are tested against.
     static func from(link: String?) -> Destination {
         guard var path = link?.trimmingCharacters(in: .whitespaces), !path.isEmpty else { return .tab(.search) }
         if path.lowercased().hasPrefix("delune:") {
             // delune://open/review: host "open", path "/review". delune:open/review: path "open/review".
             guard let components = URLComponents(string: path) else { return .tab(.search) }
-            var segments = components.path.split(separator: "/").map(String.init)
+            // Still escaped, so a "/" inside a name (AC%2FDC) stays one segment.
+            var segments = components.percentEncodedPath.split(separator: "/").map(String.init)
             if let host = components.host, !host.isEmpty { segments.insert(host, at: 0) }
             guard segments.first?.lowercased() == "open" else { return .tab(.search) }
             path = "/" + segments.dropFirst().joined(separator: "/")
             if let query = components.percentEncodedQuery { path += "?" + query }
         } else if let url = URL(string: path), url.scheme != nil {
             // Full URLs (a server might send its public address) count by their path.
-            path = url.path + (url.query.map { "?" + $0 } ?? "")
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            path = (parts?.percentEncodedPath ?? url.path) + (url.query.map { "?" + $0 } ?? "")
         }
         if !path.hasPrefix("/") { path = "/" + path }
         let original = path
@@ -79,9 +94,23 @@ enum Destination: Equatable, Sendable {
         if matches(path, "/wishlist") { return .wishlist }
         if matches(path, "/history") { return .history }
         if matches(path, "/radar") { return .radar }
+        if matches(path, "/stats") { return .stats }
+        let segments = bareSegments(original)
+        if matches(path, "/album"), segments.count >= 3 {
+            return .album(AlbumHit(title: segments[2], artist: segments[1] == "-" ? "" : segments[1]))
+        }
+        if matches(path, "/song"), segments.count >= 3 {
+            let album = URLComponents(string: original)?.queryItems?.first { $0.name == "album" }?.value
+            let secs = URLComponents(string: original)?.queryItems?.first { $0.name == "secs" }?.value.flatMap(Double.init)
+            return .song(SongRef(title: segments[2], artist: segments[1] == "-" ? nil : segments[1],
+                                 album: album?.isEmpty == false ? album : nil, durationSecs: secs))
+        }
+        if matches(path, "/playlists") {
+            let id = segments.count >= 2 ? segments[1] : nil
+            return .playlists(id, missing: id != nil && segments.count >= 3 && segments[2].lowercased() == "missing")
+        }
+        if matches(path, "/shelf"), segments.count >= 2 { return .shelf(segments[1]) }
         if matches(path, "/artist") {
-            let bare = original.split(separator: "?", maxSplits: 1).first.map(String.init) ?? original
-            let segments = bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
             if segments.count >= 2, !segments[1].trimmingCharacters(in: .whitespaces).isEmpty { return .artist(segments[1]) }
             return .tab(.explore)
         }
@@ -106,9 +135,21 @@ enum Destination: Equatable, Sendable {
         case "/album", "/album/":
             guard let title = value("title") else { return nil }
             return .album(AlbumHit(title: title, artist: value("artist") ?? ""))
+        case "/", "":
+            // A web search link; `?wishlist` over it opens the wishlist instead.
+            guard value("wishlist") == nil, let query = value("q")?.trimmingCharacters(in: .whitespaces), !query.isEmpty
+            else { return nil }
+            return .search(query)
         default:
             return nil
         }
+    }
+
+    /// The path's parts, unescaped, without the query.
+    private static func bareSegments(_ path: String) -> [String] {
+        let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        return bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     private static func matches(_ path: String, _ prefix: String) -> Bool {
@@ -179,16 +220,15 @@ final class Router {
     private(set) var reviewFocus = 0
     /// Bumped when the brand mark is tapped: Search goes back to its home, clearing the search.
     private(set) var searchReset = 0
-    /// Set when something points at new releases; the Search tab opens them and clears it.
-    var pendingRadar = false
+    /// A page in the Search tab a link points at (new releases, an album, a song, Stats); the
+    /// Search tab opens it and clears this.
+    var pendingPath: [SearchRoute]? = nil
     /// A Soulseek link waiting for the Soulseek tab to open it.
     var pendingSoulseek: SoulseekLink? = nil
     /// A `delune://connect` link opened while already paired: offer to switch.
     var pendingServer: String? = nil
     /// Identify, over everything, while set.
     var identify: IdentifyRequest? = nil
-    /// An album link waiting for the Search tab to open it.
-    var pendingAlbum: AlbumHit? = nil
 
     var showingWishlist: Bool {
         get { sheet == .wishlist }
@@ -244,9 +284,27 @@ final class Router {
         case .history:
             sheet = .history
         case .radar:
+            openInSearch(.radar)
+        case .stats:
+            openInSearch(.stats)
+        case .song(let song):
+            openInSearch(.song(song))
+        case .search(let query):
+            search(query)
+        case .playlists(let id, let missing):
+            var routes: [SettingsRoute] = [.playlists]
+            if let id {
+                routes.append(.playlist(id))
+                if missing { routes.append(.playlistMissing(id)) }
+            }
+            SettingsNavigation.shared.path = NavigationPath(routes)
+            sheet = .profile
+        case .shelf(let id):
             sheet = nil
-            tab = .search
-            pendingRadar = true
+            identify = nil
+            tab = .explore
+            let title = ExploreModel.shared.shelves.first { $0.id == id }?.title ?? ""
+            ExploreNavigation.shared.path = NavigationPath([ExploreRoute.shelf(id, title)])
         case .soulseek(let link):
             sheet = nil
             tab = .soulseek
@@ -270,11 +328,16 @@ final class Router {
             tab = .explore
             ExploreNavigation.shared.path = NavigationPath([ExploreRoute.pick(id)])
         case .album(let album):
-            sheet = nil
-            identify = nil
-            tab = .search
-            pendingAlbum = album
+            openInSearch(.album(album))
         }
+    }
+
+    /// One page in the Search tab, over its home.
+    private func openInSearch(_ route: SearchRoute) {
+        sheet = nil
+        identify = nil
+        tab = .search
+        pendingPath = [route]
     }
 
     /// A past identify's result, over everything.

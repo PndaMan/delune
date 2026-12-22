@@ -1,25 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Dialog } from "@base-ui/react/dialog"
 import {
   AudioWaveform,
   Check,
-  ChevronRight,
   CircleAlert,
-  Disc3,
   Ellipsis,
   FolderInput,
   Search,
   Trash2,
   TriangleAlert,
-  X,
 } from "lucide-react"
-import { useState } from "react"
 
 import { Cover } from "@/components/cover"
 import { PlayButton, ReviewPlayerProvider, usePlayer } from "@/components/review-player"
 import { useMusicViews } from "@/components/music-views"
-import { useAlbum } from "@/lib/music"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
@@ -28,12 +22,12 @@ import { Spinner } from "@/components/ui/spinner"
 import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads, useUndoableRemoveDownload } from "@/lib/downloads"
-import { useLibraryAlbum } from "@/lib/library"
 import { canRemove } from "@/lib/roles"
 import { requesterLabel, useMe } from "@/lib/session"
 import { formatRuntime, formatTrackTime, plural } from "@/lib/format"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
 import { cn } from "@/lib/utils"
+import { albumParams } from "@/lib/library-checks"
 import { PageFrame } from "@/pages/placeholder-pages"
 
 export function ReviewPage() {
@@ -93,175 +87,55 @@ function ReviewSkeleton() {
   )
 }
 
+/**
+ * Imported lately: like every album row in the app, it opens the album's page (which
+ * says it's in your library). Find another copy and Remove sit under ⋯, as on the
+ * iPhone's row.
+ */
 function ImportedRow({ job }: { job: DownloadJob }) {
+  const me = useMe()
+  const navigate = useNavigate()
   const artwork = useArtwork(job.parent, job.title)
-  const [open, setOpen] = useState(false)
+  const remove = useUndoableRemoveDownload("Removed")
+  const artist = artwork.data?.artist ?? job.parent
+  const title = artwork.data?.album ?? job.title
   return (
-    <li>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
+    <li className="flex items-center gap-1">
+      <Link
+        to="/album/$artist/$title"
+        params={albumParams(artist, title)}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-3 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
       >
         <Cover src={artwork.data?.thumb} alt="" className="size-10 rounded-lg" />
         <div className="min-w-0 flex-1">
-          <p className="truncate type-body">{artwork.data?.album ?? job.title}</p>
-          <p className="truncate type-footnote text-muted-foreground">{artwork.data?.artist ?? job.parent}</p>
-        </div>
-        <span className="flex items-center gap-2 type-footnote text-q-lossless">
-          <Check className="size-4" /> <span className="hidden sm:inline">In your library</span>
-        </span>
-        <ChevronRight className="size-4 text-muted-foreground" />
-      </button>
-      <ImportedDialog job={job} open={open} onClose={() => setOpen(false)} />
-    </li>
-  )
-}
-
-/** What an import brought in: where it went, and what the library holds now. */
-function ImportedDialog({ job, open, onClose }: { job: DownloadJob; open: boolean; onClose: () => void }) {
-  const me = useMe()
-  const views = useMusicViews()
-  const artwork = useArtwork(job.parent, job.title)
-  const library = useLibraryAlbum(open ? job.parent : null, open ? job.title : null)
-  const inLibrary = library.data?.state === "in-library" ? library.data : null
-  // Navidrome lists the tracks once it has scanned; until then, the album's own tracklist.
-  const album = useAlbum(open && !inLibrary?.tracks.length ? (job.parent ?? null) : null, open ? job.title : null)
-  const remove = useUndoableRemoveDownload("Removed")
-  const requester = requesterLabel(me, job.requested_by)
-  const artist = inLibrary?.artist ?? artwork.data?.artist ?? job.parent ?? null
-  const title = inLibrary?.album ?? artwork.data?.album ?? job.title
-  const tracks: { key: string; number: string; title: string; durationSecs?: number | null }[] = inLibrary?.tracks
-    .length
-    ? inLibrary.tracks.map((t, i) => ({
-        key: `${t.disc}-${t.track}-${i}`,
-        number: `${t.disc && t.disc > 1 ? `${t.disc}-` : ""}${t.track ?? i + 1}`,
-        title: t.title,
-      }))
-    : (album.data?.tracks ?? []).map((t) => ({
-        key: `${t.position}-${t.title}`,
-        number: String(t.position),
-        title: t.title,
-        durationSecs: t.duration_secs,
-      }))
-  const folder = job.imported_to?.split("/").filter(Boolean).at(-1) ?? job.imported_to
-
-  return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[86dvh] sm:w-[min(92vw,620px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
-          <Dialog.Close
-            className="absolute top-3 right-3 z-10 flex size-9 items-center justify-center rounded-full bg-background/70 text-muted-foreground outline-none backdrop-blur hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Close"
-          >
-            <X className="size-4" />
-          </Dialog.Close>
-
-          <div className="flex items-start gap-4 p-5 pr-14 sm:gap-5 sm:p-6 sm:pr-14">
-            <Cover src={artwork.data?.cover} alt="" className="size-20 shrink-0 rounded-xl shadow-lg sm:size-24" />
-            <div className="min-w-0 flex-1">
-              <Dialog.Title className="line-clamp-2 type-section leading-tight">
-                {title}
-              </Dialog.Title>
-              <Dialog.Description className="mt-0.5 truncate text-muted-foreground" render={<div />}>
-                {artist ? (
-                  <Link
-                    to="/artist/$name"
-                    params={{ name: artist }}
-                    onClick={onClose}
-                    className="underline-offset-4 hover:text-foreground hover:underline"
-                  >
-                    {artist}
-                  </Link>
-                ) : (
-                  "Unknown artist"
-                )}
-                {inLibrary?.year ? `, ${inLibrary.year}` : ""}
-              </Dialog.Description>
-              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 type-detail text-q-lossless">
-                <Check className="size-4" />
-                In your library
-                <span className="text-muted-foreground">
-                  {[inLibrary?.quality_label, `added ${importedWhen(job.imported_at)}`].filter(Boolean).join(", ")}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {tracks.length > 0 && (
-            <ol className="scrollbar-themed max-h-[38dvh] min-h-0 overflow-y-auto border-t p-2 sm:p-3">
-              {tracks.map((track) => (
-                <li key={track.key}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      views.openTrack({ artist, title: track.title, album: title, durationSecs: track.durationSecs })
-                    }
-                    className="flex w-full items-center gap-4 rounded-lg px-3 py-2 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
-                  >
-                    <span className="w-7 shrink-0 text-right type-footnote text-tertiary-foreground">{track.number}</span>
-                    <span className="min-w-0 flex-1 truncate type-detail">{track.title}</span>
-                    {track.durationSecs ? (
-                      <span className="shrink-0 type-footnote text-muted-foreground">
-                        {formatTrackTime(track.durationSecs)}
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          <p className="border-t px-5 py-3 type-footnote text-muted-foreground sm:px-6">
-            {folder ? (
-              <>
-                Filed under <span className="text-foreground">{folder}</span>
-              </>
-            ) : (
-              "In your library"
-            )}
-            , from{" "}
-            <Link
-              to="/soulseek/users/$username"
-              params={{ username: job.username }}
-              onClick={onClose}
-              className="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              {job.username}
-            </Link>
-            {requester && <>, for {requester}</>}
-            {!tracks.length && !library.isPending && ", Navidrome lists the songs once its scan finishes"}
+          <p className="truncate type-body">{title}</p>
+          <p className="truncate type-footnote text-muted-foreground">
+            {[artist, importedWhen(job.imported_at)].filter(Boolean).join(", ")}
           </p>
-
-          <div className="flex flex-wrap items-center gap-2 border-t px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-            <Button variant="outline" onClick={() => views.openAlbum({ artist, title })}>
-              <Disc3 /> About this album
-            </Button>
-            <Button
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/" search={{ q: [artist, title].filter(Boolean).join(" ") }} onClick={onClose} />}
-            >
-              <Search /> Find another copy
-            </Button>
-            {canRemove(me, job.requested_by) && (
-              <Button
-                variant="ghost"
-                className="ml-auto text-muted-foreground"
-                onClick={() => {
-                  // Close first, so the dialog leaves before its row does.
-                  onClose()
-                  remove(job.id)
-                }}
-              >
-                Remove
-              </Button>
-            )}
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </div>
+        <Check className="size-4 shrink-0 text-q-lossless" aria-label="In your library" />
+      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label="More"
+          render={<Button variant="ghost" size="icon" className="size-11 shrink-0 rounded-xl text-muted-foreground" />}
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onClick={() => void navigate({ to: "/", search: { q: [artist, title].filter(Boolean).join(" ") } })}
+          >
+            <Search /> Find another copy
+          </DropdownMenuItem>
+          {canRemove(me, job.requested_by) && (
+            <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
+              <Trash2 /> Remove
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
   )
 }
 

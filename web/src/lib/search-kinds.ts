@@ -54,6 +54,24 @@ export type TrackHit = {
   album: Candidate
 }
 
+/** One song of a copy, as a copy of its own (with the folder's pictures). */
+export function narrowTo(
+  c: Candidate,
+  file: CandidateFile,
+  images = c.files.filter((f) => !f.audio && /\.(jpe?g|png|webp)$/i.test(f.name)),
+): Candidate {
+  return {
+    ...c,
+    files: [file, ...images],
+    audio_files: 1,
+    total_bytes: file.size + images.reduce((n, f) => n + f.size, 0),
+    duration_secs: file.duration_secs,
+    quality: file.quality,
+    quality_label: file.quality_label,
+    mixed_quality: false,
+  }
+}
+
 /**
  * Songs the search names: every word of the song's title is in the search, and the
  * rest of the search (the artist, say) is in the folder the song sits in.
@@ -77,16 +95,7 @@ export function trackHits(query: string, candidates: Candidate[]): TrackHit[] {
         title,
         file,
         album: c,
-        candidate: {
-          ...c,
-          files: [file, ...images],
-          audio_files: 1,
-          total_bytes: file.size + images.reduce((n, f) => n + f.size, 0),
-          duration_secs: file.duration_secs,
-          quality: file.quality,
-          quality_label: file.quality_label,
-          mixed_quality: false,
-        },
+        candidate: narrowTo(c, file, images),
       })
     }
   }

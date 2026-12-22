@@ -38,6 +38,7 @@ struct ReleaseView: View {
         .scrollIndicators(.hidden)
         .background { ReleaseGlow(artist: candidate.parent, album: candidate.title, context: context) }
         .nightSky()
+        .backTitle(albumTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbar }

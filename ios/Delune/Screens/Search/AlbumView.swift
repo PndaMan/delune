@@ -35,6 +35,7 @@ struct AlbumView: View {
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: info?.cover ?? album.cover) }
         .nightSky()
+        .backTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {

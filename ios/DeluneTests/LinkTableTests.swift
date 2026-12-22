@@ -1,0 +1,89 @@
+import Foundation
+import Testing
+
+@testable import Delune
+
+/// The web's routes and where the iPhone opens each (Fixtures/links.json, which the web's
+/// nav-links test checks against web/src/router.tsx). A web link from a notification, a widget
+/// or a shared URL opens the same page on both.
+@Suite struct LinkTableTests {
+    private struct Table: Decodable {
+        struct Entry: Decodable {
+            var route: String?
+            var link: String
+            var ios: String
+        }
+        var links: [Entry]
+    }
+
+    private static let table: Table = {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/links.json")
+        // A missing or broken table fails every test below (no entries), and this one.
+        return (try? JSONDecoder().decode(Table.self, from: Data(contentsOf: url))) ?? Table(links: [])
+    }()
+
+    @Test func tableReads() {
+        #expect(Self.table.links.count > 30)
+    }
+
+    @Test func everyLinkLandsWhereTheTableSays() {
+        for entry in Self.table.links {
+            #expect(kind(Destination.from(link: entry.link)) == entry.ios, "\(entry.link)")
+        }
+    }
+
+    @Test func webAlbumAndSongPathsKeepTheirCase() {
+        #expect(Destination.from(link: "/album/Burial/Untrue") == .album(AlbumHit(title: "Untrue", artist: "Burial")))
+        #expect(Destination.from(link: "/album/-/Untitled") == .album(AlbumHit(title: "Untitled", artist: "")))
+        #expect(Destination.from(link: "/album/AC%2FDC/Back%20in%20Black") == .album(AlbumHit(title: "Back in Black", artist: "AC/DC")))
+        #expect(Destination.from(link: "/song/Burial/Archangel?album=Untrue&secs=238")
+            == .song(SongRef(title: "Archangel", artist: "Burial", album: "Untrue", durationSecs: 238)))
+        #expect(Destination.from(link: "/?q=Burial%20Untrue") == .search("Burial Untrue"))
+        #expect(Destination.from(link: "/playlists/pl-1/missing") == .playlists("pl-1", missing: true))
+    }
+
+    @Test func widgetAlbumLinksUseTheWebPath() {
+        let link = DeluneLink.album(artist: "AC/DC", title: "Back in Black")
+        #expect(link.absoluteString.hasPrefix("delune://open/album/"))
+        #expect(Destination.from(link: link.absoluteString) == .album(AlbumHit(title: "Back in Black", artist: "AC/DC")))
+        #expect(Destination.from(link: DeluneLink.album(artist: nil, title: "Untitled").absoluteString)
+            == .album(AlbumHit(title: "Untitled", artist: "")))
+    }
+
+    @MainActor @Test func searchPagesOpenInTheSearchTab() {
+        let router = Router()
+        router.go(.inbox)
+        router.open(link: "/album/Burial/Untrue")
+        #expect(router.sheet == nil)
+        #expect(router.tab == .search)
+        #expect(router.pendingPath == [.album(AlbumHit(title: "Untrue", artist: "Burial"))])
+        router.open(link: "/stats")
+        #expect(router.pendingPath == [.stats])
+        router.open(link: "/playlists/pl-1")
+        #expect(router.sheet == .profile, "Saved playlists live in Profile")
+    }
+
+    private func kind(_ destination: Destination) -> String {
+        switch destination {
+        case .tab(let tab): "tab:\(tab.rawValue)"
+        case .review: "review"
+        case .settings: "settings"
+        case .upgrades: "upgrades"
+        case .wishlist: "wishlist"
+        case .inbox: "inbox"
+        case .history: "history"
+        case .radar: "radar"
+        case .soulseek: "soulseek"
+        case .artist: "artist"
+        case .diary: "diary"
+        case .identify: "identify"
+        case .pick: "pick"
+        case .album: "album"
+        case .song: "song"
+        case .search: "search"
+        case .stats: "stats"
+        case .playlists: "playlists"
+        case .shelf: "shelf"
+        }
+    }
+}

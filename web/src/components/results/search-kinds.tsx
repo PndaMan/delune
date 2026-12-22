@@ -4,10 +4,10 @@ import { memo, useMemo } from "react"
 
 import { Cover } from "@/components/cover"
 import { Button } from "@/components/ui/button"
-import { useMusicViews } from "@/components/music-views"
 import { CatalogueMark } from "@/components/source-marks"
 import type { Candidate } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
+import { albumParams } from "@/lib/library-checks"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
 import { type AlbumHit, type ArtistHit, useArtist } from "@/lib/music"
 import type { TrackHit } from "@/lib/search-kinds"
@@ -118,7 +118,6 @@ export function ArtistGrid({ artists }: { artists: ArtistHit[] }) {
 
 /** Albums from Deezer: what exists, opened with its tracklist, whoever shares it. */
 export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: string }) {
-  const views = useMusicViews()
   if (!albums.length) return null
   return (
     <section>
@@ -126,9 +125,9 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
       <ul className="-mx-page flex snap-x scroll-px-page gap-4 overflow-x-auto px-page pb-2 [scrollbar-width:thin] sm:-mx-10 sm:scroll-px-10 sm:px-10">
         {albums.map((album) => (
           <li key={`${album.artist}${album.title}`} className="w-[120px] shrink-0 snap-start sm:w-[140px]">
-            <button
-              type="button"
-              onClick={() => views.openAlbum({ artist: album.artist, title: album.title })}
+            <Link
+              to="/album/$artist/$title"
+              params={albumParams(album.artist, album.title)}
               className="group block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="relative block transition-transform group-hover:scale-[1.03]">
@@ -140,7 +139,7 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
                 <span className="truncate">{album.artist}</span>
                 {album.year && <span className="shrink-0 text-tertiary-foreground">{album.year}</span>}
               </span>
-            </button>
+            </Link>
           </li>
         ))}
       </ul>

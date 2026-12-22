@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirec
 
 import { AppShell } from "@/components/app-shell"
 import { RouteError } from "@/components/route-error"
+import { trackBack } from "@/lib/back"
 import { pickParam } from "@/lib/explore-links"
 import { SearchPage } from "@/pages/search-page"
 
@@ -13,17 +14,22 @@ const rootRoute = createRootRoute({ component: AppShell })
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  // `?q=` makes every search a link you can share, bookmark or reload.
   // `?q=` makes a search shareable; `?wishlist` opens the wishlist over it.
   // `?purchases` opens what you've bought on Bandcamp. `?exact` searches without fixing typos.
+  // `?copy=<id>` is one person's copy, pushed over the results (`&song=<path>`: one song of it).
   validateSearch: (
     search: Record<string, unknown>,
-  ): { q?: string; exact?: boolean; wishlist?: boolean; purchases?: boolean } => {
+  ): { q?: string; exact?: boolean; wishlist?: boolean; purchases?: boolean; copy?: string; song?: string } => {
     const q = typeof search.q === "string" ? search.q.trim() : ""
     const flag = (value: unknown) => value === true || value === "true"
+    const text = (value: unknown) => (q && typeof value === "string" && value ? value : undefined)
+    const copy = text(search.copy)
+    const song = copy ? text(search.song) : undefined
     return {
       ...(q ? { q } : {}),
       ...(q && flag(search.exact) ? { exact: true } : {}),
+      ...(copy ? { copy } : {}),
+      ...(song ? { song } : {}),
       ...(flag(search.wishlist) ? { wishlist: true } : {}),
       ...(flag(search.purchases) ? { purchases: true } : {}),
     }
@@ -87,8 +93,14 @@ const albumRoute = createRoute({
 const songRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/song/$artist/$title",
-  validateSearch: (search: Record<string, unknown>): { album?: string } =>
-    typeof search.album === "string" && search.album ? { album: search.album } : {},
+  // `?album=` names the album it's from; `?secs=` its length, which picks the right words.
+  validateSearch: (search: Record<string, unknown>): { album?: string; secs?: number } => {
+    const secs = Number(search.secs)
+    return {
+      ...(typeof search.album === "string" && search.album ? { album: search.album } : {}),
+      ...(Number.isFinite(secs) && secs > 0 ? { secs } : {}),
+    }
+  },
   component: lazyRouteComponent(() => import("@/pages/route-views"), "Song"),
 })
 
@@ -237,3 +249,6 @@ declare module "@tanstack/react-router" {
     router: typeof router
   }
 }
+
+// Every pushed page's back button names the page it was opened from.
+trackBack(router.history as never)

@@ -15,6 +15,15 @@ reads as label and value rows with status shown by coloured glyphs, never senten
 **How**: iOS from CI demo screenshots (`ios-screenshots`). Web with Playwright, phone 390×844 and
 desktop 1440, mocked API, 150 ms per request.
 
+## Round 10, navigation and information architecture (2026-12-22)
+
+- [Nav map](round-10/nav-map.md): every screen on web and iOS, how you reach and leave it, its title and link;
+  eight rules (push for content, sheets for tasks, one album rule, one entry point, title = row label, back keeps
+  the page, links round-trip, no cross-tab jumps); fixes for areas B and C. A shared link table checked by both
+  apps' tests.
+- [Area A](round-10/area-a.md): Search, Release, Album, Artist, Review and Inbox. Navigation 6.42 → 8.29, overall
+  8.42 → 8.46; web albums, songs and copies are pages, back keeps the search.
+
 ## Round 6, typography (2026-12-20)
 
 - [Type scale](round-6/type-scale.md): ten roles on web (`type-*`) and iOS (`TypeRole`), the whole app

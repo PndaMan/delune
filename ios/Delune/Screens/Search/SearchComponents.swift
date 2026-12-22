@@ -22,6 +22,61 @@ extension Candidate {
     var zoomID: String { "release:\(id)" }
 }
 
+// MARK: - Pages
+
+/// Every Search page, the same in each stack that pushes one (Search, Explore, Profile, Identify),
+/// so an album row opens the same album page wherever it sits. A copy (release) needs the search
+/// it came from, so only Search's own stack, which has one, pushes it.
+struct SearchDestination: View {
+    let route: SearchRoute
+    @Environment(SearchModel.self) private var model: SearchModel?
+    @Environment(\.searchZoom) private var zoom
+
+    var body: some View {
+        switch route {
+        case .release(let candidate):
+            if let model {
+                zoomed(ReleaseView(candidate: candidate, context: model.searchedFor ?? model.query), candidate.zoomID)
+            }
+        case .album(let album): zoomed(AlbumView(album: album), album.zoomID)
+        case .artist(let name): ArtistView(name: name)
+        case .radar: RadarView()
+        case .stats: StatsView()
+        case .song(let song): SongView(song: song)
+        }
+    }
+
+    @ViewBuilder
+    private func zoomed(_ page: some View, _ id: String) -> some View {
+        if let zoom {
+            page.navigationTransition(.zoom(sourceID: id, in: zoom))
+        } else {
+            page
+        }
+    }
+}
+
+extension View {
+    /// Pushes Search's pages (album, artist, song, …) in this stack.
+    func searchDestinations() -> some View {
+        navigationDestination(for: SearchRoute.self) { SearchDestination(route: $0) }
+    }
+}
+
+extension View {
+    /// Names a pushed page for the next page's back button and the back menu (long press), without
+    /// a second title in the bar: the page's own hero shows it (Apple Music).
+    func backTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+    }
+}
+
 // MARK: - Zoom transitions
 
 extension EnvironmentValues {

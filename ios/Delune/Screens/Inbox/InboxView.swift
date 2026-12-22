@@ -5,6 +5,7 @@ import SwiftUI
 /// Clear empties it, at once, with Undo in a toast (Mail).
 struct InboxView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
 
     private var model: InboxModel { app.inbox }
 
@@ -107,6 +108,10 @@ struct InboxView: View {
     /// One button: Clear, no question asked; the toast's Undo takes it back.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // A sheet closes at its top left, or by a swipe down (HIG Sheets).
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+        }
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Clear") {

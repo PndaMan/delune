@@ -139,7 +139,7 @@ import Testing
         router.open(link: "/radar")
         #expect(router.sheet == nil)
         #expect(router.tab == .search)
-        #expect(router.pendingRadar)
+        #expect(router.pendingPath == [.radar])
     }
 
     @Test func missingLinkGoesHome() {
