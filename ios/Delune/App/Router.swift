@@ -175,6 +175,8 @@ enum Destination: Equatable, Sendable {
         case "sources": .sources
         case "services": .services
         case "health": .health
+        // The library check is the Library page now.
+        case "library-check": .libraryHub
         default: nil
         }
     }
@@ -486,10 +488,11 @@ final class Router {
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources, .devices:
             openPeopleDemoScreen(screen)
         case .libraryHub, .libraryDuplicates, .libraryMixedQuality, .libraryTags, .libraryStorage, .librarySplits, .librarySplit,
-             .libraryUnplayed:
+             .libraryUnplayed, .libraryDuplicatesPartial, .libraryFixing:
             go(.settings)
+            if screen == .libraryFixing { LibraryJobs.shared.pretend(["dup-kid-a"]) }
             let route: [SettingsRoute] = switch screen {
-            case .libraryDuplicates: [.libraryHub, .duplicates]
+            case .libraryDuplicates, .libraryDuplicatesPartial, .libraryFixing: [.libraryHub, .duplicates]
             case .libraryMixedQuality: [.libraryHub, .mixedQuality]
             case .libraryTags: [.libraryHub, .tags]
             case .libraryStorage: [.libraryHub, .storage]
@@ -500,7 +503,7 @@ final class Router {
             }
             SettingsNavigation.shared.path = NavigationPath(route)
         case .diary, .diaryAlbum: openDiaryDemoScreen(screen)
-        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck, .importedAlbum,
+        case .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp, .readyToCheck, .importedAlbum,
              .reviewPlaying, .reviewSpectrogram:
             openRound3DemoScreen(screen)
         case .identify, .identifyMatch, .identifyOwned, .identifyNone, .identifyFailed:

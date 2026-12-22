@@ -76,14 +76,14 @@ import Testing
         """#.utf8))
         #expect(album(biggest.albumRoute).map { [$0.artist, $0.title] } == ["Pink Floyd", "Animals"])
 
-        let checked = try decode.decode(CheckFinding.self, from: Data(#"""
-        {"id": "c", "key": "k", "kind": "mixed-album", "folders": ["Björk/Homogenic"], "duplicates": [], "files": 3,
+        let checked = try decode.decode(HealthFinding.self, from: Data(#"""
+        {"id": "c", "key": "k", "kind": "duplicate-tracks", "folders": ["Björk/Homogenic"], "duplicates": [], "files": 3,
          "retag": 3, "strays": []}
         """#.utf8))
         #expect(album(checked.albumRoute).map { [$0.artist, $0.title] } == ["Björk", "Homogenic"])
 
-        let named = try decode.decode(CheckFinding.self, from: Data(#"""
-        {"id": "c", "key": "k", "kind": "split-album", "folders": ["Various/OST"], "duplicates": [], "files": 3,
+        let named = try decode.decode(HealthFinding.self, from: Data(#"""
+        {"id": "c", "key": "k", "kind": "duplicate-album", "folders": ["Various/OST"], "duplicates": [], "files": 3,
          "album": "Drive", "album_artist": "Cliff Martinez", "retag": 3, "strays": []}
         """#.utf8))
         #expect(album(named.albumRoute).map { [$0.artist, $0.title] } == ["Cliff Martinez", "Drive"], "the tags win")

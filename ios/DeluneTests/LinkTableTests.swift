@@ -48,6 +48,8 @@ import Testing
         #expect(Destination.from(link: "/settings") == .settings)
         #expect(Destination.from(link: "/settings/nothing-here") == .settings)
         #expect(Destination.from(link: "/settings/library") == .upgrades)
+        // The library check is the Library page now; old links land there.
+        #expect(Destination.from(link: "/settings/library-check") == .settingsSection(.libraryHub))
     }
 
     @Test func widgetAlbumLinksUseTheWebPath() {

@@ -14,7 +14,7 @@ import Testing
         return try APIClient.decoder.decode(T.self, from: data)
     }
 
-    @Test func duplicatesAndTheLibraryCheckRead() throws {
+    @Test func duplicatesRead() throws {
         let health = try decode(LibraryHealthReport.self, "library-health.json")
         #expect(health.checkedAt != nil)
         #expect(!health.firstCheckRunning)
@@ -23,8 +23,7 @@ import Testing
         #expect(kidA.copies.count == 2)
         #expect(kidA.copies.allSatisfy { $0.tracks == 2 })
 
-        let check = try decode(LibraryCheckReport.self, "library-health.json")
-        #expect(check.findings.count == health.findings.count)
+        #expect(health.partial.isEmpty)
     }
 
     @Test func tagsAndCoversRead() throws {

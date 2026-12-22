@@ -21,22 +21,36 @@ enum CheckPhase: Equatable {
     }
 }
 
-/// `SettingsLoad` for a check the server runs in the background.
-struct CheckLoad<Value: BackgroundCheck, Content: View>: View {
+extension CheckPhase {
+    /// A check that can't run until the music folder is set or readable: Try again would only fail
+    /// again, so the screen says why and opens Connections instead.
+    static func needsFolder(_ why: String) -> Bool {
+        why == "No library folder is configured." || why == "Can't read the music folder."
+    }
+}
+
+/// `SettingsLoad` for a check the server runs in the background. While a first check runs,
+/// `partial` lists what it has found so far under the moon (Photos' Duplicates fills in as it
+/// scans).
+struct CheckLoad<Value: BackgroundCheck, Content: View, Partial: View>: View {
     var value: Value?
     var error: String?
     /// Asks the server to check again.
     var retry: () -> Void
+    @ViewBuilder var partial: (Value) -> Partial
     @ViewBuilder var content: (Value) -> Content
 
     var body: some View {
         switch CheckPhase.of(value, error: error) {
         case .loading:
             LoadingState(inList: true).titleRow()
+        case .failed(let why) where CheckPhase.needsFolder(why):
+            MusicFolderProblem(why: why).titleRow()
         case .failed(let why):
             ErrorState(why, retry: retry).titleRow()
         case .checking(let progress):
             CheckingState(progress: progress).titleRow()
+            if let value { partial(value) }
         case .ready(let failed):
             if let failed {
                 Label(failed, systemImage: "exclamationmark.circle")
@@ -46,6 +60,36 @@ struct CheckLoad<Value: BackgroundCheck, Content: View>: View {
             }
             if let value { content(value) }
         }
+    }
+}
+
+extension CheckLoad where Partial == EmptyView {
+    init(value: Value?, error: String?, retry: @escaping () -> Void, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.init(value: value, error: error, retry: retry, partial: { _ in EmptyView() }, content: content)
+    }
+}
+
+/// No music folder, or one the server can't read: why, and the one place that fixes it.
+struct MusicFolderProblem: View {
+    var why: String
+
+    var body: some View {
+        VStack(spacing: Spacing.m) {
+            Image(systemName: "folder.badge.questionmark")
+                .font(.glyph(.display))
+                .foregroundStyle(.inkSecondary)
+            Text(why)
+                .font(.plex(.body))
+                .foregroundStyle(.ink)
+                .multilineTextAlignment(.center)
+            NavigationLink(value: SettingsRoute.connections) {
+                Text("Music folder").font(.plex(.bodyMedium))
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.brand)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.section)
     }
 }
 

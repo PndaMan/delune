@@ -38,6 +38,7 @@
     { "route": "/settings", "link": "/settings", "ios": "settings" },
     { "route": "/settings/$section", "link": "/settings/connections", "ios": "settings" },
     { "route": "/settings/$section", "link": "/settings/library", "ios": "upgrades" },
+    { "route": "/settings/$section", "link": "/settings/library-check", "ios": "settings" },
     { "route": "/settings/$section", "link": "/settings/account", "ios": "settings" },
     { "route": "/profile", "link": "/profile", "ios": "settings" },
     { "route": null, "link": "/identify", "ios": "identify" },

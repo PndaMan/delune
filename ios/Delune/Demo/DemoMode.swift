@@ -78,11 +78,13 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
          libraryTags = "library-tags",
          libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
-         libraryUnplayed = "library-unplayed"
+         libraryUnplayed = "library-unplayed",
+         // Duplicates while its first check reads the library, and a row that's fixing.
+         libraryDuplicatesPartial = "library-duplicates-partial", libraryFixing = "library-fixing"
     // The album diary (DemoFixtures+Diary.swift).
     case diary, diaryAlbum = "diary-album"
     // Round 3: what the iPhone used to send to the web (DemoFixtures+Round3.swift).
-    case libraryCheck = "library-check", fileNaming = "file-naming", transferSettings = "transfer-settings",
+    case fileNaming = "file-naming", transferSettings = "transfer-settings",
          sharingSettings = "sharing-settings", follows, bandcamp, readyToCheck = "ready-to-check",
          importedAlbum = "imported-album",
          reviewPlaying = "review-playing", reviewSpectrogram = "review-spectrogram"

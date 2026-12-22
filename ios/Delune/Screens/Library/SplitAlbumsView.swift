@@ -35,14 +35,37 @@ final class SplitAlbumsModel {
 
     func finding(_ id: String) -> SplitFinding? { report?.findings.first { $0.id == id } }
 
-    /// Fix one album: the row shows it fixing at once; on failure it stays with one line saying why.
+    /// Fix one album: the row shows Fixing at once and the toast offers Undo. If it changed since
+    /// the check, that album alone is checked again and leaves the list when it's already fixed.
     func fix(_ finding: SplitFinding, _ app: AppModel) {
-        Starts.shared.run(finding.id, show: {}) {
-            try await app.api { try await $0.fixSplit(finding.id) }
-        } done: { _ in
-            Haptics.success()
+        LibraryJobs.shared.run([finding.id]) { try await $0.fixSplit(finding.id) } done: { _ in
             self.report?.findings.removeAll { $0.id == finding.id }
+        } failed: { error in
+            if error.code == "changed" { Task { await self.recheck(finding.id, app) } }
         }
+    }
+
+    /// Admins: every album listed, as one job with one Undo.
+    func fixAll(_ findings: [SplitFinding], _ app: AppModel) {
+        let ids = findings.map(\.id)
+        LibraryJobs.shared.run(ids) { try await $0.fixSplitsAll(ids) } done: { _ in
+            self.report?.findings.removeAll { ids.contains($0.id) }
+        }
+    }
+
+    /// Checks one album again, so a stale row goes or shows what it is now.
+    func recheck(_ id: String, _ app: AppModel) async {
+        guard let fresh = try? await app.api({ try await $0.recheckSplit(id) }) else { return }
+        withAnimation(.smooth) { report = fresh }
+        if fresh.findings.contains(where: { $0.id == id }) == false { LibraryJobs.shared.clear(id) }
+    }
+
+    /// The split to show after `id` is fixed: the next one down the list not already fixing, else
+    /// the one above, else none (back to the list). Mail's "show next message" after a delete.
+    static func next(after id: String, in findings: [SplitFinding], skipping: (String) -> Bool = { _ in false }) -> SplitFinding? {
+        guard let index = findings.firstIndex(where: { $0.id == id }) else { return nil }
+        let ready = { (finding: SplitFinding) in finding.blocked == nil && !skipping(finding.id) }
+        return findings[(index + 1)...].first(where: ready) ?? findings[..<index].last(where: ready)
     }
 
     /// Demo screens start from their fixture without a request.
@@ -55,7 +78,10 @@ final class SplitAlbumsModel {
 
 struct SplitAlbumsView: View {
     @Environment(AppModel.self) private var app
+    @State private var confirmingAll = false
     private var model: SplitAlbumsModel { .shared }
+    private var jobs: LibraryJobs { .shared }
+    private var admin: Bool { app.me?.admin == true }
 
     var body: some View {
         SettingsPage("Split albums") {
@@ -64,11 +90,26 @@ struct SplitAlbumsView: View {
                     EmptyState("No split albums", illumination: 0.1).titleRow()
                 } else {
                     ForEach(report.findings) { finding in
-                        NavigationLink(value: SettingsRoute.splitAlbum(finding.id)) {
-                            SplitAlbumRow(finding: finding)
+                        // Only an admin can fix one, so only an admin gets the page to.
+                        if admin {
+                            NavigationLink(value: SettingsRoute.splitAlbum(finding.id)) {
+                                SplitAlbumRow(finding: finding)
+                            }
+                            .flatListRow()
+                        } else {
+                            SplitAlbumRow(finding: finding).flatListRow()
                         }
-                        .flatListRow()
                     }
+                }
+            }
+        }
+        .toolbar {
+            if admin, ready.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fix all") { confirmingAll = true }
+                        .font(.plex(.bodyMedium))
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
                 }
             }
         }
@@ -76,15 +117,24 @@ struct SplitAlbumsView: View {
         .task { await model.load(app) }
         .onTopic(["library"]) { await model.load(app) }
         .pollWhileChecking(model.report?.checking == true) { await model.load(app) }
+        .confirmationDialog("Make \(Format.plural(ready.count, "album")) one album each?", isPresented: $confirmingAll,
+                            titleVisibility: .visible) {
+            Button("Fix all") { model.fixAll(ready, app) }
+        }
+    }
+
+    private var ready: [SplitFinding] {
+        (model.report?.findings ?? []).filter { $0.blocked == nil && !jobs.isFixing($0.id) }
     }
 }
 
 /// Cover, album and artist, how many albums it shows as, and which tags disagree.
 struct SplitAlbumRow: View {
     let finding: SplitFinding
-    private var starts: Starts { .shared }
+    private var jobs: LibraryJobs { .shared }
 
     var body: some View {
+        let fixing = jobs.isFixing(finding.id)
         HStack(spacing: Spacing.s) {
             CoverArt.folder(artist: finding.artist, album: finding.album, size: 52)
             VStack(alignment: .leading, spacing: Spacing.hair) {
@@ -93,28 +143,34 @@ struct SplitAlbumRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                if let reason = starts.reason(finding.id) {
+                if let reason = jobs.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(1)
                 } else {
                     Text(finding.differsText).font(.plex(.footnote)).foregroundStyle(.qualityHiRes).lineLimit(1)
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if starts.isStarting(finding.id) {
-                InlineSpinner(.small)
+            if fixing {
+                HStack(spacing: Spacing.xxs) {
+                    InlineSpinner(.small)
+                    Text("Fixing").font(.plex(.detail)).foregroundStyle(.inkSecondary)
+                }
             }
         }
+        .opacity(fixing ? 0.6 : 1)
         .padding(.vertical, Spacing.xs)
     }
 }
 
-/// One split album: every track the fix changes, each tag from what it says to what it will say.
+/// One split album: every track the fix changes, each tag from what it says to what it will say;
+/// for split folders, the folders that become one. After Fix it moves on to the next split.
 struct SplitAlbumView: View {
     let id: String
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
     private var model: SplitAlbumsModel { .shared }
-    private var starts: Starts { .shared }
+    private var jobs: LibraryJobs { .shared }
 
     var body: some View {
         let finding = model.finding(id)
@@ -124,33 +180,62 @@ struct SplitAlbumView: View {
                 if let blocked = finding.blocked {
                     Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
                 }
-                if let reason = starts.reason(finding.id) {
+                if let reason = jobs.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
-                ForEach(finding.changes) { file in
+                if finding.kind == .tags {
+                    ForEach(finding.changes) { file in
+                        Section {
+                            ForEach(file.changes) { change in changeRow(change).flatListRow() }
+                        } header: {
+                            SettingsHeader(file.name)
+                        }
+                    }
+                } else {
                     Section {
-                        ForEach(file.changes) { change in changeRow(change).flatListRow() }
+                        ForEach(finding.folders, id: \.self) { folder in
+                            SettingsLabel(title: folder, systemImage: "folder").flatListRow()
+                        }
                     } header: {
-                        SettingsHeader(file.name)
+                        SettingsHeader(finding.differsText)
                     }
                 }
-            } else {
-                EmptyState("One album again", illumination: 0.1).titleRow()
             }
         }
         .task { if model.report == nil { await model.load(app) } }
-        .confirmationDialog(
-            "Retag \(Format.plural(finding?.changes.count ?? 0, "track"))?",
-            isPresented: $confirming, titleVisibility: .visible
-        ) {
+        // Fixed somewhere else, or gone after a check: back to the list rather than a dead end.
+        .onChange(of: finding == nil) { _, gone in if gone, model.report != nil { dismiss() } }
+        .confirmationDialog(confirmTitle(finding), isPresented: $confirming, titleVisibility: .visible) {
             Button("Make it one album") {
-                if let finding { model.fix(finding, app) }
+                if let finding { fix(finding) }
             }
         }
     }
 
+    private func confirmTitle(_ finding: SplitFinding?) -> String {
+        guard let finding else { return "" }
+        return finding.kind == .tags
+            ? "Retag \(Format.plural(finding.changes.count, "track"))?"
+            : "Move \(Format.plural(finding.tracks, "track")) into one folder?"
+    }
+
+    /// Starts the fix, then shows the next split in this page's place, or goes back when it was
+    /// the last one.
+    private func fix(_ finding: SplitFinding) {
+        let next = SplitAlbumsModel.next(after: finding.id, in: model.report?.findings ?? [], skipping: jobs.isFixing)
+        model.fix(finding, app)
+        let path = SettingsNavigation.shared
+        if let next, !path.path.isEmpty {
+            path.path.removeLast()
+            path.path.append(SettingsRoute.splitAlbum(next.id))
+        } else {
+            dismiss()
+        }
+    }
+
     private func header(_ finding: SplitFinding) -> some View {
-        HStack(spacing: Spacing.s) {
+        let fixing = jobs.isFixing(finding.id)
+        return HStack(spacing: Spacing.s) {
             AlbumLink(row: finding) {
                 HStack(spacing: Spacing.s) {
                     CoverArt.folder(artist: finding.artist, album: finding.album, size: 72)
@@ -162,15 +247,14 @@ struct SplitAlbumView: View {
             }
             Spacer(minLength: Spacing.xs)
             if app.me?.admin == true && finding.blocked == nil {
-                Button(starts.isStarting(finding.id) ? "Fixing" : "Fix") { confirming = true }
+                Button(fixing ? "Fixing" : "Fix") { confirming = true }
                     .font(.plex(.bodyMedium))
                     .buttonStyle(.glassProminent)
-                    .disabled(starts.isStarting(finding.id))
+                    .disabled(fixing)
             }
         }
         .padding(.vertical, Spacing.xs)
     }
-
     private func changeRow(_ change: SplitTagChange) -> some View {
         HStack(spacing: Spacing.xxs) {
             Text(change.tag.label).foregroundStyle(.inkSecondary)
