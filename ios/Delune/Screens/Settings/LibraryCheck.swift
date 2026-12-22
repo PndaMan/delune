@@ -36,7 +36,7 @@ struct LibraryCheckSettings: View {
                             .controlSize(.small)
                             .disabled(working.contains("ignored"))
                     }
-                    .padding(.vertical, Spacing.s)
+                    .padding(.vertical, 10)
                     .flatListRow()
                 }
                 if !health.trash.isEmpty {
@@ -105,7 +105,7 @@ struct LibraryCheckSettings: View {
                 .font(.plex(.rowTitle))
                 .foregroundStyle(.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: Spacing.hair) {
+            VStack(alignment: .leading, spacing: 2) {
                 ForEach(lines(finding), id: \.self) { line in
                     Text(line).lineLimit(1).truncationMode(.middle)
                 }
@@ -116,7 +116,7 @@ struct LibraryCheckSettings: View {
                 Button {
                     if finding.files > Self.confirmOver { confirming = finding } else { fix(finding) }
                 } label: {
-                    HStack(spacing: Spacing.xs) {
+                    HStack(spacing: 6) {
                         if busy { ProgressView().controlSize(.mini).tint(.onBrand) }
                         Text(words.action)
                     }
@@ -129,7 +129,7 @@ struct LibraryCheckSettings: View {
             .font(.plex(.bodyMedium))
             .controlSize(.small)
             .disabled(busy)
-            .padding(.top, Spacing.hair)
+            .padding(.top, 2)
         }
         .padding(.vertical, Spacing.s)
     }
@@ -148,7 +148,7 @@ struct LibraryCheckSettings: View {
 
     private func batchRow(_ batch: TrashBatch) -> some View {
         HStack(alignment: .center, spacing: Spacing.s) {
-            VStack(alignment: .leading, spacing: Spacing.hair) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(batch.label ?? "Changes to your library")
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -169,7 +169,7 @@ struct LibraryCheckSettings: View {
             .controlSize(.small)
             .disabled(working.contains(batch.id))
         }
-        .padding(.vertical, Spacing.s)
+        .padding(.vertical, 10)
     }
 
     private func fix(_ finding: CheckFinding) {

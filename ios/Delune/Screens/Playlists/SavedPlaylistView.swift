@@ -93,7 +93,7 @@ struct SavedPlaylistView: View {
         if justSaved {
             HStack(alignment: .center, spacing: Spacing.m) {
                 PlaylistMosaic(covers: playlist.covers, size: 72)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     Text(playlist.title)
                         .plexStyle(.section)
                         .foregroundStyle(.ink)
@@ -126,7 +126,7 @@ struct SavedPlaylistView: View {
                     .foregroundStyle(.inkSecondary)
                 if playlist.missing > 0 {
                     Button { showingMissing = true } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: Spacing.xxs) {
                             Text("\(playlist.missing) missing")
                             Image(systemName: "chevron.right").font(.glyph(.caption, weight: .semibold))
                         }
@@ -216,7 +216,7 @@ struct SavedSongRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Group {
                 if let album {
                     CoverArt.album(album.cover, artist: album.artist, album: album.album, size: CoverSize.small)
@@ -225,7 +225,7 @@ struct SavedSongRow: View {
                 }
             }
             .opacity(state == nil ? 1 : 0.5)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 // 15 like every other tracklist, the web's too.
                 // Not in the library: tertiary ink, still readable, rather than a faded row.
                 Text(song.title)
@@ -252,7 +252,7 @@ struct SavedSongRow: View {
                     .foregroundStyle(.inkTertiary)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 }
 

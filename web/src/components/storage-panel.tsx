@@ -78,7 +78,7 @@ export function StoragePanel() {
               { bytes: Math.max(0, disk - free - data.library_bytes), className: "bg-muted-foreground/40" },
             ]}
           />
-          <p className="mt-1 text-right type-footnote text-muted-foreground tabular-nums">{formatBytes(free)} free</p>
+          <p className="mt-1.5 text-right type-footnote text-muted-foreground tabular-nums">{formatBytes(free)} free</p>
         </div>
       )}
       <ul className="mt-4 divide-y border-y">
@@ -86,14 +86,14 @@ export function StoragePanel() {
           const p = person(row.username)
           const name = p ? firstName(p) : row.username
           return (
-            <li key={row.username} className="flex items-center gap-3 px-1 py-3">
+            <li key={row.username} className="flex items-center gap-3 px-1 py-2.5">
               <Avatar name={name} src={p ? avatarUrl(p.username, p.avatar) : null} className="size-8 type-footnote" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-3">
                   <span className="min-w-0 flex-1 truncate type-body">{name}</span>
                   <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(row.bytes)}</span>
                 </span>
-                <span className="mt-1 block">
+                <span className="mt-1.5 block">
                   <Bar whole={library} parts={[{ bytes: row.bytes, className: "bg-muted-foreground" }]} />
                 </span>
               </span>
@@ -106,7 +106,7 @@ export function StoragePanel() {
           <h4 className="mt-6 mb-1 type-detail font-semibold">Biggest</h4>
           <ul className="divide-y border-y">
             {data.biggest.map((album) => (
-              <li key={album.folder} className="flex items-center gap-3 px-1 py-3" title={album.folder}>
+              <li key={album.folder} className="flex items-center gap-3 px-1 py-2.5" title={album.folder}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate type-body">{album.album}</span>
                   <span className="block truncate type-footnote text-muted-foreground">{album.artist}</span>

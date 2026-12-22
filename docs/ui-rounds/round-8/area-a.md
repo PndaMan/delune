@@ -51,10 +51,13 @@ album page).
 
 ## Left for later (files open PRs touch)
 
-`ios/Delune/Screens/Playlists/SavedPlaylistView.swift` (#144), `ios/Delune/Screens/Settings/AdminSettings.swift`
-and `web/src/components/hunts-section.tsx` (#142) keep their raw numbers; `web/src/components/app-shell.tsx`
-(the web rail, another session's) keeps `gap-1.5` and `md:pl-[76px]`. Counts are in
-`web/test/spacing-scale.test.ts`.
+Kept on their raw numbers so the PRs editing them merge cleanly: `AdminSettings.swift`, `hunts-section.tsx`
+(#142); `WatchViews.swift`, `SplitAlbumsView.swift`, `LibraryCheck.swift`, `LibraryHealthSettings.swift`,
+`SettingsKit.swift`, `UnplayedSettings.swift`, `best-copy.tsx`, `library-health-panel.tsx`,
+`library-tags-panel.tsx`, `split-albums-panel.tsx`, `storage-panel.tsx`, `unplayed-panel.tsx`,
+`watch-rows.tsx` (#150, #152, opened during this round); `app-shell.tsx` (the web rail, another
+session's). `SavedPlaylistView.swift` (#144) merged during the round and is swapped here. Counts are in
+`web/test/spacing-scale.test.ts`; once those PRs merge, run the same swap on them and lower the lines.
 
 ## Worst left
 
