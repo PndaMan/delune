@@ -2,8 +2,10 @@
 //! declines it.
 //!
 //! Approving a request with a particular copy downloads it straight away;
-//! otherwise it goes on the wishlist, which downloads a good enough copy when one
-//! turns up. Either way the download belongs to the requester, so it shows up in
+//! otherwise it starts an album hunt for the best complete lossless copy, the same
+//! as Get best copy ([`crate::hunts`]). A request a hunt can't be made for (no
+//! artist, or the hunt is refused) goes on the wishlist instead, never below
+//! lossless. Either way the download belongs to the requester, so it shows up in
 //! their Downloads and Review. The request's status follows that download until the
 //! album is in the library. Kept in `<data dir>/requests.json`.
 
@@ -17,8 +19,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, DownloadJob, JobStatus, MinQuality, MusicRequest, NewRequest, NotificationKind, RequestDecision,
-    RequestStatus, WishlistRequest,
+    ApiError, DownloadJob, Hunt, HuntRequest, HuntStatus, JobStatus, MinQuality, MusicRequest, NewRequest,
+    NotificationKind, RequestDecision, RequestStatus, WishlistRequest,
 };
 
 use crate::AppState;
@@ -74,20 +76,87 @@ const fn status_for(job: JobStatus) -> RequestStatus {
     }
 }
 
+/// The album hunt an approved request started: the requester's hunt for the same
+/// album, which is the one [`crate::hunts::create_hunt`] would give back.
+fn hunted_by(request: &MusicRequest, hunt: &Hunt) -> bool {
+    request.download.is_none()
+        && request.wishlist_id.is_none()
+        && hunt.requested_by == request.requested_by
+        && hunt.album.eq_ignore_ascii_case(request.title.trim())
+        && request.artist.as_deref().is_some_and(|a| hunt.artist.eq_ignore_ascii_case(a.trim()))
+}
+
+/// Where an approved request stands while its hunt is at `status`.
+const fn status_for_hunt(status: HuntStatus) -> RequestStatus {
+    match status {
+        HuntStatus::Downloading | HuntStatus::Checking => RequestStatus::Downloading,
+        HuntStatus::Review => RequestStatus::Review,
+        HuntStatus::Done => RequestStatus::Available,
+        HuntStatus::Cancelled => RequestStatus::Failed,
+        HuntStatus::Searching | HuntStatus::NeedsPick | HuntStatus::Watching => RequestStatus::Searching,
+    }
+}
+
+/// The hunt for an approved request with no copy picked, when one can be made.
+fn hunt_for(request: &MusicRequest) -> Option<HuntRequest> {
+    let artist = request.artist.as_deref().map(str::trim).filter(|a| !a.is_empty())?;
+    Some(HuntRequest {
+        artist: artist.to_owned(),
+        album: request.title.trim().to_owned(),
+        year: None,
+        cover: request.cover.clone(),
+        deezer_id: None,
+        tracks: Vec::new(),
+        min_quality: MinQuality::Lossless,
+        playlist: None,
+        again: false,
+    })
+}
+
+/// The wishlist item for an approved request no hunt could be made for. It only
+/// ever takes a lossless copy, like a hunt.
+fn wish_for(request: &MusicRequest) -> WishlistRequest {
+    WishlistRequest {
+        query: request.query.clone(),
+        track: None,
+        playlist: None,
+        auto_download: true,
+        min_quality: MinQuality::Lossless,
+        cover: request.cover.clone(),
+        artist: request.artist.clone(),
+        album: None,
+    }
+}
+
 /// A download changed: move along any request it belongs to.
 pub fn job_changed(app: &AppState, job: &DownloadJob) {
     // A wishlist item started this download for an approved request.
     let from_wishlist = app.wishlist.started(&job.id);
+    // Or an album hunt did.
+    let hunt = job.hunt_id.as_deref().and_then(|id| app.hunts.get(id));
     let now_available = app.requests.with(|items| {
         let mut available = Vec::new();
         for request in items.iter_mut() {
+            let hunted = hunt.as_ref().filter(|h| hunted_by(request, h));
             let linked = request.download_id.as_deref() == Some(&job.id)
-                || request.wishlist_id.as_ref().is_some_and(|w| from_wishlist.contains(w));
+                || request.wishlist_id.as_ref().is_some_and(|w| from_wishlist.contains(w))
+                || hunted.is_some();
             if !linked || matches!(request.status, RequestStatus::Pending | RequestStatus::Declined) {
                 continue;
             }
+            let mut next = status_for(job.status);
+            if let Some(hunt) = hunted {
+                // A hunt's copies come and go: once it's in, a leftover being cleared
+                // doesn't undo that, and a copy that failed means the next one is
+                // being looked for, unless the hunt itself ended.
+                if request.status == RequestStatus::Available {
+                    continue;
+                }
+                if next == RequestStatus::Failed && !matches!(hunt.status, HuntStatus::Review | HuntStatus::Cancelled) {
+                    next = RequestStatus::Searching;
+                }
+            }
             request.download_id = Some(job.id.clone());
-            let next = status_for(job.status);
             if next == RequestStatus::Available && request.status != RequestStatus::Available {
                 available.push(request.clone());
             }
@@ -294,6 +363,8 @@ pub async fn decide(
     }
 
     let reason = decision.reason.map(|r| r.trim().chars().take(500).collect::<String>()).filter(|r| !r.is_empty());
+    // A new hunt, looked up and started once the request says it's approved.
+    let mut hunt_started = None;
     let (status, download_id, wishlist_id) = if !decision.approve {
         (RequestStatus::Declined, None, None)
     } else if let Some(download) = request.download.clone() {
@@ -302,19 +373,23 @@ pub async fn decide(
             Err((status, code, message)) => return error(status, code, &message),
         }
     } else {
-        let wish = WishlistRequest {
-            query: request.query.clone(),
-            track: None,
-            playlist: None,
-            auto_download: true,
-            min_quality: MinQuality::Any,
-            cover: request.cover.clone(),
-            artist: request.artist.clone(),
-            album: None,
-        };
-        match crate::wishlist::insert_for(&app, &request.requested_by, wish) {
-            Ok(item) => (RequestStatus::Searching, None, Some(item.id)),
-            Err((status, code, message)) => return error(status, code, message),
+        // No copy picked: the best complete lossless one, the way Get best copy gets it.
+        let hunt = hunt_for(&request).and_then(|wanted| {
+            let Ok((fresh, hunt)) = crate::hunts::prep::insert(&app, &request.requested_by, &wanted) else {
+                tracing::info!(title = %request.title, "no hunt for the approved request; it goes on the wishlist");
+                return None;
+            };
+            if fresh {
+                hunt_started = Some((hunt.id.clone(), wanted));
+            }
+            Some(hunt)
+        });
+        match hunt {
+            Some(hunt) => (status_for_hunt(hunt.status), hunt.download_id, None),
+            None => match crate::wishlist::insert_for(&app, &request.requested_by, wish_for(&request)) {
+                Ok(item) => (RequestStatus::Searching, None, Some(item.id)),
+                Err((status, code, message)) => return error(status, code, message),
+            },
         }
     };
 
@@ -332,6 +407,23 @@ pub async fn decide(
         return error(StatusCode::NOT_FOUND, "no-such-request", "That request was removed.");
     };
     tracing::info!(by = %user.username, title = %request.title, approved = decision.approve, "request decided");
+    if let Some((hunt_id, wanted)) = hunt_started {
+        crate::hunts::changed(&app);
+        let (app, request_id, requester) = (app.clone(), request.id.clone(), request.requested_by.clone());
+        tokio::spawn(async move {
+            if crate::hunts::prep::approved(&app, &requester, &hunt_id, wanted).await {
+                // The library has it already: nothing to get.
+                app.requests.with(|items| {
+                    if let Some(r) =
+                        items.iter_mut().find(|r| r.id == request_id && r.status == RequestStatus::Searching)
+                    {
+                        r.status = RequestStatus::Available;
+                    }
+                });
+                crate::events::changed(&app, crate::events::Topic::Requests);
+            }
+        });
+    }
 
     if request.requested_by != user.username {
         let (kind, title, detail) = if decision.approve {
@@ -356,7 +448,7 @@ pub async fn decide(
 
 /// `DELETE /api/v1/requests/{id}`: withdraw your own request, or remove any if you may approve.
 /// Someone else's request answers 404, as if it weren't there. An approved request that is
-/// still being looked for takes its wishlist search with it; a download it started stays in
+/// still being looked for takes its wishlist search or album hunt with it; a download it started stays in
 /// Downloads, where it has its own delete.
 #[utoipa::path(
     delete,
@@ -389,6 +481,11 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
                     crate::events::changed(&app, crate::events::Topic::Wishlist);
                 }
             }
+            if matches!(request.status, RequestStatus::Searching)
+                && let Some(hunt) = app.hunts.snapshot().into_iter().find(|h| hunted_by(&request, h))
+            {
+                crate::hunts::prep::withdraw(&app, &hunt.id).await;
+            }
             crate::events::changed(&app, crate::events::Topic::Requests);
             StatusCode::NO_CONTENT.into_response()
         }
@@ -406,5 +503,169 @@ mod tests {
         assert_eq!(status_for(JobStatus::Ready), RequestStatus::Review);
         assert_eq!(status_for(JobStatus::Imported), RequestStatus::Available);
         assert_eq!(status_for(JobStatus::Cancelled), RequestStatus::Failed);
+    }
+
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::Request;
+    use delune_core::api::{Permissions, ReviewState};
+    use serde_json::{Value, json};
+    use tower::ServiceExt as _;
+
+    /// Sam may only ask (a listener); Ada manages delune.
+    struct World {
+        app: AppState,
+        router: axum::Router,
+        sam: String,
+        ada: String,
+    }
+
+    fn world() -> World {
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (sam, _) = accounts.signed_in("sam", false);
+        let (ada, _) = accounts.signed_in("ada", true);
+        accounts.set_person_permissions("sam", Permissions { request: true, ..Permissions::NONE });
+        let app = AppState { accounts, ..AppState::default() };
+        let router = crate::router(app.clone());
+        World { app, router, sam, ada }
+    }
+
+    impl World {
+        async fn call(&self, method: &str, uri: &str, token: &str, body: Value) -> (StatusCode, Value) {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+            (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+
+        /// Sam asks for `ask`, and Ada approves it.
+        async fn approved(&self, ask: Value) -> (StatusCode, Value) {
+            let (status, request) = self.call("POST", "/api/v1/requests", &self.sam, ask).await;
+            assert_eq!(status, StatusCode::CREATED);
+            let uri = format!("/api/v1/requests/{}/decision", request["id"].as_str().unwrap());
+            self.call("POST", &uri, &self.ada, json!({ "approve": true })).await
+        }
+
+        fn request(&self) -> MusicRequest {
+            self.app.requests.snapshot().remove(0)
+        }
+    }
+
+    fn job(id: &str, hunt: &str, status: JobStatus) -> DownloadJob {
+        DownloadJob {
+            id: id.into(),
+            username: "peer".into(),
+            folder: "Music\\Untrue".into(),
+            title: "Untrue".into(),
+            parent: Some("Burial".into()),
+            created_at: 1,
+            status,
+            files: vec![],
+            bytes: 0,
+            total_bytes: 0,
+            review: ReviewState::Ready,
+            requested_by: Some("sam".into()),
+            imported_to: None,
+            imported_at: None,
+            priority: 0,
+            waiting_for_slot: None,
+            error: None,
+            hunt_id: Some(hunt.into()),
+            faults_accepted: false,
+            finding_another: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn approving_without_a_copy_hunts_for_the_best_lossless_one() {
+        let w = world();
+        let (status, approved) =
+            w.approved(json!({ "title": "Untrue", "artist": "Burial", "query": "Burial Untrue" })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(approved["status"], "searching");
+        assert!(approved["wishlist_id"].is_null(), "not the wishlist at any quality");
+        assert!(w.app.wishlist.snapshot().is_empty());
+
+        let hunts = w.app.hunts.snapshot();
+        assert_eq!(hunts.len(), 1, "a hunt, like Get best copy");
+        let hunt = &hunts[0];
+        assert_eq!(
+            (hunt.artist.as_str(), hunt.album.as_str(), hunt.requested_by.as_str()),
+            ("Burial", "Untrue", "sam")
+        );
+        assert_eq!(hunt.min_quality, MinQuality::Lossless, "complete lossless copies only");
+
+        // Sam may only ask, but the approval lets the hunt go on.
+        let mut looked_up = None;
+        for _ in 0..250 {
+            let now = w.app.hunts.get(&hunt.id).unwrap();
+            if !now.looking_up {
+                looked_up = Some(now);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let looked_up = looked_up.expect("the hunt was looked up");
+        assert_ne!(looked_up.status, HuntStatus::Cancelled, "{:?}", looked_up.message);
+
+        // The request follows the hunt's copies: one that fails means looking again.
+        job_changed(&w.app, &job("job1", &hunt.id, JobStatus::Downloading));
+        assert_eq!(w.request().status, RequestStatus::Downloading);
+        job_changed(&w.app, &job("job1", &hunt.id, JobStatus::Failed));
+        assert_eq!(w.request().status, RequestStatus::Searching);
+        job_changed(&w.app, &job("job2", &hunt.id, JobStatus::Ready));
+        assert_eq!(w.request().status, RequestStatus::Review);
+        job_changed(&w.app, &job("job2", &hunt.id, JobStatus::Imported));
+        assert_eq!((w.request().status, w.request().download_id.as_deref()), (RequestStatus::Available, Some("job2")));
+        job_changed(&w.app, &job("job1", &hunt.id, JobStatus::Cancelled));
+        assert_eq!(w.request().status, RequestStatus::Available, "a leftover cleared away doesn't undo it");
+    }
+
+    #[tokio::test]
+    async fn an_approved_request_no_hunt_fits_waits_on_the_wishlist_for_lossless() {
+        let w = world();
+        let (status, approved) = w.approved(json!({ "title": "Untrue", "query": "Burial Untrue" })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(approved["status"], "searching");
+        assert!(w.app.hunts.snapshot().is_empty(), "no artist to hunt by");
+        let wishes = w.app.wishlist.snapshot();
+        assert_eq!(wishes.len(), 1);
+        assert_eq!(approved["wishlist_id"].as_str(), Some(wishes[0].id.as_str()));
+        assert_eq!(wishes[0].min_quality, MinQuality::Lossless, "never any quality");
+        assert_eq!(wishes[0].added_by, "sam");
+    }
+
+    #[tokio::test]
+    async fn approving_a_picked_copy_still_downloads_that_copy() {
+        let w = world();
+        let ask = json!({
+            "title": "Untrue",
+            "artist": "Burial",
+            "query": "Burial Untrue",
+            "download": {
+                "username": "peer",
+                "folder": "Music\\Untrue",
+                "title": "Untrue",
+                "parent": "Burial",
+                "files": [{ "path": "Music\\Untrue\\01 Archangel.flac", "size": 1 }],
+            },
+        });
+        // No Soulseek here, so the copy can't start: proof it went to that copy, not a hunt.
+        let (status, answer) = w.approved(ask).await;
+        assert_eq!(
+            (status, answer["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("soulseek-not-configured"))
+        );
+        assert!(w.app.hunts.snapshot().is_empty());
+        assert!(w.app.wishlist.snapshot().is_empty());
+        assert_eq!(w.request().status, RequestStatus::Pending);
     }
 }

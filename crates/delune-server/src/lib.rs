@@ -1089,13 +1089,10 @@ mod tests {
         assert_eq!(approved.status, RequestStatus::Searching);
         assert_eq!(inbox(&sam).await.items[0].detail.as_deref(), Some("Approved"));
 
-        // The wishlist finds and downloads it for sam, who then imports it.
-        let wish = approved.wishlist_id.clone().unwrap();
-        state.wishlist.with_items(|items| {
-            let item = items.iter_mut().find(|i| i.id == wish).unwrap();
-            assert_eq!(item.added_by, "sam");
-            item.download_id = Some("job1".into());
-        });
+        // A hunt finds and downloads it for sam, who then imports it.
+        assert_eq!(approved.wishlist_id, None);
+        let hunt = state.hunts.snapshot().remove(0);
+        assert_eq!(hunt.requested_by, "sam");
         let job = DownloadJob {
             id: "job1".into(),
             username: "peer".into(),
@@ -1114,7 +1111,7 @@ mod tests {
             priority: 0,
             waiting_for_slot: None,
             error: None,
-            hunt_id: None,
+            hunt_id: Some(hunt.id.clone()),
             faults_accepted: false,
             finding_another: false,
         };
