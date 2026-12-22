@@ -68,9 +68,9 @@ final class ReviewReports {
         }
     }
 
-    func discard(_ job: DownloadJob) async {
-        await app.downloads.remove(job)
-        forget(job.id)
+    /// Gone at once, with Undo in a toast (Mail); the server deletes it when the toast goes.
+    func discard(_ job: DownloadJob) {
+        app.downloads.removeWithUndo(job)
     }
 }
 
@@ -91,7 +91,7 @@ enum ReviewNavigation {
         close(job.id)
         Task {
             try? await Task.sleep(for: Removals.afterTransition)
-            await ReviewReports.shared.discard(job)
+            ReviewReports.shared.discard(job)
         }
     }
 }
@@ -190,7 +190,6 @@ final class ReviewActions {
     static let shared = ReviewActions()
     private(set) var importing: Set<String> = []
     var problem: String?
-    var confirmingDiscard: DownloadJob?
 
     func importNow(_ job: DownloadJob) {
         let reports = ReviewReports.shared
@@ -205,13 +204,12 @@ final class ReviewActions {
     }
 
     func discard(_ job: DownloadJob) {
-        Task { await ReviewReports.shared.discard(job) }
+        ReviewReports.shared.discard(job)
     }
 }
 
 /// Downloads waiting for a yes before they reach the library, as rows for a list: cover first, a
 /// verdict under each, swipe right to import and left to throw away (web: review page, spec B §2).
-/// The list showing them attaches `.reviewDiscardDialog()`.
 struct ReadyToCheckRows: View {
     var jobs: [DownloadJob]
 
@@ -234,8 +232,9 @@ struct ReadyToCheckRows: View {
                     .tint(.statusGood)
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive) { actions.confirmingDiscard = job } label: {
+            // A full swipe deletes, as in Mail: the toast's Undo is the way back.
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) { actions.discard(job) } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
@@ -244,7 +243,7 @@ struct ReadyToCheckRows: View {
                     Button { actions.importNow(job) } label: { Label("Import", systemImage: "tray.and.arrow.down") }
                 }
                 Button { ReviewNavigation.open(job.id) } label: { Label("Check every track", systemImage: "waveform") }
-                Button(role: .destructive) { actions.confirmingDiscard = job } label: {
+                Button(role: .destructive) { actions.discard(job) } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
@@ -257,21 +256,6 @@ struct ReadyToCheckRows: View {
     /// The same rule as the swipe: nothing blocked unless it's only faulty.
     private func importable(_ job: DownloadJob) -> Bool {
         canImport(job, app: app) && reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true
-    }
-}
-
-extension View {
-    /// "Delete this download?" for the Ready to check rows in this list.
-    func reviewDiscardDialog() -> some View {
-        modifier(ReviewDiscardDialog())
-    }
-}
-
-private struct ReviewDiscardDialog: ViewModifier {
-    @State private var actions = ReviewActions.shared
-
-    func body(content: Content) -> some View {
-        content.confirmDeleteDownload($actions.confirmingDiscard) { job in actions.discard(job) }
     }
 }
 
@@ -294,7 +278,7 @@ struct ReadyToCheckView: View {
                 Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
             }
             if ready.isEmpty && !app.downloads.loaded {
-                LoadingState().titleRow()
+                LoadingState(inList: true).titleRow()
             } else if ready.isEmpty {
                 EmptyState("Nothing to check", illumination: 0.5, actionTitle: "Find an album") {
                     router.go(.tab(.search))
@@ -333,11 +317,10 @@ struct ReadyToCheckView: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .refreshable {
-            Haptics.light()
+            Haptics.impact()
             await app.downloads.refresh()
         }
         .detailPage("Ready to check")
-        .reviewDiscardDialog()
     }
 }
 
@@ -416,7 +399,6 @@ private struct ImportedRow: View {
     }
 
     private func open() {
-        Haptics.light()
         Router.shared.go(.album(AlbumHit(title: Format.albumName(job.title), artist: job.parent ?? "")))
     }
 
@@ -454,10 +436,10 @@ struct ReviewDetailView: View {
                     if app.downloads.loaded {
                         EmptyState("Already gone", illumination: 0.1, actionTitle: "Back") { dismiss() }
                     } else {
-                        LoadingState()
+                        LoadingState(.header)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .nightSky()
                 .detailPage("")
             }
@@ -479,7 +461,6 @@ private struct ReviewDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var problem: String?
-    @State private var confirmingDiscard: DownloadJob?
     @State private var player = ReviewPlayer.shared
 
     private var reports: ReviewReports { ReviewReports.shared }
@@ -513,8 +494,10 @@ private struct ReviewDetail: View {
             } else {
                 StatusLine(text: "Checking every file", systemImage: "waveform", color: .inkSecondary)
                     .symbolEffect(.variableColor.iterative)
-                    .padding(.vertical, Spacing.m)
+                    .padding(.top, Spacing.m)
                     .titleRow()
+                // The tracklist's shape while each file is checked, so nothing jumps when it lands.
+                SkeletonRows(count: 6, art: .number, inset: false).titleRow()
             }
             Color.clear.frame(height: 96).titleRow()
         }
@@ -527,9 +510,6 @@ private struct ReviewDetail: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: job.review) { await reports.load(job, force: check == nil) }
-        .confirmDeleteDownload($confirmingDiscard) { job in
-            ReviewNavigation.discardFromDetail(job)
-        }
         .glassSheet(item: $player.spectrogram, detents: [.medium]) { target in
             SpectrogramSheet(target: target)
         }
@@ -601,7 +581,7 @@ private struct ReviewDetail: View {
             Button { router.search("\(check?.report.albumArtist ?? job.parent ?? "") \(album)") } label: {
                 Label("Find another copy", systemImage: "magnifyingglass")
             }
-            Button(role: .destructive) { confirmingDiscard = job } label: {
+            Button(role: .destructive) { ReviewNavigation.discardFromDetail(job) } label: {
                 Label("Delete", systemImage: "trash")
             }
             .disabled(importing)
@@ -626,7 +606,7 @@ private struct ReviewDetail: View {
         Button(action: importRelease) {
             HStack(spacing: Spacing.xs) {
                 if importing {
-                    ProgressView().tint(.onBrand)
+                    InlineSpinner(tint: .onBrand)
                 } else if allowed {
                     Image(systemName: own ? "tray.and.arrow.down" : "checkmark")
                 }
@@ -715,7 +695,7 @@ private struct ReviewTrackRow: View {
     /// The track number, or what's playing.
     @ViewBuilder private var leading: some View {
         if mine && player.loading {
-            ProgressView().controlSize(.mini).tint(.brand)
+            InlineSpinner(.mini, tint: .brand)
         } else if mine {
             Image(systemName: player.playing ? "waveform" : "pause.fill")
                 .font(.glyph(.footnote, weight: .semibold))

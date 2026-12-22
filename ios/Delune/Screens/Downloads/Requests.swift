@@ -51,7 +51,7 @@ final class RequestsModel {
                 try await $0.decideRequest(id, approve: approve, reason: reason?.isEmpty == false ? reason : nil)
             }
             if let index = requests.firstIndex(where: { $0.id == id }) { requests[index] = updated }
-            approve ? Haptics.success() : Haptics.light()
+            approve ? Haptics.success() : Haptics.impact()
             error = nil
         } catch {
             Haptics.error()
@@ -292,7 +292,7 @@ struct RequestsView: View {
         .nightSky()
         .detailPage("Requests")
         .refreshable {
-            Haptics.light()
+            Haptics.impact()
             await model.refresh()
         }
         .modifier(DeclineReasonAlert(request: $declining))

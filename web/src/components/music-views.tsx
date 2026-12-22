@@ -9,6 +9,7 @@ import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { SkeletonLines, SkeletonRows } from "@/components/ui/skeleton"
 import { useArtwork } from "@/lib/artwork"
 import { formatRuntime, formatTrackTime } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
@@ -185,11 +186,7 @@ export function AlbumBody({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {info.isPending ? (
-          <div className="space-y-2 p-5">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-8 animate-pulse rounded-lg bg-muted/40" />
-            ))}
-          </div>
+          <SkeletonRows count={8} art="number" className="px-5 py-2" />
         ) : info.data?.tracks.length ? (
           <ol className="p-2 sm:p-3">
             {info.data.tracks.map((track) => (
@@ -301,15 +298,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-6">
         {lyrics.isPending ? (
-          <div className="mx-auto max-w-[42ch] space-y-3">
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <div
-                key={i}
-                className="h-4 animate-pulse rounded bg-muted/40"
-                style={{ width: `${55 + ((i * 37) % 40)}%` }}
-              />
-            ))}
-          </div>
+          <SkeletonLines count={7} className="mx-auto max-w-[42ch]" />
         ) : lines.length ? (
           <div className="mx-auto max-w-[42ch] space-y-6">
             {verses(lines).map((verse, index) => (

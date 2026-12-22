@@ -63,7 +63,7 @@ struct BandcampOfferButton: View {
                     } else if app.canDownload {
                         Button { get(purchase) } label: {
                             HStack(spacing: Spacing.xs) {
-                                if working { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.down.to.line") }
+                                if working { InlineSpinner(.small) } else { Image(systemName: "arrow.down.to.line") }
                                 Text("Get the files from Bandcamp")
                             }
                             .foregroundStyle(.ink)
@@ -132,7 +132,7 @@ struct SoundcloudTrackActions: View {
                         Button { fetch(free) } label: {
                             HStack(spacing: Spacing.xs) {
                                 if working {
-                                    ProgressView().controlSize(.small)
+                                    InlineSpinner(.small)
                                 } else {
                                     Image(systemName: fetching ? "checkmark" : "arrow.down.to.line")
                                 }
@@ -227,7 +227,7 @@ struct FetchWithCommandButton: View {
                 } else {
                     Button(action: fetch) {
                         HStack(spacing: Spacing.xs) {
-                            if working { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.down.to.line") }
+                            if working { InlineSpinner(.small) } else { Image(systemName: "arrow.down.to.line") }
                             Text("Fetch with \(source.displayName)")
                         }
                         .foregroundStyle(.ink)

@@ -61,7 +61,7 @@ final class Starts {
     ) -> Task<Result<T, APIError>, Never> {
         begin([id])
         withAnimation(.smooth) { show() }
-        Haptics.light()
+        Haptics.impact()
         return Task { @MainActor in
             do {
                 let value = try await call()

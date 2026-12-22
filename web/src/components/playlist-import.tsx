@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, ChevronDown, Gem, LoaderCircle } from "lucide-react"
+import { Check, ChevronDown, Gem } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Cover } from "@/components/cover"
@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from "@/components/empty-state"
 import { SavedPlaylistBody } from "@/components/saved-playlist"
 import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { errorText, type ResolvedLink } from "@/lib/api"
 import type { Hunt } from "@/lib/api.generated"
 import { plural } from "@/lib/format"
@@ -136,7 +137,7 @@ export function PlaylistImport({ link, url }: { link: ResolvedLink; url: string 
               </>
             ) : (
               <p className="flex min-w-0 flex-1 items-center gap-2 text-[15px]">
-                {mirror.isPending && <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+                {mirror.isPending && <Spinner className="size-4 shrink-0 text-muted-foreground" />}
                 {mirror.data && (
                   <>
                     <Check className="size-4 shrink-0 text-q-lossless" />
@@ -258,7 +259,7 @@ function AlbumRow({
             isStarting(hunt) && "animate-pulse motion-reduce:animate-none",
           )}
         >
-          <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+          <Spinner className="size-3.5" />
           {huntLabel(hunt)}
         </span>
       ) : !album.in_library && (

@@ -7,7 +7,6 @@ import {
   BellRing,
   ChevronDown,
   CircleCheck,
-  LoaderCircle,
   Search,
 } from "lucide-react"
 import { useState } from "react"
@@ -15,6 +14,7 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { FailedLine, Starting } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
 import { formatTrackTime, plural } from "@/lib/format"
 import { reasonOf } from "@/lib/optimistic"
@@ -95,7 +95,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
                 aria-pressed={a.following}
                 onClick={() => follow.mutate({ artist: a.following ? String(a.id) : a.permalink, on: !a.following })}
               >
-                {follow.isPending ? <LoaderCircle className="animate-spin" /> : a.following ? <BellRing /> : <Bell />}
+                {follow.isPending ? <Spinner /> : a.following ? <BellRing /> : <Bell />}
                 {a.following ? "Following new tracks" : "Follow new tracks"}
               </Button>
             )}
@@ -186,7 +186,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
       </Button>
       {detail.isPending ? (
         <span className="flex items-center gap-2 px-2 type-footnote text-muted-foreground">
-          <LoaderCircle className="size-3.5 animate-spin" /> Checking for a free download
+          <Spinner className="size-3.5" /> Checking for a free download
         </span>
       ) : free ? (
         fetchable ? (

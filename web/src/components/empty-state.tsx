@@ -2,11 +2,13 @@ import { RotateCw } from "lucide-react"
 
 import { Moon } from "@/components/moon"
 import { Button } from "@/components/ui/button"
+import { SkeletonLines, SkeletonRows, SkeletonTiles } from "@/components/ui/skeleton"
 import { errorText } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-// The three screen states every page shares: nothing to show, waiting, and failed. A moon, one
-// short title, at most one action. No explanations: the title and the button say it.
+// The three screen states every page shares: nothing to show, waiting, and failed. Empty and
+// failed are a moon, one short title and at most one action; waiting is skeletons in the page's
+// own layout. No explanations: the title and the button say it.
 
 type Props = {
   illumination: number
@@ -62,13 +64,20 @@ export function ErrorState({
   )
 }
 
-/** Waiting on the server: the moon slowly waxes and wanes. No spinner, no words. */
-export function LoadingState({ className }: { className?: string }) {
-  return (
-    <div role="status" aria-label="Loading" className={cn("flex justify-center py-20", className)}>
-      <div className="animate-pulse motion-reduce:animate-none">
-        <Moon illumination={0.5} size={56} glow />
-      </div>
-    </div>
-  )
+/**
+ * Waiting on the server: placeholders in the shape of what's coming, never a spinner or a lone
+ * moon (round 9). Rows by default; `tiles` for a grid of covers, `lines` for text.
+ */
+export function LoadingState({
+  shape = "rows",
+  count,
+  className,
+}: {
+  shape?: "rows" | "tiles" | "lines"
+  count?: number
+  className?: string
+}) {
+  if (shape === "tiles") return <SkeletonTiles count={count} className={cn("mt-group", className)} />
+  if (shape === "lines") return <SkeletonLines count={count} className={cn("mt-group", className)} />
+  return <SkeletonRows count={count} className={cn("mt-2", className)} />
 }

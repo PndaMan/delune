@@ -159,7 +159,7 @@ struct ChatThread: View {
             do {
                 try await send(text)
                 draft = ""
-                Haptics.light()
+                Haptics.impact()
             } catch {
                 problem = APIError.message(error)
                 Haptics.error()
@@ -248,7 +248,7 @@ struct ChatComposer: View {
                         Button(action: send) {
                             Group {
                                 if sending {
-                                    ProgressView().tint(.onBrand)
+                                    InlineSpinner(tint: .onBrand)
                                 } else {
                                     Image(systemName: "arrow.up")
                                         .font(.glyph(.headline, weight: .bold))

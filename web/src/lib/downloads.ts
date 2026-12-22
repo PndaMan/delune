@@ -15,7 +15,7 @@ import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type { BulkResult, ClearDownloads } from "@/lib/api.generated"
 import { isStarting, markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
-import { useRemoval, withoutId } from "@/lib/removal"
+import { useRemoval, useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
 const DOWNLOADS = ["downloads"]
@@ -172,6 +172,19 @@ export function useRemoveDownload() {
     drop: withoutId<DownloadJob>(),
     alsoRefresh: [["hunts"], ["requests"]],
   })
+}
+
+/** Delete with Undo (Mail): the row goes at once and the server hears when the toast goes. */
+export function useUndoableRemoveDownload(message = "Deleted") {
+  return useUndoableRemoval(
+    {
+      queryKey: DOWNLOADS,
+      remove: (id: string) => (isPlaceholderId(id) ? Promise.resolve() : api.removeDownload(id)),
+      drop: withoutId<DownloadJob>(),
+      alsoRefresh: [["hunts"], ["requests"]],
+    },
+    message,
+  )
 }
 
 /** The job downloading this exact folder from this person, if any. Cancelled jobs don't count. */

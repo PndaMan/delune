@@ -1,8 +1,8 @@
 import SwiftUI
 
-// The app's three screen states: nothing to show, waiting, and failed. All of them are built
-// from `StateLayout` so every empty, loading and error screen looks the same: a moon, one short
-// title, and at most one glass button. Keep titles a few words and skip explanations.
+// The app's three screen states: nothing to show, waiting, and failed. Empty and failed are built
+// from `StateLayout` so they look the same: a moon, one short title, and at most one glass button.
+// Waiting is skeletons in the screen's own layout (Skeleton.swift). Keep titles a few words.
 
 /// The shared layout under `EmptyState`, `ErrorState` and the search's own empty states, in the
 /// shape of `ContentUnavailableView`: art, a title, then actions.
@@ -59,20 +59,32 @@ struct EmptyState: View {
     }
 }
 
-/// Waiting on the server: the moon slowly waxes and wanes. No spinner, no words.
+/// Waiting on the server: placeholders in the shape of what's coming, never a spinner or a lone
+/// moon (round 9). Rows by default; `.tiles` for a grid of covers, `.header` for Album, Release and
+/// Review. Inside a `List` row, pass `inList: true` (the row has the page margin already).
 struct LoadingState: View {
-    var size: CGFloat = 56
-    @State private var full = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    enum Kind { case rows, tiles, header }
+
+    var shape: Kind = .rows
+    var count = 6
+    var inList = false
+
+    init(_ shape: Kind = .rows, count: Int = 6, inList: Bool = false) {
+        self.shape = shape
+        self.count = count
+        self.inList = inList
+    }
 
     var body: some View {
-        MoonView(illumination: full ? 0.85 : 0.15, size: size, glow: true)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: full)
-            .onAppear { full = true }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Spacing.section)
-            .accessibilityElement()
-            .accessibilityLabel("Loading")
+        Group {
+            switch shape {
+            case .rows: SkeletonRows(count: count, inset: !inList)
+            case .tiles: SkeletonTiles(count: count)
+            case .header: SkeletonHeader()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .padding(.vertical, Spacing.xs)
     }
 }
 

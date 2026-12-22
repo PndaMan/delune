@@ -51,7 +51,7 @@ struct NamingSettingsView: View {
                 HStack(spacing: Spacing.s) {
                     Button(action: detect) {
                         HStack(spacing: Spacing.xs) {
-                            if detecting { ProgressView().controlSize(.mini) } else { Image(systemName: "text.magnifyingglass") }
+                            if detecting { InlineSpinner(.mini) } else { Image(systemName: "text.magnifyingglass") }
                             Text("Match my library")
                         }
                     }
@@ -79,7 +79,7 @@ struct NamingSettingsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: save) {
-                        if saving { ProgressView() } else { Text("Save").fontWeight(.semibold) }
+                        if saving { InlineSpinner() } else { Text("Save").fontWeight(.semibold) }
                     }
                     .buttonStyle(.glassProminent)
                     .tint(.brand)

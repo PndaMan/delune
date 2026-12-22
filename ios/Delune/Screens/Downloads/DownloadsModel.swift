@@ -240,6 +240,32 @@ final class DownloadsModel {
         await refresh()
     }
 
+    /// The same, at once with Undo in a toast instead of a question first (round 9).
+    func removeWithUndo(_ job: DownloadJob) {
+        if job.isPlaceholder { return drop(job) }
+        let id = job.id
+        let before = jobs
+        Removals.shared.runWithUndo(
+            job.status == .imported ? "Removed" : "Deleted", id: id,
+            take: { jobs.removeAll { $0.id == id } },
+            putBack: { [weak self] in
+                guard let self else { return }
+                // Back where it was, keeping whatever else changed meanwhile.
+                if !self.jobs.contains(where: { $0.id == id }), let old = before.first(where: { $0.id == id }) {
+                    self.jobs.append(old)
+                    self.jobs.sort { a, b in
+                        (before.firstIndex { $0.id == a.id } ?? .max) < (before.firstIndex { $0.id == b.id } ?? .max)
+                    }
+                }
+            },
+            { [weak self] in
+                guard let self else { return }
+                try await self.app.api { try await $0.removeDownload(id) }
+            },
+            then: { [weak self] in await self?.refresh() }
+        )
+    }
+
     /// Yours, or anyone's when you may delete from the library (web: `canRemove`).
     func mayRemove(_ job: DownloadJob) -> Bool {
         app.me?.permissions.delete == true || job.requestedBy == app.me?.username

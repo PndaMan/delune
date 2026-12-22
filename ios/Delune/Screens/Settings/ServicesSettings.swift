@@ -36,7 +36,7 @@ struct ServicesSettings: View {
             let result = try await app.api { try await $0.testService(service.id) }
             tested[service.id] = result
             if let index = services?.firstIndex(where: { $0.id == result.id }) { services?[index] = result }
-            if result.state == .failing { Haptics.error() } else { Haptics.light() }
+            if result.state == .failing { Haptics.error() } else { Haptics.impact() }
         } catch {
             var failed = service
             failed.state = .failing
@@ -76,7 +76,7 @@ struct ServicesSettings: View {
                     Task { await test(service) }
                 } label: {
                     if testing == service.id {
-                        ProgressView().controlSize(.small)
+                        InlineSpinner(.small)
                     } else {
                         Text("Test").font(.plex(.bodyMedium))
                     }

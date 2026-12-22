@@ -15,6 +15,7 @@ struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier 
     func body(content: Content) -> some View {
         content.sheet(item: $item) { item in
             sheet(item)
+                .toastHost()
                 .presentationDetents(detents(item))
                 .presentationDragIndicator(.visible)
                 .presentationContentInteraction(.resizes)
@@ -48,6 +49,7 @@ extension View {
     ) -> some View {
         sheet(isPresented: isPresented) {
             content()
+                .toastHost()
                 .presentationDetents(detents)
                 .presentationDragIndicator(.visible)
                 .presentationContentInteraction(.resizes)

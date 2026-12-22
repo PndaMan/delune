@@ -70,7 +70,6 @@ struct SearchResults: View {
                     .lineLimit(1)
                 Spacer(minLength: Spacing.xs)
                 Button {
-                    Haptics.light()
                     model.undoFix()
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
@@ -311,7 +310,7 @@ struct SearchResults: View {
                     NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file))) {
                         SongRow(hit: hit, context: model.searchedFor ?? model.query)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                     .contextMenu {
                         Button {
                             model.openSong = SongRef(title: hit.title, artist: hit.candidate.parent,
@@ -356,7 +355,7 @@ struct SearchResults: View {
                 NavigationLink(value: SearchRoute.release(candidate)) {
                     CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query, knownArtist: knownArtist)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
                 .contextMenu { CandidateMenu(candidate: candidate) }
                 .padding(.horizontal, Spacing.page)
             }
@@ -807,7 +806,12 @@ struct ResultFilterMenu: View {
                 .environment(model)
                 .presentationDetents([.medium, .large])
         }
-        .sensoryFeedback(.selection, trigger: model.visible.count)
+        // A filter moved, not a result arriving: results stream in and mustn't buzz.
+        .sensoryFeedback(.selection, trigger: filterState)
+    }
+
+    private var filterState: [String] {
+        ["\(model.sort)", String(describing: model.tier), "\(model.readyOnly)", "\(model.codecs.count)"]
     }
 }
 

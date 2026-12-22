@@ -60,7 +60,7 @@ struct SavedPlaylistView: View {
             } else if let error = app.loadFailure(app.playlists.errors[id]) {
                 ErrorState(error) { Task { await app.playlists.refresh(id) } }.titleRow()
             } else {
-                LoadingState().titleRow()
+                LoadingState(inList: true).titleRow()
             }
             Color.clear.frame(height: 80).titleRow()
         }

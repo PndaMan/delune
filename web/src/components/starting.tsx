@@ -1,7 +1,8 @@
 import type { QueryKey } from "@tanstack/react-query"
-import { LoaderCircle, RotateCw, X } from "lucide-react"
+import { RotateCw, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { useStarts } from "@/lib/optimistic"
 import { cn } from "@/lib/utils"
 
@@ -13,7 +14,7 @@ export function Starting({ children, className }: { children?: React.ReactNode; 
       aria-label={children ? undefined : "Starting"}
       className={cn("inline-flex items-center gap-2 type-detail text-muted-foreground", className)}
     >
-      <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+      <Spinner className="size-3.5" />
       {children}
     </span>
   )

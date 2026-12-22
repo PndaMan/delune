@@ -12,7 +12,7 @@ struct StickyActionButton: View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
                 if isWorking {
-                    ProgressView().tint(.onBrand)
+                    InlineSpinner(tint: .onBrand)
                 } else if let systemImage {
                     Image(systemName: systemImage)
                 }

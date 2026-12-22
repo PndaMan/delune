@@ -199,7 +199,7 @@ struct SoulseekUserView: View {
             }
             if let saved = tree.savedAt, loadingTree {
                 HStack(spacing: Spacing.xs) {
-                    ProgressView().controlSize(.mini)
+                    InlineSpinner(.mini)
                     Text("Saved \(Format.ago(saved))")
                 }
                 .font(.plex(.footnote))
@@ -280,7 +280,7 @@ struct SoulseekUserView: View {
                         if opening == node.path {
                             ZStack {
                                 RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.ground.opacity(0.6))
-                                ProgressView().tint(.statusBusy)
+                                InlineSpinner(tint: .statusBusy)
                             }
                         }
                     }
@@ -380,7 +380,7 @@ struct SoulseekUserView: View {
             var candidate = try await app.api { try await $0.folder(of: username, path: path) }
             // Same id as the cover's zoom source, so the art grows into the copy.
             candidate.id = "\(username)\u{1F}\(path)"
-            Haptics.light()
+            Haptics.impact()
             model.open(.release(candidate, context: SoulseekPath.context(path)))
         } catch {
             openError = APIError.message(error)

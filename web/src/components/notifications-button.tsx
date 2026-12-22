@@ -7,7 +7,6 @@ import {
   CircleCheck,
   Disc3,
   Inbox,
-  LoaderCircle,
   ListChecks,
   ListMusic,
   MessageSquarePlus,
@@ -19,6 +18,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Spinner } from "@/components/ui/spinner"
 import { mayGetFree, useGetFree, useHunts } from "@/lib/hunts"
 import { type Notification, type NotificationKind, useClearNotifications, useMarkRead, useNotifications } from "@/lib/notifications"
 import { useMe } from "@/lib/session"
@@ -80,7 +80,7 @@ export function NotificationsButton({ side = "right", className }: { side?: "rig
           <p className="flex-1 type-body font-semibold">Notifications</p>
           {/* One button, no question: Clear empties it. */}
           {items.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => clear.mutate()}>
+            <Button variant="ghost" size="sm" onClick={clear}>
               Clear
             </Button>
           )}
@@ -162,7 +162,7 @@ function FreeGet({ notification, onDone }: { notification: Notification; onDone:
         if (hunt) getFree.mutate(hunt.id, { onSuccess: onDone })
       }}
     >
-      {getFree.isPending && <LoaderCircle className="animate-spin" />} Get
+      {getFree.isPending && <Spinner />} Get
     </Button>
   )
 }

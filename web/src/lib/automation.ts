@@ -5,6 +5,7 @@ import type { AlbumFollow } from "@/lib/api.generated"
 import { markStarting, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import type { MinQuality } from "@/lib/wishlist"
+import { useRemoval } from "@/lib/removal"
 
 export type PreferredQuality = "highest" | "cd"
 
@@ -96,11 +97,12 @@ export function useFollow() {
   })
 }
 
+/** Optimistic: the button turns off at once, and back on with a toast if the server says no. */
 export function useUnfollow() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: number) => call<void>("DELETE", `/follows/${id}`),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["follows"] }),
+  return useRemoval({
+    queryKey: ["follows"],
+    remove: (id: number) => call<void>("DELETE", `/follows/${id}`),
+    drop: (list: Follow[], id: number) => list.filter((f) => f.deezer_id !== id),
   })
 }
 
@@ -144,9 +146,10 @@ export function useFollowAlbum() {
 }
 
 export function useUnfollowAlbum() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (id: number) => call<void>("DELETE", `/follows/albums/${id}`),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["follows"] }),
+  return useRemoval({
+    queryKey: ["follows", "albums"],
+    remove: (id: number) => call<void>("DELETE", `/follows/albums/${id}`),
+    drop: (list: AlbumFollow[], id: number) => list.filter((f) => f.id !== id),
+    alsoRefresh: [["follows"]],
   })
 }

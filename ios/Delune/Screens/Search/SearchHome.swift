@@ -125,7 +125,7 @@ struct SearchHome: View {
             Button { router.go(.soulseek(.home)) } label: {
                 ValueRow("Soulseek", value: Self.soulseekWord(down.state), valueColor: .statusBad, chevron: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .padding(.horizontal, Spacing.page)
             .padding(.top, Spacing.xl)
         }

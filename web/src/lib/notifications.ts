@@ -1,6 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { hashKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback } from "react"
 
-import { toApiError } from "@/lib/api"
+import { errorText, toApiError } from "@/lib/api"
+import { toast, undoable } from "@/lib/toast"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 
@@ -67,10 +69,46 @@ export function useMarkRead() {
   })
 }
 
+/**
+ * Clear: empty at once, with Undo in a toast instead of a question (Mail). The server clears when
+ * the toast goes; a refetch meanwhile stays empty.
+ */
 export function useClearNotifications() {
   const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => call<void>("DELETE", "/notifications"),
-    onSuccess: () => client.setQueryData(["notifications"], { unread: 0, items: [] }),
-  })
+  return useCallback(() => {
+    const key = ["notifications"]
+    const before = client.getQueryData<Notifications>(key)
+    const gone = new Set((before?.items ?? []).map((n) => n.id))
+    const without = (data: Notifications): Notifications => {
+      const items = data.items.filter((n) => !gone.has(n.id))
+      return { unread: items.filter((n) => !n.read).length, items }
+    }
+    let unsubscribe = () => {}
+    undoable({
+      message: "Cleared",
+      apply: () => {
+        void client.cancelQueries({ queryKey: key })
+        if (before) client.setQueryData(key, without(before))
+        unsubscribe = client.getQueryCache().subscribe((event) => {
+          if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) return
+          if (event.query.queryHash !== hashKey(key) || !event.query.state.data) return
+          client.setQueryData(key, without(event.query.state.data as Notifications))
+        })
+      },
+      revert: () => {
+        unsubscribe()
+        if (before) client.setQueryData(key, before)
+        void client.invalidateQueries({ queryKey: key })
+      },
+      commit: async () => {
+        try {
+          await call<void>("DELETE", "/notifications")
+        } finally {
+          unsubscribe()
+          void client.invalidateQueries({ queryKey: key })
+        }
+      },
+      onError: (error) => toast(errorText(error), "error"),
+    })
+  }, [client])
 }

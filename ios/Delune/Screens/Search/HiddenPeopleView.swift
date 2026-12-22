@@ -14,7 +14,7 @@ struct HiddenPeopleView: View {
                     } trailing: {
                         Button("Unhide") {
                             withAnimation(.smooth) { model.setHidden(name, false) }
-                            Haptics.light()
+                            Haptics.impact()
                         }
                         .buttonStyle(.glass)
                         .font(.plex(.detail, weight: .medium))

@@ -137,14 +137,7 @@ struct AlbumView: View {
     private var tracks: some View {
         VStack(spacing: 0) {
             if loading {
-                ForEach(0..<6, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: Radius.sm)
-                        .fill(Color.washMuted.opacity(0.6))
-                        .frame(height: 16)
-                        .frame(maxWidth: CGFloat(200 + (i * 37) % 120), alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, Spacing.s)
-                }
+                SkeletonRows(count: 8, art: .number, inset: false)
             } else if let tracks = info?.tracks, !tracks.isEmpty {
                 ForEach(tracks, id: \.self) { track in
                     NavigationLink(value: SearchRoute.song(song(track))) {
@@ -157,7 +150,7 @@ struct AlbumView: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                     .contextMenu {
                         Button {
                             Router.shared.search("\(track.artist ?? artist) \(track.title)")
@@ -212,7 +205,6 @@ struct AlbumView: View {
     }
 
     private func find() {
-        Haptics.light()
         Router.shared.search(query)
     }
 

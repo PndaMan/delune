@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router"
-import { LoaderCircle } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import type { CheckProgress } from "@/lib/api.generated"
 import { albumParams, progressText } from "@/lib/library-checks"
 import { cn } from "@/lib/utils"
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 export function CheckingLine({ label, progress }: { label: string; progress?: CheckProgress | null }) {
   return (
     <p className="flex items-center gap-2 px-1 py-8 text-muted-foreground">
-      <LoaderCircle className="size-4 animate-spin" /> {label}
+      <Spinner className="size-4" /> {label}
       {progress && progress.total > 0 && <span className="tabular-nums">{progressText(progress)}</span>}
     </p>
   )

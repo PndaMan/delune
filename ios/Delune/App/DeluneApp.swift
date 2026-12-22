@@ -20,12 +20,17 @@ struct DeluneApp: App {
                 .environment(app)
                 .environment(router)
                 .onOpenURL { url in handle(url) }
+                // Toasts sit just above the tab bar; sheets host their own (`glassSheet`).
+                .toastHost(bottomInset: Spacing.clearance / 2)
         }
         .onChange(of: scenePhase) { _, phase in
             AddMusicModel.shared.setForeground(phase == .active)
             switch phase {
             case .active: app.becameActive()
-            case .background: app.wentToBackground()
+            case .background:
+                // Anything still waiting on Undo happens now, while the app can still send it.
+                Toasts.shared.flush()
+                app.wentToBackground()
             default: break
             }
         }

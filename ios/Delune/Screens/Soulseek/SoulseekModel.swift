@@ -165,7 +165,7 @@ final class SoulseekModel {
             Haptics.success()
         } else {
             favourites.removeAll { $0.username.caseInsensitiveCompare(username) == .orderedSame }
-            Haptics.light()
+            Haptics.impact()
         }
         do {
             favourites = try await app.api { on ? try await $0.addFavourite(username) : try await $0.removeFavourite(username) }

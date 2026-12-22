@@ -1,4 +1,4 @@
-import { ListChecks, ListPlus, LoaderCircle, UserRoundCheck, UserRoundPlus } from "lucide-react"
+import { ListChecks, ListPlus, UserRoundCheck, UserRoundPlus } from "lucide-react"
 import { useState } from "react"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -49,6 +49,7 @@ export function FollowButton({
   if (!me.permissions.download || !me.permissions.search) return null
 
   const toggle = () => {
+    if (busy) return
     if (following) {
       if (!confirming && window.matchMedia("(hover: none)").matches) {
         setConfirming(true)
@@ -66,9 +67,8 @@ export function FollowButton({
     window.setTimeout(() => setJustFollowed(false), 900)
   }
 
-  const Icon = busy
-    ? LoaderCircle
-    : album
+  // Optimistic (lib/automation.ts): the new state shows at once, so there's nothing to wait for.
+  const Icon = album
       ? following
         ? ListChecks
         : ListPlus
@@ -82,7 +82,7 @@ export function FollowButton({
           <button
             type="button"
             onClick={toggle}
-            disabled={busy}
+            aria-busy={busy}
             aria-pressed={!!following}
             aria-label={iconOnly ? (album ? "Keep album complete" : "Follow artist") : undefined}
             className={cn(
@@ -103,7 +103,6 @@ export function FollowButton({
         <Icon
           className={cn(
             size === "small" && !iconOnly ? "size-3.5" : "size-4",
-            busy && "animate-spin",
             // One nudge when it's switched on, rather than motion on every hover.
             justFollowed && "origin-center animate-[wiggle_0.7s_ease-in-out]",
           )}

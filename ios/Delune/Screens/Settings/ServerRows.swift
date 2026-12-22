@@ -190,7 +190,7 @@ struct FollowsSettings: View {
                     } trailing: {
                         if canRemove(follow) {
                             Button { unfollow(follow) } label: {
-                                if working.contains(follow.deezerId) { ProgressView().controlSize(.mini) } else { Text("Unfollow") }
+                                if working.contains(follow.deezerId) { InlineSpinner(.mini) } else { Text("Unfollow") }
                             }
                             .font(.plex(.bodyMedium))
                             .buttonStyle(.glass)

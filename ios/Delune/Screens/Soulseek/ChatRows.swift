@@ -59,7 +59,7 @@ struct MessagesRows: View {
                 .listRowSeparator(.hidden)
                 .flatListRow()
         } else {
-            LoadingState().listRowSeparator(.hidden).flatListRow()
+            LoadingState(inList: true).listRowSeparator(.hidden).flatListRow()
         }
     }
 
@@ -181,7 +181,7 @@ struct RoomsRows: View {
                 .listRowSeparator(.hidden)
                 .flatListRow()
         } else {
-            LoadingState().listRowSeparator(.hidden).flatListRow()
+            LoadingState(inList: true).listRowSeparator(.hidden).flatListRow()
         }
     }
 
@@ -235,6 +235,6 @@ struct RoomsRows: View {
         try? await app.api { try await $0.refreshRooms() }
         await model.loadOverview()
         refreshing = false
-        Haptics.light()
+        Haptics.impact()
     }
 }
