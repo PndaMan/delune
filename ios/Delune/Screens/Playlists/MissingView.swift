@@ -93,11 +93,11 @@ struct MissingAlbumRow: View {
     }
 
     private func row(chevron: Bool) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             CoverArt.album(
                 album.cover, artist: album.artist, album: album.album, size: CoverSize.row,
                 progress: state == .downloading ? Double(album.progress ?? 0) / 100 : nil)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(album.album)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -118,7 +118,7 @@ struct MissingAlbumRow: View {
                 action
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 

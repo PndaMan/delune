@@ -54,7 +54,7 @@ struct PairingView: View {
                             .transition(.opacity)
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: Spacing.xs) {
                         TextField("Server address", text: $address)
                             .textContentType(.URL)
                             .keyboardType(.URL)

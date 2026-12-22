@@ -60,7 +60,7 @@ struct ServerAddressRows: View {
                                 .foregroundStyle(.inkSecondary)
                                 .disabled(saving)
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                         .flatListRow()
                     } else {
                         HStack(alignment: .firstTextBaseline) {
@@ -79,7 +79,7 @@ struct ServerAddressRows: View {
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                         .flatListRow()
                     }
                 }
@@ -92,7 +92,7 @@ struct ServerAddressRows: View {
                         }
                         .font(.plex(.bodyMedium))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xxs)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(.brand)
@@ -132,12 +132,12 @@ struct ServerAddressRows: View {
             if access == .edit {
                 HStack(spacing: 0) {
                     Button { withAnimation(.snappy) { draft.trashDays = max(1, draft.trashDays - 1) } } label: {
-                        Image(systemName: "minus").frame(width: 34, height: 30)
+                        Image(systemName: "minus").hitTarget()
                     }
                     .disabled(draft.trashDays <= 1)
                     .accessibilityLabel("Fewer days")
                     Button { withAnimation(.snappy) { draft.trashDays = min(365, draft.trashDays + 1) } } label: {
-                        Image(systemName: "plus").frame(width: 34, height: 30)
+                        Image(systemName: "plus").hitTarget()
                     }
                     .disabled(draft.trashDays >= 365)
                     .accessibilityLabel("More days")
@@ -149,7 +149,7 @@ struct ServerAddressRows: View {
                 .disabled(saving)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .flatListRow()
     }
 

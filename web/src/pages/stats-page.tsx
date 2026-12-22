@@ -236,9 +236,9 @@ function Ranked({
 function Columns({ items }: { items: StatShare[] }) {
   const most = Math.max(1, ...items.map((i) => i.count))
   return (
-    <div className="flex h-44 items-end gap-1.5 sm:gap-2">
+    <div className="flex h-44 items-end gap-2 sm:gap-2">
       {items.map((item) => (
-        <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
+        <div key={item.label} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
           <span className="type-footnote text-muted-foreground tabular-nums">{item.count}</span>
           <div
             className={cn("w-full max-w-10 rounded-t-md", item.count === most ? "bg-foreground" : "bg-tertiary-foreground")}

@@ -26,7 +26,7 @@ struct PickView: View {
                     songs(pick)
                         .opacity(notForMe ? 0.25 : 1)
                 }
-                .padding(.bottom, 96)
+                .padding(.bottom, Spacing.clearance)
                 .animation(.smooth(duration: 0.35), value: notForMe)
             } else if let failure {
                 ErrorState(failure) { Task { await load() } }
@@ -103,7 +103,7 @@ struct PickView: View {
                     .lineLimit(1)
             }
             .buttonStyle(.plain)
-            .padding(.top, 4)
+            .padding(.top, Spacing.xxs)
             // One line of facts, as on an Apple Music album: year, songs, length.
             if let facts = facts(pick) {
                 Text(facts)
@@ -111,7 +111,7 @@ struct PickView: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.top, 4)
+                    .padding(.top, Spacing.xxs)
             }
             HStack(spacing: Spacing.s) {
                 PickButton(pick: pick).fixedSize()
@@ -161,7 +161,7 @@ struct PickView: View {
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
                 }
-                .padding(.vertical, 13)
+                .padding(.vertical, Spacing.s)
                 .padding(.horizontal, Spacing.page)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(.hairline).frame(height: 1).padding(.leading, Spacing.page + 22 + Spacing.s)
@@ -188,7 +188,7 @@ struct PickView: View {
         }
         .padding(.leading, Spacing.s)
         .padding(.trailing, Spacing.xs)
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.horizontal, Spacing.m)
         .padding(.bottom, Spacing.xs)
@@ -216,7 +216,7 @@ private struct SimilarTo: View {
             Text("Like")
                 .foregroundStyle(.inkSecondary)
             ForEach(Array(titles.prefix(2)), id: \.self) { title in
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     if let seed = seeds.first(where: { $0.album.caseInsensitiveCompare(title) == .orderedSame }) {
                         CoverArt.album(seed.cover, artist: seed.artist, album: seed.album, size: 24, cornerRadius: 5)
                     }

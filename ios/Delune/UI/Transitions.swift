@@ -22,6 +22,6 @@ struct SectionTitle: View {
             .plexStyle(.section)
             .foregroundStyle(.ink)
             .textCase(nil)
-            .padding(.top, 8)
+            .padding(.top, Spacing.xs)
     }
 }

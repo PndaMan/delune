@@ -23,7 +23,7 @@ struct SettingsLabel: View {
     var tint: Color = .inkSecondary
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Image(systemName: systemImage)
                 .font(.glyph(.rowTitle))
                 .foregroundStyle(tint)
@@ -39,7 +39,7 @@ struct SettingsLabel: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 }
@@ -53,7 +53,7 @@ struct SettingsToggle: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let detail {
                     Text(detail).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
@@ -62,7 +62,7 @@ struct SettingsToggle: View {
         }
         .tint(.brand)
         .disabled(disabled)
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         .sensoryFeedback(.selection, trigger: isOn)
     }
 }
@@ -84,7 +84,7 @@ struct SettingsValue: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
     }
 }
 
@@ -108,7 +108,7 @@ struct SettingsNumberField: View {
                 .foregroundStyle(.ink)
                 .frame(maxWidth: 120)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
     }
 }
 

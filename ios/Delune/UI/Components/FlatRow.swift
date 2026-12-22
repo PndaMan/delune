@@ -33,9 +33,9 @@ struct FlatRow<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             leading
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(title)
                     .font(.plex(emphasised ? .headline : .rowTitle))
                     .foregroundStyle(.ink)
@@ -56,7 +56,7 @@ struct FlatRow<Leading: View, Trailing: View>: View {
             Spacer(minLength: Spacing.xs)
             trailing
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 }

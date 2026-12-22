@@ -229,7 +229,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="From the files' tags"
-                    className="mt-1.5 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
+                    className="mt-1 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
                   />
                 </label>
                 <label className="block">
@@ -238,7 +238,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                     placeholder="From the files' tags"
-                    className="mt-1.5 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
+                    className="mt-1 h-11 w-full rounded-xl border bg-background/50 px-3 type-row-title outline-none focus-visible:border-ring"
                   />
                 </label>
               </div>

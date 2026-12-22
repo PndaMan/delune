@@ -29,7 +29,7 @@ struct SearchHome: View {
                     soulseekRow
                 }
                 // Room for the search field and tab bar floating at the bottom.
-                .padding(.bottom, 120)
+                .padding(.bottom, Spacing.clearance)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .task {
@@ -197,7 +197,7 @@ struct ValueRow: View {
                     .foregroundStyle(.inkTertiary)
             }
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, Spacing.s)
         .overlay(alignment: .bottom) {
             Rectangle().fill(.hairline).frame(height: 0.5)
         }
@@ -258,7 +258,7 @@ struct RadarCard: View {
             NavigationLink(value: SearchRoute.album(hit)) {
                 AlbumTile(cover: release.cover, title: release.title, artist: release.artist, zoomID: hit.zoomID, width: width,
                           inLibrary: release.inLibrary) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Spacing.hair) {
                         Text("\(release.artist), \(SearchFormat.kind(release.kind))")
                         Text(SearchFormat.releaseDay(release.releaseDate))
                             .monospacedDigit()
@@ -269,10 +269,10 @@ struct RadarCard: View {
                         Label("Soon", systemImage: "calendar.badge.clock")
                             .font(.plex(size: 11.5, weight: .medium, relativeTo: .caption))
                             .foregroundStyle(.ink)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, Spacing.xs)
+                            .padding(.vertical, Spacing.xxs)
                             .glassEffect(.regular, in: .capsule)
-                            .padding(8)
+                            .padding(Spacing.xs)
                     }
                 }
             }
@@ -294,7 +294,7 @@ struct RadarCard: View {
         } else if let reason = Starts.shared.reason(wishID) {
             ReasonLine(reason: reason, retry: wish)
         } else if release.wished || wished {
-            HStack(spacing: 5) {
+            HStack(spacing: Spacing.xxs) {
                 if Starts.shared.isStarting(wishID) {
                     StartingMark(size: 13)
                 } else {
@@ -310,7 +310,6 @@ struct RadarCard: View {
                     .foregroundStyle(.ink)
             }
             .buttonStyle(.glass)
-            .controlSize(.small)
         }
     }
 
@@ -360,7 +359,7 @@ struct QualityBar: View {
     var body: some View {
         let total = max(1, shares.reduce(0) { $0 + $1.count })
         GeometryReader { proxy in
-            HStack(spacing: 2) {
+            HStack(spacing: Spacing.hair) {
                 ForEach(shares, id: \.label) { share in
                     Capsule()
                         .fill(StatsTier.color(share.tier))

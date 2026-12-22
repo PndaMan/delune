@@ -129,10 +129,10 @@ private struct WishlistRow: View {
     var body: some View {
         let shown = item.display
         let under = item.track != nil ? (shown.artist ?? shown.title) : shown.artist
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             CoverArt.album(item.cover, artist: shown.artist, album: shown.title, size: CoverSize.row)
                 .saturation(item.paused ? 0 : 1)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 // Paused reads in tertiary ink, not a faded row.
                 Text(item.track ?? shown.title)
                     .font(.plex(.rowTitle))
@@ -156,7 +156,7 @@ private struct WishlistRow: View {
                 QualityMark(label: item.minQuality.shortLabel, tier: .hiRes)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     /// "Burial, downloading": busy is ink, as on Downloads; green is for ready.

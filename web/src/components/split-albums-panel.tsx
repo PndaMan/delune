@@ -195,7 +195,7 @@ function SplitRow({
               </p>
               <ul className="mt-0.5 space-y-0.5">
                 {file.changes.map((change) => (
-                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-1.5">
+                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
                     <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
                     <s className="truncate text-muted-foreground">{values(change.from)}</s>
                     <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />

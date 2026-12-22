@@ -30,7 +30,7 @@ struct AlbumView: View {
                 }
                 tracks
             }
-            .padding(.bottom, Spacing.xl)
+            .padding(.bottom, Spacing.end)
         }
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: info?.cover ?? album.cover) }
@@ -94,7 +94,7 @@ struct AlbumView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
             }
             if facts != nil || owned {
                 factsLine
@@ -143,7 +143,7 @@ struct AlbumView: View {
                         .frame(height: 16)
                         .frame(maxWidth: CGFloat(200 + (i * 37) % 120), alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                 }
             } else if let tracks = info?.tracks, !tracks.isEmpty {
                 ForEach(tracks, id: \.self) { track in
@@ -199,7 +199,7 @@ struct AlbumView: View {
                         .font(.plex(.bodyMedium))
                         .foregroundStyle(.ink)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, Spacing.xs)
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
@@ -208,7 +208,7 @@ struct AlbumView: View {
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.l)
+        .padding(.top, Spacing.group)
     }
 
     private func find() {

@@ -164,13 +164,13 @@ struct PlaylistImportView: View {
             HStack(spacing: Spacing.m) {
                 CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 64,
                                state: app.coverState(artist: album.artist, album: album.album, inLibrary: album.inLibrary))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     // Owned or left out: tertiary ink, still readable, rather than a faded row.
                     Text(album.album)
                         .font(.plex(size: 16, weight: .semibold, relativeTo: .body))
                         .foregroundStyle(on ? Color.ink : .inkTertiary)
                         .lineLimit(1)
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         Text(album.artist).lineLimit(1)
                         if let year = album.year { Text(String(year)).foregroundStyle(.inkTertiary) }
                     }
@@ -196,7 +196,7 @@ struct PlaylistImportView: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, Spacing.s)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -220,7 +220,7 @@ struct PlaylistImportView: View {
                 Button {
                     withAnimation(.smooth) { showUnmatched.toggle() }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         Text("\(Format.plural(playlist.unmatched.count, "song")) without an album")
                         Image(systemName: "chevron.down")
                             .font(.system(size: 12, weight: .semibold))
@@ -284,13 +284,13 @@ struct PlaylistImportView: View {
                                 ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
                             }
                         } label: {
-                            HStack(spacing: 5) {
+                            HStack(spacing: Spacing.xxs) {
                                 Text(quality.shortLabel)
                                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
                             }
                             .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
                             .foregroundStyle(.ink)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Spacing.xs)
                         }
                         .buttonStyle(.glass)
                         .controlSize(.large)

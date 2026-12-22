@@ -41,7 +41,7 @@ struct ArtistView: View {
                     .padding(.top, Spacing.section)
                 }
             }
-            .padding(.bottom, 64)
+            .padding(.bottom, Spacing.end)
         }
         .ignoresSafeArea(edges: .top)
         .nightSky()
@@ -87,14 +87,19 @@ struct ArtistView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
+                // The photo is an overlay, so a wide or square picture can't push the page past the
+                // screen's edges and take the 20 pt margin with it.
                 Color.clear
-                RemoteImage(address: info?.picture, maxPixels: 1400, cornerRadius: 0)
-                    .mask {
-                        LinearGradient(
-                            stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
-                                    .init(color: .black.opacity(0.35), location: 0.78), .init(color: .clear, location: 1)],
-                            startPoint: .top, endPoint: .bottom)
+                    .overlay {
+                        RemoteImage(address: info?.picture, maxPixels: 1400, cornerRadius: 0)
+                            .mask {
+                                LinearGradient(
+                                    stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
+                                            .init(color: .black.opacity(0.35), location: 0.78), .init(color: .clear, location: 1)],
+                                    startPoint: .top, endPoint: .bottom)
+                            }
                     }
+                    .clipped()
                     .accessibilityHidden(true)
                 Text(info?.name ?? name)
                     .font(.plex(.display))
@@ -120,7 +125,7 @@ struct ArtistView: View {
                 if app.canHunt, !missing.isEmpty || gotMissing != nil {
                     downloadMissing
                         .padding(.horizontal, Spacing.page)
-                        .padding(.top, Spacing.m)
+                        .padding(.top, Spacing.group)
                 }
                 if let missingProblem {
                     Text(missingProblem)
@@ -156,12 +161,12 @@ struct ArtistView: View {
                     .font(.plex(.bodyMedium))
                     .foregroundStyle(.ink)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Spacing.xs)
             }
             .buttonStyle(.glass)
         } else {
             Button(action: getMissing) {
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     if gettingMissing {
                         ProgressView().controlSize(.small).tint(.onBrand)
                     } else {
@@ -171,7 +176,7 @@ struct ArtistView: View {
                 }
                 .font(.plex(.bodyMedium))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, Spacing.xs)
             }
             .buttonStyle(.glassProminent)
             .disabled(gettingMissing)
@@ -247,7 +252,7 @@ struct ArtistView: View {
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             Text(title)
                 .plexStyle(.section)
                 .foregroundStyle(.ink)

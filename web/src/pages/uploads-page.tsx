@@ -89,7 +89,7 @@ export function UploadsPage() {
               role="radio"
               aria-checked={period === p.id}
               onClick={() => setPeriod(p.id)}
-              className="h-8 rounded-full px-3.5 type-detail text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
+              className="h-8 rounded-full px-4 type-detail text-muted-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-foreground aria-checked:text-background"
             >
               {p.label}
             </button>
@@ -140,10 +140,10 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
             </span>
           </p>
           <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 type-body tabular-nums">
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <ArrowUp className="size-4" aria-label="Sent" /> {formatBytes(up)}
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <ArrowDown className="size-4" aria-label="Received" /> {formatBytes(down)}
             </span>
           </p>
@@ -491,7 +491,7 @@ function Recent({ records }: { records: UploadRecord[] }) {
           const { title, album } = trackOf(r.filename)
           const sent = r.status === "completed"
           return (
-            <li key={`${r.finished_at}-${i}`} className="flex items-center gap-3 border-b py-2.5 last:border-b-0">
+            <li key={`${r.finished_at}-${i}`} className="flex items-center gap-3 border-b py-3 last:border-b-0">
               <span
                 className={cn(
                   "flex size-7 shrink-0 items-center justify-center rounded-full",

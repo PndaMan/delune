@@ -232,7 +232,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-medium">{album.title}</span>
         <span className="block truncate text-[13px] text-muted-foreground">{album.artist}</span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px]">
+        <span className="mt-0.5 flex items-center gap-2 text-[12.5px]">
           <span className={album.lossy ? "text-muted-foreground" : "text-q-lossless"}>{album.quality}</span>
           <ArrowRight className="size-3 text-muted-foreground" />
           <span className={to.tier === "hires" ? "text-q-hires" : "text-q-lossless"}>{to.label}</span>

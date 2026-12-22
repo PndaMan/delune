@@ -28,7 +28,7 @@ struct SignInView: View {
                     Text(server.host() ?? server.absoluteString)
                         .font(.plex(.footnote))
                         .foregroundStyle(.inkTertiary)
-                        .padding(.top, 2)
+                        .padding(.top, Spacing.hair)
                         .padding(.bottom, Spacing.xl)
 
                     VStack(alignment: .leading, spacing: Spacing.s) {

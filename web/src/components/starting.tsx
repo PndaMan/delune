@@ -11,7 +11,7 @@ export function Starting({ children, className }: { children?: React.ReactNode; 
     <span
       role="status"
       aria-label={children ? undefined : "Starting"}
-      className={cn("inline-flex items-center gap-1.5 type-detail text-muted-foreground", className)}
+      className={cn("inline-flex items-center gap-2 type-detail text-muted-foreground", className)}
     >
       <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
       {children}

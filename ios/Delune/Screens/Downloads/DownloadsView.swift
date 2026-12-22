@@ -258,7 +258,7 @@ struct DownloadsView: View {
                         }
                         .font(.plex(.rowTitle))
                         .foregroundStyle(.ink)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, Spacing.s)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -438,10 +438,10 @@ struct DownloadRow: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: Spacing.s) {
             JobArtwork(job: job, size: CoverSize.row, progress: job.isRunning ? job.progress : nil)
                 .opacity(job.isStopped ? 0.55 : 1)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(Format.albumName(job.title))
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -460,7 +460,7 @@ struct DownloadRow: View {
             Spacer(minLength: Spacing.xs)
             trailing
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 
@@ -477,7 +477,7 @@ struct DownloadRow: View {
             StartingMark()
         } else if job.isRunning {
             // The figure and the speed on the detail size: the row keeps three sizes.
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: .trailing, spacing: Spacing.hair) {
                 Text("\(Int((job.progress * 100).rounded()))%")
                     .font(.plex(.detail, weight: .medium))
                     .foregroundStyle(job.status == .downloading ? Color.ink : .inkSecondary)
@@ -585,7 +585,7 @@ struct JobSheet: View {
             JobArtwork(job: job, size: 104, progress: job.isRunning ? job.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             // A sheet's title is 28, as on Release and Album; then two lines at the tracklist's size.
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(Format.albumName(job.title))
                     .plexStyle(.title)
                     .foregroundStyle(.ink)
@@ -695,7 +695,7 @@ struct JobSheet: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
                 .frame(width: 24, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(Format.trackTitle(file.name))
                     .font(.plex(.body))
                     .foregroundStyle(.ink)
@@ -710,7 +710,7 @@ struct JobSheet: View {
                 .monospacedDigit()
                 .foregroundStyle(file.status == .done ? Color.statusGood : file.status == .failed ? .danger : .inkSecondary)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     private func fileStatus(_ file: JobFile) -> String {

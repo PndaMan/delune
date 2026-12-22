@@ -11,7 +11,7 @@ export function CatalogueMark({ className }: { className?: string }) {
       aria-label="From Deezer"
       title="From Deezer"
       className={cn(
-        "absolute right-1.5 bottom-1.5 flex size-6 items-end justify-center gap-[2px] rounded-full bg-black/65 pb-[7px] backdrop-blur-sm",
+        "absolute right-1.5 bottom-1.5 flex size-6 items-end justify-center gap-0.5 rounded-full bg-black/65 pb-2 backdrop-blur-sm",
         className,
       )}
     >

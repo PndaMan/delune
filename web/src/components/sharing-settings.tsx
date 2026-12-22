@@ -177,7 +177,7 @@ function NumberRow({
   onCommit: (value: number) => void
 }) {
   return (
-    <label className="flex items-center justify-between gap-4 border-b py-2.5">
+    <label className="flex items-center justify-between gap-4 border-b py-3">
       <span className="type-body">{label}</span>
       <span className="w-24">
         <CommitInput
@@ -341,7 +341,7 @@ export function SharingSettingsPanel() {
             onCommit={(distributed_children) => set({ distributed_children })}
           />
           {s.port_locked ? (
-            <div className="flex items-center justify-between gap-4 border-b py-2.5">
+            <div className="flex items-center justify-between gap-4 border-b py-3">
               <span className="type-body">Port</span>
               <span className="type-body tabular-nums text-muted-foreground">{s.listen_port ?? "Not listening"}</span>
             </div>

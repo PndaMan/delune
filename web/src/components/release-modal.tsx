@@ -134,7 +134,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         <X className="size-5" />
       </Dialog.Close>
 
-      <aside className="relative flex shrink-0 flex-col items-center px-6 pt-14 pb-6 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-9 lg:pb-8 lg:text-left lg:border-r">
+      <aside className="relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-9 lg:pb-8 lg:text-left lg:border-r">
         <Cover
           src={artwork.data?.cover}
           preview={artwork.data?.thumb}
@@ -144,7 +144,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
           alt={artwork.data ? `${artwork.data.album} cover` : ""}
           className="aspect-square w-[min(100%,300px)] shrink-0 rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] lg:w-[min(100%,44vh,420px)]"
         />
-        <Dialog.Title className="mt-6 line-clamp-2 w-full type-title text-balance break-words">
+        <Dialog.Title className="mt-group line-clamp-2 w-full type-title text-balance break-words">
           {artwork.data?.album ?? c.title}
         </Dialog.Title>
         <Dialog.Description className="mt-1 w-full truncate type-headline font-normal text-muted-foreground" render={<div />}>
@@ -163,7 +163,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         <Facts candidate={c} owned={owned} />
 
         {/* Apple Music's order: cover, title, facts, then the one action, then the tracks. */}
-        <div className="mt-5 w-full lg:mt-6">
+        <div className="mt-group w-full">
           <DownloadAction
             candidate={c}
             title={artwork.data?.album ?? albumFromFolder(c.title)}
@@ -175,7 +175,7 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
         </div>
       </aside>
 
-      <section className="relative flex shrink-0 flex-col px-3 lg:min-h-0 lg:shrink pt-2 pb-5 sm:px-6 lg:pt-[72px]">
+      <section className="relative flex shrink-0 flex-col px-2 pb-6 lg:min-h-0 lg:shrink sm:px-6 lg:pt-18">
         <Tracklist
           files={audio}
           owned={owned}
@@ -192,7 +192,9 @@ function ReleaseDetail({ candidate: c }: { candidate: Candidate }) {
   )
 }
 
-const ROW_HEIGHT = 38
+/** A track row: 44 on a phone (one tap target per row), 40 in the desktop columns. */
+const ROW_HEIGHT = 44
+const ROW_HEIGHT_WIDE = 40
 const MIN_COLUMN_WIDTH = 330
 
 /**
@@ -222,19 +224,19 @@ function Tracklist({
 }) {
   const views = useMusicViews()
   const box = useRef<HTMLDivElement>(null)
-  const [layout, setLayout] = useState({ columns: 1, rows: files.length, overflow: false })
+  const [layout, setLayout] = useState({ columns: 1, rows: files.length, overflow: false, height: ROW_HEIGHT })
 
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     const measure = () => {
       const wide = window.matchMedia("(min-width: 1024px)").matches
-      if (!wide) return setLayout({ columns: 1, rows: files.length, overflow: false })
-      const rowsThatFit = Math.max(4, Math.floor(el.clientHeight / ROW_HEIGHT))
+      if (!wide) return setLayout({ columns: 1, rows: files.length, overflow: false, height: ROW_HEIGHT })
+      const rowsThatFit = Math.max(4, Math.floor(el.clientHeight / ROW_HEIGHT_WIDE))
       const maxColumns = Math.max(1, Math.min(3, Math.floor(el.clientWidth / MIN_COLUMN_WIDTH)))
       const columns = Math.min(maxColumns, Math.max(1, Math.ceil(files.length / rowsThatFit)))
       const rows = Math.ceil(files.length / columns)
-      setLayout({ columns, rows, overflow: rows > rowsThatFit })
+      setLayout({ columns, rows, overflow: rows > rowsThatFit, height: ROW_HEIGHT_WIDE })
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -259,7 +261,7 @@ function Tracklist({
         style={{
           gridAutoFlow: "column",
           gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${layout.rows}, ${ROW_HEIGHT}px)`,
+          gridTemplateRows: `repeat(${layout.rows}, ${layout.height}px)`,
         }}
       >
         {files.map((file, i) => {
@@ -339,7 +341,7 @@ function Facts({ candidate: c, owned }: { candidate: Candidate; owned: Ownership
   const tier = tierOf(c.quality)
   const total = owned ? owned.owned + owned.missing.size : 0
   return (
-    <p className="mt-3 w-full type-detail text-muted-foreground">
+    <p className="mt-2 w-full type-detail text-muted-foreground">
       <span
         className={cn("font-semibold", TIER_TEXT[tier])}
         title={c.mixed_quality ? "Not every file is this quality; this is the lowest" : describeQuality(c.quality)}
@@ -437,7 +439,7 @@ function DownloadAction({
           </Button>
         </div>
         {!done && (
-          <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-muted">
+          <div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full bg-foreground transition-[width] duration-500"
               style={{ width: `${Math.max(progress, 2)}%` }}
@@ -593,7 +595,7 @@ function RequestAction({
         placeholder="Add a note (optional)"
         aria-label="Note"
         maxLength={500}
-        className="mb-2 h-11 w-full rounded-xl border bg-background/50 px-3.5 type-detail outline-none focus:border-primary/50"
+        className="mb-2 h-11 w-full rounded-xl border bg-background/50 px-4 type-detail outline-none focus:border-primary/50"
       />
       <Button
         type="submit"
@@ -670,7 +672,7 @@ function ReleaseMenu({
         side="top"
         align="end"
         sideOffset={8}
-        className="w-72 p-1.5 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-2.5 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
+        className="w-72 p-2 [&_[role=menuitem]]:gap-3 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:type-detail"
       >
         {onPickAll && (
           <DropdownMenuItem onClick={onPickAll}>
@@ -742,7 +744,7 @@ function TrackRecord({ peer, username }: { peer: PeerHistory; username: string }
   if (peer.files_failed <= peer.files_done) return null
   const why = `Most downloads from ${username} failed before (${peer.files_failed} of ${total} files)`
   return (
-    <span role="img" aria-label={why} title={why} className="ml-1.5 inline-block align-[-3px] text-destructive">
+    <span role="img" aria-label={why} title={why} className="ml-2 inline-block align-[-3px] text-destructive">
       <TriangleAlert className="size-4" />
     </span>
   )

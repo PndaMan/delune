@@ -126,9 +126,9 @@ export function NamingEditor({ editable }: { editable: boolean }) {
               <Plus className="size-5 shrink-0" strokeWidth={1.8} />
               Add a field
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto p-1.5">
+            <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto p-2">
               {tokens.data.map((t) => (
-                <DropdownMenuItem key={t.name} onClick={() => insert(t.name)} className="flex-col items-start gap-0 px-2.5 py-2">
+                <DropdownMenuItem key={t.name} onClick={() => insert(t.name)} className="flex-col items-start gap-0 px-3 py-2">
                   <span className="type-body">{t.name.replace(/_/g, " ")}</span>
                   <span className="type-footnote text-muted-foreground">{t.description}</span>
                 </DropdownMenuItem>
@@ -246,7 +246,7 @@ export function NamingEditor({ editable }: { editable: boolean }) {
 /** A flat label/value row. */
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-4 px-1 py-2.5">
+    <div className="flex items-center gap-4 px-1 py-3">
       <label htmlFor={htmlFor} className="min-w-0 flex-1 type-body">
         {label}
       </label>
@@ -268,7 +268,7 @@ function Preview({ examples, dimmed }: { examples: { label: string; path: string
   return (
     <ul
       aria-label="How imports will be named"
-      className={cn("mt-3 space-y-1.5 font-mono type-footnote transition-opacity", dimmed && "opacity-40")}
+      className={cn("mt-3 space-y-1 font-mono type-footnote transition-opacity", dimmed && "opacity-40")}
     >
       {examples.map((example) => {
         const parts = example.path.split("/")

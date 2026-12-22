@@ -215,6 +215,26 @@
   --ring: #9ee29a;
 }
 
+/* Spacing roles on the 4 px scale, the same numbers as iOS `Spacing` (docs/ui-rounds/round-8/spacing-scale.md).
+ * Tailwind's whole steps (1 = 4 px) cover the rest; web/test/spacing-scale.test.ts rejects half steps and
+ * arbitrary lengths. */
+@theme static {
+  /* Left and right page margin: px-page. */
+  --spacing-page: 1.25rem;
+  /* Between page sections: gap-section, mt-section. */
+  --spacing-section: 2.5rem;
+  /* Between groups inside a section. */
+  --spacing-group: 1.5rem;
+  /* A row's top and bottom padding: py-row. */
+  --spacing-row: 0.75rem;
+  /* Art to text inside a row: gap-inline. */
+  --spacing-inline: 0.75rem;
+  /* Title to detail inside one row. */
+  --spacing-hair: 0.125rem;
+  /* The smallest tap target: size-hit, min-h-hit. */
+  --spacing-hit: 2.75rem;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -232,6 +252,23 @@
     overscroll-behavior: none;
     touch-action: manipulation;
     -webkit-text-size-adjust: 100%;
+  }
+  /* Tap areas: on a touch screen every control answers a 44 px square, even when it draws smaller
+     (HIG 44 pt, WCAG 2.5.5). An invisible ::before grows the target. It sits over the control's own
+     content, so controls holding other controls (a row with a button in it) are left alone. */
+  @media (pointer: coarse) {
+    :where(button, a[href], [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="option"], summary):not(:has(button, a[href], input, select, textarea, [role="button"])) {
+      position: relative;
+    }
+    :where(button, a[href], [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="option"], summary):not(:has(button, a[href], input, select, textarea, [role="button"]))::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--spacing-hit));
+      height: max(100%, var(--spacing-hit));
+      transform: translate(-50%, -50%);
+    }
   }
   /* Phones zoom in on any field set smaller than 16px, which leaves the page off-centre. */
   @media (pointer: coarse) {

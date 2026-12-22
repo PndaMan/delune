@@ -45,7 +45,7 @@ struct UnreadDot: View {
 }
 
 #Preview {
-    HStack(spacing: 20) {
+    HStack(spacing: Spacing.l) {
         AvatarView(username: "aidan", status: .statusGood)
         AvatarView(username: "maya", size: 48)
         AvatarView(username: "sam", size: 48, status: .statusWait)

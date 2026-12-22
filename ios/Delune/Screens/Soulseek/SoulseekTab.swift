@@ -97,7 +97,7 @@ struct SharingControls: View {
                 }
                 .tint(.brand)
                 .disabled(document.libraryDir == nil)
-                .padding(.vertical, 8)
+                .padding(.vertical, Spacing.xs)
                 .sensoryFeedback(.selection, trigger: live.enabled)
 
                 Divider().overlay(Color.hairline)
@@ -113,7 +113,7 @@ struct SharingControls: View {
                             .contentTransition(.numericText())
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, Spacing.xs)
                 .disabled(!live.enabled)
 
                 if let error = live.error {

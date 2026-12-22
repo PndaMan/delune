@@ -78,7 +78,7 @@ private struct ConversationRow: View {
         let unread = conversation.unread > 0
         HStack(spacing: Spacing.s) {
             PeerAvatar(username: conversation.username, size: 48)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.username)
                         .font(.plex(.rowTitle, weight: unread ? .semibold : .medium))
@@ -98,11 +98,11 @@ private struct ConversationRow: View {
                         .foregroundStyle(unread ? Color.ink : Color.inkSecondary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
-                    if unread { UnreadDot(size: 10).padding(.top, 4) }
+                    if unread { UnreadDot(size: 10).padding(.top, Spacing.xxs) }
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -158,7 +158,7 @@ struct RoomsRows: View {
                                 .foregroundStyle(.ink)
                             Spacer()
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -203,7 +203,7 @@ struct RoomsRows: View {
                         .font(.plex(.caption, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.onBrand)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, Spacing.xs)
                         .frame(minWidth: 22, minHeight: 22)
                         .background(Capsule().fill(.brand))
                 } else {
@@ -214,7 +214,7 @@ struct RoomsRows: View {
                         .foregroundStyle(.inkTertiary)
                 }
             }
-            .padding(.vertical, 13)
+            .padding(.vertical, Spacing.s)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

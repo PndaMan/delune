@@ -132,7 +132,7 @@ export function HistoryPage() {
             type="button"
             aria-pressed={filter === id}
             onClick={() => setFilter(id)}
-            className="h-9 rounded-full border px-3.5 type-detail text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-transparent aria-pressed:bg-foreground aria-pressed:text-background"
+            className="h-9 rounded-full border px-4 type-detail text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-transparent aria-pressed:bg-foreground aria-pressed:text-background"
           >
             {label}
           </button>
@@ -184,7 +184,7 @@ function HistoryRow({ entry, showWho }: { entry: Entry; showWho: boolean }) {
   })
   return (
     <li className="border-b last:border-b-0">
-      <div className="flex items-center gap-4 py-2.5">
+      <div className="flex items-center gap-4 py-3">
         <button
           type="button"
           onClick={() => views.openAlbum({ artist: artwork.data?.artist ?? entry.artist, title: entry.title })}

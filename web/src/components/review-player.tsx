@@ -117,7 +117,7 @@ export function ReviewPlayerProvider({ children }: { children: React.ReactNode }
       />
       {current && (
         <div className="fixed inset-x-0 bottom-[var(--chrome-bottom)] z-40 px-3 pb-3 md:left-[76px] md:px-8 md:pb-5">
-          <div className="mx-auto flex max-w-3xl items-center gap-3 rounded-2xl border bg-card/95 p-2.5 pr-3 shadow-2xl backdrop-blur-xl">
+          <div className="mx-auto flex max-w-3xl items-center gap-3 rounded-2xl border bg-card/95 p-3 pr-3 shadow-2xl backdrop-blur-xl">
             <Button
               size="icon"
               className="size-11 shrink-0 rounded-full"
@@ -268,7 +268,7 @@ function SpectrogramDialog({ track, onClose }: { track: Playable | null; onClose
                   className="absolute inset-x-0 border-t border-dashed border-white/70"
                   style={{ bottom: `${cutoffShare * 100}%` }}
                 >
-                  <span className="absolute right-2 bottom-1 rounded bg-black/60 px-1.5 type-caption text-white">
+                  <span className="absolute right-2 bottom-1 rounded bg-black/60 px-2 type-caption text-white">
                     content ends at {Math.round((track?.cutoffHz ?? 0) / 100) / 10} kHz
                   </span>
                 </div>

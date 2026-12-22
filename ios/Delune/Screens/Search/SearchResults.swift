@@ -22,7 +22,7 @@ struct SearchResults: View {
                     bodyContent
                 }
             }
-            .padding(.bottom, 120)
+            .padding(.bottom, Spacing.clearance)
         }
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectStyle(.soft, for: .bottom)
@@ -118,7 +118,7 @@ struct SearchResults: View {
                 .lineLimit(2)
                 .padding(.top, Spacing.l)
             NavigationLink(value: SearchRoute.artist(album.artist)) {
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     Text(album.artist).foregroundStyle(.inkSecondary)
                     if let year = album.year {
                         Text(String(year)).foregroundStyle(.inkSecondary)
@@ -142,7 +142,7 @@ struct SearchResults: View {
             VStack(spacing: 0) {
                 CoverArt(artist.picture, size: 168, cornerRadius: 84)
                     .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     Text(artist.name)
                         .font(.plex(size: 26, weight: .bold, relativeTo: .title))
                         .tracking(-0.5)
@@ -367,7 +367,7 @@ struct SearchResults: View {
     @ViewBuilder
     private var searchProgress: some View {
         if !model.statusLine.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 if model.status == .running { SearchMoon(size: 15) }
                 Text(model.statusLine)
                     .font(.plex(.detail))
@@ -487,17 +487,17 @@ private struct CopyPlaceholders: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(0..<5, id: \.self) { index in
-                HStack(spacing: 14) {
+                HStack(spacing: Spacing.s) {
                     RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
                         .frame(width: CoverSize.row, height: CoverSize.row)
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Capsule().frame(width: [150, 118, 170, 132, 104][index], height: 11)
                         Capsule().frame(width: 72, height: 9)
                     }
                     Spacer(minLength: 0)
                     Capsule().frame(width: 58, height: 9)
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, Spacing.s)
             }
         }
         .foregroundStyle(Color.ink.opacity(dim ? 0.05 : 0.1)) // colour: skeleton
@@ -550,7 +550,7 @@ struct KeepLookingButton: View {
                 ReasonLine(reason: reason, retry: add)
             } else if added {
                 VStack(spacing: Spacing.s) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.xs) {
                         if Starts.shared.isStarting(id) { StartingMark() } else { Image(systemName: "bookmark.fill") }
                         Text("On your wishlist")
                     }
@@ -600,14 +600,14 @@ struct CandidateRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             CoverArt.folder(artist: candidate.parent, album: candidate.title, context: context, size: CoverSize.row,
                             state: app.coverState(for: candidate, holding: holding))
                 .searchZoomSource(candidate.zoomID)
                 .overlay(alignment: .bottomTrailing) {
                     SharerMark(username: candidate.username, size: 18).offset(x: 4, y: 4)
                 }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(Format.albumName(candidate.title))
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -619,7 +619,7 @@ struct CandidateRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: Spacing.xs)
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: .trailing, spacing: Spacing.hair) {
                 QualityMark(candidate)
                     .fontWeight(.semibold)
                 status
@@ -627,9 +627,9 @@ struct CandidateRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.row + 14)
+            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.row + Spacing.s)
         }
         .contentShape(Rectangle())
         .task(id: candidate.id) {
@@ -668,12 +668,12 @@ struct SongRow: View {
     let context: String?
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             CoverArt.folder(artist: hit.candidate.parent, album: hit.candidate.title, context: context, size: CoverSize.small)
                 .overlay(alignment: .bottomTrailing) {
                     SharerMark(username: hit.candidate.username, size: 16).offset(x: 4, y: 4)
                 }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(hit.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -687,9 +687,9 @@ struct SongRow: View {
             QualityMark(label: hit.file.qualityLabel ?? hit.candidate.qualityText, tier: QualityTier(hit.file.quality ?? hit.candidate.quality))
                 .fontWeight(.semibold)
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, Spacing.xs)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.small + 14)
+            Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.small + Spacing.s)
         }
         .contentShape(Rectangle())
     }

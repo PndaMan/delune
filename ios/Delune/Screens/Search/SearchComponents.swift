@@ -232,7 +232,7 @@ struct AlbumTile<Meta: View>: View {
                 .font(.plex(.footnote))
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(1)
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
@@ -291,7 +291,7 @@ struct TrackLine<Trailing: View>: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkSecondary)
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 }
@@ -406,7 +406,7 @@ extension View {
                 ],
                 startPoint: .top, endPoint: .bottom
             )
-            .padding(.top, -36)
+            .padding(.top, -36) // spacing: the fade starts above the button
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
         }

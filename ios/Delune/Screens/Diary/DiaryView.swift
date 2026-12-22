@@ -73,7 +73,7 @@ struct DiaryRow: View {
     var body: some View {
         let day = DiaryMonth.day(entry.loggedDate)
         HStack(spacing: Spacing.s) {
-            VStack(spacing: 1) {
+            VStack(spacing: Spacing.hair) {
                 Text(day.day)
                     .font(.plex(.section, weight: .bold))
                     .monospacedDigit()
@@ -85,7 +85,7 @@ struct DiaryRow: View {
             .frame(width: 34)
             CoverArt.album(entry.cover, artist: entry.artist, album: entry.album, size: 62, cornerRadius: Radius.md)
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 6)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(entry.album)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -97,11 +97,11 @@ struct DiaryRow: View {
                         .lineLimit(1)
                 }
                 Stars(entry.stars, size: 13)
-                    .padding(.top, 3)
+                    .padding(.top, Spacing.hair)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 11)
+        .padding(.vertical, Spacing.s)
         .frame(minHeight: 84)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

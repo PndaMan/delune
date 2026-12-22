@@ -72,7 +72,7 @@ struct ChatThread: View {
                             .foregroundStyle(.inkSecondary)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 280)
-                            .padding(.top, 120)
+                            .padding(.top, Spacing.clearance)
                     }
                     ForEach(lines) { line in
                         row(line)
@@ -125,9 +125,9 @@ struct ChatThread: View {
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 36 + Spacing.xs + 12)
+                .padding(.leading, 36 + Spacing.xs + Spacing.s)
                 .padding(.top, line.timeAbove ? 0 : Spacing.s)
-                .padding(.bottom, 3)
+                .padding(.bottom, Spacing.hair)
             }
             HStack(alignment: .bottom, spacing: Spacing.xs) {
                 if showsSenders, !line.mine {
@@ -188,8 +188,8 @@ struct ChatBubble: View {
         Text(line.message.text)
             .font(.plex(.body))
             .foregroundStyle(line.mine ? Color.onBrand : Color.ink)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.horizontal, Spacing.m)
+            .padding(.vertical, Spacing.xs)
             .background(line.mine ? Color.brand : Color.wash, in: shape)
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
@@ -238,10 +238,11 @@ struct ChatComposer: View {
                         .lineLimit(1...6)
                         .focused(focused)
                         .disabled(!enabled)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, Spacing.s)
                         .frame(minHeight: 44)
                         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.fieldBorder))
                         .glassEffectID("field", in: glass)
                     if hasText, enabled {
                         Button(action: send) {

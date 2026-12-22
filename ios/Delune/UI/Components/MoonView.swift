@@ -126,14 +126,14 @@ struct MoonLitShape: Shape {
 }
 
 #Preview("Phases") {
-    VStack(spacing: 28) {
+    VStack(spacing: Spacing.xxl) {
         MoonView.tonight(size: 120, glow: true)
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             ForEach([0.0, 0.15, 0.38, 0.5, 0.75, 1.0], id: \.self) { p in
                 MoonView(illumination: p, size: 44)
             }
         }
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             ForEach([0.15, 0.38, 0.75], id: \.self) { p in
                 MoonView(illumination: p, waxing: false, size: 44)
             }
@@ -145,7 +145,7 @@ struct MoonLitShape: Shape {
 
 #Preview("Waxing with a search") {
     @Previewable @State var progress = 0.1
-    VStack(spacing: 24) {
+    VStack(spacing: Spacing.xl) {
         MoonView(illumination: progress, size: 160, glow: true)
             .animation(.smooth(duration: 0.7), value: progress)
         Button("Search") { progress = progress > 0.9 ? 0.1 : progress + 0.3 }

@@ -83,7 +83,7 @@ function Blocked() {
       <h2 className="type-section">Blocked</h2>
       <ul className="mt-2">
         {sorted.map((username) => (
-          <li key={username} className="flex items-center gap-3 border-b py-2.5 last:border-b-0">
+          <li key={username} className="flex items-center gap-3 border-b py-3 last:border-b-0">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">
               {initial(username)}
             </span>

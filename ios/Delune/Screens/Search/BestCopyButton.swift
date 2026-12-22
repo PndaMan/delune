@@ -67,7 +67,7 @@ struct BestCopyButton: View {
                 ForEach(MinQuality.allCases.filter { $0 != .any }) { Text($0.label).tag($0) }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Spacing.xxs) {
                 Text(quality.shortLabel)
                 Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold))
             }

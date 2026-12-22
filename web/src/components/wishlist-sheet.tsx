@@ -272,7 +272,7 @@ function AlbumResult({ album, onAdded }: { album: AlbumHit; onAdded: () => void 
       {already && isStarting(already) ? (
         <Starting className="pr-2">On the list</Starting>
       ) : already ? (
-        <span className="flex shrink-0 items-center gap-1.5 pr-2 type-detail text-q-lossless">
+        <span className="flex shrink-0 items-center gap-2 pr-2 type-detail text-q-lossless">
           <Check className="size-4" /> On the list
         </span>
       ) : (
@@ -303,7 +303,7 @@ function WishRow({ item }: { item: WishlistItem }) {
   const under = item.track ? (shown.artist ?? shown.title) : shown.artist
 
   return (
-    <li className="flex items-center gap-3.5 rounded-xl px-3 py-2 hover:bg-accent/40">
+    <li className="flex items-center gap-4 rounded-xl px-3 py-2 hover:bg-accent/40">
       <button
         type="button"
         onClick={() => views.openAlbum({ artist: best?.parent ?? shown.artist, title: best?.title ?? shown.title })}
@@ -445,7 +445,7 @@ function SoundcloudFollowRow({ follow, onClose }: { follow: SoundcloudFollow; on
         onClick={onClose}
         className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <p className="flex items-center gap-1.5 truncate type-row-title font-medium underline-offset-4 hover:underline">
+        <p className="flex items-center gap-2 truncate type-row-title font-medium underline-offset-4 hover:underline">
           {follow.name} <SoundcloudGlyph className="size-3.5 shrink-0 text-brand-soundcloud" />
         </p>
       </Link>

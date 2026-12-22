@@ -61,7 +61,7 @@ struct BandcampSettingsView: View {
             .tint(.brand)
             .disabled(cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .flatListRow()
     }
 
@@ -76,7 +76,7 @@ struct BandcampSettingsView: View {
     @ViewBuilder
     private func linked(_ account: BandcampAccount) -> some View {
         HStack(spacing: Spacing.s) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(account.name ?? account.username ?? "Bandcamp")
                     .plexStyle(.headline)
                     .foregroundStyle(.ink)

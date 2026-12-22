@@ -27,9 +27,9 @@ struct HuntRow: View {
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: Spacing.s) {
             HuntArtwork(hunt: hunt, size: CoverSize.row, progress: job?.isRunning == true ? job?.progress : nil)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(hunt.album)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -55,7 +55,7 @@ struct HuntRow: View {
                 ProgressView().controlSize(.small).tint(.inkSecondary)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
     }
 
@@ -234,7 +234,7 @@ struct HuntDetailView: View {
                             }
                             .font(.plex(.body))
                             .foregroundStyle(.inkSecondary)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, Spacing.s)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -324,7 +324,7 @@ struct HuntDetailView: View {
         HStack(alignment: .center, spacing: Spacing.m) {
             HuntArtwork(hunt: hunt, size: 112, progress: job?.isRunning == true ? job?.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
                 // A sheet's title is 28, as on Release; the lines under it at the tracklist's size.
                 Text(hunt.album)
                     .plexStyle(.title)
@@ -403,7 +403,7 @@ struct HuntDetailView: View {
         let candidate = option.candidate
         return HStack(alignment: .center, spacing: Spacing.s) {
             SharerDot(username: candidate.username)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 // Two lines, as on the web: the copy, then whose it is and what's wrong with it.
                 (Text(candidate.qualityText).foregroundStyle(candidate.tier.color).fontWeight(.semibold)
                     + Text(", \(option.matched) of \(Format.plural(option.expected, "track"))")
@@ -430,7 +430,7 @@ struct HuntDetailView: View {
             .controlSize(.small)
             .disabled(Starts.shared.isStarting(hunt.id))
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
     }
 
     /// The sheet closes and the hunt shows as downloading at once; a refusal puts it back
@@ -468,8 +468,8 @@ private struct AttemptRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s) {
             SharerDot(username: attempt.username.isEmpty ? "?" : attempt.username, size: 20)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
+                .padding(.top, Spacing.hair)
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 (Text(attempt.username.isEmpty ? "Nobody" : attempt.username).fontWeight(.medium).foregroundStyle(.ink)
                     + Text(attempt.qualityLabel.map { ", \($0)" } ?? "").foregroundStyle(.inkSecondary))
                     .font(.plex(.body))
@@ -479,6 +479,6 @@ private struct AttemptRow: View {
                     .lineLimit(3)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
     }
 }

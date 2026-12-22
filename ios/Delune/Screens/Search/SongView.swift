@@ -89,7 +89,7 @@ struct SongView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
             }
             if let facts {
                 Text(facts)
@@ -114,7 +114,7 @@ struct SongView: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
             if loading {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     ForEach(0..<7, id: \.self) { i in
                         RoundedRectangle(cornerRadius: Radius.sm)
                             .fill(Color.washMuted.opacity(0.6))

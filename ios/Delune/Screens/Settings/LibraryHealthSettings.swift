@@ -126,7 +126,7 @@ struct DuplicatesSettings: View {
         } header: {
             HStack(spacing: Spacing.s) {
                 CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                     Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                 }
@@ -170,7 +170,7 @@ struct DuplicatesSettings: View {
             Text(Format.bytes(copy.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
         }
         .opacity(kept ? 1 : 0.6)
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         // The folder is there for anyone who needs it, not on every row.
         .contextMenu {
             Button("Copy folder", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy.folder }
@@ -272,7 +272,7 @@ struct TagsSettings: View {
                         .accessibilityLabel("New cover")
                 }
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                 if finding.coverProblem == .small {
@@ -280,7 +280,7 @@ struct TagsSettings: View {
                 }
                 ForEach(finding.changes) { change in changeLine(change) }
             }
-            .padding(.top, 2)
+            .padding(.top, Spacing.hair)
             Spacer(minLength: Spacing.xs)
             if busy.contains(finding.id) {
                 ProgressView().controlSize(.small).frame(width: 44, height: 44)
@@ -299,7 +299,7 @@ struct TagsSettings: View {
             }
         }
         .opacity(busy.contains(finding.id) ? 0.6 : 1)
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .swipeActions(edge: .trailing) {
             Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
                 .tint(.brand)
@@ -308,7 +308,7 @@ struct TagsSettings: View {
     }
 
     private func changeLine(_ change: TagChange) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Spacing.xxs) {
             if !change.field.label.isEmpty {
                 Text(change.field.label).foregroundStyle(.inkSecondary)
             }
@@ -383,7 +383,7 @@ struct StorageSettings: View {
                     .padding(.vertical, Spacing.xs)
                     .titleRow()
                     if let disk = storage.diskBytes, let free = storage.diskFreeBytes {
-                        VStack(alignment: .trailing, spacing: 6) {
+                        VStack(alignment: .trailing, spacing: Spacing.xxs) {
                             StorageBar(whole: disk, parts: [
                                 (total, .brand),
                                 (max(0, disk - free - total), .inkSecondary.opacity(0.45)),
@@ -402,7 +402,7 @@ struct StorageSettings: View {
                     let person = people?.people.first { $0.username == row.username }
                     HStack(spacing: Spacing.s) {
                         AvatarView(username: row.username, version: person?.avatar, size: 30)
-                        VStack(spacing: 6) {
+                        VStack(spacing: Spacing.xxs) {
                             HStack {
                                 Text(person?.firstName ?? row.username.firstName).font(.plex(.rowTitle)).foregroundStyle(.ink)
                                 Spacer()
@@ -411,7 +411,7 @@ struct StorageSettings: View {
                             StorageBar(whole: library, parts: [(row.bytes, .brand)])
                         }
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.xs)
                     .flatListRow()
                 }
                 if !storage.biggest.isEmpty {
@@ -419,14 +419,14 @@ struct StorageSettings: View {
                         ForEach(storage.biggest) { album in
                             HStack(spacing: Spacing.s) {
                                 CoverArt.folder(artist: album.artist, album: album.album, size: 44)
-                                VStack(alignment: .leading, spacing: 1) {
+                                VStack(alignment: .leading, spacing: Spacing.hair) {
                                     Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                                     Text(album.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
                             }
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Spacing.xs)
                             .flatListRow()
                         }
                     } header: {
@@ -513,13 +513,13 @@ struct ListenBrainzRow: View {
     @State private var busy = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Text("LB")
                 .font(.plex(size: 12, weight: .semibold, relativeTo: .caption))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Color.listenBrainz, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text("ListenBrainz").font(.plex(.rowTitle)).foregroundStyle(.ink)
                 if let name = account?.username {
                     Text(name).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
@@ -542,7 +542,7 @@ struct ListenBrainzRow: View {
                     .disabled(busy)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         .alert("ListenBrainz user token", isPresented: $asking) {
             SecureField("Token", text: $token)
             Button("Connect") { Task { await link() } }

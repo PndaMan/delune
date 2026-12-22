@@ -366,7 +366,7 @@ function Card({
         aria-expanded={locked ? undefined : open}
         disabled={!!locked}
         className={cn(
-          "flex w-full items-center gap-3.5 px-4 py-3.5 text-left outline-none sm:px-5",
+          "flex w-full items-center gap-4 px-4 py-3 text-left outline-none sm:px-5",
           !locked && "hover:bg-accent/40 focus-visible:bg-accent/40",
         )}
       >
@@ -476,7 +476,7 @@ const input =
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block type-footnote text-muted-foreground">{label}</span>
+      <span className="mb-2 block type-footnote text-muted-foreground">{label}</span>
       {children}
       {hint && <span className="mt-1 block type-footnote text-muted-foreground">{hint}</span>}
     </label>

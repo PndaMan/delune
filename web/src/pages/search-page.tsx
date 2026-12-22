@@ -142,7 +142,7 @@ function Idle({
     <div className="mx-auto w-full max-w-[1100px] px-5 pt-10 pb-10 sm:pt-14">
       <div className="flex items-end justify-between gap-4 pb-4">
         <h1 className="type-display">Search</h1>
-        <div className="flex shrink-0 items-center gap-1 pb-1.5">
+        <div className="flex shrink-0 items-center gap-1 pb-2">
           <PurchasesButton />
           <WishlistButton />
         </div>
@@ -315,7 +315,7 @@ function Results({
       />
 
       <div className="sticky top-0 z-20 border-b border-transparent bg-background/75 backdrop-blur-xl supports-[backdrop-filter]:bg-background/55">
-        <div className="mx-auto flex w-full max-w-[1200px] items-center gap-2 px-4 pt-4 pb-3 sm:px-8">
+        <div className="mx-auto flex w-full max-w-[1200px] items-center gap-2 px-page pt-4 pb-3 sm:px-10">
           <div className="min-w-0 flex-1">
             <SearchField
               ref={field}
@@ -336,8 +336,8 @@ function Results({
         </div>
       </div>
 
-      <div className="relative mx-auto w-full max-w-[1200px] px-4 sm:px-8">
-        <section className="flex items-center gap-6 pt-8 pb-8">
+      <div className="relative mx-auto w-full max-w-[1200px] px-page pb-16 sm:px-10">
+        <section className="flex items-center gap-6 pt-6 sm:pt-8">
           {(top || resolved) && (
             <Cover
               src={heroArt.data?.thumb}
@@ -364,12 +364,12 @@ function Results({
                 <StatusLine search={search} visible={visible.length} query={query} />
               </>
             )}
-            {bestCopy && <BestCopyButton album={bestCopy} variant="default" className="mt-4 w-fit" />}
+            {bestCopy && <BestCopyButton album={bestCopy} variant="default" className="mt-6 w-fit" />}
           </div>
         </section>
 
         {plainSearch && (
-          <div className="-mt-2 mb-6 space-y-4">
+          <div className="mt-group space-y-4">
             {artist && (kind === "all" || kind === "artists") && <ArtistBubble artist={artist} />}
             <KindToggle
               kind={kind}
@@ -380,7 +380,7 @@ function Results({
         )}
 
         {plainSearch && kind === "artists" ? (
-          <div className="pb-16">
+          <div className="mt-section">
             <ArtistGrid artists={artists} />
           </div>
         ) : resolved?.kind === "playlist" ? (
@@ -427,68 +427,69 @@ function Results({
             action={<KeepLooking query={search.searchedFor ?? query} quiet={!!bestCopy} />}
           />
         ) : (
-          <>
-            <ResultFilters
-              tier={tier}
-              onTier={setTier}
-              counts={counts}
-              readyOnly={readyOnly}
-              onReadyOnly={setReadyOnly}
-              sort={sort}
-              onSort={setSort}
-              text={text}
-              onText={setText}
-              formats={availableFormats}
-              selectedFormats={formats}
-              onToggleFormat={(codec) =>
-                setFormats((current) => {
-                  const next = new Set(current)
-                  if (next.has(codec)) next.delete(codec)
-                  else next.add(codec)
-                  return next
-                })
-              }
-              hiddenPeople={hidden.filter((u) => search.candidates.some((c) => c.username === u))}
-              onUnhide={unhide}
-            />
+          // Albums from Deezer first; the filters sit with the lists they narrow (songs and copies).
+          <div className="mt-section space-y-section">
             {plainSearch && (kind === "all" || kind === "albums") && albums.length > 0 && (
-              <div className="mt-6">
-                <AlbumStrip albums={albums} title={artist ? `${artist.name}'s albums` : "Albums"} />
-              </div>
+              <AlbumStrip albums={albums} title={artist ? `${artist.name}'s albums` : "Albums"} />
             )}
-            {plainSearch && kind === "all" && tracks.length > 0 && (
-              <section className="mt-6">
-                <h2 className="mb-3 type-section">Songs</h2>
-                <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
+            <div className="space-y-group">
+              <ResultFilters
+                tier={tier}
+                onTier={setTier}
+                counts={counts}
+                readyOnly={readyOnly}
+                onReadyOnly={setReadyOnly}
+                sort={sort}
+                onSort={setSort}
+                text={text}
+                onText={setText}
+                formats={availableFormats}
+                selectedFormats={formats}
+                onToggleFormat={(codec) =>
+                  setFormats((current) => {
+                    const next = new Set(current)
+                    if (next.has(codec)) next.delete(codec)
+                    else next.add(codec)
+                    return next
+                  })
+                }
+                hiddenPeople={hidden.filter((u) => search.candidates.some((c) => c.username === u))}
+                onUnhide={unhide}
+              />
+              {plainSearch && kind === "all" && tracks.length > 0 && (
+                <section>
+                  <h2 className="mb-3 type-section">Songs</h2>
+                  <TrackList hits={tracks} onOpen={onOpen} limit={4} onMore={() => setKind("tracks")} />
+                </section>
+              )}
+              <section className={plainSearch && kind === "all" && tracks.length > 0 ? "pt-4" : undefined}>
+                {plainSearch && kind === "all" && visible.length > 0 && (
+                  <h2 className="mb-3 type-section">Copies on Soulseek</h2>
+                )}
+                {search.candidates.length === 0 ? (
+                  <Waiting />
+                ) : plainSearch && kind === "tracks" ? (
+                  <TrackList hits={tracks} onOpen={onOpen} />
+                ) : visible.length === 0 ? (
+                  <p className="py-10 text-muted-foreground">No results match these filters.</p>
+                ) : (
+                  <>
+                    <ResultHeader />
+                    <ResultList
+                      candidates={visible}
+                      selected={selected}
+                      onSelect={setSelected}
+                      onOpen={onOpen}
+                      keyboard={keyboard}
+                      onKeyboard={setKeyboard}
+                      onLeaveTop={onLeaveTop}
+                      paused={open !== null}
+                    />
+                  </>
+                )}
               </section>
-            )}
-            <div className="mt-6 pb-16">
-              {plainSearch && kind === "all" && visible.length > 0 && (
-                <h2 className="mb-3 type-section">Copies on Soulseek</h2>
-              )}
-              {search.candidates.length === 0 ? (
-                <Waiting />
-              ) : plainSearch && kind === "tracks" ? (
-                <TrackList hits={tracks} onOpen={onOpen} />
-              ) : visible.length === 0 ? (
-                <p className="px-5 py-10 text-muted-foreground">No results match these filters.</p>
-              ) : (
-                <>
-                  <ResultHeader />
-                  <ResultList
-                    candidates={visible}
-                    selected={selected}
-                    onSelect={setSelected}
-                    onOpen={onOpen}
-                    keyboard={keyboard}
-                    onKeyboard={setKeyboard}
-                    onLeaveTop={onLeaveTop}
-                    paused={open !== null}
-                  />
-                </>
-              )}
             </div>
-          </>
+          </div>
         )}
       </div>
 
@@ -506,7 +507,7 @@ function FixedBar({ fixed, onUndo }: { fixed: string; onUndo: () => void }) {
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--chrome-bottom)+0.75rem)] z-40 flex justify-center px-4 md:bottom-6">
       <div
         role="status"
-        className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border bg-card/80 pr-1.5 pl-5 shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
+        className="pointer-events-auto flex h-12 w-full max-w-md items-center gap-2 rounded-full border bg-card/80 pr-2 pl-5 shadow-[0_20px_60px_-15px_rgb(0_0_0/0.7)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2"
       >
         <p className="min-w-0 flex-1 truncate type-body">Fixed to {fixed}</p>
         <Button variant="ghost" className="rounded-full text-primary hover:text-primary" onClick={onUndo}>
@@ -544,7 +545,7 @@ function FetchWithCommand({ link, url }: { link: ResolvedLink; url: string }) {
         {fetchIt.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} Fetch with{" "}
         {source.data.name}
       </Button>
-      {fetchIt.isError && <p className="mt-1.5 type-detail text-destructive">{errorText(fetchIt.error)}</p>}
+      {fetchIt.isError && <p className="mt-1 type-detail text-destructive">{errorText(fetchIt.error)}</p>}
     </div>
   )
 }
@@ -680,7 +681,7 @@ function StatusLine({ search, visible, query }: { search: SearchState; visible: 
   return (
     <p
       className={cn(
-        "mt-1.5 type-body text-muted-foreground",
+        "mt-1 type-body text-muted-foreground",
         search.status === "running" && "animate-pulse [animation-duration:2.4s]",
       )}
     >

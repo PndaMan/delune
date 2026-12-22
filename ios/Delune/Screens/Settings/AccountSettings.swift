@@ -203,19 +203,19 @@ struct DevicesSettings: View {
     }
 
     private func deviceRow(_ device: SessionDevice) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Spacing.s) {
             Image(systemName: symbol(device.device))
                 .font(.glyph(.headline))
                 .foregroundStyle(device.current ? Color.ink : .inkSecondary)
                 .frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(device.device).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text(device.current ? "This iPhone" : When.short(device.lastSeen))
                     .font(.plex(.footnote))
                     .foregroundStyle(.inkSecondary)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     private func symbol(_ device: String) -> String {
@@ -346,7 +346,7 @@ struct NotificationSettings: View {
     }
 
     private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
             TextField(placeholder, text: text)
                 .keyboardType(.URL)
@@ -354,7 +354,7 @@ struct NotificationSettings: View {
                 .autocorrectionDisabled()
                 .deluneField(height: 44)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Spacing.xxs)
         .titleRow()
     }
 
@@ -424,7 +424,7 @@ struct AppearanceSettings: View {
             Section {
                 ForEach(ThemeChoice.allCases) { theme in
                     Button { set(AppearanceChoice(theme: theme, accent: choice.accent)) } label: {
-                        HStack(spacing: 14) {
+                        HStack(spacing: Spacing.s) {
                             swatch(theme)
                             Text(theme.label).font(.plex(.rowTitle)).foregroundStyle(.ink)
                             Spacer()
@@ -432,7 +432,7 @@ struct AppearanceSettings: View {
                                 Image(systemName: "checkmark").font(.glyph(.body, weight: .semibold)).foregroundStyle(.brand)
                             }
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, Spacing.xs)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -447,13 +447,13 @@ struct AppearanceSettings: View {
                 HStack(spacing: 0) {
                     ForEach(AccentChoice.allCases) { accent in
                         Button { set(AppearanceChoice(theme: choice.theme, accent: accent)) } label: {
-                            VStack(spacing: 6) {
+                            VStack(spacing: Spacing.xxs) {
                                 Circle()
                                     .fill(accent.tone.color)
                                     .frame(width: 34, height: 34)
                                     .overlay(
                                         Circle().strokeBorder(.ink, lineWidth: choice.accent == accent ? 2.5 : 0)
-                                            .padding(-5)
+                                            .padding(-5) // spacing: the ring sits outside the swatch
                                     )
                                 Text(accent.label)
                                     .font(.plex(.footnote))
@@ -487,7 +487,7 @@ struct AppearanceSettings: View {
         .frame(width: 40, height: 28)
         .overlay(alignment: .bottomTrailing) {
             let tone = choice.accent.tone
-            Circle().fill(Color(hex: theme == .blueHour ? tone.light : tone.dark)).frame(width: 7, height: 7).padding(4) // colour: swatch
+            Circle().fill(Color(hex: theme == .blueHour ? tone.light : tone.dark)).frame(width: 7, height: 7).padding(Spacing.xxs) // colour: swatch
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(.hairline))
@@ -729,7 +729,7 @@ struct SourcePreferences: View {
                 .tint(.inkSecondary)
                 .font(.plex(.detail))
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, Spacing.xs)
             .flatListRow()
             if sources.isEmpty, let problem {
                 Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).flatListRow()
@@ -742,7 +742,7 @@ struct SourcePreferences: View {
             Section {
                 ForEach(sources) { choice in
                     let lastOn = choice.enabled && sources.filter(\.enabled).count == 1
-                    HStack(spacing: 14) {
+                    HStack(spacing: Spacing.s) {
                         Image(systemName: "line.3.horizontal")
                             .font(.glyph(.body, weight: .medium))
                             .foregroundStyle(.inkTertiary)
@@ -760,7 +760,7 @@ struct SourcePreferences: View {
                         .tint(.brand)
                         .disabled(lastOn)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Spacing.xs)
                     .flatListRow()
                 }
                 .onMove { from, to in

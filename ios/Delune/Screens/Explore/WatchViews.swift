@@ -56,13 +56,13 @@ private struct ConcertCard: View {
                     .font(.plex(size: 15, weight: .medium, relativeTo: .subheadline))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                    .padding(.top, 2)
+                    .padding(.top, Spacing.hair)
                 if let venue = concert.venue {
                     Text(venue)
                         .font(.plex(size: 12.5, weight: .regular, relativeTo: .footnote))
                         .foregroundStyle(.inkSecondary)
                         .lineLimit(1)
-                        .padding(.top, 2)
+                        .padding(.top, Spacing.hair)
                 }
             }
             .frame(width: 250, alignment: .leading)
@@ -112,7 +112,7 @@ private struct ConcertRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.m) {
-            VStack(spacing: 2) {
+            VStack(spacing: Spacing.hair) {
                 Text(concert.dayNumber)
                     .font(.plex(size: 22, weight: .semibold, relativeTo: .title3))
                     .foregroundStyle(.ink)
@@ -122,7 +122,7 @@ private struct ConcertRow: View {
                     .foregroundStyle(.inkSecondary)
             }
             .frame(width: 44)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(concert.venue ?? concert.artist)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -142,7 +142,7 @@ private struct ConcertRow: View {
                 .fixedSize()
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
     }
 }
 
@@ -171,7 +171,7 @@ struct ConcertSettings: View {
                             .font(.plex(.rowTitle))
                             .foregroundStyle(.danger)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, Spacing.s)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -184,12 +184,12 @@ struct ConcertSettings: View {
                         .submitLabel(.done)
                         .focused($typing)
                         .onSubmit { Task { await save(typed) } }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                         .flatListRow()
                     Button {
                         Task { await save(typed) }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Spacing.xs) {
                             if saving { ProgressView().controlSize(.small).tint(.onBrand) }
                             Text("Turn on")
                         }
@@ -286,7 +286,7 @@ struct UpgradesView: View {
                         Spacer()
                         if app.canHunt {
                             Button(action: upgradeAll) {
-                                HStack(spacing: 6) {
+                                HStack(spacing: Spacing.xs) {
                                     if startingAll {
                                         StartingMark(size: 13)
                                     } else {
@@ -319,7 +319,7 @@ struct UpgradesView: View {
     private func row(_ album: UpgradeAlbum) -> some View {
         HStack(spacing: Spacing.m) {
             CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 56, cornerRadius: Radius.md)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(album.title)
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -328,7 +328,7 @@ struct UpgradesView: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                HStack(spacing: 4) {
+                HStack(spacing: Spacing.xxs) {
                     Text(album.quality).foregroundStyle(album.lossy ? Color.inkSecondary : Color.qualityLossless)
                     Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.inkTertiary)
                     Text(album.toLabel).foregroundStyle(album.toIsHiRes ? Color.qualityHiRes : Color.qualityLossless)
@@ -339,7 +339,7 @@ struct UpgradesView: View {
                 .font(.plex(size: 12.5, weight: .medium, relativeTo: .footnote))
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.top, 2)
+                .padding(.top, Spacing.hair)
                 if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.didntStart,
                    let reason = hunt.reason {
                     ReasonLine(reason: reason)
@@ -348,7 +348,7 @@ struct UpgradesView: View {
             Spacer(minLength: Spacing.xs)
             trailing(album)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
     }
 
     @ViewBuilder
@@ -358,7 +358,7 @@ struct UpgradesView: View {
             Button {
                 Router.shared.go(hunt.status == .review ? .review : .tab(.downloads))
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.xs) {
                     HuntStatusIcon(hunt: hunt).frame(width: 16, height: 16)
                     Text(hunt.shortLabel).foregroundStyle(hunt.labelColor).lineLimit(1)
                 }

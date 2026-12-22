@@ -78,7 +78,7 @@ struct UploadsRows: View {
                                 .rotationEffect(.degrees(showQueue ? 180 : 0))
                         }
                         .foregroundStyle(.inkSecondary)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Spacing.s)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -110,7 +110,7 @@ struct UploadsRows: View {
             CoverArt.folder(
                 artist: album?.artist, album: album?.album ?? "", context: SoulseekPath.context(upload.filename),
                 size: CoverSize.small, progress: upload.status == .transferring ? progress : nil)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(SoulseekPath.trackTitle(upload.filename))
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -123,7 +123,7 @@ struct UploadsRows: View {
             Spacer(minLength: Spacing.xs)
             liveTrailing(upload)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .flatListRow()
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -215,7 +215,7 @@ struct UploadsRows: View {
                         CoverArt.folder(
                             artist: album.parent, album: name, context: SoulseekPath.context(album.folder), size: CoverSize.small)
                     } trailing: {
-                        VStack(alignment: .trailing, spacing: 3) {
+                        VStack(alignment: .trailing, spacing: Spacing.hair) {
                             Text(Format.plural(album.people, "person", "people"))
                                 .font(.plex(.footnote))
                                 .foregroundStyle(.ink)
@@ -267,7 +267,7 @@ struct UploadsRows: View {
                 .font(.glyph(.section))
                 .foregroundStyle(sent ? Color.qualityLossless : Color.inkTertiary)
                 .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(SoulseekPath.trackTitle(record.filename))
                     .font(.plex(.rowTitle))
                     .foregroundStyle(.ink)
@@ -283,7 +283,7 @@ struct UploadsRows: View {
                 .monospacedDigit()
                 .foregroundStyle(.inkTertiary)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .onTapGesture { soulseek.open(.user(record.username)) }
         .flatListRow()
@@ -318,7 +318,7 @@ private struct Balance: View {
     }
 
     private func figure(_ value: String, _ label: String, systemImage: String, tint: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Image(systemName: systemImage)
                 .font(.glyph(.detail, weight: .bold))
                 .foregroundStyle(tint)

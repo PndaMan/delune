@@ -82,7 +82,7 @@ private struct ListeningScreen: View {
             Text("Listening")
                 .plexStyle(.title)
                 .foregroundStyle(.ink)
-                .padding(.top, 56)
+                .padding(.top, Spacing.section)
             Spacer()
             Spacer()
             Button(action: cancel) {
@@ -90,7 +90,7 @@ private struct ListeningScreen: View {
                     .font(.plex(.rowTitle, weight: .semibold))
                     .foregroundStyle(.ink)
                     .padding(.horizontal, Spacing.l)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Spacing.xxs)
             }
             .buttonStyle(.glass)
             .controlSize(.large)
@@ -172,7 +172,7 @@ private struct IdentifiedScreen: View {
                     .padding(.top, Spacing.xl)
                 if !song.artist.isEmpty {
                     artistLink
-                        .padding(.top, 2)
+                        .padding(.top, Spacing.hair)
                 }
                 if let line = song.albumLine {
                     Text(line)
@@ -248,7 +248,7 @@ private struct IdentifiedScreen: View {
                     Label("Open album", systemImage: "square.stack")
                         .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xxs)
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
@@ -259,7 +259,7 @@ private struct IdentifiedScreen: View {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
                         .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xxs)
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
@@ -292,7 +292,7 @@ private struct IdentifyStopped: View {
                 .plexStyle(.title)
                 .foregroundStyle(.ink)
                 .multilineTextAlignment(.center)
-                .padding(.top, 56)
+                .padding(.top, Spacing.section)
                 .padding(.horizontal, Spacing.page)
             Spacer()
             Spacer()

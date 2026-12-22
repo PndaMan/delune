@@ -254,7 +254,7 @@ function AlbumRow({
       {hunt ? (
         <span
           className={cn(
-            "flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground",
+            "flex shrink-0 items-center gap-2 text-[13px] text-muted-foreground",
             isStarting(hunt) && "animate-pulse motion-reduce:animate-none",
           )}
         >
@@ -299,7 +299,7 @@ function Unmatched({ songs }: { songs: string[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex items-center gap-2 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {plural(songs.length, "song")} without an album
         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />

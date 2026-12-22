@@ -22,7 +22,7 @@ struct QualityMark: View {
                 .monospacedDigit()
                 .foregroundStyle(tier.color)
         case .dot:
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.xs) {
                 Circle().fill(tier.color).frame(width: 7, height: 7)
                 Text(label)
                     .font(.plex(.caption))
@@ -45,7 +45,7 @@ extension QualityMark {
 }
 
 #Preview {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: Spacing.s) {
         QualityMark(label: "FLAC 24/96", tier: .hiRes)
         QualityMark(label: "FLAC", tier: .lossless)
         QualityMark(label: "MP3 320", tier: .lossy)

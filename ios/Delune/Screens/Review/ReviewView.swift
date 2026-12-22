@@ -138,7 +138,7 @@ struct ReleaseQualityLine: View {
             StatusLine(text: trouble.text, systemImage: trouble.icon, color: trouble.color, role: .detail)
         } else {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     if trouble == nil {
                         Image(systemName: "checkmark")
                             .font(.glyph(.caption, weight: .bold))
@@ -356,7 +356,7 @@ private struct ReviewRow: View {
                 .frame(width: 92, height: 92)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
                 .modifier(ZoomSource(id: job.id, zoom: zoom))
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 // Row title and detail sizes, as every row in Downloads: the big cover is what stands out.
                 Text(check?.report.album ?? Format.albumName(job.title))
                     .font(.plex(.rowTitle))
@@ -376,10 +376,10 @@ private struct ReviewRow: View {
                             .symbolEffect(.pulse)
                     }
                 }
-                .padding(.top, 4)
+                .padding(.top, Spacing.xxs)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
     }
 
     // `report.cover` is where the folder's cover file will go, not an image address.
@@ -544,7 +544,7 @@ private struct ReviewDetail: View {
                 // One leading edge for the cover, the title and the tracks.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Spacing.s)
-                .padding(.bottom, Spacing.l)
+                .padding(.bottom, Spacing.group)
 
             Text(album)
                 .plexStyle(.title)
@@ -575,7 +575,7 @@ private struct ReviewDetail: View {
     }
 
     private func issues(_ check: ReviewCheck) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             ForEach(check.faults, id: \.self) { fault in
                 issue(fault, icon: "exclamationmark.circle", color: .danger, text: .ink)
             }
@@ -634,7 +634,7 @@ private struct ReviewDetail: View {
             }
             .font(.plex(.headline))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, Spacing.xs)
         }
         .buttonStyle(.glassProminent)
         .tint(check?.faulty == true ? Color.warning : .brand)
@@ -670,7 +670,7 @@ private struct ReviewTrackRow: View {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
                 leading
                     .frame(width: 26, alignment: .trailing)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.hair) {
                     Text(track.title)
                         .font(.plex(.body))
                         .foregroundStyle(mine ? Color.brand : .ink)
@@ -683,7 +683,7 @@ private struct ReviewTrackRow: View {
                     }
                 }
                 Spacer(minLength: Spacing.xs)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: Spacing.hair) {
                     Text(Format.trackTime(track.durationSecs))
                         .font(.plex(.footnote))
                         .monospacedDigit()
@@ -693,7 +693,7 @@ private struct ReviewTrackRow: View {
                     }
                 }
             }
-            .padding(.vertical, 11)
+            .padding(.vertical, Spacing.s)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

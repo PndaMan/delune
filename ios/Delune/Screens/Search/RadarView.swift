@@ -44,7 +44,7 @@ struct RadarView: View {
                     LoadingState()
                 }
             }
-            .padding(.bottom, 64)
+            .padding(.bottom, Spacing.end)
         }
         .nightSky()
         .navigationBarTitleDisplayMode(.inline)

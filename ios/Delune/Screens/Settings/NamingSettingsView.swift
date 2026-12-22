@@ -45,12 +45,12 @@ struct NamingSettingsView: View {
                             .font(.plex(.body))
                             .frame(maxWidth: 80)
                     }
-                    .padding(.vertical, 12)
+                    .padding(.vertical, Spacing.s)
                     .flatListRow()
                 }
                 HStack(spacing: Spacing.s) {
                     Button(action: detect) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Spacing.xs) {
                             if detecting { ProgressView().controlSize(.mini) } else { Image(systemName: "text.magnifyingglass") }
                             Text("Match my library")
                         }
@@ -95,7 +95,7 @@ struct NamingSettingsView: View {
     // MARK: Pieces
 
     private func templateField(_ settings: NamingSettings) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             TextField("Template", text: Binding(get: { settings.template }, set: { edit(\.template, $0) }), axis: .vertical)
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(.ink)
@@ -108,7 +108,7 @@ struct NamingSettingsView: View {
                     .foregroundStyle(.danger)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Spacing.s)
     }
 
     private var fieldsMenu: some View {
@@ -130,9 +130,9 @@ struct NamingSettingsView: View {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 ForEach(examples, id: \.self) { example in
                     let parts = example.path.split(separator: "/").map(String.init)
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Spacing.hair) {
                         ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                            HStack(spacing: 6) {
+                            HStack(spacing: Spacing.xs) {
                                 Image(systemName: index == parts.count - 1 ? "music.note" : "folder")
                                     .font(.glyph(.caption))
                                     .foregroundStyle(index == parts.count - 1 ? Color.inkSecondary : .inkTertiary)
@@ -168,7 +168,7 @@ struct NamingSettingsView: View {
                 Text(value).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.glyph(.caption, weight: .semibold)).foregroundStyle(.inkTertiary)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, Spacing.s)
             .contentShape(Rectangle())
         }
         .flatListRow()

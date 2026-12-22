@@ -118,7 +118,7 @@ struct UnplayedSettings: View {
     private func row(_ album: UnplayedAlbum) -> some View {
         HStack(spacing: Spacing.s) {
             CoverArt.album(album.cover, artist: album.artist, album: album.album, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(album.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text(album.added.map { "\(album.artist), added \($0)" } ?? album.artist)
                     .font(.plex(.detail))
@@ -128,7 +128,7 @@ struct UnplayedSettings: View {
             Spacer(minLength: Spacing.xs)
             Text(Format.bytes(album.bytes)).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Remove", role: .destructive) { confirm = album }

@@ -16,7 +16,7 @@ struct AdaptiveRow<Content: View>: View {
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.hair))
             : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
         layout { content }
     }
