@@ -90,3 +90,40 @@ import Testing
         #expect(nothingToGet.getAllAlbums.isEmpty)
     }
 }
+
+@Suite struct NautilineTests {
+    private func playlist(navidromeId: String?) -> SavedPlaylist {
+        var playlist = DemoFixtures.lateNightDrive
+        playlist.navidromeId = navidromeId
+        return playlist
+    }
+
+    @Test func urlsPointAtTheAppAndItsStorePage() {
+        #expect(Nautiline.appURL.absoluteString == "nautiline://")
+        #expect(Nautiline.appURL.scheme == Nautiline.scheme)
+        #expect(Nautiline.storeURL.absoluteString == "https://apps.apple.com/app/id6755918140")
+    }
+
+    @Test func installedOpensTheApp() throws {
+        let item = try #require(Nautiline.item(for: playlist(navidromeId: "nd-1"), installed: true))
+        #expect(item.title == "Open in Nautiline")
+        #expect(item.url == Nautiline.appURL)
+    }
+
+    @Test func notInstalledOpensTheStorePage() throws {
+        let item = try #require(Nautiline.item(for: playlist(navidromeId: "nd-1"), installed: false))
+        #expect(item.title == "Get Nautiline")
+        #expect(item.url == Nautiline.storeURL)
+    }
+
+    @Test func playlistsNotInNavidromeGetNoItem() {
+        #expect(Nautiline.item(for: playlist(navidromeId: nil), installed: true) == nil)
+        #expect(Nautiline.item(for: playlist(navidromeId: nil), installed: false) == nil)
+    }
+
+    @Test func theProbedSchemeIsDeclared() throws {
+        // canOpenURL answers false for any scheme missing from LSApplicationQueriesSchemes.
+        let schemes = Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String]
+        #expect(schemes?.contains(Nautiline.scheme) == true)
+    }
+}
