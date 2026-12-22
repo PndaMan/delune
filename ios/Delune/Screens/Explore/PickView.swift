@@ -99,7 +99,7 @@ struct PickView: View {
             NavigationLink(value: SearchRoute.artist(pick.artist)) {
                 Text(pick.artist)
                     .font(.plex(.headline, weight: .regular))
-                    .foregroundStyle(.brand)
+                    .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)

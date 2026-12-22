@@ -74,7 +74,7 @@ export function StoragePanel() {
           <Bar
             whole={disk}
             parts={[
-              { bytes: data.library_bytes, className: "bg-primary" },
+              { bytes: data.library_bytes, className: "bg-foreground" },
               { bytes: Math.max(0, disk - free - data.library_bytes), className: "bg-muted-foreground/40" },
             ]}
           />
@@ -94,7 +94,7 @@ export function StoragePanel() {
                   <span className="type-detail text-muted-foreground tabular-nums">{formatBytes(row.bytes)}</span>
                 </span>
                 <span className="mt-1.5 block">
-                  <Bar whole={library} parts={[{ bytes: row.bytes, className: "bg-primary" }]} />
+                  <Bar whole={library} parts={[{ bytes: row.bytes, className: "bg-muted-foreground" }]} />
                 </span>
               </span>
             </li>

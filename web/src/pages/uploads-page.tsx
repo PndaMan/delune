@@ -141,7 +141,7 @@ function Balance({ history: h, period }: { history: TransferHistory; period: His
           </p>
           <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 type-body tabular-nums">
             <span className="flex items-center gap-1.5">
-              <ArrowUp className="size-4 text-primary" aria-label="Sent" /> {formatBytes(up)}
+              <ArrowUp className="size-4" aria-label="Sent" /> {formatBytes(up)}
             </span>
             <span className="flex items-center gap-1.5">
               <ArrowDown className="size-4" aria-label="Received" /> {formatBytes(down)}
@@ -194,7 +194,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
         <span className="text-muted-foreground">{shown?.label}</span>
         {shown ? (
           <span className="tabular-nums">
-            <span className="text-primary">↑ {formatBytes(shown.up)}</span>
+            <span>↑ {formatBytes(shown.up)}</span>
             <span className="ml-3 text-muted-foreground">↓ {formatBytes(shown.down)}</span>
           </span>
         ) : null}
@@ -210,8 +210,8 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
             const dim = picked !== null && picked !== d.key
             return (
               <g key={d.key} opacity={dim ? 0.35 : 1}>
-                {upH > 0 && <rect x={x} y={60 - upH} width={w} height={upH} rx="0.4" className="fill-primary" />}
-                {downH > 0 && <rect x={x} y={60.8} width={w} height={downH} rx="0.4" className="fill-foreground/25" />}
+                {upH > 0 && <rect x={x} y={60 - upH} width={w} height={upH} rx="0.4" className="fill-foreground" />}
+                {downH > 0 && <rect x={x} y={60.8} width={w} height={downH} rx="0.4" className="fill-tertiary-foreground" />}
               </g>
             )
           })}
@@ -354,7 +354,7 @@ function LiveRow({
       {u.status !== "queued" && (
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
           <div
-            className="h-full bg-primary transition-[width] duration-500"
+            className="h-full bg-foreground transition-[width] duration-500"
             style={{ width: `${Math.max(progress * 100, 2)}%` }}
           />
         </div>
@@ -414,7 +414,7 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
         <ul className="space-y-1">
           {people.map((p) => (
             <li key={p.username} className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-accent/50">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 type-body font-semibold text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-muted-foreground">
                 {initial(p.username)}
               </span>
               <div className="min-w-0 flex-1">

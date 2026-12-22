@@ -68,7 +68,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
         {picture ? (
           <img src={picture} alt="" className="size-full rounded-3xl object-cover" />
         ) : (
-          <span className="flex size-full items-center justify-center rounded-3xl bg-primary/15 type-display font-semibold text-primary">
+          <span className="flex size-full items-center justify-center rounded-3xl bg-secondary type-display font-semibold text-muted-foreground">
             {initial(username)}
           </span>
         )}
@@ -385,7 +385,7 @@ function AlbumRow({
         <Cover src={artwork.data?.thumb} pending={artwork.isPending} status={status} alt="" className="size-12 rounded-lg" />
         {loading && (
           <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60">
-            <LoaderCircle className="size-5 animate-spin text-primary" />
+            <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
           </span>
         )}
       </span>
@@ -401,7 +401,7 @@ function AlbumRow({
           {status?.kind === "in-library" ? (
             <span className="text-q-lossless">In library</span>
           ) : status?.kind === "downloading" ? (
-            <span className="text-primary">Downloading</span>
+            <span className="text-muted-foreground">Downloading</span>
           ) : (
             plural(folder.audio_files, "track")
           )}

@@ -13,10 +13,8 @@ import { join, relative } from "node:path"
  * only go down, and a file at zero loses its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Diary/Stars.swift": 1,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 2,
   "web/src/pages/search-page.tsx": 1,
-  "web/src/pages/settings-page.tsx": 3,
 }
 
 const repo = join(import.meta.dir, "../..")

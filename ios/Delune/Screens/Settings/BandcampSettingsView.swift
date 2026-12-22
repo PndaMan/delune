@@ -145,7 +145,7 @@ struct BandcampSettingsView: View {
     private func trailing(_ purchase: BandcampPurchase) -> some View {
         let job = purchase.job.flatMap { app.downloads.job(id: $0) }
         if let job, job.status == .downloading || job.status == .queued {
-            Text("Downloading").font(.plex(.footnote)).foregroundStyle(.brand)
+            Text("Downloading").font(.plex(.footnote)).foregroundStyle(.statusBusy)
         } else if let job, job.status == .imported {
             Image(systemName: "checkmark").font(.glyph(.detail, weight: .semibold)).foregroundStyle(.statusGood)
                 .accessibilityLabel("In your library")

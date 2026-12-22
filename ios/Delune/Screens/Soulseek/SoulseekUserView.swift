@@ -280,7 +280,7 @@ struct SoulseekUserView: View {
                         if opening == node.path {
                             ZStack {
                                 RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.ground.opacity(0.6))
-                                ProgressView().tint(.brand)
+                                ProgressView().tint(.statusBusy)
                             }
                         }
                     }
@@ -303,7 +303,7 @@ struct SoulseekUserView: View {
                     if state == .inLibrary {
                         Text("In library").foregroundStyle(.qualityLossless)
                     } else if job?.isRunning == true {
-                        Text("Downloading").foregroundStyle(.brand)
+                        Text("Downloading").foregroundStyle(.statusBusy)
                     } else {
                         Text(Format.plural(folder.audioFiles, "track")).foregroundStyle(.inkSecondary)
                     }

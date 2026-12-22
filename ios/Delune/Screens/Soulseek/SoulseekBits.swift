@@ -24,12 +24,12 @@ extension Presence {
     }
 }
 
-/// A Soulseek person: their picture when they have one, else their initial on a tint. Not
+/// A Soulseek person: their picture when they have one, else their initial as a neutral monogram. Not
 /// `AvatarView`, which shows delune accounts.
 struct PeerAvatar: View {
     var username: String
     var size: CGFloat = 40
-    var tint: Color = .brand
+    var tint: Color = .inkSecondary
     /// Rounded square instead of a circle (the profile header).
     var cornerRadius: CGFloat?
     var picture: Bool = false

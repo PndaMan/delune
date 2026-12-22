@@ -247,7 +247,7 @@ function UpgradeLine({ album, canHunt }: { album: UpgradeAlbum; canHunt: boolean
           nativeButton={false}
           render={<Link to={hunt.status === "review" ? "/review" : "/downloads"} />}
         >
-          {hunt.status === "review" ? <Gem className="text-primary" /> : <LoaderCircle className="animate-spin" />}
+          {hunt.status === "review" ? <Gem className="text-warning" /> : <LoaderCircle className="animate-spin" />}
           {hunt.status === "review" ? "Ready to check" : huntLabel(hunt)}
         </Button>
       ) : (

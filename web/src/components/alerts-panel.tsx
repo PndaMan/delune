@@ -81,7 +81,7 @@ function Form({ settings }: { settings: AlertSettings }) {
     <div className="divide-y">
       <section className="px-5 py-5">
         <div className="flex items-center gap-4">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
             <Smartphone className="size-5" />
           </span>
           <div className="min-w-0 flex-1">

@@ -93,10 +93,10 @@ private struct NewFace: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(.brand.opacity(0.22))
+            Circle().fill(.wash)
             Text(name.first.map { String($0).uppercased() } ?? "?")
                 .font(.plex(.display, weight: .semibold))
-                .foregroundStyle(.brand)
+                .foregroundStyle(.inkSecondary)
                 .contentTransition(.opacity)
         }
         .frame(width: 92, height: 92)

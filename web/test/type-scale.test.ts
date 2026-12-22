@@ -15,8 +15,6 @@ const BASELINE: Record<string, number> = {
   "ios/Delune/Screens/Search/SearchHome.swift": 6,
   "ios/Delune/Screens/Search/SearchResults.swift": 11,
   "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 7,
-  "ios/Delune/Screens/Settings/SettingsKit.swift": 2,
-  "ios/Delune/Screens/Settings/SettingsView.swift": 1,
   "web/src/components/playlist-import.tsx": 10,
   "web/src/components/watch-rows.tsx": 18,
 }

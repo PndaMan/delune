@@ -447,7 +447,7 @@ function ScheduleFields({
           <span className="block type-body">
             Different speeds at certain times
             {active && (
-              <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 type-caption text-primary">In force now</span>
+              <span className="ml-2 type-footnote text-q-lossless">In force now</span>
             )}
           </span>
           {schedule && <span className="mt-0.5 block type-footnote text-muted-foreground">{schedule.time_zone}</span>}

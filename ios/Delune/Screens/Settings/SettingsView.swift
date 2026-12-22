@@ -41,8 +41,8 @@ struct SettingsView: View {
                         VStack(spacing: Spacing.xs) {
                             AvatarView(username: me.username, version: me.avatar, size: 96)
                             Text(me.mode == .open ? "delune" : me.username.firstName)
-                                .font(.plex(size: 28, weight: .bold, relativeTo: .title))
-                                .tracking(-0.5)
+                                .font(.plex(.title, weight: .bold))
+                                .tracking(TypeRole.title.tracking)
                                 .foregroundStyle(.ink)
                                 .padding(.top, Spacing.xs)
                             Text(me.mode == .open ? "Open mode" : (me.role ?? Role.of(admin: me.admin, me.permissions)).label)

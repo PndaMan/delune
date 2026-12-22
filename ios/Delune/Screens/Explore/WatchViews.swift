@@ -49,7 +49,7 @@ private struct ConcertCard: View {
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                 Text(concert.when)
                     .font(.plex(size: 13, weight: .semibold, relativeTo: .footnote))
-                    .foregroundStyle(.brand)
+                    .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
                     .padding(.top, Spacing.xs)
                 Text(concert.artist)
