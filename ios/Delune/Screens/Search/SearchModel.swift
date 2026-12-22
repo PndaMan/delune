@@ -507,13 +507,21 @@ final class SearchModel {
         c.audioFiles >= min(typical, max(1, typical * 6 / 10))
     }
 
-    /// Mirrors web/src/lib/quality.ts compareBest: lossless, complete, resolution, consistency, availability.
+    /// How many of a full release's tracks a folder has, capped so bonus tracks don't count.
+    nonisolated private static func coverage(_ c: Candidate, _ typical: Int) -> Int {
+        min(c.audioFiles, max(1, typical))
+    }
+
+    /// Mirrors `Candidate::compare_in` in delune-core and web `compareBest`: full albums
+    /// first, then the highest quality. Complete folders over fragments, more of the
+    /// release's tracks, then quality rank (hi-res, CD, lossy, unknown), consistency and
+    /// availability.
     nonisolated static func comparator(_ sort: Sort, typical: Int) -> (Candidate, Candidate) -> Bool {
         func best(_ a: Candidate, _ b: Candidate) -> Bool {
-            let la = a.tier >= .lossless, lb = b.tier >= .lossless
-            if la != lb { return la }
             let ca = looksComplete(a, typical), cb = looksComplete(b, typical)
             if ca != cb { return ca }
+            let na = coverage(a, typical), nb = coverage(b, typical)
+            if na != nb { return na > nb }
             if a.qualityRank != b.qualityRank { return a.qualityRank > b.qualityRank }
             if a.mixedQuality != b.mixedQuality { return !a.mixedQuality }
             if a.freeSlot != b.freeSlot { return a.freeSlot }

@@ -177,8 +177,7 @@ pub struct Candidate {
     pub peer: Option<PeerHistory>,
 }
 
-/// Broad quality band, compared before exact resolution: any complete lossless album
-/// beats a hi-res fragment, but hi-res beats CD when both are complete.
+/// Broad quality band: hi-res, CD-quality lossless, lossy or unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -212,21 +211,34 @@ impl Candidate {
         self.audio_files >= needed.min(typical_tracks)
     }
 
-    /// Default ordering within one search:
+    /// How many of a full release's tracks this folder has, capped at `typical_tracks`
+    /// so a bonus-track edition doesn't outrank the standard one on count alone.
+    #[must_use]
+    pub fn coverage(&self, typical_tracks: u32) -> u32 {
+        self.audio_files.min(typical_tracks.max(1))
+    }
+
+    /// Default ordering within one search, the same everywhere results are ranked
+    /// (server, web `compareBest`, iOS `SearchModel.comparator`, the TUI): full albums
+    /// first, then the highest quality.
     ///
-    /// 1. Lossless over lossy.
-    /// 2. Complete-looking folders over fragments.
-    /// 3. Hi-res over CD quality, then exact resolution.
+    /// 1. Complete-looking folders over fragments, whatever their quality: a full
+    ///    16-bit FLAC album beats a 24-bit FLAC with 3 of its 12 tracks.
+    /// 2. More of the release's tracks over fewer ([`Candidate::coverage`]).
+    /// 3. Higher [`Quality::rank`]: hi-res over CD quality, then exact resolution;
+    ///    any lossless over any lossy; unknown last.
     /// 4. Consistent quality over mixed.
     /// 5. People downloads have gone well from before, over strangers, over people
     ///    whose downloads mostly failed.
     /// 6. Whoever can start sending soonest and fastest.
+    ///
+    /// Ranking doesn't filter: hunts and auto-downloads still only take lossless
+    /// ([`MinQuality::at_least_lossless`]).
     #[must_use]
     pub fn compare_in(a: &Self, b: &Self, typical_tracks: u32) -> Ordering {
-        let lossless = |c: &Self| QualityTier::of(c.quality) >= QualityTier::Lossless;
-        lossless(b)
-            .cmp(&lossless(a))
-            .then(b.looks_complete(typical_tracks).cmp(&a.looks_complete(typical_tracks)))
+        b.looks_complete(typical_tracks)
+            .cmp(&a.looks_complete(typical_tracks))
+            .then(b.coverage(typical_tracks).cmp(&a.coverage(typical_tracks)))
             .then(b.quality_rank.cmp(&a.quality_rank))
             .then(a.mixed_quality.cmp(&b.mixed_quality))
             .then(b.track_record().cmp(&a.track_record()))
@@ -4050,7 +4062,46 @@ mod tests {
         assert_eq!(Candidate::typical_tracks(&results), 10);
         Candidate::rank(&mut results);
         let ids: Vec<_> = results.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["hires-album", "cd-album", "cd-album-2", "hires-single", "mp3-album"]);
+        // Full albums first, by quality; the bonus track doesn't lift cd-album-2.
+        assert_eq!(ids, ["hires-album", "cd-album", "cd-album-2", "mp3-album", "hires-single"]);
+    }
+
+    #[test]
+    fn full_cd_flac_beats_a_hires_fragment() {
+        let album = |id: &str, q: Quality, tracks: u32| Candidate { audio_files: tracks, ..candidate(id, Some(q)) };
+        let full = album("full-16", Quality::lossless(Codec::Flac, 16, 44_100), 12);
+        let fragment = album("frag-24", Quality::lossless(Codec::Flac, 24, 96_000), 3);
+        assert_eq!(Candidate::compare_in(&full, &fragment, 12), Ordering::Less);
+        assert_eq!(Candidate::compare_in(&fragment, &full, 12), Ordering::Greater);
+        let mut results =
+            vec![fragment.clone(), full.clone(), album("full-16b", Quality::lossless(Codec::Flac, 16, 44_100), 12)];
+        Candidate::rank(&mut results);
+        assert_eq!(results[0].id, "full-16");
+        assert_eq!(results.last().unwrap().id, "frag-24");
+
+        // Both "look complete" (7 of 12 clears the bar), but all 12 tracks win.
+        let most = album("most-24", Quality::lossless(Codec::Flac, 24, 96_000), 7);
+        assert_eq!(Candidate::compare_in(&full, &most, 12), Ordering::Less);
+        // Among fragments, more tracks first.
+        assert_eq!(
+            Candidate::compare_in(&album("f5", Quality::lossy(Codec::Mp3, 128), 5), &fragment, 12),
+            Ordering::Less
+        );
+    }
+
+    #[test]
+    fn complete_copies_rank_by_quality() {
+        let album = |id: &str, q: Quality| Candidate { audio_files: 12, ..candidate(id, Some(q)) };
+        let mut results = vec![
+            album("mp3", Quality::lossy(Codec::Mp3, 320)),
+            album("cd", Quality::lossless(Codec::Flac, 16, 44_100)),
+            album("hires-192", Quality::lossless(Codec::Flac, 24, 192_000)),
+            Candidate { audio_files: 12, ..candidate("unknown", None) },
+            album("hires-96", Quality::lossless(Codec::Flac, 24, 96_000)),
+        ];
+        Candidate::rank(&mut results);
+        let ids: Vec<_> = results.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["hires-192", "hires-96", "cd", "mp3", "unknown"]);
     }
 
     #[test]

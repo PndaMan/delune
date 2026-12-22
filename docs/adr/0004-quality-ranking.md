@@ -22,15 +22,19 @@ of the wrong edition is worse than a slightly lower-quality right one.
 4. A reported value beats the same value assumed; unknown bitrates are estimated
    from size and duration.
 
-**Candidates** are sorted by, in order:
+**Candidates** are sorted by, in order (full albums first, then highest quality;
+changed 2026-12 from lossless-first, which let a FLAC fragment outrank a full album):
 
-1. Lossless before lossy.
-2. Complete-looking folders before fragments. Until tracklist matching lands, "complete"
+1. Complete-looking folders before fragments. Until tracklist matching lands, "complete"
    means at least 60% of the search's median track count, so a single 24/192 track
    can't outrank a complete CD-quality album.
-3. `Quality::rank`: hi-res before CD quality, then exact resolution.
+2. More tracks, capped at that median, so 12 of 12 beats 7 of 12 but a bonus-track
+   edition doesn't beat the standard one on count alone.
+3. `Quality::rank`: hi-res before CD quality before lossy, then exact resolution.
 4. Consistent quality before mixed.
 5. Availability: free upload slot, queue length, measured speed.
+
+Ranking doesn't filter. Hunts and auto-downloads still take lossless only.
 
 When tracklist matching arrives, step 2 becomes match confidence against the resolved
 release (titles, track numbers, durations, every edition in the release group), and
