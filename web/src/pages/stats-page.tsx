@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 
+import { SectionHeader } from "@/components/section-header"
 import { ErrorState, LoadingState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { errorText, toApiError } from "@/lib/api"
@@ -175,10 +176,7 @@ function Card({
 }) {
   return (
     <section className={className}>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="type-section">{title}</h2>
-        {note && <span className="type-footnote text-muted-foreground tabular-nums">{note}</span>}
-      </div>
+      <SectionHeader title={title} detail={note} />
       {children}
     </section>
   )

@@ -4,6 +4,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual"
 import { ChevronRight, Folder, FolderOpen, Lock, MessageCircle, Search } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
+import { Avatar } from "@/components/profile-menu"
 import { Cover, type CoverStatus } from "@/components/cover"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
@@ -18,7 +19,7 @@ import { TIER_TEXT } from "@/lib/quality"
 import { useLibraryAlbum } from "@/lib/library"
 import { useRecentList } from "@/lib/recent"
 import { buildTree, displayName, initiallyOpen, type TreeNode, visibleRows } from "@/lib/share-tree"
-import { initial, useMe } from "@/lib/session"
+import { useMe } from "@/lib/session"
 import { albumFromFolder, artistFromFolder } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/components/ui/spinner"
@@ -108,13 +109,7 @@ function Profile({ username, user, pending }: { username: string; user?: Soulsee
   return (
     <header className="flex flex-col gap-group pb-section sm:flex-row sm:items-center">
       <div className="relative size-24 shrink-0 sm:size-28">
-        {picture ? (
-          <img src={picture} alt="" className="size-full rounded-3xl object-cover" />
-        ) : (
-          <span className="flex size-full items-center justify-center rounded-3xl bg-secondary type-display font-semibold text-muted-foreground">
-            {initial(username)}
-          </span>
-        )}
+        <Avatar name={username} src={picture} className="size-full type-display" />
         {user && (
           <span
             className={cn(

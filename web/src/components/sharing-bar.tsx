@@ -1,11 +1,12 @@
 import { Minus, Plus } from "lucide-react"
 
+import { Avatar } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { errorText } from "@/lib/api"
 import { useSharingStatus } from "@/lib/sharing"
 import { canControlSharing, clampSlots, SLOTS_MAX, SLOTS_MIN, useSharingChange, withoutBlocked } from "@/lib/sharing-live"
-import { initial, useMe } from "@/lib/session"
+import { useMe } from "@/lib/session"
 
 /** The top of Soulseek: sharing on or off and upload slots, applied as they change. */
 export function SharingBar() {
@@ -84,9 +85,7 @@ function Blocked() {
       <ul className="mt-1">
         {sorted.map((username) => (
           <li key={username} className="flex items-center gap-3 border-b py-3 last:border-b-0">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">
-              {initial(username)}
-            </span>
+            <Avatar name={username} />
             <span className="min-w-0 flex-1 truncate type-body">{username}</span>
             <Button
               variant="outline"

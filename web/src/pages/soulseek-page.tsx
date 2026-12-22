@@ -2,6 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import { ArrowRight, X } from "lucide-react"
 import { useState } from "react"
 
+import { Avatar } from "@/components/profile-menu"
 import { EmptyState } from "@/components/empty-state"
 import { FavouriteStar } from "@/components/favourite-star"
 import { Moon } from "@/components/moon"
@@ -13,7 +14,7 @@ import { useFavourites } from "@/lib/favourites"
 import { formatBytes, plural } from "@/lib/format"
 import { useRecentList } from "@/lib/recent"
 import { useSoulseekStats } from "@/lib/sharing"
-import { initial, useMe } from "@/lib/session"
+import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/components/ui/spinner"
 
@@ -175,9 +176,7 @@ function PersonRow({
         onClick={onOpen}
         className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary font-semibold text-muted-foreground">
-          {initial(username)}
-        </span>
+        <Avatar name={username} />
         <span className="min-w-0 flex-1 truncate type-body font-medium">{username}</span>
         {detail && <span className="shrink-0 type-footnote text-muted-foreground tabular-nums">{detail}</span>}
       </button>

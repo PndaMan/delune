@@ -1,4 +1,4 @@
-import { Check, Trash2, X } from "lucide-react"
+import { Check, CircleMinus, X } from "lucide-react"
 import { useState } from "react"
 
 import { AlbumRowLink } from "@/components/album-row-link"
@@ -113,7 +113,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
               title="Remove"
               onClick={() => remove(request.id)}
             >
-              <Trash2 />
+              <CircleMinus />
             </Button>
           )}
         </div>

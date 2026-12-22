@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   BadgeCheck,
+  ExternalLink,
   Bell,
   BellRing,
   ChevronDown,
@@ -105,7 +105,7 @@ function Profile({ artist: a }: { artist: SoundcloudArtist }) {
               nativeButton={false}
               render={<a href={a.url} target="_blank" rel="noreferrer" />}
             >
-              Open <ArrowUpRight />
+              <ExternalLink /> Open
             </Button>
           </div>
         </div>
@@ -217,7 +217,7 @@ function TrackActions({ track, artist }: { track: SoundcloudTrack; artist: strin
         nativeButton={false}
         render={<a href={track.url} target="_blank" rel="noreferrer" />}
       >
-        Listen <ArrowUpRight />
+        <ExternalLink /> Listen
       </Button>
     </div>
   )

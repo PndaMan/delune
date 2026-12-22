@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
+import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
 import { FailedStarts } from "@/components/starting"
 import { OptionRow } from "@/components/hunts-section"
@@ -303,7 +304,7 @@ export function SavedPlaylistBody({ playlist }: { playlist: SavedPlaylist }) {
       <MissingSections playlist={playlist} />
       {owned.length > 0 && (
         <section>
-          <h2 className="flex h-9 items-center type-section">In your library</h2>
+          <SectionHeader title="In your library" />
           <TrackList playlist={playlist} songs={owned} />
         </section>
       )}

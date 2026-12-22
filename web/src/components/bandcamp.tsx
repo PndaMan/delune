@@ -2,7 +2,6 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   CircleAlert,
   CircleCheck,
   ExternalLink,
@@ -116,7 +115,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
         Buy on Bandcamp
         {price && <span className="text-muted-foreground">, {price}</span>}
       </span>
-      <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+      <ExternalLink className="size-4 text-muted-foreground" />
     </a>
   )
 }
@@ -441,7 +440,7 @@ function PurchaseRow({ purchase: p, format }: { purchase: BandcampPurchase; form
           nativeButton={false}
           render={<a href={p.url} target="_blank" rel="noreferrer" />}
         >
-          <ArrowUpRight />
+          <ExternalLink />
         </Button>
       ) : null}
     </li>

@@ -96,7 +96,7 @@ export function DiagnosticsPanel() {
         if (!checks.length) return null
         return (
           <section key={area.id} className="border-b py-4 last:border-b-0">
-            <h3 className="type-footnote font-semibold tracking-wide text-muted-foreground uppercase">{area.title}</h3>
+            <h3 className="type-footnote font-semibold text-muted-foreground">{area.title}</h3>
             <ul className="mt-2 space-y-1">
               {checks.map((check) => (
                 <CheckRow key={check.id} check={check} />

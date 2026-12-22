@@ -24,7 +24,7 @@ export function BestCopyButton({
 }: {
   album: Album
   variant?: "default" | "outline"
-  size?: "default" | "sm"
+  size?: "default" | "sm" | "action"
   label?: string
   className?: string
 }) {

@@ -4,7 +4,7 @@ import { ChevronLeft, LogOut, MessageSquarePlus, RefreshCw, Users } from "lucide
 import { useEffect, useMemo, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { chatApi, chatKeys, type RoomSummary, useChatOverview } from "@/lib/chat"
@@ -83,7 +83,7 @@ function RoomList({ active }: { active?: string }) {
         )}
         {joined.length > 0 && <RoomGroup title="Joined" rooms={joined} active={active} />}
         <RoomGroup title="Public rooms" rooms={available} active={active} />
-        {rooms.length === 0 && <p className="px-3 py-6 text-center type-body text-muted-foreground">No rooms yet</p>}
+        {rooms.length === 0 && <EmptyLine className="px-3">No rooms yet</EmptyLine>}
       </div>
     </>
   )

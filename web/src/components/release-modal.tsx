@@ -2,7 +2,6 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowDownToLine,
   Check,
-  ChevronLeft,
   CircleCheck,
   Ellipsis,
   Eye,
@@ -15,7 +14,6 @@ import {
   ListPlus,
   LoaderCircle,
   MessageSquarePlus,
-  Medal,
   TriangleAlert,
   UserRound,
   UserRoundCheck,
@@ -23,6 +21,7 @@ import {
 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
+import { BackLink } from "@/components/back-link"
 import { Cover } from "@/components/cover"
 import { useAlbumFollow, useArtistFollow } from "@/components/follow-button"
 import { useMusicViews } from "@/components/music-views"
@@ -75,7 +74,7 @@ export function ReleasePage({
   }, [go])
   return (
     <div className="mx-auto w-full max-w-[1280px] lg:h-[calc(100dvh-var(--chrome-top)-var(--chrome-bottom))]">
-      <ReleaseDetail candidate={candidate} back={back} />
+      <ReleaseDetail candidate={candidate} parent={parent} />
     </div>
   )
 }
@@ -85,11 +84,11 @@ const sheetScroll = "overflow-y-auto scrollbar-themed"
 
 function ReleaseDetail({
   candidate: c,
-  back,
+  parent,
 }: {
   candidate: Candidate
-  /** The back button, at the top left. */
-  back: { label: string; go: () => void }
+  /** Where the back button at the top left goes when the page was opened from a link. */
+  parent: { to: string; label: string; search?: Record<string, unknown> }
 }) {
   const artwork = useArtwork(c.parent, c.title)
   const accent = useAccentColour(artwork.data?.thumb)
@@ -134,14 +133,7 @@ function ReleaseDetail({
         aria-hidden
       />
 
-      <button
-        type="button"
-        onClick={back.go}
-        className="absolute top-2 left-3 z-10 inline-flex min-h-11 max-w-[60%] items-center gap-0.5 rounded-lg pr-2 type-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:left-7 lg:top-4"
-      >
-        <ChevronLeft className="size-5 shrink-0" />
-        <span className="truncate">{back.label}</span>
-      </button>
+      <BackLink parent={parent} className="absolute top-2 left-5 z-10 max-w-[60%] sm:left-9 lg:top-4" />
 
       <aside
         className="relative flex shrink-0 flex-col items-center px-page pt-14 pb-8 text-center sm:px-9 lg:min-h-0 lg:shrink lg:items-start lg:pt-16 lg:pb-8 lg:text-left lg:border-r"
@@ -505,9 +497,9 @@ function DownloadAction({
     <div>
       <div className="flex gap-2">
         <Button
-          size="lg"
           variant={owned?.complete && !track && !picked ? "outline" : "default"}
-          className="h-12 min-w-0 flex-1 rounded-xl type-body font-semibold"
+          size="action"
+          className="min-w-0 flex-1"
           disabled={start.isPending || picked?.length === 0}
           onClick={() => begin(trackFiles)}
         >
@@ -610,8 +602,8 @@ function RequestAction({
       />
       <Button
         type="submit"
-        size="lg"
-        className="h-12 w-full rounded-xl type-body font-semibold"
+        size="action"
+        className="w-full"
         disabled={create.isPending || picked?.length === 0}
       >
         {create.isPending ? <Spinner /> : <MessageSquarePlus />}
@@ -673,11 +665,8 @@ function ReleaseMenu({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="More"
-        className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-background/40 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Ellipsis className="size-5" />
+      <DropdownMenuTrigger aria-label="More" render={<Button variant="outline" size="icon-action" />}>
+        <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
@@ -705,7 +694,7 @@ function ReleaseMenu({
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem onClick={getBest} disabled={startHunt.isPending}>
-                <Medal /> Get best copy
+                <ArrowDownToLine /> Get best copy
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={toggleArtist} closeOnClick={false}>

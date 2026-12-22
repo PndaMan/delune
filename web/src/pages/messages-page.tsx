@@ -4,7 +4,7 @@ import { ChevronLeft, MessagesSquare, PenSquare, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { ChatThread } from "@/components/chat-thread"
-import { ErrorState } from "@/components/empty-state"
+import { EmptyLine, ErrorState } from "@/components/empty-state"
 import { Avatar } from "@/components/profile-menu"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
@@ -66,7 +66,7 @@ function Conversations({ active }: { active?: string }) {
       </form>
       <ul className="scrollbar-themed min-h-0 flex-1 overflow-y-auto p-2">
         {overview.data?.conversations.length === 0 && (
-          <li className="px-3 py-8 text-center type-body text-muted-foreground">No messages yet</li>
+          <li><EmptyLine className="px-3">No messages yet</EmptyLine></li>
         )}
         {overview.data?.conversations.map((c) => (
           <li key={c.username}>

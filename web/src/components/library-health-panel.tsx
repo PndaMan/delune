@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, RefreshCw, TriangleAlert, Undo2 } from "lucide-react"
 import { useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
@@ -401,7 +401,7 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
           </p>
         </div>
         <Button variant="ghost" size="sm" onClick={onUndo} disabled={busy} className="shrink-0">
-          <RotateCcw /> Undo
+          <Undo2 /> Undo
         </Button>
       </div>
       <details className="mt-1 type-footnote">

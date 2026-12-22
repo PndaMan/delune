@@ -35,7 +35,7 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
           aria-label={`${me.username}. ${soulseek.text}`}
           className="relative flex size-11 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} />
+          <Avatar name={me.username} src={avatarUrl(me.username, me.avatar)} className="size-9" />
           <span
             className={cn(
               "absolute right-0.5 bottom-0.5 size-3 rounded-full ring-[3px] ring-background",
@@ -98,14 +98,18 @@ export function ProfileMenu({ side = "right" }: { side?: "right" | "bottom" }) {
   )
 }
 
+/**
+ * The one picture of a person (round 11): their photo, or their initial on the neutral wash (avatars
+ * are ink, not the accent: round 7). Round everywhere; 40 in a row, bigger on their own page.
+ */
 export function Avatar({ name, src, className }: { name: string; src?: string | null; className?: string }) {
   if (src) {
-    return <img src={src} alt="" className={cn("size-9 shrink-0 rounded-full object-cover", className)} />
+    return <img src={src} alt="" className={cn("size-10 shrink-0 rounded-full object-cover", className)} />
   }
   return (
     <span
       className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/20 type-body font-semibold text-primary",
+        "flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-muted-foreground",
         className,
       )}
       aria-hidden

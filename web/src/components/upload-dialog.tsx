@@ -275,7 +275,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 </div>
               </div>
             ) : (
-              <Button size="lg" className="h-12 w-full rounded-xl" disabled={!files.length} onClick={upload}>
+              <Button size="action" className="w-full" disabled={!files.length} onClick={upload}>
                 <Upload /> {files.length ? `Add ${plural(files.length, "file")}` : "Add"}
               </Button>
             )}

@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { CircleCheck, Copy, Quote, Search } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
+import { EmptyLine } from "@/components/empty-state"
 import { BandcampOfferLine } from "@/components/bandcamp"
 import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
@@ -77,16 +78,17 @@ export function AlbumBody({
 
   return (
     <>
-      <div className="flex shrink-0 flex-col items-center gap-6 border-b p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
+      {/* The same hero as a release (and as iOS): a big cover, the title, the artist, the facts, then one row of actions. */}
+      <div className="flex shrink-0 flex-col items-center gap-group p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
         <Cover
           src={cover}
           pending={info.isPending}
           alt=""
-          className="size-52 rounded-2xl shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)] sm:size-44"
+          className="aspect-square w-[min(100%,300px)] rounded-2xl shadow-[0_24px_60px_-24px_rgb(0_0_0/0.9)] sm:w-52"
         />
-        <div className="w-full min-w-0 flex-1 sm:pr-10">
+        <div className="w-full min-w-0 flex-1">
           {/* A plain heading, so these bodies also work as pages outside a dialog. */}
-          <h2 className="type-title leading-tight text-balance">{title}</h2>
+          <h1 className="type-title leading-tight text-balance">{title}</h1>
           {artist && (
             <Link
               to="/artist/$name"
@@ -101,12 +103,13 @@ export function AlbumBody({
             {owned && <CircleCheck className="size-4 text-q-lossless" aria-label="In library" />}
             {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
-          <div className="mt-6 flex items-start justify-center gap-3 sm:justify-start">
+          <div className="mt-group flex items-start justify-center gap-2 sm:justify-start">
             {artist && !owned && (
               <BestCopyButton
                 album={{ artist, album: title, year: info.data?.year ?? null, cover: cover ?? null }}
                 variant="default"
-                className="min-w-44 [&_button]:h-10 [&_button]:rounded-full [&_button]:px-5"
+                size="action"
+                className="min-w-0 flex-1 sm:max-w-72"
               />
             )}
             <Tooltip>
@@ -114,8 +117,7 @@ export function AlbumBody({
                 render={
                   <Button
                     variant="outline"
-                    size="icon"
-                    className="size-10 rounded-full"
+                    size="icon-action"
                     aria-label="Find on Soulseek"
                     nativeButton={false}
                     render={<Link to="/" search={{ q: [artist, title].filter(Boolean).join(" ") }} onClick={onClose} />}
@@ -126,7 +128,7 @@ export function AlbumBody({
               </TooltipTrigger>
               <TooltipContent>Find on Soulseek</TooltipContent>
             </Tooltip>
-            {artist && info.data?.tracks.length ? <FollowButton artist={artist} album={title} iconOnly /> : null}
+            {artist && info.data?.tracks.length ? <FollowButton artist={artist} album={title} iconOnly size="action" /> : null}
           </div>
         </div>
       </div>
@@ -162,7 +164,7 @@ export function AlbumBody({
             ))}
           </ol>
         ) : (
-          <p className="px-5 py-6 type-detail text-muted-foreground">No tracklist</p>
+          <EmptyLine className="px-5">No tracklist</EmptyLine>
         )}
       </div>
 
@@ -216,7 +218,7 @@ export function SongBody({ track, onClose }: { track: TrackRef; onClose?: () => 
         <div className="relative flex gap-4 p-5 pr-14 sm:p-6 sm:pr-14">
           <Cover src={cover} pending={artwork.isPending} alt="" className="size-16 shrink-0 rounded-xl sm:size-20" />
           <div className="min-w-0 flex-1">
-            <h2 className="type-title leading-tight text-balance">{track.title}</h2>
+            <h1 className="type-title leading-tight text-balance">{track.title}</h1>
             <p className="mt-1 type-headline font-normal text-muted-foreground">
               {track.artist && (
                 <Link

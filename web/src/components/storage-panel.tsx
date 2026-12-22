@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { EmptyLine } from "@/components/empty-state"
 import { AlbumLink } from "@/components/library-check-state"
 import { Avatar } from "@/components/profile-menu"
 import { api, toApiError } from "@/lib/api"
@@ -62,7 +63,7 @@ export function StoragePanel() {
   if (!storage.data) return <SkeletonRows count={4} art="avatar" />
   const data = storage.data
   if (data.library_bytes == null && data.people.length === 0 && data.biggest.length === 0) {
-    return <p className="py-3 type-body text-muted-foreground">Nothing measured yet</p>
+    return <EmptyLine>Nothing measured yet</EmptyLine>
   }
   const person = (username: string) => people.data?.people.find((p) => p.username === username)
   const library = data.library_bytes ?? Math.max(0, ...data.people.map((p) => p.bytes))

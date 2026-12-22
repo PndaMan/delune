@@ -3,15 +3,16 @@ import { Link } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, Ban, Check, ChevronDown, X } from "lucide-react"
 import { useMemo, useState } from "react"
 
+import { Avatar } from "@/components/profile-menu"
+import { SectionHeader } from "@/components/section-header"
 import { Cover } from "@/components/cover"
-import { EmptyState, ErrorState } from "@/components/empty-state"
+import { EmptyLine, EmptyState, ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { useArtwork } from "@/lib/artwork"
 import { formatAgo, formatBytes, formatSpeed, plural } from "@/lib/format"
 import { errorText } from "@/lib/api"
 import { useRemoval, withoutId } from "@/lib/removal"
 import { toast, undoable } from "@/lib/toast"
-import { initial } from "@/lib/session"
 import {
   type HistoryPeriod,
   type SharingStatus,
@@ -255,13 +256,7 @@ function Chart({ hours, days }: { hours: TransferHour[]; days: number }) {
 }
 
 function SectionTitle({ title, count, action }: { title: string; count?: number; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-3 pb-3">
-      <h2 className="type-section">{title}</h2>
-      {!!count && <span className="type-footnote text-muted-foreground tabular-nums">{count.toLocaleString()}</span>}
-      <div className="ml-auto">{action}</div>
-    </div>
-  )
+  return <SectionHeader title={title} detail={count ? count.toLocaleString() : undefined} action={action} />
 }
 
 function Live({
@@ -281,7 +276,7 @@ function Live({
     <section>
       <SectionTitle title="Sending now" count={running.length} />
       {running.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nobody right now</p>
+        <EmptyLine className="py-0">Nobody right now</EmptyLine>
       ) : (
         <ul>
           {running.map((u) => (
@@ -408,14 +403,12 @@ function People({ people, onBan }: { people: UploadPerson[]; onBan: (username: s
     <section>
       <SectionTitle title="Who downloads from you" />
       {people.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nobody in this period.</p>
+        <EmptyLine className="py-0">Nobody in this period</EmptyLine>
       ) : (
         <ul className="space-y-1">
           {people.map((p) => (
             <li key={p.username} className="group flex items-center gap-3 rounded-xl py-2 hover:bg-accent/50">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-muted-foreground">
-                {initial(p.username)}
-              </span>
+              <Avatar name={p.username} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <Link
@@ -447,7 +440,7 @@ function Albums({ albums }: { albums: UploadAlbum[] }) {
     <section>
       <SectionTitle title="Most wanted from you" />
       {albums.length === 0 ? (
-        <p className="type-body text-muted-foreground">Nothing in this period.</p>
+        <EmptyLine className="py-0">Nothing in this period</EmptyLine>
       ) : (
         <ul className="space-y-1">
           {albums.map((a) => (

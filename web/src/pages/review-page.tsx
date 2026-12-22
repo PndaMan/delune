@@ -7,6 +7,7 @@ import {
   Ellipsis,
   FolderInput,
   Search,
+  CircleMinus,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -130,7 +131,7 @@ function ImportedRow({ job }: { job: DownloadJob }) {
           </DropdownMenuItem>
           {canRemove(me, job.requested_by) && (
             <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
-              <Trash2 /> Remove
+              <CircleMinus /> Remove
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
@@ -198,8 +199,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   const album = report.data?.album ?? artwork.data?.album ?? job.title
   const primary = (
     <Button
-      size="lg"
-      className="h-11 flex-1 rounded-xl px-6 font-semibold sm:flex-none"
+      size="action"
+      className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
       onClick={() => importRelease.mutate()}
@@ -212,7 +213,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="More"
-        render={<Button variant="ghost" size="icon" className="size-11 rounded-xl" disabled={importRelease.isPending} />}
+        render={<Button variant="outline" size="icon-action" disabled={importRelease.isPending} />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>

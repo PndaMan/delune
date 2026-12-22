@@ -35,6 +35,10 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        // A page's one primary action and the icon buttons beside it (round 11): Album, Release,
+        // Review and Add music all use these, as iOS uses `.controlSize(.large)`.
+        action: "h-12 gap-2 rounded-xl px-5 type-body font-semibold",
+        "icon-action": "size-12 rounded-xl [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {
