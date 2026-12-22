@@ -8,8 +8,8 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 
 | Date | Ask | Status |
 | --- | --- | --- |
-| 12-22 | "everything in library settings tab still not working just shows loading state" | **open** |
-| 12-22 | External fetch left no files: say why, and show the exit code and last stderr line instead of the generic error | `#142` open |
+| 12-22 | "everything in library settings tab still not working just shows loading state" | `#150` merged |
+| 12-22 | External fetch left no files: say why, and show the exit code and last stderr line instead of the generic error | `#142` merged |
 | 12-22 | Cut v0.3.0 | `#143` merged, tagged v0.3.0 |
 
 ## 2026-12-21
@@ -17,9 +17,9 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | Date | Ask | Status |
 | --- | --- | --- |
 | 12-21 | "have u added full custom downloader support ?", "merge custom downloader support a soon as u can" | `#127` merged |
-| 12-21 | Downloader as fallback when a hunt finds nothing (Deezer album to Spotify link via UPC) | `#142` open |
-| 12-21 | "make downloader name appear as the filename not the path name" in "Fetch with…" | `#142` open |
-| 12-21 | "pls fix that critical error tho", "put it in next patch" (callback parse) | `#142` open |
+| 12-21 | Downloader as fallback when a hunt finds nothing (Deezer album to Spotify link via UPC) | `#142` merged |
+| 12-21 | "make downloader name appear as the filename not the path name" in "Fetch with…" | `#142` merged |
+| 12-21 | "pls fix that critical error tho", "put it in next patch" (callback parse) | `#142` merged |
 | 12-21 | "set up everything we need for helmarr and homelab", "give me all commands to run step by step" | **open** |
 | 12-21 | "delune id doesnt work from control centre" | `#131` merged |
 | 12-21 | "searches still not indexing our files", "why no or few uploads" | `#132`, `#140` merged |
@@ -31,7 +31,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 
 | Date | Ask | Status |
 | --- | --- | --- |
-| 12-20 | "do 6 UI rounds each focusing on a different pillar of Ui and another 2 after for general checks", TestFlight after each | Hierarchy `#115` `#116` `#117`, type `#121` `#126` `#128` `#130`, colour `#134` `#138` `#139` `#141` merged; spacing (in progress), interaction, navigation and 2 general rounds **open** |
+| 12-20 | "do 6 UI rounds each focusing on a different pillar of Ui and another 2 after for general checks", TestFlight after each | Hierarchy `#115` `#116` `#117`, type `#121` `#126` `#128` `#130`, colour `#134` `#138` `#139` `#141`, spacing `#151` `#154` `#155` merged; feedback `#156` `#157` merged, more in progress; navigation and 2 general rounds **open** |
 | 12-20 | "make sure UX is good… research what top apps use… dont reinvent the wheel" | Part of the pillar rounds above |
 | 12-20 | Opus only, at most 3 agents, compact between rounds, saved in CLAUDE.md | `#119` merged |
 | 12-20 | "find a way to compact… make new sessions with handoffs" | `#120` merged |
@@ -43,7 +43,7 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | 12-19 | "make sure no features or changes are getting lost" | This file |
 | 12-19 | "fibish all of it and there was more": identify and widgets, round 3 iPhone, cut waits | `#67`, `#74`, `#76` merged |
 | 12-19 | Release tag after v0.2.0 | `#143` merged, tagged v0.3.0 |
-| 12-19 | Open in Nautiline under ⋯ on saved playlists ("make sure opening it in nautiline works aswell") | **open** |
+| 12-19 | Open in Nautiline under ⋯ on saved playlists ("make sure opening it in nautiline works aswell") | `#144` merged |
 | 12-19 | Start the UI rounds loop, grade from code, "do way more screens" | `#84`–`#88`, `#100`, `#102`–`#104`, `#109`, `#111`, `#112` merged |
 | 12-19 | "i feel like explore it quite lacking… sub categories should continuously index" | `#91` merged |
 | 12-19 | "imports should also happen in bg… downloads should just start in bg with animation and stop if failed and give user why" | `#81`, `#89`, `#90`, `#92`, `#105`, `#114` merged |
@@ -116,5 +116,5 @@ Every feature or change Aidan asked for since 2026-12-15, newest first. Status: 
 | 12-15 | "should only really be flac… if not should tell me no flac", option to get others | `#40` merged |
 | 12-15 | "only downloaded the songs in the playlist and not the whole album" | `#40` merged |
 | 12-15 | "less verbose pls - across whole app… make UI speak for itself" | `#45`, `#75` merged |
-| 12-15 | "retries all tracks - make sure doesn't pile up cache or temp data… flag albums that dont all have same quality profile" | **open** (in progress) |
-| 12-15 | "indexing should show highest quality FULL albums first and thats how it should be sorted when searching" | **open** |
+| 12-15 | "retries all tracks - make sure doesn't pile up cache or temp data… flag albums that dont all have same quality profile" | `#152` merged |
+| 12-15 | "indexing should show highest quality FULL albums first and thats how it should be sorted when searching" | `#147` `#153` merged |
