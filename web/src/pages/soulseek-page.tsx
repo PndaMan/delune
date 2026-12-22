@@ -75,9 +75,9 @@ function Tabs() {
   ] as const
   // The app's one segmented look (components/segmented.tsx), as links: each section has its own URL.
   return (
-    <nav aria-label="Soulseek" className={TRACK}>
+    <nav aria-label="Soulseek" className={cn(TRACK, "w-full sm:w-fit")}>
       {sections.map((s) => (
-        <Link key={s.id} to={s.to} className={segment(section === s.id)} aria-current={section === s.id ? "page" : undefined}>
+        <Link key={s.id} to={s.to} className={segment(section === s.id, true)} aria-current={section === s.id ? "page" : undefined}>
           {s.label} {s.unread > 0 && <Count n={s.unread} />}
         </Link>
       ))}

@@ -18,7 +18,7 @@ import { useMusicViews } from "@/components/music-views"
 import { EmptyState, ErrorState, SectionError } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
@@ -130,9 +130,12 @@ function ImportedRow({ job }: { job: DownloadJob }) {
             <Search /> Find another copy
           </DropdownMenuItem>
           {canRemove(me, job.requested_by) && (
-            <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
-              <CircleMinus /> Remove
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => remove(job.id)}>
+                <CircleMinus /> Remove
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -226,9 +229,12 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
           <Search /> Find another copy
         </DropdownMenuItem>
         {canRemove(me, job.requested_by) && (
-          <DropdownMenuItem variant="destructive" onClick={() => discard(job.id)}>
-            <Trash2 /> Delete
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={() => discard(job.id)}>
+              <Trash2 /> Delete
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

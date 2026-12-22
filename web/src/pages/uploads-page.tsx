@@ -97,14 +97,15 @@ export function UploadsPage() {
 
   return (
     <div className="space-y-section pb-24">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="type-footnote text-muted-foreground">{sharing.data?.settings.enabled === false && "Sharing is off"}</p>
+      {/* The filter sits at the leading edge, above what it filters, as on History and Search. */}
+      <div className="flex flex-wrap items-center gap-3">
         <Segmented
           label="Period"
           value={period}
           onChange={setPeriod}
           options={PERIODS.map((p) => ({ value: p.id, label: p.label }))}
         />
+        {sharing.data?.settings.enabled === false && <p className="type-footnote text-muted-foreground">Sharing is off</p>}
       </div>
 
       {h ? (

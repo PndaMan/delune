@@ -44,9 +44,11 @@ export function Segmented<T extends string>({
 /** The track and a segment's look, for segments that are links (Soulseek's sections). */
 export const TRACK = "flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-0.5 [scrollbar-width:none]"
 
-export function segment(active: boolean) {
+/** `fill`: the segments share a phone's full width (four sections with counts), as iOS does. */
+export function segment(active: boolean, fill = false) {
   return cn(
     "flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-4 type-detail font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    fill && "min-w-0 flex-1 gap-1 px-1 sm:flex-none sm:gap-2 sm:px-4",
     active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
   )
 }

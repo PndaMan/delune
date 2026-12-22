@@ -350,7 +350,16 @@ function WishRow({ item }: { item: WishlistItem }) {
           >
             <Ellipsis />
           </DropdownMenuTrigger>
+          {/* The app's menu order: the row's actions, then choices, then removal last. */}
           <DropdownMenuContent align="end" className="min-w-44">
+            {!item.download_id && (
+              <>
+                <DropdownMenuItem onClick={() => update.mutate({ id: item.id, paused: !item.paused })}>
+                  {item.paused ? <Play /> : <Pause />} {item.paused ? "Resume" : "Pause"}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuRadioGroup
               value={item.min_quality}
               onValueChange={(min_quality: MinQuality) => update.mutate({ id: item.id, min_quality })}
@@ -361,18 +370,13 @@ function WishRow({ item }: { item: WishlistItem }) {
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
-            {!item.download_id && (
+            {canRemove(me, item.added_by) && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => update.mutate({ id: item.id, paused: !item.paused })}>
-                  {item.paused ? <Play /> : <Pause />} {item.paused ? "Resume" : "Pause"}
+                <DropdownMenuItem variant="destructive" onClick={() => remove(item.id)}>
+                  <CircleMinus /> Remove
                 </DropdownMenuItem>
               </>
-            )}
-            {canRemove(me, item.added_by) && (
-              <DropdownMenuItem variant="destructive" onClick={() => remove(item.id)}>
-                <CircleMinus /> Remove
-              </DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
