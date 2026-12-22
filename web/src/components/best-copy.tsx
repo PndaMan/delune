@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowDownToLine, CircleCheck, Hand, LoaderCircle } from "lucide-react"
+import { ArrowDownToLine, CircleCheck, Hand } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { ApiError, errorText } from "@/lib/api"
 import { type HuntRequest, huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
 
 type Album = Partial<HuntRequest> & { artist: string; album: string }
 
@@ -46,7 +47,7 @@ export function BestCopyButton({
         ) : hunt.status === "needs-pick" ? (
           <Hand className="text-warning" />
         ) : (
-          <LoaderCircle className="animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         )}
         {huntLabel(hunt)}
       </Button>
@@ -61,7 +62,7 @@ export function BestCopyButton({
         disabled={start.isPending}
         onClick={() => start.mutate(huntRequest(album))}
       >
-        {start.isPending ? <LoaderCircle className="animate-spin" /> : <ArrowDownToLine />} {label}
+        {start.isPending ? <Spinner /> : <ArrowDownToLine />} {label}
       </Button>
       {start.isError &&
         (start.error instanceof ApiError && start.error.code === "in-library" ? (

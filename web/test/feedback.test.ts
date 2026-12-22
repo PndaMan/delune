@@ -18,11 +18,6 @@ import { join, relative } from "node:path"
  */
 const BASELINE: Record<string, number> = {
   "ios/Delune/Screens/Identify/IdentifyView.swift": 1,
-  "ios/Delune/Screens/Settings/LibraryCheck.swift": 1,
-  "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 2,
-  "ios/Delune/Screens/Settings/SettingsView.swift": 1,
-  "web/src/components/best-copy.tsx": 2,
-  "web/src/components/library-health-panel.tsx": 2,
 }
 
 const repo = join(import.meta.dir, "../..")

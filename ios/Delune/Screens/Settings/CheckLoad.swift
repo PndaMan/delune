@@ -32,7 +32,7 @@ struct CheckLoad<Value: BackgroundCheck, Content: View>: View {
     var body: some View {
         switch CheckPhase.of(value, error: error) {
         case .loading:
-            LoadingState().titleRow()
+            LoadingState(inList: true).titleRow()
         case .failed(let why):
             ErrorState(why, retry: retry).titleRow()
         case .checking(let progress):
@@ -63,7 +63,7 @@ struct CheckingState: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
             } else {
-                LoadingState()
+                LoadingState(inList: true)
             }
         }
         .frame(maxWidth: .infinity)

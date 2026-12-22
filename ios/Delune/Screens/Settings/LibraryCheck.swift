@@ -123,7 +123,7 @@ struct LibraryCheckSettings: View {
                     if finding.files > Self.confirmOver { confirming = finding } else { fix(finding) }
                 } label: {
                     HStack(spacing: 6) {
-                        if busy { ProgressView().controlSize(.mini).tint(.onBrand) }
+                        if busy { InlineSpinner(.mini, tint: .onBrand) }
                         Text(words.action)
                     }
                 }

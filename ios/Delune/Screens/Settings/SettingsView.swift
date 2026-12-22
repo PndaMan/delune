@@ -205,7 +205,6 @@ struct SettingsView: View {
             }
             .confirmationDialog("Disconnect from \(serverHost)?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) {
-                    Haptics.light()
                     Task { await app.disconnect() }
                 }
             }

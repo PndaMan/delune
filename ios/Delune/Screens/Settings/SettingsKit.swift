@@ -149,7 +149,7 @@ struct SettingsLoad<Value, Content: View>: View {
         } else if let error {
             ErrorState(error, retry: retry).titleRow()
         } else {
-            LoadingState().titleRow()
+            LoadingState(inList: true).titleRow()
         }
     }
 }

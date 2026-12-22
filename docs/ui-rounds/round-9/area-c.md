@@ -77,14 +77,15 @@ one stays as typed with the reason. "Match my library" applies and saves at once
 - Following again while "Unfollowed" is still up runs the Undo instead of a new follow, so the waiting delete
   can't remove the new one.
 - Per-person changes on iOS no longer play `success`: a switch already plays `selection`.
-- #152 (health, tags, storage reads) is still open, so the tolerant-read change for those panels waits; its
-  files (`library-health-panel`, `best-copy`, `LibraryCheck`, `LibraryHealthSettings`, `SettingsKit`,
-  `SettingsView`) were left alone and keep their baseline lines.
+- #152 merged mid-round: its files are swapped too (shared `Spinner`/`InlineSpinner`, `LoadingState(inList:)` in
+  `SettingsLoad` and `CheckLoad`, the disconnect buzz gone), and the health, tags and storage panels read their
+  answers through `lib/library-reads.ts`: a missing list or field is empty (storage says "Nothing measured
+  yet"), never a throw. The feedback baseline is down to one file (Identify, area B's).
 
 ## Worst left
 
-1. iOS `SettingsKit` and `SettingsView` (#152's files) still use `SettingsLoad` without `inList` and show
-   a save failure nowhere on some screens; fold `SaveErrorRow` into `SettingsLoad` when #152 lands.
+1. iOS settings screens built on `SettingsLoad` that save elsewhere than the ones above still report a failure
+   their own way; fold `SaveErrorRow` into `SettingsLoad`.
 2. Web has no offline banner; settings fail into the inline line, which says why.
 
 ## Shots

@@ -1,17 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, LoaderCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
+import { AudioLines, Check, CircleCheck, Copy, Disc3, EyeOff, FolderInput, Layers, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
 import { BestCopyButton } from "@/components/best-copy"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
 import { toApiError, errorText } from "@/lib/api"
-import type { HealthFinding, HealthFixed, LibraryHealth, TrashBatch, TrashRestored } from "@/lib/api.generated"
+import type { HealthFinding, HealthFixed, TrashBatch, TrashRestored } from "@/lib/api.generated"
 import { formatAgo, formatBytes, plural } from "@/lib/format"
 import { checkPhase, pollWhileChecking } from "@/lib/library-checks"
 import { tierOf } from "@/lib/quality"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+import { readLibraryHealth } from "@/lib/library-reads"
 
 /** A fix that touches more files than this asks for a second tap. */
 const CONFIRM_OVER = 20
@@ -41,7 +43,7 @@ function useLibraryHealth() {
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/v1/library/health", { signal })
       if (!res.ok) throw await toApiError(res)
-      return (await res.json()) as LibraryHealth
+      return readLibraryHealth(await res.json())
     },
     // Checking reads every folder of the library; do it when asked, not on a timer.
     staleTime: 5 * 60_000,
@@ -64,7 +66,7 @@ export function LibraryHealthPanel() {
   const refresh = () => void client.invalidateQueries({ queryKey: ["library", "health"] })
 
   const recheck = useMutation({
-    mutationFn: () => send<LibraryHealth>("/library/health/check"),
+    mutationFn: async () => readLibraryHealth(await send<unknown>("/library/health/check")),
     onSuccess: (data) => client.setQueryData(["library", "health"], data),
     onError: (e) => toast(errorText(e), "error"),
   })
@@ -96,7 +98,7 @@ export function LibraryHealthPanel() {
           disabled={health.isFetching || recheck.isPending || data.checking}
           aria-label="Check again"
         >
-          <RefreshCw className={cn((health.isFetching || recheck.isPending || data.checking) && "animate-spin")} />
+          <Spinner icon={RefreshCw} spinning={health.isFetching || recheck.isPending || data.checking} />
         </Button>
       </div>
 
@@ -324,7 +326,7 @@ function FindingRow({ finding, onDone }: { finding: HealthFinding; onDone: () =>
           />
         ) : (
           <Button variant={confirming ? "default" : "outline"} size="sm" onClick={act} disabled={fix.isPending}>
-            {fix.isPending && <LoaderCircle className="animate-spin" />}
+            {fix.isPending && <Spinner />}
             {confirming ? `Tap again: ${plural(finding.files, "file")}` : words.action}
           </Button>
         )}

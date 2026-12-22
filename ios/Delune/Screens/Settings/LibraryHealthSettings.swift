@@ -147,7 +147,7 @@ struct DuplicatesSettings: View {
                 }
                 Spacer(minLength: Spacing.xs)
                 if busy.contains(finding.id) {
-                    ProgressView().controlSize(.small)
+                    InlineSpinner(.small)
                 } else {
                     Menu {
                         Button("Keep the best", systemImage: "checkmark.circle", role: .destructive) {
@@ -271,7 +271,7 @@ struct TagsSettings: View {
             AlbumLink(row: finding) { tagAlbum(finding) }
             Spacer(minLength: Spacing.xs)
             if busy.contains(finding.id) {
-                ProgressView().controlSize(.small).frame(width: 44, height: 44)
+                InlineSpinner(.small).frame(width: 44, height: 44)
             } else {
                 Menu {
                     Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
