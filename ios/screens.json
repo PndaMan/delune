@@ -88,6 +88,8 @@
     "downloads-offline": ["@downloads"],
     "requests": ["@downloads"],
     "hunt-free": ["@downloads"],
+    "downloads-listener": ["@downloads"],
+    "hunt-listener": ["@downloads"],
     "add-music": ["@downloads"],
     "add-music-failed": ["@downloads"],
     "wishlist": ["@downloads"],

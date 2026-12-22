@@ -178,3 +178,23 @@ Mean over 32 screens: **8.08**
   thing on Soulseek's People is a switch to share their whole library. It's right that it's there, but a
   new person meets it before they've searched.
 - No change to tabs, the avatar-to-Profile sheet or the rail.
+
+## Follow-ups
+
+### Listener hunt controls (fix/listener-hunt-controls, after #171)
+
+A listener (ask only, no search or download) saw Pick a copy, Get this one, Get anyway, Search again and Find
+on Soulseek on their own hunts, and every one came back 403. Since #171 an admin gets the pick, so the
+listener's row is now one status line in its colour: Being looked at (quiet), downloading, then Ready (green).
+No buttons they'd be refused; Stop stays (it's their hunt). Admins see what they saw before.
+
+| Platform | Screen | Verb | Hier | Polish | Ctrl | States | Cons | Speed | Mean |
+|---|---|---|---|---|---|---|---|---|---|
+| web | Downloads, listener (before) | 7 | 6 | 7 | 3 | 6 | 7 | 8 | 6.29 |
+| web | Downloads, listener (after) | 9 | 8 | 8 | 9 | 8 | 8 | 8 | 8.29 |
+| iOS | Downloads, listener (before) | 8 | 7 | 8 | 5 | 6 | 7 | 8 | 7.00 |
+| iOS | Downloads, listener (after) | 9 | 8 | 8 | 9 | 8 | 8 | 8 | 8.29 |
+| iOS | Hunt sheet, listener (before) | 7 | 6 | 8 | 2 | 6 | 7 | 8 | 6.29 |
+| iOS | Hunt sheet, listener (after) | 9 | 8 | 8 | 9 | 8 | 8 | 8 | 8.29 |
+
+Admin Downloads and hunt sheet: unchanged.

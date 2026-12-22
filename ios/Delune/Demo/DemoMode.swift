@@ -67,6 +67,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          serverSettingsLocked = "server-settings-locked", serverSettingsReadOnly = "server-settings-readonly",
          accountSources = "account-sources", devices
     case huntFree = "hunt-free"
+    // A listener's own hunts: no pick or retry, an admin picks for them.
+    case downloadsListener = "downloads-listener", huntListener = "hunt-listener"
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
          libraryTags = "library-tags",

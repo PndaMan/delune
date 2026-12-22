@@ -67,8 +67,33 @@ export function fallbackMissed(hunt: Hunt): string | null {
   return last?.external && last.outcome !== "running" && last.outcome !== "ready" ? last.external : null
 }
 
-/** Where a hunt is, in a few words. */
-export function huntLabel(hunt: Hunt): string {
+/** What someone may do on a hunt row. Picking, getting anyway and searching again need search and
+ * download (the server refuses the rest with 403); Review's import needs `can_import`. */
+export type HuntViewer = { permissions: { search: boolean; download: boolean }; can_import: boolean }
+
+/** Pick a copy, Get anyway and Search again: the server takes them only with search and download. */
+export const mayPickCopies = (me: HuntViewer) => me.permissions.search && me.permissions.download
+
+/** The controls a hunt row shows this person: none they'd be refused. */
+export function huntControls(viewer: HuntViewer, hunt: Hunt) {
+  const picks = mayPickCopies(viewer)
+  const anyway = picks && !!hunt.no_flac && hunt.status === "watching" && hunt.options.length > 0
+  return {
+    /** The copies to pick from, open when the hunt waits on a pick. */
+    pick: picks && hunt.status === "needs-pick" && hunt.options.length > 0,
+    anyway,
+    retry: picks && (hunt.status === "needs-pick" || hunt.status === "watching"),
+    /** The copies that didn't work out: only for whoever can pick another. */
+    tried: picks,
+    /** Orange when the pick is theirs to make. */
+    waitsOnYou: picks && hunt.status === "needs-pick",
+  }
+}
+
+/** Where a hunt is, in a few words. Pass who's looking: a pick they can't make is someone else's to do. */
+export function huntLabel(hunt: Hunt, viewer?: HuntViewer): string {
+  if (viewer && hunt.status === "needs-pick" && !mayPickCopies(viewer)) return "Being looked at"
+  if (viewer && hunt.status === "review" && !viewer.can_import) return "Ready"
   const tries = hunt.attempts.filter((a) => a.outcome !== "running").length
   const external = fetchingWith(hunt)
   switch (hunt.status) {

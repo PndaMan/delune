@@ -341,8 +341,8 @@ struct PickButton: View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Group {
                 if let hunt {
-                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel : hunt.label,
-                           color: hunt.labelColor) { router.go(hunt.status == .review ? .review : .tab(.downloads)) }
+                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel(for: app.me) : hunt.label(for: app.me),
+                           color: hunt.labelColor(for: app.me)) { router.go(hunt.status == .review ? .review : .tab(.downloads)) }
                 } else if app.coverState(artist: pick.artist, album: pick.album) == .inLibrary {
                     // Got since Explore was built: say so, not Get again.
                     status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
@@ -433,6 +433,11 @@ extension Hunt {
         case .cancelled: "Stopped"
         case .unknown: "Getting"
         }
+    }
+    /// The card's words for this person: a pick they can't make, or a review that isn't theirs.
+    func shortLabel(for me: Me?) -> String {
+        let full = self.label(for: me)
+        return full == "Being looked at" || full == "Ready" ? full : shortLabel
     }
 }
 

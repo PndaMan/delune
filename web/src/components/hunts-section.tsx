@@ -17,6 +17,7 @@ import {
   freeLabel,
   huntLabel,
   isActive,
+  huntControls,
   mayGetFree,
   useStopHunt,
 } from "@/lib/hunts"
@@ -55,13 +56,16 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   const stop = useStopHunt()
   const retry = useRetryHunt()
   const me = useMe()
-  const [open, setOpen] = useState(hunt.status === "needs-pick")
+  // Pick, Get anyway and Search again are refused without search and download: someone who may
+  // only ask sees where it is, and an admin picks for them.
+  const controls = huntControls(me, hunt)
+  const [open, setOpen] = useState(controls.waitsOnYou)
   const [anyway, setAnyway] = useState(false)
-  const lossy = hunt.no_flac && hunt.status === "watching" && hunt.options.length > 0
+  const lossy = controls.anyway
   const requester = requesterLabel(me, hunt.requested_by)
   const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
   const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
-  const canRetry = hunt.status === "needs-pick" || hunt.status === "watching"
+  const canRetry = controls.retry
   const getFree = useGetFree()
   const declineFree = useDeclineFree()
   const offer = hunt.free_offer
@@ -95,13 +99,13 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
               className={cn(
                 hunt.status === "review" || offer
                   ? "text-q-lossless"
-                  : hunt.status === "needs-pick"
+                  : controls.waitsOnYou
                     ? "text-warning"
                     : undefined,
               )}
             >
               {busy && !offer && <Spinner className="mr-1 inline size-3.5 align-[-2px]" />}
-              {lowerFirst(offer ? freeLabel(offer) : huntLabel(hunt))}
+              {lowerFirst(offer ? freeLabel(offer) : huntLabel(hunt, me))}
             </span>
           </p>
           {/* A sentence from the server (why it's waiting): yours to read, so it may take two lines. */}
@@ -159,7 +163,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         <FailedLine className="pb-3 pl-17" reason={failure.reason} onDismiss={failure.dismiss} />
       )}
 
-      {(hunt.status === "needs-pick" || (lossy && anyway)) && hunt.options.length > 0 && (
+      {(controls.pick || (lossy && anyway)) && (
         <ul className="divide-y divide-border/60 pl-17">
           {hunt.options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
@@ -167,7 +171,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         </ul>
       )}
 
-      {tried.length > 0 && (
+      {controls.tried && tried.length > 0 && (
         <div className="pl-17">
           <button
             type="button"

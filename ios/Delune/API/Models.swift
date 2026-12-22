@@ -671,6 +671,32 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     /// The server takes a retry only when nothing is under way.
     var canRetry: Bool { [.needsPick, .watching, .cancelled].contains(status) }
 
+    /// Pick a copy, Get anyway and Search again need search and download; the server refuses them
+    /// otherwise, and an admin picks for whoever may only ask (web: hunts.ts mayPickCopies).
+    static func mayPickCopies(_ me: Me?) -> Bool {
+        me.map { $0.permissions.search && $0.permissions.download } ?? true
+    }
+
+    /// The controls this person gets on the hunt: none they'd be refused (web: hunts.ts huntControls).
+    func controls(for me: Me?) -> HuntControls {
+        let picks = Hunt.mayPickCopies(me)
+        return HuntControls(
+            pick: picks && status == .needsPick && !options.isEmpty,
+            anyway: picks && offersLossy,
+            retry: picks && canRetry,
+            findByHand: (me?.permissions.search ?? true) && status == .watching && freeOffer == nil && !offersLossy,
+            review: me?.canImport ?? true,
+            waitsOnYou: picks && status == .needsPick)
+    }
+
+    /// Where it is for this person: a pick they can't make reads Being looked at, and an album
+    /// waiting on someone else's review reads Ready (web: hunts.ts huntLabel).
+    func label(for me: Me?) -> String {
+        if status == .needsPick, !Hunt.mayPickCopies(me) { return "Being looked at" }
+        if status == .review, let me, !me.canImport { return "Ready" }
+        return label
+    }
+
     /// The outside downloader fetching it now, as a fallback (web: hunts.ts fetchingWith).
     var fetchingWith: String? {
         attempts.first { !$0.jobId.isEmpty && $0.jobId == downloadId }?.external
@@ -703,6 +729,17 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         case .unknown: return "Working on it"
         }
     }
+}
+
+/// What a hunt's row and sheet offer one person (`Hunt.controls(for:)`).
+struct HuntControls: Equatable {
+    var pick: Bool
+    var anyway: Bool
+    var retry: Bool
+    var findByHand: Bool
+    var review: Bool
+    /// Orange: the pick is theirs to make.
+    var waitsOnYou: Bool
 }
 
 /// `POST /api/v1/hunts`. Every optional field goes out as `null`, like the web UI's
