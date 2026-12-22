@@ -54,6 +54,8 @@ struct LibraryHealthReport: Decodable, Sendable, Equatable, BackgroundCheck {
     var trashDays: Int
     var checking: Bool?
     var checkedAt: Int64?
+    var error: String?
+    var progress: CheckProgress?
 
     var duplicates: [HealthFinding] { findings.filter { $0.kind == .duplicateAlbum } }
 }
