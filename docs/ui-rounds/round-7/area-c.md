@@ -79,5 +79,13 @@ tinted pills.
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/sources-light-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/sources-light-phone-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/people-light-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/people-light-phone-after.jpg?raw=true) |
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/notifications-dark-phone-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/notifications-dark-phone-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-diary-album-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-diary-album-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-soulseek-uploads-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-soulseek-uploads-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-stats-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-stats-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-soulseek-user-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-soulseek-user-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-explore-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-explore-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-settings-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-settings-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-invite-done-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-invite-done-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-people-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-c/ios-people-after.jpg?raw=true) |
 
-Every shot, light and dark: [pr-assets/ui/round-7-colour-c](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-c).
+iOS before shots are from run 50730388531 (before #134); after from this PR's `ios-screenshots`. Every shot, light and dark: [pr-assets/ui/round-7-colour-c](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-c).
