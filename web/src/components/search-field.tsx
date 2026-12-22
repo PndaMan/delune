@@ -90,7 +90,7 @@ export const SearchField = forwardRef<SearchFieldHandle, SearchFieldProps>(funct
     >
       <label
         className={cn(
-          "group relative flex items-center rounded-2xl border bg-card/80 shadow-[0_1px_0_0_rgb(255_255_255/0.04)_inset,0_20px_50px_-30px_rgb(0_0_0/0.6)] backdrop-blur-sm transition-[border-color,box-shadow]",
+          "group relative flex items-center rounded-2xl border border-input bg-card/80 shadow-[0_1px_0_0_rgb(255_255_255/0.04)_inset,0_20px_50px_-30px_rgb(0_0_0/0.6)] backdrop-blur-sm transition-[border-color,box-shadow]",
           "focus-within:border-primary/50 focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent),0_20px_50px_-30px_rgb(0_0_0/0.6)]",
           large ? "h-[68px] gap-4 px-5" : "h-14 gap-3 px-4",
         )}

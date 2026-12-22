@@ -560,7 +560,7 @@ function ResolvedHeading({ link }: { link: ResolvedLink }) {
   return (
     <>
       <h1 className="type-display text-balance break-words">{link.title}</h1>
-      <p className="mt-1 type-headline font-normal text-foreground/85">
+      <p className="mt-1 type-headline font-normal text-foreground">
         {facts.join(", ")}
         {link.kind === "track" && link.album ? <span className="text-muted-foreground"> from {link.album}</span> : null}
       </p>

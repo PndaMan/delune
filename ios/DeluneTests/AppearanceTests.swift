@@ -97,6 +97,12 @@ import UIKit
                         #expect(contrast(tone.dark, under.dark) >= 4.5, "\(name) on \(ground) at \(sky)")
                     }
                 }
+                // A field's edge is 3:1 on everything a field sits on (WCAG 1.4.11).
+                #expect(p.fieldBorder.lightOpacity == 1 && p.fieldBorder.darkOpacity == 1, "fieldBorder is solid")
+                for (ground, under) in [("ground", p.ground), ("surface", p.surface), ("surfaceHigh", p.surfaceHigh), ("wash", p.wash), ("washMuted", p.washMuted)] {
+                    #expect(contrast(p.fieldBorder.light, under.light) >= 3, "fieldBorder on \(ground) in blue hour")
+                    #expect(contrast(p.fieldBorder.dark, under.dark) >= 3, "fieldBorder on \(ground) at \(sky)")
+                }
                 #expect(contrast(p.onBrand.light, p.brand.light) >= 4.5, "text on \(accent) in blue hour")
                 #expect(contrast(p.onBrand.dark, p.brand.dark) >= 4.5, "text on \(accent) at \(sky)")
             }

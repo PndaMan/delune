@@ -90,3 +90,25 @@ what #136 added. Counts are in `web/test/colour-tokens.test.ts`.
 | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-album-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-a/ios-album-after.jpg?raw=true) |
 
 Every shot, light and dark, phone 390 and desktop 1440: [pr-assets/ui/round-7-colour-a](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-a).
+
+## Leftovers (2026-12-22)
+
+Worst left 1 and 2 above, and the baseline files no open PR holds now (#133, #127 merged).
+
+| Screen | Contr. | Accent | States | Overall | What changed |
+|---|---|---|---|---|---|
+| Web fields (search field, Settings, Connections, Bandcamp, Sharing, Requests, chat) | 4→9 | 8→8 | 6→8 | 7→8 | a field's edge was 1.2–1.5:1 (`#c9cee2`, 14% white at night), now a solid `input` at 3.1–3.9:1 on every surface; every `input`, `textarea` and `select` takes it from the base layer; a switch when off is the same 3:1 |
+| Web link page | 8→9 | 8→8 | 8→8 | 8→8 | the facts line under a pasted link was `foreground/85`, now solid ink |
+| iOS Artist | 8→9 | 6→8 | 7→8 | 7→7.5 | an owned album's title and year were green; now ink and secondary ink, the tick on the cover says it (Apple Music); "Getting 3" is ink, not "ready" green |
+| iOS fields (Library filter, Soulseek search, Admin) | 4→9 | 8→8 | 7→7 | 7→7.5 | `fieldBorder` was 16% and 14% ink (1.4:1), now solid and 3:1 on ground, surface and wash |
+| iOS Library health | 6→9 | 7→8 | 8→8 | 7→7.5 | a removed copy's circle was `inkSecondary` at 50%, now tertiary ink; the ListenBrainz chip uses its token |
+
+`AppearanceTests.textIsReadableEverywhere` and `colour-tokens.test.ts` hold the 3:1 edge in every
+theme. Baseline left: `Diary/Stars.swift` and `settings-page.tsx`, both in #138 (area C).
+
+| Before | After |
+|---|---|
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-leftovers/settings-light-desktop-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-leftovers/settings-light-desktop-after.jpg?raw=true) |
+| ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-leftovers/settings-dark-desktop-before.jpg?raw=true) | ![](https://github.com/PndaMan/delune/blob/pr-assets/ui/round-7-colour-leftovers/settings-dark-desktop-after.jpg?raw=true) |
+
+Every shot, light and dark: [pr-assets/ui/round-7-colour-leftovers](https://github.com/PndaMan/delune/tree/pr-assets/ui/round-7-colour-leftovers).

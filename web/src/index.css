@@ -76,7 +76,8 @@
   --destructive: #b3303f;
   --warning: #9a4700;
   --border: #d3d7e8;
-  --input: #c9cee2;
+  /* A field's edge: solid and 3:1 or more on every surface (WCAG 1.4.11). */
+  --input: #767b98;
   --ring: #5646d0;
   --moon: #2c3060;
   --moon-glow: rgb(86 70 208 / 0.18);
@@ -116,7 +117,7 @@
   --destructive: #ff8a8a;
   --warning: #ffa463;
   --border: rgb(222 226 255 / 0.09);
-  --input: rgb(222 226 255 / 0.14);
+  --input: #6c7192;
   --ring: #ab9dff;
   --moon: #efe9d6;
   --moon-glow: rgb(239 233 214 / 0.14);
@@ -162,7 +163,7 @@
   --accent: #1a2f25;
   --accent-foreground: #e8ede1;
   --border: rgb(214 255 230 / 0.09);
-  --input: rgb(214 255 230 / 0.14);
+  --input: #627c6d;
   --ring: #8fd9a8;
   --moon: #eef0d8;
   --q-unknown: #83a08e;
@@ -217,6 +218,12 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* Every field gets the field edge, not the hairline. */
+  input,
+  textarea,
+  select {
+    @apply border-input;
   }
   /* No rubber-banding past the header or the bottom bar, and no pinch or
      double-tap zoom: delune is laid out for the screen it's on. */

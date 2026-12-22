@@ -13,8 +13,6 @@ import { join, relative } from "node:path"
  * only go down, and a file at zero loses its line.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Settings/LibraryHealthSettings.swift": 2,
-  "web/src/pages/search-page.tsx": 1,
 }
 
 const repo = join(import.meta.dir, "../..")
@@ -88,14 +86,17 @@ function contrast(a: string, b: string) {
 const TEXT = ["foreground", "muted-foreground", "tertiary-foreground", "destructive", "warning", "q-hires", "q-lossless", "q-lossy", "q-unknown"]
 const SURFACES = ["background", "card", "popover", "muted", "secondary"]
 
+function themes() {
+  const css = readFileSync(join(repo, "web/src/index.css"), "utf8")
+  const light = block(css, ":root")
+  const dark = { ...light, ...block(css, ".dark") }
+  return { "blue hour": light, night: dark, midnight: { ...dark, ...block(css, ".dark.midnight") }, forest: { ...dark, ...block(css, ".dark.forest") } }
+}
+
 describe("colour tokens", () => {
   test("every text and state colour is solid and 4.5:1 on every surface, light and dark", () => {
-    const css = readFileSync(join(repo, "web/src/index.css"), "utf8")
-    const light = block(css, ":root")
-    const dark = { ...light, ...block(css, ".dark") }
-    const themes = { "blue hour": light, night: dark, midnight: { ...dark, ...block(css, ".dark.midnight") }, forest: { ...dark, ...block(css, ".dark.forest") } }
     const low: string[] = []
-    for (const [theme, tokens] of Object.entries(themes)) {
+    for (const [theme, tokens] of Object.entries(themes())) {
       for (const ink of TEXT) {
         if (!/^#[0-9a-f]{6}$/i.test(tokens[ink])) low.push(`${theme} ${ink} is ${tokens[ink]}, not a solid #rrggbb`)
         for (const under of SURFACES) {
@@ -105,6 +106,18 @@ describe("colour tokens", () => {
       }
       const ratio = contrast(tokens["primary-foreground"], tokens.primary)
       if (ratio < 4.5) low.push(`${theme} primary-foreground on primary: ${ratio.toFixed(2)}`)
+    }
+    expect(low).toEqual([])
+  })
+
+  test("a field's edge is solid and 3:1 on every surface, light and dark (WCAG 1.4.11)", () => {
+    const low: string[] = []
+    for (const [theme, tokens] of Object.entries(themes())) {
+      if (!/^#[0-9a-f]{6}$/i.test(tokens.input)) low.push(`${theme} input is ${tokens.input}, not a solid #rrggbb`)
+      for (const under of SURFACES) {
+        const ratio = contrast(tokens.input, tokens[under])
+        if (ratio < 3) low.push(`${theme} input on ${under}: ${ratio.toFixed(2)}`)
+      }
     }
     expect(low).toEqual([])
   })
