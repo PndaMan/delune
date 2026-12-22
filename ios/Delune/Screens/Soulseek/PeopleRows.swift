@@ -167,7 +167,7 @@ struct PeopleRows: View {
                     }
                 }
             } header: {
-                SectionHeader("Favourites").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+                SectionHeader("Favourites", inList: true).listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
     }
@@ -194,7 +194,7 @@ struct PeopleRows: View {
                     }
                 }
             } header: {
-                SectionHeader("Recently browsed").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+                SectionHeader("Recently browsed", inList: true).listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
     }

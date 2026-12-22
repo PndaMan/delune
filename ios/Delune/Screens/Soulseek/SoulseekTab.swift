@@ -156,7 +156,7 @@ struct BlockedRows: View {
                     .flatListRow()
                 }
             } header: {
-                SectionHeader("Blocked").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+                SectionHeader("Blocked", inList: true).listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
     }

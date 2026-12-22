@@ -17,7 +17,6 @@ import { join, relative } from "node:path"
  * Counts may only go down; delete a line at zero.
  */
 const BASELINE: Record<string, number> = {
-  "ios/Delune/Screens/Identify/IdentifyView.swift": 1,
 }
 
 const repo = join(import.meta.dir, "../..")

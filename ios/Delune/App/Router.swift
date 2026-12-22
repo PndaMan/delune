@@ -186,7 +186,8 @@ enum Destination: Equatable, Sendable {
 }
 
 /// Where in the Soulseek tab a web path points: `/soulseek/messages/<user>` opens that conversation,
-/// `/soulseek/rooms/<room>` that room, `/soulseek/users/<user>` their shares, and
+/// `/soulseek/rooms/<room>` that room, `/soulseek/users/<user>` their shares,
+/// `/soulseek/users/<user>?copy=<folder>` that shared album over their shares (as on the web), and
 /// `/soulseek/messages`, `/rooms` or `/uploads` that part. Names keep their case.
 enum SoulseekLink: Equatable, Sendable {
     /// Soulseek as it was.
@@ -195,6 +196,8 @@ enum SoulseekLink: Equatable, Sendable {
     case conversation(String)
     case room(String)
     case user(String)
+    /// One shared folder (an album copy), pushed over its owner's shares.
+    case copy(String, folder: String)
 
     /// nil for plain `/soulseek` (or anything it doesn't know): the tab as it was.
     static func from(path: String) -> SoulseekLink? {
@@ -205,7 +208,11 @@ enum SoulseekLink: Equatable, Sendable {
         switch segments[1].lowercased() {
         case "messages": return name.isEmpty ? .section(.messages) : .conversation(name)
         case "rooms": return name.isEmpty ? .section(.rooms) : .room(name)
-        case "users": return name.isEmpty ? .section(.people) : .user(name)
+        case "users":
+            guard !name.isEmpty else { return .section(.people) }
+            let folder = URLComponents(string: path)?.queryItems?.first { $0.name == "copy" }?.value
+            if let folder, !folder.trimmingCharacters(in: .whitespaces).isEmpty { return .copy(name, folder: folder) }
+            return .user(name)
         case "uploads": return .section(.uploads)
         default: return nil
         }
@@ -217,16 +224,18 @@ enum SoulseekLink: Equatable, Sendable {
         case .section(let section): section
         case .conversation: .messages
         case .room: .rooms
-        case .user: .people
+        case .user, .copy: .people
         }
     }
 
-    var route: SoulseekRoute? {
+    /// The pages pushed for it, bottom first: a copy sits over its owner's shares, so back finds them.
+    var routes: [SoulseekRoute] {
         switch self {
-        case .home, .section: nil
-        case .conversation(let username): .conversation(username)
-        case .room(let name): .room(name)
-        case .user(let username): .user(username)
+        case .home, .section: []
+        case .conversation(let username): [.conversation(username)]
+        case .room(let name): [.room(name)]
+        case .user(let username): [.user(username)]
+        case .copy(let username, let folder): [.user(username), .sharedCopy(username, folder: folder)]
         }
     }
 }

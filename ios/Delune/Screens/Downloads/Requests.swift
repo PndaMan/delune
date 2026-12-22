@@ -296,14 +296,14 @@ struct RequestsView: View {
                     Section {
                         rows(waiting)
                     } header: {
-                        SectionHeader(app.canApprove ? "Waiting for you" : "Waiting")
+                        SectionHeader(app.canApprove ? "Waiting for you" : "Waiting", inList: true)
                     }
                 }
                 if !rest.isEmpty {
                     Section {
                         rows(rest)
                     } header: {
-                        SectionHeader("Earlier")
+                        SectionHeader("Earlier", inList: true)
                     }
                 }
             }

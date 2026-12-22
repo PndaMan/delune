@@ -55,6 +55,8 @@ struct SoulseekScreen: View {
                 case .release(let candidate, let context):
                     ReleaseView(candidate: candidate, context: context)
                         .zoomDestination(id: candidate.id, in: zoom)
+                case .sharedCopy(let username, let folder):
+                    SharedCopyView(username: username, folder: folder, zoom: zoom)
                 }
             }
             .environment(model)

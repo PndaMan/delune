@@ -22,6 +22,8 @@ enum SoulseekRoute: Hashable, Sendable {
     case conversation(String)
     case room(String)
     case release(Candidate, context: String)
+    /// A shared folder by its path (a `?copy=` link), loaded when it shows.
+    case sharedCopy(String, folder: String)
 
     var isChat: Bool {
         switch self {
@@ -233,7 +235,7 @@ final class SoulseekModel {
     /// A deep link: that part, and the thread, room or person on top of it.
     func follow(_ link: SoulseekLink) {
         if let part = link.section { section = part }
-        if let route = link.route { open(route) }
+        for route in link.routes { open(route) }
     }
 
     /// `-demo-screen soulseek-...`: the part (and pushed screen) CI photographs.

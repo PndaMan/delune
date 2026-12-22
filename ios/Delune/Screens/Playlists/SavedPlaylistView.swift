@@ -47,12 +47,12 @@ struct SavedPlaylistView: View {
                             MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: readOnly)
                         }
                     } header: {
-                        SectionHeader("Missing")
+                        SectionHeader("Missing", inList: true)
                     }
                     Section {
                         songs(playlist)
                     } header: {
-                        SectionHeader("Songs")
+                        SectionHeader("Songs", inList: true)
                     }
                 } else {
                     songs(playlist)

@@ -199,7 +199,7 @@ struct UploadsRows: View {
                     }
                 }
             } header: {
-                SectionHeader("Top people")
+                SectionHeader("Top people", inList: true)
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
@@ -228,7 +228,7 @@ struct UploadsRows: View {
                     .flatListRow()
                 }
             } header: {
-                SectionHeader("Top albums")
+                SectionHeader("Top albums", inList: true)
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }
@@ -251,7 +251,7 @@ struct UploadsRows: View {
                         .flatListRow()
                 }
             } header: {
-                SectionHeader("Recently")
+                SectionHeader("Recently", inList: true)
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         }

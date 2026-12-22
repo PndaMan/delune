@@ -154,7 +154,7 @@ struct DownloadsView: View {
                     Section {
                         ReadyToCheckRows(jobs: ready)
                     } header: {
-                        SectionHeader("Ready to check") { navigation.path.append(DownloadsRoute.readyToCheck) }
+                        SectionHeader("Ready to check", inList: true) { navigation.path.append(DownloadsRoute.readyToCheck) }
                             .id("ready-to-check")
                     }
                 }
@@ -167,7 +167,7 @@ struct DownloadsView: View {
                                 .flatListRow()
                         }
                     } header: {
-                        SectionHeader(app.canApprove ? "Requests" : "Your requests") {
+                        SectionHeader(app.canApprove ? "Requests" : "Your requests", inList: true) {
                             navigation.path.append(DownloadsRoute.requests)
                         }
                     }
@@ -198,7 +198,7 @@ struct DownloadsView: View {
                             .contextMenu { huntMenu(hunt) }
                         }
                     } header: {
-                        SectionHeader("Best copies")
+                        SectionHeader("Best copies", inList: true)
                     }
                 }
 
@@ -215,7 +215,7 @@ struct DownloadsView: View {
                             .modifier(JobActions(job: job))
                         }
                     } header: {
-                        if !hunts.isEmpty || !requests.current.isEmpty || !ready.isEmpty { SectionHeader("On the way") }
+                        if !hunts.isEmpty || !requests.current.isEmpty || !ready.isEmpty { SectionHeader("On the way", inList: true) }
                     }
                 }
 
@@ -232,7 +232,7 @@ struct DownloadsView: View {
                             .modifier(JobActions(job: job))
                         }
                     } header: {
-                        SectionHeader("Failed")
+                        SectionHeader("Failed", inList: true)
                     }
                 }
 
@@ -524,7 +524,7 @@ struct JobSheet: View {
                         fileRow(file, number: index + 1).flatListRow()
                     }
                 } header: {
-                    SectionHeader(Format.plural(job.files.count, "file"))
+                    SectionHeader(Format.plural(job.files.count, "file"), inList: true)
                 }
             }
             .listStyle(.plain)

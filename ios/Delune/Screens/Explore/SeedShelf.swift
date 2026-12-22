@@ -19,7 +19,8 @@ struct SeedShelf: View {
             .scrollIndicators(.hidden)
             .padding(.horizontal, -Spacing.page)
         }
-        .padding(.bottom, Spacing.xs)
+        // With the next row's own 12 pt padding, the 40 pt section gap before Profile's rows.
+        .padding(.bottom, Spacing.l)
     }
 
     private func tile(_ seed: Seed) -> some View {

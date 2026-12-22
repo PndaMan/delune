@@ -131,7 +131,7 @@ struct RoomsRows: View {
                 Section {
                     ForEach(joined) { room in roomRow(room) }
                 } header: {
-                    SectionHeader("Joined").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+                    SectionHeader("Joined", inList: true).listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
                 }
             }
             Section {
@@ -163,7 +163,7 @@ struct RoomsRows: View {
                 }
                 ForEach(open) { room in roomRow(room) }
             } header: {
-                SectionHeader("Public rooms").listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+                SectionHeader("Public rooms", inList: true).listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
             }
         } else if let error = model.overviewError {
             ErrorState(error) { Task { await model.loadOverview() } }
