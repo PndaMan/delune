@@ -47,6 +47,7 @@ struct RadarView: View {
             .padding(.bottom, Spacing.end)
         }
         .nightSky()
+        .backTitle("New releases")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }

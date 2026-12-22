@@ -33,13 +33,7 @@ struct IdentifyView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: SearchRoute.self) { route in
-                    switch route {
-                    case .album(let album): AlbumView(album: album)
-                    case .artist(let name): ArtistView(name: name)
-                    default: EmptyView()
-                    }
-                }
+                .searchDestinations()
         }
         .task { model.begin() }
         .onDisappear { model.cancel() }

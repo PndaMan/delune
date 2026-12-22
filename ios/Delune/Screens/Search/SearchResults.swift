@@ -801,10 +801,10 @@ struct ResultFilterMenu: View {
         .task(id: model.hidden.count) {
             if DemoMode.screen == .hiddenPeople, !model.hidden.isEmpty { showHidden = true }
         }
-        .sheet(isPresented: $showHidden) {
+        // The app's sheet, so an Undo toast from it shows on it (round 9).
+        .glassSheet(isPresented: $showHidden) {
             HiddenPeopleView()
                 .environment(model)
-                .presentationDetents([.medium, .large])
         }
         // A filter moved, not a result arriving: results stream in and mustn't buzz.
         .sensoryFeedback(.selection, trigger: filterState)

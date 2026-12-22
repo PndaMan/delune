@@ -7,7 +7,7 @@ import { HomeFeed } from "@/components/home-feed"
 import { PurchasesButton, PurchasesSheet } from "@/components/bandcamp"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PlaylistImport } from "@/components/playlist-import"
-import { ReleaseModal } from "@/components/release-modal"
+import { ReleasePage } from "@/components/release-modal"
 import { Cover } from "@/components/cover"
 import { ResultFilters, type TierFilter } from "@/components/results/result-filters"
 import { ResultHeader, ResultList } from "@/components/results/result-list"
@@ -32,18 +32,19 @@ import { SearchContext, useAccentColour, useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
 import { type HuntRequest, huntRequest } from "@/lib/hunts"
 import { type AlbumHit, useMusicSearch } from "@/lib/music"
-import { artistOfAlbums, namedArtist, trackHits } from "@/lib/search-kinds"
+import { artistOfAlbums, namedArtist, narrowTo, trackHits } from "@/lib/search-kinds"
 import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
 import { useAddToWishlist, useWishlist } from "@/lib/wishlist"
 import { matchLink, relevance, ResolvedContext } from "@/lib/tracklist"
-import { type SearchState, useSearch } from "@/lib/use-search"
+import { type SearchState, searchAgain, useSearch } from "@/lib/use-search"
+import { useRemembered } from "@/lib/remembered"
 import { cn } from "@/lib/utils"
 
 const route = getRouteApi("/")
 
 export function SearchPage() {
-  const { q, exact, wishlist, purchases } = route.useSearch()
+  const { q, exact, wishlist, purchases, copy, song } = route.useSearch()
   const navigate = route.useNavigate()
   const search = useSearch(q ?? null, !!exact)
   const { recent, remember, forget } = useRecentSearches()
@@ -85,6 +86,8 @@ export function SearchPage() {
           key={`${q}${exact ? "\u0000exact" : ""}`}
           query={q}
           exact={!!exact}
+          copy={copy}
+          song={song}
           search={search}
           onSubmit={submit}
           onUndoFix={(typed) => void navigate({ search: { q: typed, exact: true } })}
@@ -195,6 +198,8 @@ function progressOf(search: SearchState): number {
 function Results({
   query,
   exact,
+  copy,
+  song,
   search,
   onSubmit,
   onUndoFix,
@@ -202,22 +207,38 @@ function Results({
 }: {
   query: string
   exact: boolean
+  /** The copy open as its own page, and which of its songs, if one. */
+  copy?: string
+  song?: string
   search: SearchState
   onSubmit: (q: string) => void
   onUndoFix: (typed: string) => void
   /** The field's clear button: back to Search's start page. */
   onClear: () => void
 }) {
-  const [tier, setTier] = useState<TierFilter>("all")
-  const [readyOnly, setReadyOnly] = useState(false)
-  const [sort, setSort] = useState<SortKey>("quality")
-  const [text, setText] = useState("")
-  const [formats, setFormats] = useState<Set<Codec>>(new Set())
+  // The filters are still set when you come back from an album or a copy.
+  const scope = `${exact ? 1 : 0}${query}`
+  const [tier, setTier] = useRemembered<TierFilter>(scope, "tier", "all")
+  const [readyOnly, setReadyOnly] = useRemembered(scope, "ready", false)
+  const [sort, setSort] = useRemembered<SortKey>(scope, "sort", "quality")
+  const [text, setText] = useRemembered(scope, "text", "")
+  const [formats, setFormats] = useRemembered<Set<Codec>>(scope, "formats", new Set())
   const { hidden, unhide } = useHiddenUsers()
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useRemembered(scope, "selected", 0)
   const [keyboard, setKeyboard] = useState(false)
-  const [open, setOpen] = useState<Candidate | null>(null)
-  const [kind, setKind] = useState<SearchKind>("all")
+  const [kind, setKind] = useRemembered<SearchKind>(scope, "kind", "all")
+  // A copy opens as its own page (`?copy=`), so back comes here with everything as it was.
+  const navigate = route.useNavigate()
+  const open = useMemo(() => {
+    const found = copy ? search.candidates.find((c) => c.id === copy) : undefined
+    const file = found && song ? found.files.find((f) => f.path === song) : undefined
+    return found ? (file ? narrowTo(found, file) : found) : null
+  }, [copy, song, search.candidates])
+  // A copy that's gone (a reload after its search was forgotten): just the results.
+  useEffect(() => {
+    if (copy && !open && search.status !== "running")
+      void navigate({ search: (old) => ({ ...old, copy: undefined, song: undefined }), replace: true })
+  }, [copy, open, search.status, navigate])
   const field = useRef<SearchFieldHandle>(null)
   // Deezer, for who and what the search names; not for pasted links.
   const music = useMusicSearch(search.resolved || looksLikeLink(query) ? "" : query, exact)
@@ -261,7 +282,7 @@ function Results({
     return filtered.sort((a, b) => relevance(matchLink(a, link)) - relevance(matchLink(b, link)) || compare(a, b))
   }, [pool, search.candidates, search.resolved, tier, readyOnly, sort])
 
-  useEffect(() => setSelected((s) => Math.min(s, Math.max(0, visible.length - 1))), [visible.length])
+  useEffect(() => setSelected((s) => Math.min(s, Math.max(0, visible.length - 1))), [visible.length, setSelected])
 
   const tracks = useMemo(
     () =>
@@ -284,7 +305,15 @@ function Results({
   }, [music.data?.albums, artist])
   const plainSearch = !search.resolved
 
-  const onOpen = useCallback((c: Candidate) => setOpen(c), [])
+  const onOpen = useCallback(
+    (c: Candidate) => {
+      // One song of a copy keeps which song it was.
+      const whole = search.candidates.find((x) => x.id === c.id)
+      const song = whole && whole !== c ? c.files.find((f) => f.audio)?.path : undefined
+      void navigate({ search: (old) => ({ ...old, copy: c.id, song }) })
+    },
+    [navigate, search.candidates],
+  )
   const onLeaveTop = useCallback(() => {
     setKeyboard(false)
     field.current?.focus()
@@ -303,8 +332,12 @@ function Results({
   )
 
   return (
+    <>
+    {open && <ReleasePage candidate={open} parent={{ to: "/", label: "Search", search: { q: query } }} />}
+    {/* Hidden, not gone, under an open copy: back finds the results as they were. */}
     <div
       className="relative"
+      hidden={!!open}
       style={accent ? ({ "--primary": accent, "--ring": accent } as React.CSSProperties) : undefined}
     >
       <div
@@ -405,7 +438,7 @@ function Results({
               }
             />
           ) : (
-            <ErrorState message={search.error} retry={() => onSubmit(query)} />
+            <ErrorState message={search.error} retry={() => searchAgain(query, exact)} />
           )
         ) : search.status === "done" && search.candidates.length === 0 && artist && (artist.listeners ?? 0) > 100_000 ? (
           // A well-known artist with nobody at all answering: Soulseek quietly drops some names.
@@ -495,11 +528,11 @@ function Results({
         )}
       </div>
 
-      <ReleaseModal candidate={open} onClose={() => setOpen(null)} />
       {search.correctedFrom && search.correctedTo && (
         <FixedBar fixed={search.correctedTo} onUndo={() => onUndoFix(search.correctedFrom ?? query)} />
       )}
     </div>
+    </>
   )
 }
 

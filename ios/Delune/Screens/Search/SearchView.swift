@@ -23,9 +23,7 @@ struct SearchView: View {
                 .textInputAutocapitalization(.never)
                 .onSubmit(of: .search) { submit(model.text) }
                 .toolbar { toolbar }
-                .navigationDestination(for: SearchRoute.self) { route in
-                    destination(route)
-                }
+                .searchDestinations()
         }
         .environment(\.searchZoom, zoom)
         .environment(model)
@@ -40,20 +38,15 @@ struct SearchView: View {
             path = []
             submit(query)
         }
-        .onChange(of: router.pendingRadar, initial: true) { _, pending in
-            guard pending else { return }
-            router.pendingRadar = false
-            path = [.radar]
+        .onChange(of: router.pendingPath, initial: true) { _, pending in
+            guard let pending else { return }
+            router.pendingPath = nil
+            path = pending
         }
         // The field's close (x) button: back to Search as it opens, like clearing the text.
         .onChange(of: searching) { was, now in
             guard was, !now, path.isEmpty else { return }
             model.clear()
-        }
-        .onChange(of: router.pendingAlbum, initial: true) { _, album in
-            guard let album else { return }
-            router.pendingAlbum = nil
-            path = [.album(album)]
         }
         .onChange(of: router.searchReset) {
             path = []
@@ -65,26 +58,6 @@ struct SearchView: View {
     private func submit(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         model.submit(text)
-    }
-
-    @ViewBuilder
-    private func destination(_ route: SearchRoute) -> some View {
-        switch route {
-        case .release(let candidate):
-            ReleaseView(candidate: candidate, context: model.searchedFor ?? model.query)
-                .navigationTransition(.zoom(sourceID: candidate.zoomID, in: zoom))
-        case .album(let album):
-            AlbumView(album: album)
-                .navigationTransition(.zoom(sourceID: album.zoomID, in: zoom))
-        case .artist(let name):
-            ArtistView(name: name)
-        case .radar:
-            RadarView()
-        case .stats:
-            StatsView()
-        case .song(let song):
-            SongView(song: song)
-        }
     }
 
     @ViewBuilder

@@ -12,11 +12,22 @@ enum DeluneLink {
     /// One Explore pick's page.
     static func pick(_ id: String) -> URL { make("explore", query: [URLQueryItem(name: "pick", value: id)]) }
 
-    /// A catalogue album's page in Search.
+    /// A catalogue album's page in Search: the web's own path (`/album/<artist>/<title>`, "-" for
+    /// no artist), so the same link opens the album's page on the web too.
     static func album(artist: String?, title: String) -> URL {
-        var query = [URLQueryItem(name: "title", value: title)]
-        if let artist, !artist.isEmpty { query.insert(URLQueryItem(name: "artist", value: artist), at: 0) }
-        return make("album", query: query)
+        let artist = artist?.trimmingCharacters(in: .whitespaces).isEmpty == false ? artist! : "-"
+        var components = URLComponents()
+        components.scheme = "delune"
+        components.host = "open"
+        components.percentEncodedPath = "/album/" + segment(artist) + "/" + segment(title)
+        return components.url ?? make("album")
+    }
+
+    /// One path segment, with "/" escaped too.
+    private static func segment(_ text: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 
     private static func make(_ path: String, query: [URLQueryItem] = []) -> URL {

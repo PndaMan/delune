@@ -39,13 +39,9 @@ struct ArtistView: View {
         }
         .ignoresSafeArea(edges: .top)
         .nightSky()
-        .navigationTitle(info?.name ?? name)
+        .backTitle(info?.name ?? name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-            }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 MoreMenu {
                     FollowMenuItems(artist: info?.name ?? name)

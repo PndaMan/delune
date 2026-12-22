@@ -1,7 +1,6 @@
-import { Dialog } from "@base-ui/react/dialog"
-import { Link } from "@tanstack/react-router"
-import { CircleCheck, Copy, Quote, Search, X } from "lucide-react"
-import { createContext, use, useEffect, useMemo, useState } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { CircleCheck, Copy, Quote, Search } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 
 import { BandcampOfferLine } from "@/components/bandcamp"
 import { BestCopyButton } from "@/components/best-copy"
@@ -11,94 +10,42 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SkeletonLines, SkeletonRows } from "@/components/ui/skeleton"
 import { useArtwork } from "@/lib/artwork"
+import { albumParams } from "@/lib/library-checks"
 import { formatRuntime, formatTrackTime } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
-import { cn } from "@/lib/utils"
 
 export type AlbumRef = { artist: string | null; title: string }
 export type TrackRef = { artist: string | null; title: string; album?: string | null; durationSecs?: number | null }
 
 type MusicViews = {
-  /** Open an album: its tracklist, whether you have it, and what to do about it. */
+  /** Open an album's page: its tracklist, whether you have it, and what to do about it. */
   openAlbum: (album: AlbumRef) => void
-  /** Open one song: where it's from, how long it is, and its words. */
+  /** Open one song's page: where it's from, how long it is, and its words. */
   openTrack: (track: TrackRef) => void
 }
 
-const Views = createContext<MusicViews>({ openAlbum: () => {}, openTrack: () => {} })
-
-/** Anywhere inside the app: `useMusicViews().openAlbum({ artist, title })`. */
-export function useMusicViews() {
-  return use(Views)
-}
-
-/** Holds the album and song views, so any row anywhere can open them. */
-export function MusicViewsProvider({ children }: { children: React.ReactNode }) {
-  const [album, setAlbum] = useState<AlbumRef | null>(null)
-  const [track, setTrack] = useState<TrackRef | null>(null)
-  const views = useMemo<MusicViews>(() => ({ openAlbum: setAlbum, openTrack: setTrack }), [])
-  return (
-    <Views.Provider value={views}>
-      {children}
-      <AlbumDialog album={album} onClose={() => setAlbum(null)} onTrack={setTrack} />
-      <TrackDialog track={track} onClose={() => setTrack(null)} />
-    </Views.Provider>
-  )
-}
-
-function Shell({
-  open,
-  onClose,
-  label,
-  children,
-  wide,
-}: {
-  open: boolean
-  onClose: () => void
-  label: string
-  children: React.ReactNode
-  wide?: boolean
-}) {
-  return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim backdrop-blur-md transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup
-          aria-label={label}
-          className={cn(
-            "fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none",
-            "transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full",
-            "sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[86dvh] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0",
-            wide ? "sm:w-[min(94vw,760px)]" : "sm:w-[min(94vw,560px)]",
-          )}
-        >
-          <Dialog.Close
-            aria-label="Close"
-            className="absolute top-3 right-3 z-10 flex size-9 items-center justify-center rounded-full bg-background/70 text-muted-foreground outline-none backdrop-blur hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <X className="size-4" />
-          </Dialog.Close>
-          {children}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
-}
-
-function AlbumDialog({
-  album,
-  onClose,
-  onTrack,
-}: {
-  album: AlbumRef | null
-  onClose: () => void
-  onTrack: (track: TrackRef) => void
-}) {
-  return (
-    <Shell open={album !== null} onClose={onClose} label={album?.title ?? "Album"} wide>
-      {album && <AlbumBody album={album} onClose={onClose} onTrack={onTrack} />}
-    </Shell>
+/**
+ * Anywhere inside the app: `useMusicViews().openAlbum({ artist, title })`. Albums and
+ * songs are content, so they open as pages you go back from (Apple Music), never
+ * as a sheet over the page.
+ */
+export function useMusicViews(): MusicViews {
+  const navigate = useNavigate()
+  return useMemo(
+    () => ({
+      openAlbum: (album) => void navigate({ to: "/album/$artist/$title", params: albumParams(album.artist, album.title) }),
+      openTrack: (track) =>
+        void navigate({
+          to: "/song/$artist/$title",
+          params: albumParams(track.artist, track.title),
+          search: {
+            ...(track.album ? { album: track.album } : {}),
+            ...(track.durationSecs ? { secs: Math.round(track.durationSecs) } : {}),
+          },
+        }),
+    }),
+    [navigate],
   )
 }
 
@@ -221,14 +168,6 @@ export function AlbumBody({
 
       {!owned && <BandcampOfferLine artist={artist} title={title} />}
     </>
-  )
-}
-
-function TrackDialog({ track, onClose }: { track: TrackRef | null; onClose: () => void }) {
-  return (
-    <Shell open={track !== null} onClose={onClose} label={track?.title ?? "Song"}>
-      {track && <SongBody track={track} onClose={onClose} />}
-    </Shell>
   )
 }
 

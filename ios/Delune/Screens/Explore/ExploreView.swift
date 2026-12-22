@@ -51,15 +51,7 @@ struct ExploreView: View {
                 case .shelf(let id, let title): ShelfView(id: id, title: title)
                 }
             }
-            .navigationDestination(for: SearchRoute.self) { route in
-                switch route {
-                case .album(let album): AlbumView(album: album)
-                case .artist(let name): ArtistView(name: name)
-                case .radar: RadarView()
-                case .song(let song): SongView(song: song)
-                default: EmptyView()
-                }
-            }
+            .searchDestinations()
         }
         .task {
             if !model.loaded { await model.refresh() }
