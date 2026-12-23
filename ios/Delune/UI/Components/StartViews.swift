@@ -18,21 +18,22 @@ struct StartingMark: View {
     }
 }
 
-/// Didn't start: the reason in one line, and Try again when trying again could help (App Store
-/// and Mail only offer it for network trouble). A refusal shows the reason alone.
+/// Didn't start: the reason in one line, in plain words (`PlainReason`), and Try again when trying
+/// again could help (App Store and Mail only offer it for network trouble). A refusal shows the
+/// reason alone.
 struct ReasonLine: View {
     let reason: String
     var retry: (() -> Void)? = nil
 
     init(reason: String, retry: (() -> Void)? = nil) {
-        self.reason = reason
+        self.reason = PlainReason.line(reason) ?? reason
         self.retry = retry
     }
 
     /// Try again only when `error` is transient.
     init(error: any Error, retry: (() -> Void)? = nil) {
         let error = APIError.from(error)
-        self.reason = error.localizedDescription
+        self.reason = PlainReason.line(error.localizedDescription) ?? error.localizedDescription
         self.retry = error.isTransient ? retry : nil
     }
 

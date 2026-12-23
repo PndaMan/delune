@@ -63,7 +63,7 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty
                     ? .ok([Hunt]())
-                    : .ok((DemoStarted.shared.hunts + libraryHunts + (screen == .playlistMissing ? [missedHunt] : [])).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
+                    : .ok((DemoStarted.shared.hunts + libraryHunts + (screen == .playlistMissing || DemoMode.huntSheet != nil ? [missedHunt, triedHunt] : [])).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
                         // A listener sees only their own (the server's `can_see`).
                         var hunt = found
                         if !me.permissions.approve { hunt.requestedBy = me.username }
@@ -250,6 +250,35 @@ extension DemoFixtures {
         return hunt
     }
 
+    /// Copies tried for all sorts of reasons, then the downloader, which found nothing: the hunt
+    /// sheet folds them into one line per reason.
+    static var triedHunt: Hunt {
+        let untrue = DemoCatalogue.untrue
+        let folder = "@@music\\Burial\\Untrue"
+        let offline = { (user: String) in
+            "Gave up after 5 tries: couldn't connect to \(user); they may be offline or behind a firewall"
+        }
+        var hunt = Hunt(
+            id: "hunt-untrue", artist: untrue.artist, album: untrue.title, year: untrue.year, cover: untrue.cover,
+            tracks: [], requestedBy: "aidan", createdAt: ago(minutes: 60 * 9), status: .watching, minQuality: .lossless,
+            attempts: [
+                HuntAttempt(username: "anna", folder: folder, qualityLabel: "FLAC", jobId: "job-t1", outcome: .failed,
+                            reason: offline("anna"), picked: false, startedAt: ago(minutes: 60 * 8)),
+                HuntAttempt(username: "bob", folder: folder, qualityLabel: "FLAC", jobId: "job-t2", outcome: .failed,
+                            reason: offline("bob"), picked: false, startedAt: ago(minutes: 60 * 7)),
+                HuntAttempt(username: "carl", folder: folder, qualityLabel: "FLAC", jobId: "job-t3", outcome: .failed,
+                            reason: offline("carl"), picked: false, startedAt: ago(minutes: 60 * 6)),
+                HuntAttempt(username: "dave", folder: folder, qualityLabel: "FLAC 24/44", jobId: "job-t4", outcome: .failed,
+                            reason: "dave declined: File not shared.", picked: false, startedAt: ago(minutes: 60 * 5)),
+                HuntAttempt(username: "SpotiFLAC", folder: "", qualityLabel: nil, jobId: "job-t5", outcome: .failed,
+                            reason: "SpotiFLAC stopped (exit 1). Last line: No results", picked: false,
+                            startedAt: ago(minutes: 60 * 4), external: "SpotiFLAC"),
+            ],
+            options: [], message: "SpotiFLAC: No results", lastSearched: ago(minutes: 60))
+        hunt.fallbackTried = true
+        return hunt
+    }
+
     // MARK: Account
 
     static let devices: [SessionDevice] = [
@@ -316,7 +345,8 @@ extension Router {
             go(.tab(.downloads))
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
-                DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: screen == .huntFree ? "hunt-free" : "hunt-desire")
+                let id = screen == .huntFree ? DemoMode.huntSheet ?? "hunt-free" : "hunt-desire"
+                DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: id)
             }
         case .downloadsListener:
             go(.tab(.downloads))

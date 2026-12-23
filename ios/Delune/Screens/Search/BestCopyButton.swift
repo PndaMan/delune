@@ -4,7 +4,8 @@ import SwiftUI
 /// track and tries someone else's copy when one fails. Once it's going, this says where it's got
 /// to (web: best-copy.tsx). The button and its status morph into each other on glass. When
 /// Soulseek has nothing (`soulseekEmpty`, or the hunt waits with nothing to pick), "Fetch with
-/// <downloader>" leads for people who may use the server's outside downloader.
+/// <downloader>" leads for people who may use the server's outside downloader. At most one reason
+/// line under it, in plain words.
 struct BestCopyButton: View {
     let artist: String
     let album: String
@@ -13,6 +14,10 @@ struct BestCopyButton: View {
     var prominent = true
     /// The search finished and nobody shares it.
     var soulseekEmpty = false
+    /// Fetch with shows here when it leads. A page whose ⋯ has it already (the song's) says false.
+    var fetchInline = true
+    /// The line under it for a start that didn't go. A page with a status line of its own says false.
+    var showsReason = true
 
     @Environment(AppModel.self) private var app
     @State private var quality: MinQuality = .lossless
@@ -22,8 +27,16 @@ struct BestCopyButton: View {
     /// Fetch with is the main button here.
     private var fetchLeads: Bool {
         let hunt = app.hunts.hunt(artist: artist, album: album)
-        return app.getting.fetchWith != nil && GetAbilities.canFetch(hunt)
+        return fetchInline && app.getting.fetchWith != nil && GetAbilities.canFetch(hunt)
             && GetAbilities.fetchLeads(hunt, soulseekEmpty: soulseekEmpty)
+    }
+
+    /// Why the last tap didn't go, in plain words: a start the server refused, or a hand-over to
+    /// the downloader it turned down. The hunt's own status says the rest.
+    private func reason(_ hunt: Hunt?) -> String? {
+        guard showsReason, let hunt else { return nil }
+        if hunt.didntStart { return PlainReason.line(hunt.message) ?? "Didn't start" }
+        return hunt.reason.flatMap { PlainReason.line($0, downloader: hunt.fallbackMissed) }
     }
 
     var body: some View {
@@ -44,9 +57,9 @@ struct BestCopyButton: View {
                     }
                 }
                 .animation(.smooth, value: app.hunts.hunt(artist: artist, album: album)?.status)
-                if let hunt = app.hunts.hunt(artist: artist, album: album), hunt.didntStart {
+                if let hunt = app.hunts.hunt(artist: artist, album: album), let reason = reason(hunt) {
                     // Try again only when it could go now; a refusal says why and stops there.
-                    ReasonLine(reason: hunt.message ?? "Didn't start", retry: retry(hunt))
+                    ReasonLine(reason: reason, retry: hunt.didntStart ? retry(hunt) : nil)
                 }
                 if fetchLeads {
                     FetchWithButton(artist: artist, album: album, year: year, cover: cover)
@@ -129,7 +142,7 @@ struct BestCopyButton: View {
 
 /// "Fetch with <downloader>": the server's outside downloader gets the album now, through its
 /// hunt (`HuntsModel.fetchWith`), so the status above says where it is and the result waits in
-/// Review. Only for people who may use it, once per album's hunt.
+/// Review. Only for people who may use it. A refusal shows once, under `BestCopyButton`.
 struct FetchWithButton: View {
     let artist: String
     let album: String
@@ -141,38 +154,39 @@ struct FetchWithButton: View {
     var body: some View {
         let hunt = app.hunts.hunt(artist: artist, album: album)
         if let name = app.getting.fetchWith, GetAbilities.canFetch(hunt) {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Button {
-                    app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
-                } label: {
-                    Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
-                        .font(.plex(.rowTitle, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                // A hand-over the server refused: the hunt went back, and this says why.
-                if let hunt { StartStatus(id: hunt.id) }
+            Button {
+                app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
+            } label: {
+                Label(GetAbilities.fetchTitle(name, hunt: hunt), systemImage: "square.and.arrow.down")
+                    .font(.plex(.rowTitle, weight: .semibold))
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
         }
     }
 }
 
-/// Fetch with, under ⋯, where it isn't the page's main button.
+/// Fetch with, under ⋯, where it isn't the page's main button: "Try <name> again" once it missed.
 struct FetchWithMenuItem: View {
     let artist: String
     let album: String
     var year: Int? = nil
     var cover: String? = nil
+    /// "Fetch the album with <name>", on a page that can also fetch one song.
+    var namesAlbum = false
 
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let name = app.getting.fetchWith, !artist.isEmpty, GetAbilities.canFetch(app.hunts.hunt(artist: artist, album: album)) {
+        let hunt = app.hunts.hunt(artist: artist, album: album)
+        if let name = app.getting.fetchWith, !artist.isEmpty, GetAbilities.canFetch(hunt) {
             Button {
                 app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
             } label: {
-                Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+                let title = GetAbilities.fetchTitle(name, hunt: hunt)
+                Label(namesAlbum && title.hasPrefix("Fetch with") ? "Fetch the album with \(name)" : title,
+                      systemImage: "square.and.arrow.down")
             }
         }
     }
@@ -306,9 +320,9 @@ struct AskForItButton: View {
     }
 }
 
-/// A hunt under way, where the "Get best copy" button was. Opens the hunt's sheet over this page
-/// (or its review, once it's ready for someone who imports), the way Apple Music shows a download
-/// where you are.
+/// A hunt under way, where the "Get best copy" button was. Opens the one hunt sheet over this page,
+/// or pushes the hunt when this page is in a sheet already (`huntSheet`), or opens its review once
+/// it's ready for someone who imports: the way Apple Music shows a download where you are.
 struct HuntStatusButton: View {
     let hunt: Hunt
     @Environment(AppModel.self) private var app
@@ -338,7 +352,6 @@ struct HuntStatusButton: View {
         .huntSheet($showing)
     }
 
-    /// Its own sheet, so it opens over a sheet too (the wishlist, Profile).
     private func open() {
         guard !hunt.isPlaceholder else { return }
         if hunt.status == .review, app.me?.canImport ?? true, let job = hunt.downloadId {
@@ -408,7 +421,7 @@ extension Hunt {
 
 /// One song handed to the server's outside downloader: the song's own link (the server makes it from
 /// the Deezer id), never its album's, so a song isn't searched for as an album. What it gets waits in
-/// Review; a refusal or a miss says why in the server's words.
+/// Review; a refusal or a miss says why in plain words.
 @MainActor
 enum SongFetch {
     /// Starts it; the job, or nil with the reason shown as a toast.
@@ -421,73 +434,9 @@ enum SongFetch {
             return job
         } catch {
             Haptics.error()
-            Toasts.shared.error(APIError.message(error))
+            let message = APIError.message(error)
+            Toasts.shared.error(PlainReason.line(message) ?? message)
             return nil
-        }
-    }
-}
-
-/// "Fetch with <downloader>" for the song on its page: only for people who may use the downloader,
-/// and only when the song is known on Deezer. Says where its fetch is, and why it missed.
-struct FetchSongButton: View {
-    let deezerId: Int64
-    let title: String
-    let artist: String?
-
-    @Environment(AppModel.self) private var app
-    @State private var working = false
-    @State private var jobID: String?
-
-    private var job: DownloadJob? { jobID.flatMap { app.downloads.job(id: $0) } }
-    private var going: Bool { jobID != nil && (job.map { [.queued, .downloading].contains($0.status) } ?? true) }
-
-    var body: some View {
-        if let name = app.getting.fetchWith {
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                if going {
-                    Label("Fetching with \(name)", systemImage: "checkmark")
-                        .font(.plex(.bodyMedium))
-                        .foregroundStyle(.ink)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Spacing.xs)
-                        .glassEffect(.regular, in: .capsule)
-                } else if job?.status == .ready {
-                    Button { Router.shared.openReview(jobID ?? "") } label: {
-                        Label("In Review", systemImage: "tray")
-                            .font(.plex(.bodyMedium))
-                            .foregroundStyle(.ink)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                } else {
-                    Button(action: fetch) {
-                        HStack(spacing: Spacing.xs) {
-                            if working { InlineSpinner(.small) } else { Image(systemName: "square.and.arrow.down") }
-                            Text("Fetch with \(name)").lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                        .font(.plex(.bodyMedium))
-                        .foregroundStyle(.ink)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(working)
-                }
-                // A miss, in the downloader's own words.
-                if let job, job.status == .failed, let error = job.error {
-                    ReasonLine(reason: error)
-                }
-            }
-            .animation(.smooth, value: going)
-        }
-    }
-
-    private func fetch() {
-        working = true
-        Task {
-            defer { working = false }
-            if let job = await SongFetch.start(app, deezerId: deezerId, title: title, artist: artist) {
-                withAnimation(.smooth) { jobID = job.id }
-            }
         }
     }
 }

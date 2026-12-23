@@ -23,11 +23,27 @@ enum DemoMode {
         }
     }()
 
-    /// The screen named after `-demo-screen`, if any.
+    /// The screen named after `-demo-screen`, if any. The hunt sheet's states (`huntSheets`) open
+    /// the way `hunt-free` does.
     static let screen: DemoScreen? = {
+        guard isOn, let name = screenName else { return nil }
+        return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
+    }()
+
+    /// The hunt whose sheet `-demo-screen` opens over Downloads, for the hunt sheet's states.
+    static let huntSheet: String? = screenName.flatMap { huntSheets[$0] }
+
+    /// `-demo-screen` names for the hunt sheet in one state each, and the demo hunt it shows: copies
+    /// to pick from, the downloader's miss, a download under way, and copies tried for many reasons.
+    static let huntSheets = [
+        "hunt-found": "hunt-desire", "hunt-missed": "hunt-sable", "hunt-running": "hunt-ok-computer",
+        "hunt-tried": "hunt-untrue",
+    ]
+
+    private static let screenName: String? = {
         let args = ProcessInfo.processInfo.arguments
-        guard isOn, let i = args.firstIndex(of: "-demo-screen"), i + 1 < args.count else { return nil }
-        return DemoScreen(rawValue: args[i + 1])
+        guard let i = args.firstIndex(of: "-demo-screen"), i + 1 < args.count else { return nil }
+        return args[i + 1]
     }()
 }
 

@@ -30,10 +30,17 @@ struct GetAbilities: Equatable, Sendable {
     }
 
     /// Fetch with is the main button when Soulseek has nothing: the search found no copy, or the
-    /// album's hunt waits with nothing to pick. Otherwise it waits under ⋯.
+    /// album's hunt waits with nothing to pick. Once the downloader has had its go (and missed),
+    /// Search again leads and "Try <name> again" waits under ⋯.
     static func fetchLeads(_ hunt: Hunt?, soulseekEmpty: Bool) -> Bool {
         guard let hunt else { return soulseekEmpty }
+        guard hunt.fallbackMissed == nil, hunt.fallbackTried != true else { return false }
         return hunt.status == .watching && (hunt.options.isEmpty || hunt.noFlac == true)
+    }
+
+    /// "Fetch with <name>", or "Try <name> again" once it has missed.
+    static func fetchTitle(_ name: String, hunt: Hunt?) -> String {
+        hunt.map { $0.fallbackMissed != nil || $0.fallbackTried == true } == true ? "Try \(name) again" : "Fetch with \(name)"
     }
 }
 

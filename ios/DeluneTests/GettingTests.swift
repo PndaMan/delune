@@ -64,6 +64,10 @@ import Testing
         #expect(!GetAbilities.fetchLeads(nil, soulseekEmpty: false))
         #expect(GetAbilities.fetchLeads(hunt(.watching), soulseekEmpty: false))
         #expect(!GetAbilities.fetchLeads(hunt(.needsPick, options: 2), soulseekEmpty: true), "picks come first")
+        #expect(!GetAbilities.fetchLeads(hunt(.watching, tried: true), soulseekEmpty: false), "after a miss Search again leads")
+        #expect(GetAbilities.fetchTitle("yt-dlp", hunt: hunt(.watching)) == "Fetch with yt-dlp")
+        #expect(GetAbilities.fetchTitle("yt-dlp", hunt: hunt(.watching, tried: true)) == "Try yt-dlp again")
+        #expect(GetAbilities.fetchTitle("yt-dlp", hunt: nil) == "Fetch with yt-dlp")
     }
 
     @Test func tryAgainOnlyForTransientErrors() {

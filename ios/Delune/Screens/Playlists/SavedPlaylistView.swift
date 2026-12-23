@@ -84,9 +84,8 @@ struct SavedPlaylistView: View {
         .onDisappear { app.playlists.disappeared(id) }
         .navigationDestination(isPresented: $showingMissing) { MissingView(id: id) }
         .navigationDestination(item: $album) { SearchDestination(route: .album($0)) }
-        .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt) { album = $0 }
-        }
+        // Pushes here inside Profile's sheet, the one hunt sheet elsewhere.
+        .huntSheet($actions.openHunt) { album = $0 }
         // Only Navidrome's copy asks first: Undo can't bring that back. Removing it here has Undo.
         .confirmationDialog("Remove \(playlist?.title ?? "playlist") from Navidrome too?",
                             isPresented: $confirmingRemove, titleVisibility: .visible) {
