@@ -32,6 +32,11 @@ struct SearchView: View {
             model.openSong = nil
             path.append(.song(song))
         }
+        .onChange(of: model.openCopy) { _, copy in
+            guard let copy else { return }
+            model.openCopy = nil
+            path.append(.release(copy, context: model.searchedFor ?? model.query))
+        }
         .onChange(of: router.pendingSearch, initial: true) { _, query in
             guard let query else { return }
             router.pendingSearch = nil
@@ -105,6 +110,9 @@ struct SearchView: View {
             submit(DemoFixtures.demoOwnedQuery)
             try? await Task.sleep(for: .milliseconds(500))
             model.kind = .albums
+        case .searchOwnedAll:
+            // Everything for an album the library has: its cover, the strip and the copies marked.
+            submit(DemoFixtures.demoOwnedQuery)
         case .releaseSheet:
             submit("radiohead ok computer")
             for _ in 0..<40 where model.visible.isEmpty {

@@ -96,17 +96,51 @@ pub(crate) struct LibraryIndex {
     pub albums: Vec<LibraryAlbum>,
     by_id: HashMap<String, usize>,
     by_key: HashMap<String, usize>,
+    /// By [`delune_core::album_match::album_key`], for marking search results.
+    by_match: HashMap<String, usize>,
+    /// By [`delune_core::album_match::title_key`] alone, for folders that don't say whose.
+    by_title: HashMap<String, Vec<usize>>,
 }
 
 impl LibraryIndex {
-    fn new(albums: Vec<LibraryAlbum>) -> Self {
+    pub(crate) fn new(albums: Vec<LibraryAlbum>) -> Self {
+        use delune_core::album_match;
         let mut by_id = HashMap::new();
         let mut by_key = HashMap::new();
+        let mut by_match = HashMap::new();
+        let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, a) in albums.iter().enumerate() {
             by_id.insert(a.id.clone(), i);
             by_key.entry(album_key(&a.artist, &a.name)).or_insert(i);
+            by_match.entry(album_match::album_key(&a.artist, &a.name)).or_insert(i);
+            by_title.entry(album_match::title_key(&a.name)).or_default().push(i);
         }
-        Self { albums, by_id, by_key }
+        Self { albums, by_id, by_key, by_match, by_title }
+    }
+
+    /// The library album a search result names, by [`delune_core::album_match`]'s rules.
+    /// Without an artist, only an album whose artist `context` (what was searched for)
+    /// names will do, and only when just one artist has an album by that title.
+    pub(crate) fn matching(&self, artist: Option<&str>, album: &str, context: Option<&str>) -> Option<&LibraryAlbum> {
+        use delune_core::album_match::{album_key, artist_key, title_key};
+        if let Some(artist) = artist.filter(|a| !artist_key(a).is_empty()) {
+            return self.by_match.get(&album_key(artist, album)).map(|&i| &self.albums[i]);
+        }
+        let context = artist_key(context?);
+        let found: Vec<&LibraryAlbum> = self
+            .by_title
+            .get(&title_key(album))?
+            .iter()
+            .map(|&i| &self.albums[i])
+            .filter(|a| {
+                let who = artist_key(&a.artist);
+                who.len() >= 3 && context.contains(&who)
+            })
+            .collect();
+        match found.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        }
     }
 
     fn id(&self, id: &str) -> Option<&LibraryAlbum> {
@@ -127,6 +161,24 @@ impl LibraryIndex {
 /// for it or lists the library afresh.
 pub(crate) fn kept_library(app: &AppState) -> Option<Arc<LibraryIndex>> {
     app.explore.shelves.library.try_lock().ok()?.as_ref().map(|(_, index)| index.clone())
+}
+
+/// The library listing as it is right now, for marking search results without waiting:
+/// when there's none yet, or it's old, it's listed afresh in the background.
+pub(crate) fn library_now(app: &AppState) -> Option<Arc<LibraryIndex>> {
+    let Ok(kept) = app.explore.shelves.library.try_lock() else {
+        // Being listed now.
+        return None;
+    };
+    let index = kept.as_ref().map(|(at, index)| (at.elapsed() < LIBRARY_KEEP, index.clone()));
+    drop(kept);
+    if !index.as_ref().is_some_and(|(fresh, _)| *fresh) && app.navidrome.is_some() {
+        let app = app.clone();
+        tokio::spawn(async move {
+            library(&app).await;
+        });
+    }
+    index.map(|(_, index)| index)
 }
 
 /// Everyone's shelves.
@@ -1032,6 +1084,35 @@ mod tests {
             cover: Some(format!("al-{id}")),
             created: Some(format!("2026-12-{:02}T00:00:00Z", 1 + id.len() % 27)),
         }
+    }
+
+    #[test]
+    fn search_results_find_the_library_album_they_name() {
+        let named = |id: &str, artist: &str, name: &str| LibraryAlbum {
+            artist: artist.into(),
+            name: name.into(),
+            ..album(id, 2020)
+        };
+        let index = LibraryIndex::new(vec![
+            named("rot", "eVOID", "Here Comes the Rot!"),
+            named("followers", "eVOID", "2000 Followers"),
+            named("ok", "Radiohead", "OK Computer"),
+            named("queen", "Queen", "Greatest Hits"),
+            named("abba", "ABBA", "Greatest Hits"),
+        ]);
+        let id = |artist: Option<&str>, album: &str, context: Option<&str>| {
+            index.matching(artist, album, context).map(|a| a.id.clone())
+        };
+        assert_eq!(id(Some("Evoid"), "here comes the rot", None).as_deref(), Some("rot"));
+        assert_eq!(id(Some("eVOID"), "2000 Followers EP", None).as_deref(), Some("followers"));
+        assert_eq!(id(Some("Radiohead"), "OK Computer (Collector's Edition)", None).as_deref(), Some("ok"));
+        // Not the library's.
+        assert_eq!(id(Some("eVOID"), "Here Comes the Rot! (Instrumentals)", None), None);
+        assert_eq!(id(Some("Blur"), "Greatest Hits", None), None);
+        // No artist: only one the search names.
+        assert_eq!(id(None, "Greatest Hits", Some("queen greatest hits")).as_deref(), Some("queen"));
+        assert_eq!(id(None, "Greatest Hits", Some("greatest hits")), None);
+        assert_eq!(id(None, "Greatest Hits", None), None);
     }
 
     fn played(key: &str, plays: u32, days_ago: u64) -> PlayedAlbum {

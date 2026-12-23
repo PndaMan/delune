@@ -76,6 +76,8 @@ struct FindResultsPage: View {
     @State private var model = SearchModel()
     /// A song's page, from a song row's menu.
     @State private var song: SongRef?
+    /// A copy's own page, from a copy row's menu when a tap opens the library's album.
+    @State private var copy: Candidate?
 
     var body: some View {
         Group {
@@ -101,6 +103,12 @@ struct FindResultsPage: View {
             song = opened
         }
         .navigationDestination(item: $song) { SongView(song: $0) }
+        .onChange(of: model.openCopy) { _, opened in
+            guard let opened else { return }
+            model.openCopy = nil
+            copy = opened
+        }
+        .navigationDestination(item: $copy) { ReleaseView(candidate: $0, context: model.searchedFor ?? model.query) }
         .task {
             if model.status == .idle { model.submit(query) }
         }

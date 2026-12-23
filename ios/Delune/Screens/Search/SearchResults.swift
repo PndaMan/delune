@@ -110,7 +110,7 @@ struct SearchResults: View {
         VStack(spacing: 0) {
             NavigationLink(value: SearchRoute.album(album)) {
                 CoverArt.album(album.cover, artist: album.artist, album: album.title, size: 248,
-                               state: app.coverState(artist: album.artist, album: album.title))
+                               state: app.coverState(artist: album.artist, album: album.title, inLibrary: owns(album)))
                     .searchZoomSource(album.zoomID)
                     .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
             }
@@ -141,6 +141,7 @@ struct SearchResults: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, Spacing.page)
         .padding(.top, Spacing.s)
+        .task(id: album.id) { await lookUp(album) }
     }
 
     private func artistHero(_ artist: ArtistHit) -> some View {
@@ -286,7 +287,8 @@ struct SearchResults: View {
             Shelf {
                 ForEach(others) { album in
                     NavigationLink(value: SearchRoute.album(album)) {
-                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: album.zoomID, width: 140) {
+                        AlbumTile(cover: album.cover, title: album.title, artist: album.artist, zoomID: album.zoomID, width: 140,
+                                  inLibrary: owns(album)) {
                             if let year = album.year, album.artist == knownArtist {
                                 Text(String(year))
                             } else {
@@ -295,9 +297,29 @@ struct SearchResults: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .task(id: album.id) { await lookUp(album) }
                 }
             }
         }
+    }
+
+    /// The library has this catalogue album, by the server's last answer.
+    private func owns(_ album: AlbumHit) -> Bool {
+        app.knownHolding(artist: album.artist, album: album.title, context: nil)?.owned == true
+    }
+
+    private func lookUp(_ album: AlbumHit) async {
+        _ = await app.holding(artist: album.artist, album: album.title, context: nil)
+    }
+
+    /// A copy opens as itself, or as the library's album when it would only repeat it.
+    private func route(_ candidate: Candidate) -> SearchRoute {
+        let context = model.searchedFor ?? model.query
+        let holding = app.knownHolding(artist: candidate.parent, album: candidate.title, context: context)
+        if app.downloads.job(for: candidate) == nil, let album = LibraryCopy.libraryAlbum(holding, audio: candidate.audio) {
+            return .album(album)
+        }
+        return .release(candidate, context: context)
     }
 
     @ViewBuilder
@@ -363,7 +385,7 @@ struct SearchResults: View {
             .padding(.top, Spacing.xs)
         } else {
             ForEach(model.visible) { candidate in
-                NavigationLink(value: SearchRoute.release(candidate, context: model.searchedFor ?? model.query)) {
+                NavigationLink(value: route(candidate)) {
                     CandidateRow(candidate: candidate, context: model.searchedFor ?? model.query, knownArtist: knownArtist)
                 }
                 .buttonStyle(.row)
@@ -610,7 +632,11 @@ struct CandidateRow: View {
     var knownArtist: String? = nil
 
     @Environment(AppModel.self) private var app
-    @State private var holding: LibraryHolding?
+
+    /// What the library holds of it, by the server's last answer.
+    private var holding: LibraryHolding? {
+        app.knownHolding(artist: candidate.parent, album: candidate.title, context: context)
+    }
 
     private var detail: String {
         let tracks = Format.plural(candidate.audioFiles, "track")
@@ -652,9 +678,9 @@ struct CandidateRow: View {
             Rectangle().fill(.hairline).frame(height: 0.5).padding(.leading, CoverSize.row + Spacing.s)
         }
         .contentShape(Rectangle())
+        .animation(.smooth, value: holding?.owned)
         .task(id: candidate.id) {
-            let found = await app.holding(artist: candidate.parent, album: candidate.title, context: context)
-            withAnimation(.smooth) { holding = found }
+            _ = await app.holding(artist: candidate.parent, album: candidate.title, context: context)
         }
     }
 
@@ -672,6 +698,9 @@ struct CandidateRow: View {
             }
         } else if let reason = app.downloads.reason(for: candidate) {
             ReasonLine(reason: reason)
+        } else if LibraryCopy.state(holding, audio: candidate.audio) == .inLibrary {
+            // Whether it could start now doesn't matter: the library has it (Apple Music's quiet "Added").
+            Text("In library").foregroundStyle(.inkSecondary)
         } else if candidate.freeSlot {
             Text("Ready").foregroundStyle(.qualityLossless)
         } else {
@@ -738,6 +767,16 @@ struct CandidateMenu: View {
     @Environment(SearchModel.self) private var model
 
     var body: some View {
+        let context = model.searchedFor ?? model.query
+        if LibraryCopy.libraryAlbum(app.knownHolding(artist: candidate.parent, album: candidate.title, context: context),
+                                    audio: candidate.audio) != nil {
+            // A tap opens the library's album; this copy is still a long-press away.
+            Button {
+                model.openCopy = candidate
+            } label: {
+                Label("See this copy", systemImage: "folder")
+            }
+        }
         if app.canDownload, app.downloads.job(for: candidate) == nil {
             Button {
                 Task {

@@ -84,6 +84,8 @@ final class SearchModel {
 
     /// A song to open on its own page (a song row's long-press).
     var openSong: SongRef?
+    /// A copy to open as itself, where a tap opens the library's album (a copy row's long-press).
+    var openCopy: Candidate?
 
     /// A copy's download waiting on "Download anyway".
     var repeatDownload: RepeatDownload?
