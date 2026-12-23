@@ -459,12 +459,10 @@ pub fn scan_cached(
         if found.duplicates.is_empty() {
             return;
         }
-        let so_far = {
-            let mut doubles = doubles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            doubles.push(double_of(root, dir, &found.duplicates));
-            doubles.clone()
-        };
-        partial(first.iter().cloned().chain(so_far).collect());
+        // Told under the lock: readers finish in any order, and what's told must only grow.
+        let mut doubles = doubles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        doubles.push(double_of(root, dir, &found.duplicates));
+        partial(first.iter().cloned().chain(doubles.iter().cloned()).collect());
     });
     facts.extend(more);
     cache.keep_only(&dirs);
