@@ -52,6 +52,35 @@ final class ExploreModel {
     }
     var isEmpty: Bool { hero == nil && rows.isEmpty && newReleases.isEmpty && concerts.isEmpty && shelves.isEmpty }
 
+    /// A row of picks by its route key, wherever pull to refresh moved it.
+    func row(_ key: String) -> ExploreRow? { rows.first { $0.routeKey == key } }
+
+    /// One "New releases" row: Explore's out-now picks first (Get best copy), then the followed
+    /// artists' releases Explore didn't already have, out now before upcoming. Never one twice,
+    /// never one the library has.
+    nonisolated static func newReleases(picks: [Pick], radar: [RadarRelease], limit: Int = 15) -> [NewRelease] {
+        var seen = Set<String>()
+        var out: [NewRelease] = []
+        for pick in picks where seen.insert(releaseKey(pick.artist, pick.album)).inserted {
+            out.append(.pick(pick))
+        }
+        let fresh = radar.filter { !$0.inLibrary }
+        for release in fresh.filter({ !$0.upcoming }) + fresh.filter(\.upcoming)
+        where seen.insert(releaseKey(release.artist, release.title)).inserted {
+            out.append(.radar(release))
+        }
+        return Array(out.prefix(limit))
+    }
+
+    /// The same album however it's written: case, accents and spacing aside.
+    nonisolated static func releaseKey(_ artist: String, _ album: String) -> String {
+        let fold = { (s: String) in
+            s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        return "\(fold(artist))\u{1F}\(fold(album))"
+    }
+
     /// A pick by id, wherever it shows.
     func pick(_ id: String) -> Pick? {
         if let hero = explore?.hero, hero.id == id { return hero }
@@ -140,7 +169,7 @@ final class ExploreModel {
         let shown: PickState = app.canHunt ? .getting : .requested
         let server = server
         return Starts.shared.run(id, show: { self.states[pickID] = shown }) {
-            try await server.api { try await $0.getPick(pickID, again: again) }
+            try await server.api { try await $0.getPick(pickID, again: again, hint: pick) }
         } done: { got in
             if let hunt = got.hunt {
                 self.app.hunts.upsert(hunt)
@@ -167,7 +196,7 @@ final class ExploreModel {
     func dismiss(_ pick: Pick) async {
         dismissed.insert(pick.id)
         Haptics.impact()
-        try? await app.api { try await $0.dismissPick(pick.id) }
+        try? await app.api { try await $0.dismissPick(pick.id, hint: pick) }
     }
 
     func undismiss(_ pick: Pick) async {
@@ -202,6 +231,28 @@ final class ExploreModel {
         if let hero = explore.hero, hero.id == id { return hero.state }
         if let release = explore.newReleases?.first(where: { $0.id == id }) { return release.state }
         return explore.rows.lazy.flatMap(\.picks).first { $0.id == id }?.state
+    }
+}
+
+/// One card in Explore's "New releases": a pick, or a followed artist's release.
+enum NewRelease: Identifiable, Equatable, Sendable {
+    case pick(Pick)
+    case radar(RadarRelease)
+
+    var id: String {
+        switch self {
+        case .pick(let pick): "pick-\(pick.id)"
+        case .radar(let release): "radar-\(release.id)"
+        }
+    }
+}
+
+extension ExploreRow {
+    /// What a row's own page is found by: its seed for a "because" row, else its kind. Never its
+    /// place in the feed, which a pull to refresh can change.
+    var routeKey: String {
+        if let seed { return "because:\(seed.key)" }
+        return kind.rawValue
     }
 }
 

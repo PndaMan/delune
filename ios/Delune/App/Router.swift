@@ -386,7 +386,7 @@ final class Router {
             sheet = nil
             identify = nil
             tab = .explore
-            ExploreNavigation.shared.path = NavigationPath([ExploreRoute.pick(id)])
+            ExploreNavigation.shared.path = NavigationPath([ExploreRoute.pickLink(id)])
         case .album(let album):
             openInSearch(.album(album))
         }

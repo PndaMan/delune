@@ -680,3 +680,55 @@ fn picks_you_got_give_way_to_the_next() {
     assert!(rows.is_empty(), "rows left empty go");
     assert_eq!(new_releases.iter().map(|p| p.album.as_str()).collect::<Vec<_>>(), ["Neu"]);
 }
+
+/// A shelf page's album after a restart: the server no longer remembers it by id, but
+/// the app names it, so it still opens and can still be got, and nothing else answers.
+#[tokio::test]
+async fn a_forgotten_shelf_album_still_opens_by_name() {
+    let w = world().await;
+    w.built(&w.ada).await;
+    let uri = "/api/v1/explore/picks/deezer:777001";
+    assert_eq!(w.call("GET", uri, &w.ada, None).await.0, StatusCode::NOT_FOUND, "no name, no pick");
+    let named = format!("{uri}?artist=Burial&album=Antidawn&year=2022");
+    let (status, detail) = w.call("GET", &named, &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["pick"]["album"].as_str(), Some("Antidawn"));
+    assert_eq!(detail["pick"]["deezer_album"].as_u64(), Some(777_001));
+
+    w.permit("ada", Permissions::MEMBER);
+    let (status, got) =
+        w.call("POST", &format!("{uri}/get?artist=Burial&album=Antidawn&year=2022"), &w.ada, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    assert_eq!(got["hunt"]["deezer_id"].as_u64(), Some(777_001));
+    assert_eq!(got["hunt"]["album"].as_str(), Some("Antidawn"));
+
+    let (status, _) = w.call("POST", &format!("{uri}/dismiss?artist=Burial&album=Antidawn"), &w.ada, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Only Deezer ids, and only with both names.
+    for bad in [
+        "/api/v1/explore/picks/library:nd-untrue?artist=Burial&album=Untrue",
+        "/api/v1/explore/picks/release:mb:x?artist=Burial&album=Untrue",
+        "/api/v1/explore/picks/deezer:777002?artist=Burial",
+        "/api/v1/explore/picks/deezer:777002?artist=%20&album=Antidawn",
+    ] {
+        assert_eq!(w.call("GET", bad, &w.ada, None).await.0, StatusCode::NOT_FOUND, "{bad}");
+    }
+}
+
+#[test]
+fn a_pick_hint_names_only_a_deezer_album() {
+    let hint = |artist: &str, album: &str| super::PickHint {
+        artist: Some(artist.into()),
+        album: Some(album.into()),
+        year: Some(2007),
+    };
+    let pick = hint(" Burial ", "Untrue").pick("deezer:42").expect("a pick");
+    assert_eq!((pick.id.as_str(), pick.artist.as_str(), pick.deezer_album), ("deezer:42", "Burial", Some(42)));
+    assert!(pick.cover.is_none(), "never a cover from the app");
+    assert!(hint("Burial", "Untrue").pick("deezer:x").is_none());
+    assert!(hint("Burial", "Untrue").pick("library:42").is_none());
+    assert!(hint("", "Untrue").pick("deezer:42").is_none());
+    assert!(hint("Burial", &"x".repeat(301)).pick("deezer:42").is_none());
+    assert!(super::PickHint::default().pick("deezer:42").is_none());
+}

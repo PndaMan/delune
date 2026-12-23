@@ -861,6 +861,48 @@ fn forget_followed_wish(app: &AppState, username: &str, pick: &Pick) {
     });
 }
 
+/// What the app already knows about a pick it shows: the album and artist. A shelf page's
+/// albums are only remembered in memory, so after a restart an album from a later page is
+/// no longer found by id. With these, a Deezer pick id still answers: the album is the
+/// one the app named, and it's public catalogue, so nothing of anyone else's shows.
+#[derive(Debug, Default, Deserialize)]
+pub struct PickHint {
+    artist: Option<String>,
+    album: Option<String>,
+    year: Option<u16>,
+}
+
+/// Longest artist or album name a hint may carry.
+const HINT_LEN: usize = 300;
+
+impl PickHint {
+    /// The pick these name, for a `deezer:<id>` pick id only.
+    fn pick(&self, id: &str) -> Option<Pick> {
+        let deezer_id = id.strip_prefix("deezer:")?.parse::<u64>().ok()?;
+        let named = |s: &Option<String>| {
+            let s = s.as_deref()?.trim();
+            (!s.is_empty() && s.chars().count() <= HINT_LEN).then(|| s.to_owned())
+        };
+        Some(Pick {
+            id: rank::pick_id(deezer_id),
+            artist: named(&self.artist)?,
+            album: named(&self.album)?,
+            year: self.year,
+            cover: None,
+            deezer_album: Some(deezer_id),
+            because: Vec::new(),
+            tracks: None,
+            duration_secs: None,
+            state: None,
+        })
+    }
+}
+
+/// `username`'s pick by id, else the one the hint names.
+fn find_or_hinted(app: &AppState, username: &str, id: &str, hint: &PickHint) -> Option<Pick> {
+    find_pick(app, username, id).or_else(|| hint.pick(id))
+}
+
 fn refuse(user: &CurrentUser) -> Option<Response> {
     user.refuse_unless(|p| p.search || p.request, "use Explore")
 }
@@ -920,7 +962,12 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
     operation_id = "explore_pick",
     path = "/api/v1/explore/picks/{id}",
     tag = "explore",
-    params(("id" = String, Path, description = "The pick's id, like `deezer:302127`")),
+    params(
+        ("id" = String, Path, description = "The pick's id, like `deezer:302127`"),
+        ("artist" = Option<String>, Query, description = "The album's artist, for a pick no longer remembered"),
+        ("album" = Option<String>, Query, description = "The album's title, for a pick no longer remembered"),
+        ("year" = Option<u16>, Query),
+    ),
     responses(
         (status = 200, description = "OK", body = delune_core::api::PickDetail),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
@@ -929,11 +976,16 @@ pub async fn refresh(State(app): State<AppState>, user: CurrentUser) -> Response
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn pick(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+pub async fn pick(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+    Query(hint): Query<PickHint>,
+) -> Response {
     if let Some(denied) = refuse(&user) {
         return denied;
     }
-    let Some(mut pick) = find_pick(&app, &user.username, &id) else { return no_pick() };
+    let Some(mut pick) = find_or_hinted(&app, &user.username, &id, &hint) else { return no_pick() };
     let Some(deezer_id) = pick.deezer_album else { return no_pick() };
     let Ok(songs) = sources::deezer_songs(&app, deezer_id).await else {
         return error(StatusCode::BAD_GATEWAY, "deezer-unreachable", "Couldn't reach Deezer. Try again in a minute.");
@@ -950,7 +1002,11 @@ pub async fn pick(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
     operation_id = "explore_dismiss",
     path = "/api/v1/explore/picks/{id}/dismiss",
     tag = "explore",
-    params(("id" = String, Path)),
+    params(
+        ("id" = String, Path),
+        ("artist" = Option<String>, Query, description = "The album's artist, for a pick no longer remembered"),
+        ("album" = Option<String>, Query, description = "The album's title, for a pick no longer remembered"),
+    ),
     responses(
         (status = 204, description = "Dismissed"),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
@@ -958,12 +1014,17 @@ pub async fn pick(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-pub async fn dismiss(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+pub async fn dismiss(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath(id): UrlPath<String>,
+    Query(hint): Query<PickHint>,
+) -> Response {
     if let Some(denied) = refuse(&user) {
         return denied;
     }
     // An album from a shelf can be dismissed too: it stays off the shelves.
-    let from_shelf = app.explore.shelves.pick(&user.username, &id);
+    let from_shelf = app.explore.shelves.pick(&user.username, &id).or_else(|| hint.pick(&id));
     let found = app.explore.change(&user.username, |saved| {
         if saved.dismissed.iter().any(|d| d.id == id) {
             return true;
@@ -1060,6 +1121,16 @@ pub async fn set_seed(
 pub struct GetParams {
     #[serde(default)]
     again: bool,
+    // Not `#[serde(flatten)]` of a `PickHint`: a flattened query reads `year` as text.
+    artist: Option<String>,
+    album: Option<String>,
+    year: Option<u16>,
+}
+
+impl GetParams {
+    fn hint(&self) -> PickHint {
+        PickHint { artist: self.artist.clone(), album: self.album.clone(), year: self.year }
+    }
 }
 
 /// `POST /api/v1/explore/picks/{id}/get`: get one of your picks. With permission to
@@ -1073,6 +1144,9 @@ pub struct GetParams {
     params(
         ("id" = String, Path),
         ("again" = Option<bool>, Query, description = "Get it even though the library already has it"),
+        ("artist" = Option<String>, Query, description = "The album's artist, for a pick no longer remembered"),
+        ("album" = Option<String>, Query, description = "The album's title, for a pick no longer remembered"),
+        ("year" = Option<u16>, Query),
     ),
     responses(
         (status = 201, description = "Started or requested", body = delune_core::api::PickGot),
@@ -1092,7 +1166,7 @@ pub async fn get(
     if let Some(denied) = refuse(&user) {
         return denied;
     }
-    let Some(pick) = find_pick(&app, &user.username, &id) else { return no_pick() };
+    let Some(pick) = find_or_hinted(&app, &user.username, &id, &params.hint()) else { return no_pick() };
     let response = if user.permissions.search && user.permissions.download {
         // The library check below reads the library: start it with the tracklist, so
         // it's ready (a lookup is kept a minute) when the tracklist is.

@@ -19,8 +19,9 @@ struct RadarView: View {
                     ErrorState(problem) { Task { await load() } }
                 } else if let releases {
                     if releases.isEmpty {
+                        // The fix for an empty radar: the artists you follow (Apple's empty states link to the fix).
                         EmptyState("Nothing new yet", illumination: 0.3, actionTitle: "Follow an artist") {
-                            Router.shared.go(.wishlist)
+                            Router.shared.go(.settingsSection(.follows))
                         }
                     } else {
                         // What's out leads as the grid; what's coming is a smaller shelf after the

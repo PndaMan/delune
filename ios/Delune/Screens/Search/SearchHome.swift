@@ -86,7 +86,7 @@ struct SearchHome: View {
     @ViewBuilder
     private var addedShelf: some View {
         if canSearch, !added.isEmpty {
-            SectionHeader("Recently added").padding(.horizontal, Spacing.page)
+            SectionHeader(RecentAlbum.shelfTitle).padding(.horizontal, Spacing.page)
             Shelf {
                 ForEach(added.prefix(12)) { album in
                     let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
@@ -122,13 +122,19 @@ struct SearchHome: View {
     @ViewBuilder
     private var soulseekRow: some View {
         if app.canSoulseek, let down = app.soulseek, Self.isDown(down.state) {
-            Button { router.go(.soulseek(.home)) } label: {
+            // Not set up is fixed in Settings › Connections, not on the tab.
+            Button { router.go(Self.soulseekFix(down.state, canSettings: app.canSettings)) } label: {
                 ValueRow("Soulseek", value: Self.soulseekWord(down.state), valueColor: .statusBad, chevron: true)
             }
             .buttonStyle(.row)
             .padding(.horizontal, Spacing.page)
             .padding(.top, Spacing.xl)
         }
+    }
+
+    /// Where the Soulseek row goes: Connections for an admin when it isn't set up, else the tab.
+    static func soulseekFix(_ state: SoulseekState, canSettings: Bool) -> Destination {
+        state == .notConfigured && canSettings ? .settingsSection(.connections) : .soulseek(.home)
     }
 
     /// Only worth a row on Search when it can't search.
@@ -284,16 +290,20 @@ struct RadarCard: View {
         .frame(width: width, alignment: .leading)
     }
 
+    /// Out now: Get best copy, which turns into the hunt's status. Upcoming: "Get it when it's
+    /// out" puts it on the wishlist. People who can only ask get Ask for it either way.
     @ViewBuilder
     private var status: some View {
         if release.inLibrary {
             Label("In your library", systemImage: "checkmark.circle")
                 .foregroundStyle(.qualityLossless)
-        } else if release.downloading {
+        } else if release.downloading, app.hunts.hunt(artist: release.artist, album: release.title) == nil {
             Text("Downloading").foregroundStyle(.statusBusy)
+        } else if app.canHunt, !release.upcoming {
+            CardGetButton(artist: release.artist, album: release.title, cover: release.cover)
         } else if let reason = Starts.shared.reason(wishID) {
             ReasonLine(reason: reason, retry: wish)
-        } else if release.wished || wished {
+        } else if app.canHunt, release.wished || wished {
             HStack(spacing: Spacing.xxs) {
                 if Starts.shared.isStarting(wishID) {
                     StartingMark(size: 13)
@@ -305,11 +315,13 @@ struct RadarCard: View {
             .foregroundStyle(.inkSecondary)
         } else if app.canHunt {
             Button(action: wish) {
-                Label(release.upcoming ? "Get it when it's out" : "Wish for it", systemImage: "bookmark")
+                Label("Get it when it's out", systemImage: "bookmark")
                     .lineLimit(1)
                     .foregroundStyle(.ink)
             }
             .buttonStyle(.glass)
+        } else if app.canRequest {
+            AskForItButton(artist: release.artist, album: release.title, cover: release.cover, size: .compact)
         }
     }
 
