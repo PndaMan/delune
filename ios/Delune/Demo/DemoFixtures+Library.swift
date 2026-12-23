@@ -135,6 +135,8 @@ extension DemoFixtures {
                  "config_path":"/etc/delune/config.toml","can_restart":true}
                 """#)
             },
+            // A save in the demo changes the port alone: applied live, no restart.
+            libraryRoute("PUT", "/setup") { _ in .json(#"{"library":null,"soulseek":null,"navidrome":null}"#) },
             libraryRoute("GET", "/soulseek") { _ in
                 .json(#"""
                 {"state":"online","username":"moonlit","message":null,"public_ip":"203.0.113.24","listen_port":2234,

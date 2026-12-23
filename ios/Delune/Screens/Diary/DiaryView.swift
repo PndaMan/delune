@@ -43,7 +43,10 @@ struct DiaryView: View {
             }
             .titleRow()
         } else if model.unavailable {
-            EmptyState("Needs a newer delune server", illumination: 0.1).titleRow()
+            EmptyState("Needs a newer delune server", illumination: 0.1, actionTitle: "Server version") {
+                Router.shared.go(.settingsSection(.server))
+            }
+            .titleRow()
         } else if model.entries.isEmpty {
             EmptyState("Nothing logged yet", illumination: 0.2).titleRow()
         } else {

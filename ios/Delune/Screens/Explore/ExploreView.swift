@@ -80,7 +80,9 @@ struct ExploreView: View {
             .padding(.top, Spacing.section)
         } else if model.outdated || model.status == .needsPlays {
             // A server from before Explore, or before it could build from the library.
-            EmptyState("Update your delune server", illumination: 0.1)
+            EmptyState("Update your delune server", illumination: 0.1, actionTitle: "Server version") {
+                Router.shared.go(.settingsSection(.server))
+            }
                 .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.section)
         } else if model.isEmpty {

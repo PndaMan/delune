@@ -16,7 +16,13 @@ struct SaveErrorRow: View {
                 .font(.plex(.footnote))
                 .foregroundStyle(.danger)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let retry {
+            if APIError.isOutdatedLine(message) {
+                ServerVersionLink()
+                    .font(.plex(.footnote, weight: .semibold))
+                    .foregroundStyle(.ink)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+            } else if let retry {
                 Button("Try again", action: retry)
                     .font(.plex(.footnote, weight: .semibold))
                     .foregroundStyle(.ink)

@@ -222,3 +222,125 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(BandcampCookieWatch.identity(in: [visitor], signedIn: true) == nil)
     }
 }
+
+// MARK: - Connections
+
+@Suite struct ConnectionsEditTests {
+    private static let json = #"""
+    {"needed":false,"library_dir":"/srv/music","soulseek_username":"moonlit","soulseek_port":2234,
+     "navidrome_url":"http://navidrome:4533","navidrome_username":"aidan",
+     "locked":{"library":false,"soulseek":true,"navidrome":false},
+     "config_path":"/etc/delune/config.toml","can_restart":true}
+    """#
+
+    private func saved() throws -> ServerSetup {
+        try APIClient.decoder.decode(ServerSetup.self, from: Data(Self.json.utf8))
+    }
+
+    private func encoded(_ request: SetupRequest) throws -> String {
+        String(data: try APIClient.encoder.encode(request), encoding: .utf8) ?? ""
+    }
+
+    @Test func theDraftNeverCarriesAnUnsavedPassword() throws {
+        let setup = try saved()
+        #expect(setup.locked?.soulseek == true)
+        #expect(setup.canRestart == true)
+        var draft = ConnectionDraft(setup)
+        #expect(draft.navidromePassword.isEmpty && draft.soulseekPassword.isEmpty, "the server never sends one back")
+        #expect(draft.hasSavedPassword(.navidrome, in: setup), "shown as Saved")
+        #expect(!draft.changed(.navidrome, from: setup))
+
+        draft.navidromePassword = "hunter2"
+        draft.soulseekPassword = "s3cret"
+        #expect(draft.changed(.navidrome, from: setup))
+        // Each part goes on its own: another part's password never rides along.
+        let library = try encoded(draft.request(.library))
+        #expect(!library.contains("hunter2") && !library.contains("s3cret"))
+        #expect(library.contains("library_dir"))
+        let navidrome = try encoded(draft.request(.navidrome))
+        #expect(navidrome.contains("hunter2") && !navidrome.contains("s3cret"))
+
+        // A different account doesn't get the saved password.
+        draft.navidromeUsername = "sam"
+        #expect(!draft.hasSavedPassword(.navidrome, in: setup))
+
+        draft.reset(.navidrome, to: setup)
+        #expect(draft.navidromePassword.isEmpty)
+        #expect(draft.navidromeUsername == "aidan")
+        #expect(draft.soulseekPassword == "s3cret", "only the reset part changes")
+    }
+
+    @Test func obviousMistakesAreCaughtBeforeSending() throws {
+        let setup = try saved()
+        var draft = ConnectionDraft(setup)
+        draft.libraryDir = "music"
+        #expect(draft.problem(.library, saved: setup) == "Use the full path to the folder, starting with /.")
+        draft.libraryDir = ""
+        #expect(draft.problem(.library, saved: setup) == nil, "blank disconnects it, as on the web")
+        draft.soulseekPort = "80"
+        #expect(draft.problem(.soulseek, saved: setup) == "Pick a port from 1024 to 65535.")
+        draft.soulseekPort = "50300"
+        #expect(draft.problem(.soulseek, saved: setup) == nil, "the saved password stays for the same account")
+        draft.soulseekUsername = "someone"
+        #expect(draft.problem(.soulseek, saved: setup) == "Enter the Soulseek password.")
+        draft.navidromeUrl = "navidrome"
+        #expect(draft.problem(.navidrome, saved: setup) != nil)
+    }
+
+    @MainActor @Test func aRefusalSnapsBackWithTheServersReason() async throws {
+        let setup = try saved()
+        let editor = ConnectionsEditor()
+        editor.show(setup)
+        editor.draft.navidromeUrl = "http://elsewhere:4533"
+        editor.draft.navidromePassword = "hunter2"
+
+        // The server's 422 carries its checks; the failing one's message is the reason.
+        let body = Data(#"{"library":null,"soulseek":null,"navidrome":{"ok":false,"message":"Couldn't sign in to Navidrome: 401."}}"#.utf8)
+        let refusal = APIClient.failure(status: 422, data: body)
+        let check = await editor.save(.navidrome) { _ in throw refusal }
+
+        #expect(check == nil)
+        #expect(editor.draft == ConnectionDraft(setup), "back as saved, and the typed password is gone")
+        #expect(editor.refused[.navidrome] == "Couldn't sign in to Navidrome: 401.")
+        #expect(editor.saving == nil)
+    }
+
+    @MainActor @Test func aSaveDropsThePasswordAndSaysWhetherItRestarts() async throws {
+        let setup = try saved()
+        let editor = ConnectionsEditor()
+        editor.show(setup)
+        editor.draft.soulseekPort = "50300"
+        var sent: SetupRequest?
+        let check = await editor.save(.soulseek) { request in
+            sent = request
+            return SetupCheck()
+        }
+        #expect(sent?.soulseek?.password == "", "blank keeps the saved password on the server")
+        #expect(sent?.soulseek?.port == 50300)
+        #expect(check?.restarts == false, "a port alone applies live")
+
+        editor.draft.navidromePassword = "hunter2"
+        let restart = await editor.save(.navidrome) { _ in
+            SetupCheck(navidrome: .init(ok: true, message: "Signed in to Navidrome as an admin."))
+        }
+        #expect(restart?.restarts == true)
+        #expect(editor.draft.navidromePassword.isEmpty)
+    }
+
+    @MainActor @Test func restartWaitsForTheServerToGoAndComeBack() async {
+        var answers = [true, false, false, true]
+        var asked = 0
+        let back = await ConnectionsEditor.waitForRestart {
+            asked += 1
+            return answers.isEmpty ? true : answers.removeFirst()
+        }
+        #expect(back)
+        #expect(asked == 4)
+    }
+
+    @MainActor @Test func anOlderServerLinksToItsVersion() {
+        #expect(APIError.isOutdatedLine(APIClient.failure(status: 404, data: Data()).localizedDescription))
+        #expect(APIError.isOutdatedLine(ErrorState.title(APIError.outdatedLine)))
+        #expect(!APIError.isOutdatedLine("Can't reach your server."))
+    }
+}
