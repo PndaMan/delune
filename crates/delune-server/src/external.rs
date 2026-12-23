@@ -1365,7 +1365,7 @@ pub struct Ending {
 /// What a hunt says when `name`'s fetch didn't get it, from its job's `error`: the
 /// downloader's own last line when it printed one ("spotty: No results for this
 /// track"), what went wrong when that's known (not installed, timed out, its webhook's
-/// error), and "Not found with <name>" only when it said nothing.
+/// error), and "Not found with `name`" only when it said nothing.
 #[must_use]
 pub fn missed_line(name: &str, error: Option<&str>) -> String {
     let error = error.map(str::trim).filter(|e| !e.is_empty());
