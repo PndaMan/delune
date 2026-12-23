@@ -562,8 +562,8 @@ struct ServerSettings: View {
 
 // MARK: - Pair a phone
 
-/// A one-time code for another phone: a QR it scans, or the code typed in.
-struct PairPhoneSheet: View {
+/// A one-time code for another phone: a QR it scans, or the code typed in. Pushed in Profile.
+struct PairPhonePage: View {
     @Environment(AppModel.self) private var app
     @State private var code: PairCode?
     @State private var address = ""
@@ -572,69 +572,67 @@ struct PairPhoneSheet: View {
     @State private var copied = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Spacing.l) {
-                    SheetTitle("Pair a phone")
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let left = code.map { Int($0.expiresAt) - Int(context.date.timeIntervalSince1970) } ?? 0
-                        VStack(spacing: Spacing.l) {
-                            qr(expired: code != nil && left <= 0)
-                            if let code, left > 0 {
-                                HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-                                    Text(code.code)
-                                        .font(.mono(.title, weight: .semibold))
-                                        .tracking(3)
-                                        .foregroundStyle(.ink)
-                                        .textSelection(.enabled)
-                                    Text(String(format: "%d:%02d", left / 60, left % 60))
-                                        .font(.plex(.detail))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.inkSecondary)
-                                }
+        ScrollView {
+            VStack(spacing: Spacing.l) {
+                PageTitle("Pair a phone")
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = code.map { Int($0.expiresAt) - Int(context.date.timeIntervalSince1970) } ?? 0
+                    VStack(spacing: Spacing.l) {
+                        qr(expired: code != nil && left <= 0)
+                        if let code, left > 0 {
+                            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                                Text(code.code)
+                                    .font(.mono(.title, weight: .semibold))
+                                    .tracking(3)
+                                    .foregroundStyle(.ink)
+                                    .textSelection(.enabled)
+                                Text(String(format: "%d:%02d", left / 60, left % 60))
+                                    .font(.plex(.detail))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.inkSecondary)
                             }
-                        }
-                    }
-                    if let problem {
-                        Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).multilineTextAlignment(.center)
-                    }
-                    HStack(spacing: Spacing.xs) {
-                        TextField("https://music.example.com", text: $address)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .deluneField(height: 46)
-                        if let code, address == code.server {
-                            Button {
-                                UIPasteboard.general.string = code.link
-                                Haptics.success()
-                                copied = true
-                                Task {
-                                    try? await Task.sleep(for: .seconds(1.5))
-                                    copied = false
-                                }
-                            } label: {
-                                Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 22, height: 22)
-                            }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.circle)
-                            .controlSize(.large)
-                            .accessibilityLabel("Copy link")
-                        } else {
-                            Button("Use") { make(server: address) }
-                                .font(.plex(.bodyMedium))
-                                .buttonStyle(.glass)
-                                .controlSize(.large)
-                                .disabled(address.isEmpty || working)
                         }
                     }
                 }
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, Spacing.s)
+                if let problem {
+                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).multilineTextAlignment(.center)
+                }
+                HStack(spacing: Spacing.xs) {
+                    TextField("https://music.example.com", text: $address)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .deluneField(height: 46)
+                    if let code, address == code.server {
+                        Button {
+                            UIPasteboard.general.string = code.link
+                            Haptics.success()
+                            copied = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.5))
+                                copied = false
+                            }
+                        } label: {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 22, height: 22)
+                        }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.circle)
+                        .controlSize(.large)
+                        .accessibilityLabel("Copy link")
+                    } else {
+                        Button("Use") { make(server: address) }
+                            .font(.plex(.bodyMedium))
+                            .buttonStyle(.glass)
+                            .controlSize(.large)
+                            .disabled(address.isEmpty || working)
+                    }
+                }
             }
-            .nightSky()
-            .sheetBar("Pair a phone")
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.s)
         }
+        .nightSky()
+        .detailPage("Pair a phone")
         .task { make(server: nil) }
     }
 

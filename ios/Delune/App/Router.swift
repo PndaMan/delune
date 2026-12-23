@@ -37,7 +37,7 @@ enum Destination: Equatable, Sendable {
     case radar
     /// A part of the Soulseek tab, or a conversation, room or person in it.
     case soulseek(SoulseekLink)
-    /// An artist's page, in Explore (a concert alert).
+    /// An artist's page, pushed in the stack in front (a concert alert).
     case artist(String)
     /// The Diary in Profile, or one album's page in it (by Navidrome id).
     case diary(String?)
@@ -271,6 +271,9 @@ final class Router {
     /// A page in the Search tab a link points at (new releases, an album, a song, Stats); the
     /// Search tab opens it and clears this.
     var pendingPath: [SearchRoute]? = nil
+    /// A page to push over whatever the Search tab shows (an artist opened while it's in front);
+    /// the Search tab pushes it and clears this.
+    var pendingPush: SearchRoute? = nil
     /// A Soulseek link waiting for the Soulseek tab to open it.
     var pendingSoulseek: SoulseekLink? = nil
     /// A `delune://connect` link opened while already paired: offer to switch.
@@ -324,16 +327,9 @@ final class Router {
             DownloadsNavigation.shared.openJob = nil
             DownloadsNavigation.shared.openHunt = nil
             DownloadsNavigation.shared.show(.requests)
-        case .settings:
-            SettingsNavigation.shared.path = NavigationPath()
-            sheet = .profile
-        case .settingsSection(let route):
-            // A page they can't use would only say no: Profile instead.
-            let allowed = route.allowed(for: AppModel.shared.me)
-            SettingsNavigation.shared.path = allowed ? NavigationPath(route.stack) : NavigationPath()
-            sheet = .profile
-        case .upgrades:
-            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
+        case .settings, .settingsSection, .upgrades, .playlists, .diary:
+            // Profile's pages: the link names the whole stack, so back goes where a tap would have.
+            SettingsNavigation.shared.path = NavigationPath(Self.profileStack(destination, me: AppModel.shared.me) ?? [])
             sheet = .profile
         case .wishlist:
             // Over whichever tab is showing, as on the web.
@@ -356,14 +352,6 @@ final class Router {
             openInSearch(.song(song))
         case .search(let query):
             search(query)
-        case .playlists(let id, let missing):
-            var routes: [SettingsRoute] = [.playlists]
-            if let id {
-                routes.append(.playlist(id))
-                if missing { routes.append(.playlistMissing(id)) }
-            }
-            SettingsNavigation.shared.path = NavigationPath(routes)
-            sheet = .profile
         case .shelf(let id):
             sheet = nil
             identify = nil
@@ -382,14 +370,8 @@ final class Router {
             pendingSoulseek = link
             SoulseekNavigation.shared.path = NavigationPath()
         case .artist(let name):
-            sheet = nil
-            tab = .explore
-            ExploreNavigation.shared.path = NavigationPath([SearchRoute.artist(name)])
-        case .diary(let albumID):
-            var path = NavigationPath([SettingsRoute.diary])
-            if let albumID { path.append(SettingsRoute.diaryAlbum(albumID)) }
-            SettingsNavigation.shared.path = path
-            sheet = .profile
+            // Where you are, not in Explore: that tab may not be there, and you'd lose your place.
+            push(.artist(name))
         case .identify:
             sheet = nil
             identify = IdentifyRequest(start: .listen)
@@ -403,12 +385,68 @@ final class Router {
         }
     }
 
+    /// The Profile pages a link opens, bottom first: nil when it isn't one of Profile's. A section
+    /// someone can't use would only say no, so it opens Profile's top instead.
+    static func profileStack(_ destination: Destination, me: Me?) -> [SettingsRoute]? {
+        switch destination {
+        case .settings: return []
+        case .settingsSection(let route): return route.allowed(for: me) ? route.stack : []
+        case .upgrades: return [.libraryHub, .upgrades]
+        case .playlists(let id, let missing):
+            guard let id else { return [.playlists] }
+            return missing ? [.playlists, .playlist(id), .playlistMissing(id)] : [.playlists, .playlist(id)]
+        case .diary(let albumID): return [.diary] + (albumID.map { [.diaryAlbum($0)] } ?? [])
+        default: return nil
+        }
+    }
+
     /// One page in the Search tab, over its home.
-    private func openInSearch(_ route: SearchRoute) {
+    func openInSearch(_ route: SearchRoute) {
         sheet = nil
         identify = nil
         tab = .search
         pendingPath = [route]
+    }
+
+    /// The stack a push lands in: Profile's while it's up, else the tab in front. A sheet with a
+    /// stack of its own (the inbox, the wishlist) closes first, so the page shows in the tab.
+    enum Stack: Equatable, Sendable {
+        case profile
+        case tab(AppTab)
+    }
+
+    /// Where `push` would land now. A tab someone doesn't have (Explore without search or ask,
+    /// Soulseek without its permission) counts as Downloads, the tab the app shows them instead.
+    static func frontStack(tab: AppTab, sheet: AppSheet?, canExplore: Bool, canSoulseek: Bool) -> Stack {
+        if sheet == .profile { return .profile }
+        switch tab {
+        case .explore where !canExplore, .soulseek where !canSoulseek: return .tab(.downloads)
+        default: return .tab(tab)
+        }
+    }
+
+    var frontStack: Stack {
+        Self.frontStack(tab: tab, sheet: sheet, canExplore: AppModel.shared.canExplore,
+                        canSoulseek: AppModel.shared.canSoulseek)
+    }
+
+    /// One Search page pushed over where you are, so back returns there (Apple Music's artist
+    /// link from anywhere). Every one of these stacks shows Search's pages.
+    func push(_ route: SearchRoute) {
+        identify = nil
+        let stack = frontStack
+        if stack != .profile { sheet = nil }
+        switch stack {
+        case .profile: SettingsNavigation.shared.path.append(route)
+        case .tab(let tab):
+            self.tab = tab
+            switch tab {
+            case .explore: ExploreNavigation.shared.path.append(route)
+            case .downloads: DownloadsNavigation.shared.path.append(route)
+            case .soulseek: SoulseekNavigation.shared.path.append(route)
+            case .search: pendingPush = route
+            }
+        }
     }
 
     /// A past identify's result, over everything.
@@ -416,11 +454,24 @@ final class Router {
         identify = IdentifyRequest(start: .result(song))
     }
 
-    /// One download's check, in Downloads.
+    /// One download's check, pushed in Downloads over whatever it showed, so back returns there.
+    /// A check is a Downloads page, so a sheet over the tabs closes for it; nothing else does.
     func openReview(_ jobID: String) {
-        go(.review)
+        identify = nil
+        sheet = nil
+        HuntSheets.shared.open = nil
+        let downloads = DownloadsNavigation.shared
+        downloads.openJob = nil
+        downloads.openHunt = nil
+        tab = .downloads
         reviewOpened()
-        DownloadsNavigation.shared.show(.review(jobID))
+        downloads.path.append(DownloadsRoute.review(jobID))
+    }
+
+    /// The avatar: Profile as it was left, so a swipe down never throws your place away.
+    func openProfile() {
+        identify = nil
+        sheet = .profile
     }
 
     /// A saved playlist, in Profile.
@@ -533,6 +584,13 @@ final class Router {
             }
             SettingsNavigation.shared.path = NavigationPath([route])
         case .messageFailed: go(.soulseek(.conversation("vinylghost")))
+        // The page itself opens Pair a phone, the token page or the note (they aren't routes).
+        case .pairPhone: go(.settings)
+        case .listenBrainzToken: go(.settingsSection(.linkedAccounts))
+        case .diaryNote: openDiaryDemoScreen(screen)
+        case .artistInDownloads:
+            go(.tab(.downloads))
+            go(.artist("Burial"))
         }
     }
 }

@@ -105,6 +105,9 @@ struct SplitAlbumsView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                CheckAgainButton(checking: model.report?.checking == true) { Task { await model.load(app, again: true) } }
+            }
             if admin, ready.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Fix all") { confirmingAll = true }
@@ -114,7 +117,6 @@ struct SplitAlbumsView: View {
                 }
             }
         }
-        .refreshable { await model.load(app, again: true) }
         .task { await model.load(app) }
         .onTopic(["library"]) { await model.load(app) }
         .pollWhileChecking(model.report?.checking == true) { await model.load(app) }

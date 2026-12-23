@@ -52,7 +52,9 @@ struct PeopleSettings: View {
     @State private var error: APIError?
     /// Why "Imports need approval" snapped back, under it.
     @State private var approvalError: String?
-    @State private var inviting = DemoMode.screen == .invite || DemoMode.screen == .inviteDone
+    /// Invite, pushed. Not in Profile's path: what's typed (a password) goes when Profile closes.
+    @State private var inviting = false
+    @State private var demoOpened = false
 
     var body: some View {
         SettingsPage("People") {
@@ -98,8 +100,14 @@ struct PeopleSettings: View {
                 }
             }
         }
-        .glassSheet(isPresented: $inviting, detents: [.large]) { InviteSheet() }
-        .task { await load() }
+        .navigationDestination(isPresented: $inviting) { InvitePage() }
+        .task {
+            if !demoOpened, DemoMode.screen == .invite || DemoMode.screen == .inviteDone {
+                demoOpened = true
+                inviting = true
+            }
+            await load()
+        }
         .onTopic(["people"]) { await load() }
     }
 
@@ -157,14 +165,15 @@ struct PersonSettings: View {
     @State private var confirm: Confirm?
     /// The change that failed, for Try again.
     @State private var lastChange: (@Sendable (any DeluneAPI, String) async throws -> People)?
-    @State private var resetting = DemoMode.screen == .resetPassword
+    /// Reset password, pushed; like Invite, kept out of Profile's path.
+    @State private var resetting = false
+    @State private var demoOpened = false
 
+    /// Only what can't be put back asks first. A role change shows at once with Undo instead.
     private enum Confirm: Identifiable {
-        case makeAdmin, demote(Role), signOut, remove
+        case signOut, remove
         var id: String {
             switch self {
-            case .makeAdmin: "admin"
-            case .demote(let role): "demote-\(role.rawValue)"
             case .signOut: "sign-out"
             case .remove: "remove"
             }
@@ -186,15 +195,6 @@ struct PersonSettings: View {
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible, presenting: confirm) { choice in
             switch choice {
-            case .makeAdmin:
-                Button("Make admin") { run { try await $0.setNavidromeAdmin($1, true) } }
-            case .demote(let role):
-                Button("Make \(role.label.lowercased())", role: .destructive) {
-                    run { api, name in
-                        _ = try await api.setNavidromeAdmin(name, false)
-                        return try await api.setRole(name, role)
-                    }
-                }
             case .signOut:
                 Button("Sign out", role: .destructive) { run { try await $0.signOutPerson($1) } }
             case .remove:
@@ -203,10 +203,16 @@ struct PersonSettings: View {
         } message: { choice in
             if case .remove = choice { Text("They lose access to this server.") }
         }
-        .glassSheet(isPresented: $resetting, detents: [.large]) {
-            if let person { ResetPasswordSheet(person: person) }
+        .navigationDestination(isPresented: $resetting) {
+            if let person { ResetPasswordPage(person: person) }
         }
-        .task { if cache.people == nil { await reload() } }
+        .task {
+            if cache.people == nil { await reload() }
+            if !demoOpened, DemoMode.screen == .resetPassword {
+                demoOpened = true
+                resetting = true
+            }
+        }
         .onTopic(["people"]) { await reload() }
         .reloadOnReconnect(failed: person == nil && problem != nil) { Task { await reload() } }
     }
@@ -214,8 +220,6 @@ struct PersonSettings: View {
     private var confirmTitle: String {
         let name = person?.firstName ?? username.firstName
         switch confirm {
-        case .makeAdmin: return "Make \(name) an admin?"
-        case .demote: return "Stop \(name) being an admin?"
         case .signOut: return "Sign \(name) out everywhere?"
         case .remove: return "Remove \(name)?"
         case nil: return ""
@@ -345,13 +349,38 @@ struct PersonSettings: View {
 
     private func pick(_ role: Role, _ person: Person) {
         guard role != person.currentRole, role != .custom else { return }
-        if role == .admin {
-            confirm = .makeAdmin
-        } else if person.admin {
-            confirm = .demote(role)
+        if role == .admin || person.admin {
+            changeAdmin(to: role, person)
         } else {
             run { try await $0.setRole($1, role) }
         }
+    }
+
+    /// Making someone an admin, or no longer one: it shows now with Undo, and Navidrome only hears
+    /// once the toast goes without Undo, so an admin is never granted by a stray tap.
+    private func changeAdmin(to role: Role, _ person: Person) {
+        let name = person.username
+        let before = cache.people
+        let message = role == .admin ? "\(person.firstName) is an admin" : "\(person.firstName) is a \(role.label.lowercased())"
+        let app = app
+        Toasts.shared.undoable(
+            message,
+            apply: {
+                guard var people = cache.people, let i = people.people.firstIndex(where: { $0.username == name }) else { return }
+                people.people[i].admin = role == .admin
+                people.people[i].role = role
+                if let granted = role.permissions { people.people[i].permissions = granted }
+                cache.people = people
+            },
+            revert: { PeopleCache.shared.people = before },
+            commit: {
+                PeopleCache.shared.people = try await app.api { api in
+                    if role == .admin { return try await api.setNavidromeAdmin(name, true) }
+                    _ = try await api.setNavidromeAdmin(name, false)
+                    return try await api.setRole(name, role)
+                }
+            }
+        )
     }
 
     private func save(_ permissions: Permissions) {

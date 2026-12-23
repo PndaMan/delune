@@ -97,6 +97,22 @@ struct MusicFolderProblem: View {
     }
 }
 
+/// Check again, in the bar. A check's screens sit in Profile's sheet, where a pull down closes the
+/// sheet (`GlassSheetModifier`), so this is the button pull to refresh would have been. Off while a
+/// check runs; the answer, or why it failed, shows on the screen as every check's does.
+struct CheckAgainButton: View {
+    var checking: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: checking)
+        }
+        .disabled(checking)
+        .accessibilityLabel("Check again")
+    }
+}
+
 /// A first check under way: the moon fills as it goes.
 struct CheckingState: View {
     var progress: CheckProgress?

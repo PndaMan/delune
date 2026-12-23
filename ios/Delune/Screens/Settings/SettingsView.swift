@@ -1,25 +1,33 @@
 import Observation
 import SwiftUI
 
-/// The Profile tab's navigation, so links and demo screenshots can push into it. Settings and
-/// Soulseek both push here, so the path holds either kind of route.
+/// Profile's navigation, so links and demo screenshots can push into it. Settings and Soulseek
+/// both push here, so the path holds either kind of route. It outlives the sheet: the avatar
+/// opens Profile where it was left, and only a link (or signing out) starts it again at the top.
 @MainActor
 @Observable
 final class SettingsNavigation {
     static let shared = SettingsNavigation()
     var path = NavigationPath()
-    /// The "Pair a phone" sheet.
-    var pairing = false
+
+    /// Back to Profile's top.
+    func reset() { path = NavigationPath() }
 }
 
 /// Profile: who you are, the albums Explore listens to and what you keep, then Settings as
 /// `SettingsOutline` orders them: yours, then getting music, the library, Soulseek and the server
 /// for people allowed to run them, then About. Everything applies as it changes. No cards, no blurbs.
+/// Every page in here pushes in this one stack: nothing opens a second sheet over Profile, so a
+/// swipe down always closes Profile itself and leaves its place for next time.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = SettingsNavigation.shared
     @State private var confirmingDisconnect = false
     @State private var confirmingSignOut = false
+    /// Pair a phone, pushed. Not a route in the path: its code is only for now, so it goes when
+    /// Profile closes.
+    @State private var pairing = false
+    @State private var demoOpened = false
     /// Concerts this server can look up, and your city; nil until asked or when it can't.
     @State private var concerts: Concerts?
     /// Why a switch here snapped back, under that switch.
@@ -140,8 +148,14 @@ struct SettingsView: View {
             }
             .task { if !diary.loaded { await diary.refresh() } }
             .task { if !app.playlists.loaded { await app.playlists.refresh() } }
+            .task {
+                if !demoOpened, DemoMode.screen == .pairPhone {
+                    demoOpened = true
+                    pairing = true
+                }
+            }
+            .navigationDestination(isPresented: $pairing) { PairPhonePage() }
         }
-        .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
     }
 
     /// Your own switches and pairing, under your settings' pages.
@@ -164,7 +178,7 @@ struct SettingsView: View {
             .flatListRow()
             if let why = refused[.shareListening] { SaveErrorRow(message: why).flatListRow() }
         }
-        Button { navigation.pairing = true } label: {
+        Button { pairing = true } label: {
             SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
         }
         .buttonStyle(.plain)

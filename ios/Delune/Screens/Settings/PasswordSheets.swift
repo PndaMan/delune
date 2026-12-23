@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Invite (Navidrome admins) and Reset password. A password lives only in these sheets' state: it is
-// never logged, saved or cached, and goes when the sheet closes.
+// Invite (Navidrome admins) and Reset password, each pushed in Profile. A password lives only in
+// these pages' state: it is never logged, saved, cached or put in the navigation path, is sent only
+// when the button is tapped, and goes when the page closes.
 
 /// Three words to start with, fresh ones on demand, or one typed in.
 private struct PasswordChoice {
@@ -116,7 +117,7 @@ private struct NewFace: View {
 
 // MARK: - Invite
 
-struct InviteSheet: View {
+struct InvitePage: View {
     @Environment(AppModel.self) private var app
     @State private var cache = PeopleCache.shared
     @State private var name = ""
@@ -127,7 +128,7 @@ struct InviteSheet: View {
     @State private var working = false
     @State private var problem: String?
     @State private var done: (name: String, username: String, password: String)?
-    /// The password has been copied or shared: only then may a swipe close the sheet.
+    /// The password has been copied or shared: only then may a swipe close Profile.
     @State private var handedOver = false
     @Environment(\.dismiss) private var dismiss
 
@@ -136,20 +137,18 @@ struct InviteSheet: View {
     }
 
     var body: some View {
-        // Closes at the top left like every sheet; the one filled action is Invite, then Share.
+        // Back at the top left like every page; the one filled action is Invite, then Share.
         // Once they're in, the password exists only here: Done ends it (HIG), and nothing closes
         // it by accident before it's been copied or shared.
-        NavigationStack {
-            ScrollView {
-                if let done {
-                    result(done)
-                } else {
-                    form
-                }
+        ScrollView {
+            if let done {
+                result(done)
+            } else {
+                form
             }
-            .nightSky()
-            .modifier(InviteBar(finished: done != nil, done: { dismiss() }))
         }
+        .nightSky()
+        .modifier(InviteBar(finished: done != nil, done: { dismiss() }))
         .interactiveDismissDisabled(done != nil && !handedOver)
         .task {
             await cache.loadAddresses(app)
@@ -261,8 +260,8 @@ struct InviteSheet: View {
     }
 }
 
-/// The invite's bar: the close x while filling it in; once they're in, Done at the top right
-/// instead, since the password can't be seen again after.
+/// The invite's bar: back while filling it in; once they're in, Done at the top right instead,
+/// since the password can't be seen again after.
 private struct InviteBar: ViewModifier {
     var finished: Bool
     var done: () -> Void
@@ -279,14 +278,14 @@ private struct InviteBar: ViewModifier {
                     }
                 }
         } else {
-            content.sheetBar("Invite")
+            content.detailPage("Invite")
         }
     }
 }
 
 // MARK: - Reset password
 
-struct ResetPasswordSheet: View {
+struct ResetPasswordPage: View {
     let person: Person
     @Environment(AppModel.self) private var app
     @State private var cache = PeopleCache.shared
@@ -296,53 +295,51 @@ struct ResetPasswordSheet: View {
     @State private var done: NewPassword?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.m) {
-                    SheetTitle("New password for \(person.firstName)")
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                SheetTitle("New password for \(person.firstName)")
 
-                    if let done {
-                        let message = ShareMessage.reset(
-                            name: person.firstName, username: done.username, password: done.password,
-                            addresses: cache.addresses, fallback: Handoff.fallback)
-                        Text(done.password)
-                            .font(.mono(.section, weight: .semibold))
-                            .foregroundStyle(.ink)
-                            .textSelection(.enabled)
-                            .privacySensitive()
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.6)
-                            .padding(.vertical, Spacing.l)
-                            .frame(maxWidth: .infinity)
-                        HStack(spacing: Spacing.xs) {
-                            Button { Handoff.copy(done.password) } label: {
-                                Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
-                            }
-                            .buttonStyle(.glass)
-                            ShareLink(item: message) {
-                                Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
-                            }
-                            .buttonStyle(.glassProminent)
-                            .tint(.brand)
+                if let done {
+                    let message = ShareMessage.reset(
+                        name: person.firstName, username: done.username, password: done.password,
+                        addresses: cache.addresses, fallback: Handoff.fallback)
+                    Text(done.password)
+                        .font(.mono(.section, weight: .semibold))
+                        .foregroundStyle(.ink)
+                        .textSelection(.enabled)
+                        .privacySensitive()
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
+                        .padding(.vertical, Spacing.l)
+                        .frame(maxWidth: .infinity)
+                    HStack(spacing: Spacing.xs) {
+                        Button { Handoff.copy(done.password) } label: {
+                            Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                         }
-                        .font(.plex(.headline))
-                        .controlSize(.large)
-                    } else {
-                        PasswordPicker(choice: $choice, disabled: working)
-                        if let problem {
-                            Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+                        .buttonStyle(.glass)
+                        ShareLink(item: message) {
+                            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                         }
-                        StickyActionButton(title: "Set password", isEnabled: choice.valid && !working, isWorking: working) {
-                            Task { await reset() }
-                        }
-                        .padding(.top, Spacing.s)
+                        .buttonStyle(.glassProminent)
+                        .tint(.brand)
                     }
+                    .font(.plex(.headline))
+                    .controlSize(.large)
+                } else {
+                    PasswordPicker(choice: $choice, disabled: working)
+                    if let problem {
+                        Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
+                    }
+                    StickyActionButton(title: "Set password", isEnabled: choice.valid && !working, isWorking: working) {
+                        Task { await reset() }
+                    }
+                    .padding(.top, Spacing.s)
                 }
-                .padding(.horizontal, Spacing.page)
             }
-            .nightSky()
-            .sheetBar("New password for \(person.firstName)")
+            .padding(.horizontal, Spacing.page)
         }
+        .nightSky()
+        .detailPage("New password for \(person.firstName)")
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .resetPassword, done == nil { await reset() }

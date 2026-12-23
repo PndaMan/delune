@@ -67,7 +67,6 @@ struct PlaylistsView: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .detailPage("Playlists")
-        .refreshable { await model.refresh() }
         .task { await model.refresh() }
         .onAppear { model.listAppeared() }
         .onDisappear { model.listDisappeared() }

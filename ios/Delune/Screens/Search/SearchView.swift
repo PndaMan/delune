@@ -48,6 +48,11 @@ struct SearchView: View {
             router.pendingPath = nil
             path = pending
         }
+        .onChange(of: router.pendingPush, initial: true) { _, pending in
+            guard let pending else { return }
+            router.pendingPush = nil
+            path.append(pending)
+        }
         // The field's close (x) button: back to Search as it opens, like clearing the text.
         .onChange(of: searching) { was, now in
             guard was, !now, path.isEmpty else { return }

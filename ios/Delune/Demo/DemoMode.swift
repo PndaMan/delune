@@ -119,6 +119,9 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // that didn't send.
     case accountLinked = "account-linked", otherSources = "other-sources", healthOffline = "health-offline",
          messageFailed = "message-failed"
+    // Pages that used to be sheets over Profile, and an artist opened where you are (Downloads).
+    case pairPhone = "pair-phone", listenBrainzToken = "listenbrainz-token", diaryNote = "diary-note",
+         artistInDownloads = "artist-in-downloads"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

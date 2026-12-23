@@ -30,6 +30,8 @@ struct IdentifyView: View {
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
+                // The result's own links leave the cover for Search (`IdentifiedScreen.open`); a
+                // hunt opened from Get best copy still pushes here.
                 .searchDestinations()
         }
         .task { model.begin() }
@@ -139,7 +141,9 @@ struct ListeningOrb: View {
 
 // MARK: - Found
 
-/// The song on its album's cover, then the album's one action.
+/// The song on its album's cover, then the album's one action. The album, the artist and Find
+/// close the cover and open in Search, so closing never loses the page you went to (Shazam hands
+/// off to Apple Music the same way).
 private struct IdentifiedScreen: View {
     let song: IdentifiedSong
     let model: IdentifyModel
@@ -209,7 +213,7 @@ private struct IdentifiedScreen: View {
                                    state: song.album.flatMap { app.coverState(artist: song.artist, album: $0, inLibrary: model.inLibrary) })
             .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
         if let hit {
-            NavigationLink(value: SearchRoute.album(hit)) { cover }
+            Button { open(.album(hit)) } label: { cover }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(hit.title), open album")
         } else {
@@ -218,7 +222,7 @@ private struct IdentifiedScreen: View {
     }
 
     private var artistLink: some View {
-        NavigationLink(value: SearchRoute.artist(song.artist)) {
+        Button { open(.artist(song.artist)) } label: {
             Text(song.artist)
                 .font(.plex(.headline, weight: .regular))
                 .foregroundStyle(.inkSecondary)
@@ -238,7 +242,7 @@ private struct IdentifiedScreen: View {
                     .skeletonPulse()
                     .accessibilityLabel("Finding the album")
             } else if let hit, model.inLibrary {
-                NavigationLink(value: SearchRoute.album(hit)) {
+                Button { open(.album(hit)) } label: {
                     Label("Open album", systemImage: "square.stack")
                         .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -250,7 +254,7 @@ private struct IdentifiedScreen: View {
                 // Get best copy, or Ask for it for people who may only ask.
                 BestCopyButton(artist: hit.artist, album: hit.title, year: hit.year, cover: hit.cover)
             } else if app.canSearch {
-                NavigationLink(value: SearchRoute.find(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery)) {
+                Button { open(.find(hit.map { "\($0.artist) \($0.title)" } ?? song.searchQuery)) } label: {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
                         .font(.plex(.rowTitle, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -260,6 +264,11 @@ private struct IdentifiedScreen: View {
                 .controlSize(.large)
             }
         }
+    }
+
+    /// Closes the cover and opens the page in Search, over its home.
+    private func open(_ route: SearchRoute) {
+        Router.shared.openInSearch(route)
     }
 }
 
