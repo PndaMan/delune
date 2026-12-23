@@ -387,7 +387,7 @@ final class Router {
 
     /// The Profile pages a link opens, bottom first: nil when it isn't one of Profile's. A section
     /// someone can't use would only say no, so it opens Profile's top instead.
-    static func profileStack(_ destination: Destination, me: Me?) -> [SettingsRoute]? {
+    nonisolated static func profileStack(_ destination: Destination, me: Me?) -> [SettingsRoute]? {
         switch destination {
         case .settings: return []
         case .settingsSection(let route): return route.allowed(for: me) ? route.stack : []
@@ -417,7 +417,7 @@ final class Router {
 
     /// Where `push` would land now. A tab someone doesn't have (Explore without search or ask,
     /// Soulseek without its permission) counts as Downloads, the tab the app shows them instead.
-    static func frontStack(tab: AppTab, sheet: AppSheet?, canExplore: Bool, canSoulseek: Bool) -> Stack {
+    nonisolated static func frontStack(tab: AppTab, sheet: AppSheet?, canExplore: Bool, canSoulseek: Bool) -> Stack {
         if sheet == .profile { return .profile }
         switch tab {
         case .explore where !canExplore, .soulseek where !canSoulseek: return .tab(.downloads)
