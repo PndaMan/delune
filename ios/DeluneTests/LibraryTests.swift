@@ -99,9 +99,10 @@ import Testing
         #expect(!gone)
         #expect(rows == before)
         #expect(Removals.shared.keeps("a"))
-        #expect(Removals.shared.failure?.title == "Couldn't delete")
-        #expect(Removals.shared.failure?.message == "The disk is read-only.")
-        Removals.shared.failure = nil
+        // An error toast, not an alert (simplicity audit S26).
+        #expect(Toasts.shared.current?.tone == .error)
+        #expect(Toasts.shared.current?.message == "Couldn't delete. The disk is read-only.")
+        Toasts.shared.dismiss()
     }
 
     @Test func alreadyGoneCountsAsDone() async {
@@ -115,7 +116,7 @@ import Testing
         }
         #expect(gone)
         #expect(rows.isEmpty)
-        #expect(Removals.shared.failure == nil)
+        #expect(Toasts.shared.current?.message.hasPrefix("Couldn't delete") != true)
     }
 
     @Test func demoDeletesStick() async throws {

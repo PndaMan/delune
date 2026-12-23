@@ -192,18 +192,23 @@ extension EnvironmentValues {
 final class ReviewActions {
     static let shared = ReviewActions()
     private(set) var importing: Set<String> = []
-    var problem: String?
 
     func importNow(_ job: DownloadJob) {
         let reports = ReviewReports.shared
         importing.insert(job.id)
-        problem = nil
         Task {
             if reports.check(for: job) == nil { await reports.load(job) }
             let error = await reports.importRelease(job)
             importing.remove(job.id)
-            withAnimation(.smooth) { problem = error }
+            Self.say(error)
         }
+    }
+
+    /// A failed import says why once, in a toast (audit D10): no line left behind on two lists.
+    /// `importRelease` has buzzed already.
+    static func say(_ error: String?) {
+        guard let error else { return }
+        Toasts.shared.show(error, tone: .error)
     }
 
     func discard(_ job: DownloadJob) {
@@ -278,9 +283,6 @@ struct ReadyToCheckView: View {
         List {
             PageTitle("Ready to check").titleRow()
             ImportAllCleanButton().titleRow()
-            if let problem = ReviewActions.shared.problem {
-                Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
-            }
             if ready.isEmpty && !app.downloads.loaded {
                 LoadingState(inList: true).titleRow()
             } else if ready.isEmpty {
@@ -642,7 +644,7 @@ private struct ReviewDetail: View {
     }
 
     /// Back to the list at once; the import carries on there. Its row says Importing, and if it
-    /// doesn't go, the list says why.
+    /// doesn't go, a toast says why.
     private func importRelease() {
         importing = true
         problem = nil

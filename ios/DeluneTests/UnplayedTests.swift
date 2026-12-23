@@ -35,7 +35,7 @@ private final class RefusingServer: DeluneAPI, @unchecked Sendable {
 @MainActor
 @Suite(.serialized) struct UnplayedTests {
     private func model(_ server: RefusingServer) async -> UnplayedModel {
-        Removals.shared.failure = nil
+        Toasts.shared.dismiss()
         Starts.shared.reset()
         let model = UnplayedModel()
         model.server = ServerRoute(client: server)
@@ -63,7 +63,7 @@ private final class RefusingServer: DeluneAPI, @unchecked Sendable {
         await model.remove(first)
         #expect(!ids(model).contains(first.id))
         #expect(model.undoable == UnplayedModel.Removed(album: first, batch: "1765900000-2"))
-        #expect(Removals.shared.failure == nil)
+        #expect(Toasts.shared.current?.tone != .error)
 
         let undo = try #require(model.undo())
         #expect(ids(model) == before, "back at once, in its place, before the server answers")
@@ -81,7 +81,8 @@ private final class RefusingServer: DeluneAPI, @unchecked Sendable {
         await model.remove(first)
         #expect(ids(model) == before, "put back")
         #expect(model.undoable == nil, "nothing to undo")
-        #expect(Removals.shared.failure?.message == "That didn't work, and nothing changed.")
+        #expect(Toasts.shared.current?.tone == .error)
+        #expect(Toasts.shared.current?.message.hasSuffix("That didn't work, and nothing changed.") == true)
     }
 
     @Test func aRefusedUndoTakesTheRowOutAgainWithTheReason() async throws {

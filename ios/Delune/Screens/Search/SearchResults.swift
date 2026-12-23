@@ -569,7 +569,8 @@ private struct ResultsEmpty<Action: View>: View {
     }
 }
 
-/// "Keep looking for it": the wishlist searches until someone shares a good copy.
+/// "Keep looking": the wishlist searches until someone shares a good copy. One name for it
+/// everywhere, and a toast says it went (audit S28).
 struct KeepLookingButton: View {
     let query: String
     /// The screen's one primary action; otherwise plain glass under something that is.
@@ -585,17 +586,14 @@ struct KeepLookingButton: View {
             if let reason = Starts.shared.reason(id) {
                 ReasonLine(reason: reason, retry: retry)
             } else if added {
-                VStack(spacing: Spacing.s) {
-                    HStack(spacing: Spacing.xs) {
-                        if Starts.shared.isStarting(id) { StartingMark() } else { Image(systemName: "bookmark.fill") }
-                        Text("On your wishlist")
-                    }
-                    .foregroundStyle(.qualityLossless)
-                    Button("See the wishlist") { Router.shared.go(.wishlist) }
-                        .buttonStyle(.glass)
+                HStack(spacing: Spacing.xs) {
+                    if Starts.shared.isStarting(id) { StartingMark() } else { Image(systemName: "bookmark.fill") }
+                    // The toast says where it went; the button turns into what's happening.
+                    Text("Looking for it")
                 }
+                .foregroundStyle(.qualityLossless)
             } else {
-                let label = Label("Keep looking for it", systemImage: "bookmark")
+                let label = Label("Keep looking", systemImage: "bookmark")
                 if prominent {
                     Button(action: add) { label }
                         .buttonStyle(.glassProminent)
@@ -618,6 +616,7 @@ struct KeepLookingButton: View {
     private func add() {
         app.wishlist.begin(query: query)
         withAnimation(.smooth) { added = true }
+        Toasts.shared.show("On your wishlist", action: (title: "See", run: { Router.shared.go(.wishlist) }))
     }
 }
 
@@ -807,7 +806,6 @@ struct CandidateMenu: View {
 /// Sort, quality, ready-now and format in one glass menu instead of a rail of chips.
 struct ResultFilterMenu: View {
     @Environment(SearchModel.self) private var model
-    @State private var showHidden = false
 
     var body: some View {
         @Bindable var model = model
@@ -838,14 +836,17 @@ struct ResultFilterMenu: View {
                     }
                 }
             }
+            // Who's hidden, in the same menu (audit S24): Show brings their results back, with Undo.
             if !model.hidden.isEmpty {
                 Section {
-                    Button {
-                        showHidden = true
+                    Menu {
+                        ForEach(model.hidden.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }, id: \.self) { name in
+                            Button("Show \(name)", systemImage: "eye") { show(name) }
+                                .menuActionDismissBehavior(.enabled)
+                        }
                     } label: {
-                        Label("Hidden people \(model.hidden.count)", systemImage: "eye.slash")
+                        Label("Hidden \(model.hidden.count)", systemImage: "eye.slash")
                     }
-                    .menuActionDismissBehavior(.enabled)
                 }
             }
             if model.filtersActive {
@@ -858,16 +859,17 @@ struct ResultFilterMenu: View {
         }
         .menuActionDismissBehavior(.disabled)
         .accessibilityLabel("Filters")
-        .task(id: model.hidden.count) {
-            if DemoMode.screen == .hiddenPeople, !model.hidden.isEmpty { showHidden = true }
-        }
-        // The app's sheet, so an Undo toast from it shows on it (round 9).
-        .glassSheet(isPresented: $showHidden) {
-            HiddenPeopleView()
-                .environment(model)
-        }
         // A filter moved, not a result arriving: results stream in and mustn't buzz.
         .sensoryFeedback(.selection, trigger: filterState)
+    }
+
+    private func show(_ name: String) {
+        let model = model
+        withAnimation(.smooth) { model.setHidden(name, false) }
+        Haptics.impact()
+        Toasts.shared.show("Showing \(name)", action: (title: "Undo", run: {
+            withAnimation(.smooth) { model.setHidden(name, true) }
+        }))
     }
 
     private var filterState: [String] {

@@ -141,10 +141,6 @@ struct DownloadsView: View {
                     .titleRow()
                 }
 
-                if let problem = ReviewActions.shared.problem {
-                    Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
-                }
-
                 if let sending = addMusic.sending {
                     AddMusicRow(sending: sending).flatListRow()
                 }
@@ -407,7 +403,8 @@ struct JobMenu: View {
             }
         }
         if controls.findAnother {
-            Button { Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
+            // The results push here, in Downloads, as the hunt sheet's Find does.
+            Button { DownloadsNavigation.shared.path.append(SearchRoute.find(JobSheet.findQuery(job))) } label: {
                 Label("Find another copy", systemImage: "magnifyingglass")
             }
         }
@@ -519,31 +516,48 @@ extension String {
 struct JobSheet: View {
     let jobID: String
     let fallback: DownloadJob
+    /// Pushed in the stack that opened it (a release's progress row) instead of a sheet of its own,
+    /// so it never opens over another sheet (simplicity audit S23).
+    var asPage = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// Find another copy, on the page: the results push over it.
+    @State private var finding: String?
     private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
     private var model: DownloadsModel { app.downloads }
     private var controls: JobControls { job.controls }
 
+    /// What Find another copy searches for.
+    static func findQuery(_ job: DownloadJob) -> String {
+        "\(job.parent ?? "") \(Format.albumName(job.title))".trimmingCharacters(in: .whitespaces)
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
-                header.titleRow()
-                actions.titleRow()
-                Section {
-                    ForEach(Array(job.files.enumerated()), id: \.element.path) { index, file in
-                        fileRow(file, number: index + 1).flatListRow()
-                    }
-                } header: {
-                    SectionHeader(Format.plural(job.files.count, "file"), inList: true)
-                }
-            }
-            .listStyle(.plain)
-            .listSectionSeparator(.hidden)
-            .nightSky()
-            .sheetCloseButton()
+        if asPage {
+            content
+                .detailPage(Format.albumName(job.title))
+                .findDestination($finding)
+        } else {
+            NavigationStack { content.sheetCloseButton() }
         }
+    }
+
+    private var content: some View {
+        List {
+            header.titleRow()
+            actions.titleRow()
+            Section {
+                ForEach(Array(job.files.enumerated()), id: \.element.path) { index, file in
+                    fileRow(file, number: index + 1).flatListRow()
+                }
+            } header: {
+                SectionHeader(Format.plural(job.files.count, "file"), inList: true)
+            }
+        }
+        .listStyle(.plain)
+        .listSectionSeparator(.hidden)
+        .nightSky()
         .onChange(of: app.downloads.job(id: jobID) == nil) { _, gone in
             // Deleted somewhere else: nothing left to show.
             if gone, app.downloads.loaded { dismiss() }
@@ -553,8 +567,17 @@ struct JobSheet: View {
     }
 
     /// The cover and title open the album, pushed in Downloads behind the sheet (every album row
-    /// opens the album).
+    /// opens the album). On a page it came from the album already.
+    @ViewBuilder
     private var header: some View {
+        if asPage {
+            headerContent
+        } else {
+            headerButton
+        }
+    }
+
+    private var headerButton: some View {
         Button {
             let job = job
             dismiss()
@@ -584,8 +607,9 @@ struct JobSheet: View {
                     .font(.plex(.body))
                     .foregroundStyle(job.status == .failed ? Color.danger : job.status == .ready ? .statusGood : .inkSecondary)
                     .lineLimit(3)
+                // The reason alone: Try again is the button below (audit D7).
                 if !job.isPlaceholder {
-                    StartStatus(id: job.id) { model.anotherSource(job) }
+                    StartStatus(id: job.id)
                 }
                 if job.totalBytes > 0 {
                     Text("\(Format.bytes(job.bytes)) of \(Format.bytes(job.totalBytes))")
@@ -630,8 +654,14 @@ struct JobSheet: View {
                     }
                     if controls.findAnother {
                         Button {
-                            dismiss()
-                            Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))")
+                            // Pushed where you are: behind the sheet in Downloads, or over this page.
+                            let query = Self.findQuery(job)
+                            if asPage {
+                                finding = query
+                            } else {
+                                dismiss()
+                                DownloadsNavigation.shared.path.append(SearchRoute.find(query))
+                            }
                         } label: {
                             Label("Find another copy", systemImage: "magnifyingglass")
                         }
@@ -690,8 +720,9 @@ struct JobSheet: View {
                     .font(.plex(.body))
                     .foregroundStyle(.ink)
                     .lineLimit(1)
-                if let error = file.error {
-                    Text(error).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(2)
+                // Only a reason the header doesn't already give (audit D6).
+                if let reason = JobDescription.fileReason(file, in: job) {
+                    Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(1)
                 }
             }
             Spacer(minLength: Spacing.xs)

@@ -169,7 +169,8 @@ struct RoomChatView: View {
                 }
             }
         }
-        .glassSheet(isPresented: $showingPeople, detents: [.medium, .large]) {
+        // Pushed, as Messages' Details is (audit S25); a person's page takes its place.
+        .navigationDestination(isPresented: $showingPeople) {
             RoomPeople(name: name, people: room?.members ?? []) { username in
                 showingPeople = false
                 model.open(.user(username))
@@ -244,26 +245,25 @@ private struct RoomPeople: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                SheetTitle("People here").titleRow()
-                ForEach(sorted) { person in
-                    Button { open(person.username) } label: {
-                        FlatRow(person.username, detail: "\(person.files.formatted()) files") {
-                            PeerAvatar(username: person.username, size: AvatarSize.row, presence: person.presence)
-                        } trailing: {
-                            if person.avgSpeed > 0 {
-                                Text(Format.speed(person.avgSpeed))
-                                    .font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
-                            }
+        List {
+            PageTitle("People here").titleRow()
+            ForEach(sorted) { person in
+                Button { open(person.username) } label: {
+                    FlatRow(person.username, detail: "\(person.files.formatted()) files") {
+                        PeerAvatar(username: person.username, size: AvatarSize.row, presence: person.presence)
+                    } trailing: {
+                        if person.avgSpeed > 0 {
+                            Text(Format.speed(person.avgSpeed))
+                                .font(.plex(.footnote)).monospacedDigit().foregroundStyle(.inkSecondary)
                         }
                     }
-                    .buttonStyle(.plain)
-                    .flatListRow()
                 }
+                .buttonStyle(.plain)
+                .flatListRow()
             }
-            .flatList()
-            .sheetBar("People here")
         }
+        .flatList()
+        .detailPage("People here")
+        .toolbar(.hidden, for: .tabBar)
     }
 }

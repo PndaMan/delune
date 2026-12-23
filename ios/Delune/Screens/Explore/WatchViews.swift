@@ -410,7 +410,14 @@ struct UpgradesView: View {
                         .padding(.top, Spacing.hair)
                         if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), hunt.didntStart,
                            let reason = hunt.reason {
-                            ReasonLine(reason: reason)
+                            // Upgrade all's reason is said once, over the list (audit D8).
+                            if reason == Starts.shared.reason(HuntsModel.upgradeAllID) {
+                                Label("Didn't start", systemImage: "exclamationmark.circle.fill")
+                                    .font(.plex(.footnote))
+                                    .foregroundStyle(.danger)
+                            } else {
+                                ReasonLine(reason: reason)
+                            }
                         }
                     }
                 }

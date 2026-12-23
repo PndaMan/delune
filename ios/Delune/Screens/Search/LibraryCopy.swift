@@ -43,33 +43,33 @@ enum LibraryCopy {
         return AlbumHit(title: album, artist: artist, year: holding.year, cover: nil)
     }
 
-    /// The one line under the confirm's title, e.g. "In library, FLAC 24/96".
+    /// The toast's words, e.g. "In your library as FLAC 24/96".
     static func fact(_ holding: LibraryHolding?) -> String? {
         guard let holding, holding.owned else { return nil }
-        return holding.qualityLabel.map { "In library, \($0)" } ?? "In library"
+        return holding.qualityLabel.map { "In your library as \($0)" } ?? "In your library"
     }
 }
 
-/// What to confirm before downloading an album the library already has.
+/// A download that would only repeat the library's copy, held back until "Get again".
 struct RepeatDownload: Identifiable {
     let id = UUID()
     let album: String
     let fact: String?
     let start: () -> Void
+
+    /// What the toast says.
+    var message: String { fact ?? "In your library" }
 }
 
 extension View {
-    /// The native confirm before a repeat download: the album's name, Download anyway, Cancel.
+    /// A repeat download asks nothing: a toast says what the library has, with "Get again" to go
+    /// ahead (Apple Music and Spotify don't ask before a download; simplicity audit S19). The
+    /// binding clears as soon as the toast is up, so the caller can ask again.
     func repeatDownloadConfirm(_ ask: Binding<RepeatDownload?>) -> some View {
-        confirmationDialog(
-            ask.wrappedValue?.album ?? "",
-            isPresented: Binding(get: { ask.wrappedValue != nil }, set: { if !$0 { ask.wrappedValue = nil } }),
-            titleVisibility: .visible, presenting: ask.wrappedValue
-        ) { item in
-            Button("Download anyway") { item.start() }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            if let fact = item.fact { Text(fact) }
+        onChange(of: ask.wrappedValue?.id, initial: true) { _, id in
+            guard id != nil, let item = ask.wrappedValue else { return }
+            ask.wrappedValue = nil
+            Toasts.shared.show(item.message, action: (title: "Get again", run: item.start))
         }
     }
 }
