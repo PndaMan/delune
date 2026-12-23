@@ -9,6 +9,7 @@
 //! - [`api`] — request/response types shared by the server and its clients.
 //! - [`text`] — folding and comparing names (accents, punctuation, typos).
 
+pub mod album_match;
 pub mod api;
 pub mod media;
 pub mod provider;

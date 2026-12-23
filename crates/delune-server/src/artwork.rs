@@ -28,7 +28,13 @@ use url::Url;
 use crate::AppState;
 
 /// Hosts the image proxy will fetch from.
-const ALLOWED_IMAGE_HOSTS: &[&str] = &["cdn-images.dzcdn.net", "e-cdns-images.dzcdn.net"];
+const ALLOWED_IMAGE_HOSTS: &[&str] = &["cdn-images.dzcdn.net", "e-cdns-images.dzcdn.net", "coverartarchive.org"];
+/// The Cover Art Archive, which answers with a redirect to the Internet Archive.
+const COVER_ART_ARCHIVE: &str = "https://coverartarchive.org";
+/// How long a lookup waits for its turn to ask Deezer before giving up for now.
+const DEEZER_PATIENCE: Duration = Duration::from_secs(6);
+/// How long an artist's Deezer discography is kept for matching folders against.
+const DISCOGRAPHY_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_IMAGE_BYTES: usize = 2 << 20;
 const MAX_CACHED_LOOKUPS: usize = 2_000;
 const MAX_CACHED_IMAGE_BYTES: usize = 96 << 20;
@@ -49,6 +55,8 @@ pub(crate) enum Unavailable {
     Network,
     /// Deezer said no, usually "quota exceeded": it says so in a 200 with an `error`.
     Refused,
+    /// Too many lookups waiting their turn: this one gave up rather than keep a row waiting.
+    Busy,
 }
 
 impl From<reqwest::Error> for Unavailable {
@@ -70,7 +78,15 @@ fn deezer_body<T: serde::de::DeserializeOwned>(body: serde_json::Value) -> Resul
 #[derive(Debug)]
 pub struct ArtworkService {
     http: reqwest::Client,
+    /// For images: follows redirects only to hosts that serve covers.
+    images_http: reqwest::Client,
     lookups: Mutex<HashMap<String, Option<Artwork>>>,
+    /// Each artist's Deezer releases by [`delune_core::album_match::artist_key`]: a page of
+    /// one artist's folders is matched against one listing, not a search per folder.
+    /// `None`: Deezer doesn't know the artist.
+    discographies: Mutex<HashMap<String, Kept<Discography>>>,
+    /// Held while an artist's releases are listed, so their rows share one listing.
+    listing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     images: Mutex<ImageCache>,
     /// Deezer allows ~50 requests per 5 seconds; stay well below it.
     deezer: Semaphore,
@@ -97,9 +113,24 @@ impl ArtworkService {
             .timeout(Duration::from_secs(8))
             .build()
             .unwrap_or_default();
+        let images_http = reqwest::Client::builder()
+            .user_agent(concat!("delune/", env!("CARGO_PKG_VERSION"), " (+https://github.com/PndaMan/delune)"))
+            .timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() < 4 && is_cover_redirect(attempt.url()) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
+            .build()
+            .unwrap_or_default();
         Self {
             http,
+            images_http,
             lookups: Mutex::default(),
+            discographies: Mutex::default(),
+            listing: Mutex::default(),
             images: Mutex::default(),
             deezer: Semaphore::new(4),
             deezer_base: deezer_base.trim_end_matches('/').to_owned(),
@@ -112,13 +143,25 @@ impl ArtworkService {
         let artwork = self.find(Some(artist), album, None).await?;
         let src = original_src(&artwork.cover)?;
         let _permit = self.deezer.acquire().await.ok()?;
-        fetch_image(&self.http, &src).await
+        fetch_image(&self.images_http, &src).await
     }
 
     async fn find(&self, artist: Option<&str>, album: &str, context: Option<&str>) -> Option<Artwork> {
+        self.find_checked(artist, album, context).await.ok().flatten()
+    }
+
+    /// [`find`](Self::find), saying when Deezer couldn't be asked (`Err`, not kept, so
+    /// it's asked again) apart from when it has no cover (`Ok(None)`, kept).
+    pub(crate) async fn find_checked(
+        &self,
+        artist: Option<&str>,
+        album: &str,
+        context: Option<&str>,
+    ) -> Result<Option<Artwork>, Unavailable> {
+        let written = album;
         let (artist, album) = clean_names(artist, album);
         if album.is_empty() {
-            return None;
+            return Ok(None);
         }
         let context = context.map(normalize).filter(|c| !c.is_empty());
         let key = format!(
@@ -128,48 +171,82 @@ impl ArtworkService {
             context.as_deref().unwrap_or("")
         );
         if let Some(hit) = self.lookups.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-            return hit.clone();
+            return Ok(hit.clone());
         }
 
-        let mut result = self.search_deezer(artist.as_deref(), &album, None, Phrasing::Fields).await;
+        // The artist's releases first: one listing answers every folder of theirs on the
+        // page. When Deezer knows the artist and none of their releases is this one, no
+        // search will find it either.
+        let listed = match artist.as_deref() {
+            Some(artist) => self.in_discography(artist, &album_forms(written, &album)).await,
+            None => Ok(None),
+        };
+        let result = match listed {
+            Ok(Some(Listed::Found(artwork))) => Ok(Some(artwork)),
+            Ok(Some(Listed::NotThere)) => Ok(None),
+            // Deezer doesn't know the artist, or couldn't list them: search.
+            Ok(None) | Err(_) => self.search_all(artist.as_deref(), &album, context.as_deref()).await,
+        };
+        let result = result?;
+        let mut lookups = self.lookups.lock().unwrap_or_else(PoisonError::into_inner);
+        if lookups.len() >= MAX_CACHED_LOOKUPS {
+            lookups.clear();
+        }
+        lookups.insert(key, result.clone());
+        Ok(result)
+    }
+
+    /// Every Deezer search for the album, most precise first.
+    async fn search_all(
+        &self,
+        artist: Option<&str>,
+        album: &str,
+        context: Option<&str>,
+    ) -> Result<Option<Artwork>, Unavailable> {
+        let mut result = self.search_deezer(artist, album, None, Phrasing::Fields).await;
         // Deezer's field search misses some artists entirely; plain words find them.
         if matches!(result, Ok(None)) && artist.is_some() {
-            result = self.search_deezer(artist.as_deref(), &album, None, Phrasing::Words).await;
+            result = self.search_deezer(artist, album, None, Phrasing::Words).await;
         }
         // "Dark Side of the Moon - 7.1 Multichannel": try without the trailing descriptor.
         if matches!(result, Ok(None))
             && let Some((head, _)) = album.rsplit_once(" - ")
             && head.len() >= 4
         {
-            result = self.search_deezer(artist.as_deref(), head, None, Phrasing::Fields).await;
+            result = self.search_deezer(artist, head, None, Phrasing::Fields).await;
         }
         // Parent folders are often categories ("Albums", "failed_imports") rather than
         // artists. Retry by title alone, accepting only an artist the context names
         // (what the user searched for, or the folder's whole path).
         if matches!(result, Ok(None)) && (context.is_some() || artist.is_none()) {
             let style = if artist.is_none() { Phrasing::Unattributed } else { Phrasing::Words };
-            result = self.search_deezer(None, &album, context.as_deref(), style).await;
+            result = self.search_deezer(None, album, context, style).await;
         }
         // Singles often aren't listed as albums: find the song, and use its release.
-        if matches!(result, Ok(None)) && artist.is_some() {
-            result = self.search_single(artist.as_deref().unwrap_or_default(), &album).await;
-        }
-        // Last, the artist's whole discography, which search sometimes doesn't reach.
         if matches!(result, Ok(None))
-            && let Some(artist) = artist.as_deref()
+            && let Some(artist) = artist
         {
-            result = self.search_discography(artist, &album).await;
+            result = self.search_single(artist, album).await;
         }
-        let Ok(result) = result else {
-            // Network trouble or Deezer's quota: don't cache, so it's retried next time.
-            return None;
-        };
-        let mut lookups = self.lookups.lock().unwrap_or_else(PoisonError::into_inner);
-        if lookups.len() >= MAX_CACHED_LOOKUPS {
-            lookups.clear();
-        }
-        lookups.insert(key, result.clone());
         result
+    }
+
+    /// One request to Deezer's API, waiting its turn under the process-wide pace
+    /// ([`crate::music::deezer_turn_within`]) rather than running into its quota.
+    async fn deezer_json(&self, path: &str, query: &[(&str, &str)]) -> Result<serde_json::Value, Unavailable> {
+        let _permit = self.deezer.acquire().await.map_err(|_| Unavailable::Busy)?;
+        if !crate::music::deezer_turn_within(DEEZER_PATIENCE).await {
+            return Err(Unavailable::Busy);
+        }
+        Ok(self
+            .http
+            .get(format!("{}{path}", self.deezer_base))
+            .query(query)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<serde_json::Value>()
+            .await?)
     }
 
     /// Search Deezer for `album`. With `artist`, both must match. Without it, the
@@ -201,23 +278,13 @@ impl ArtworkService {
             name: String,
         }
 
-        let _permit = self.deezer.acquire().await;
         let query = match (artist, style) {
             (Some(artist), Phrasing::Fields) => format!("artist:\"{artist}\" album:\"{album}\""),
             (Some(artist), Phrasing::Words | Phrasing::Unattributed) => format!("{artist} {album}"),
             (None, _) => album.to_owned(),
         };
-        let response: Response = self
-            .http
-            .get(format!("{}/search/album", self.deezer_base))
-            .query(&[("q", query.as_str()), ("limit", "10")])
-            .send()
-            .await?
-            .error_for_status()?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(Unavailable::from)
-            .and_then(deezer_body)?;
+        let response: Response =
+            deezer_body(self.deezer_json("/search/album", &[("q", query.as_str()), ("limit", "10")]).await?)?;
 
         let wanted_artist = artist.map(normalize);
         // With nothing to confirm the artist, only a distinctive title will do: every
@@ -296,18 +363,9 @@ impl ArtworkService {
             cover_xl: Option<String>,
         }
 
-        let _permit = self.deezer.acquire().await;
-        let response: Response = self
-            .http
-            .get(format!("{}/search/track", self.deezer_base))
-            .query(&[("q", format!("{artist} {title}").as_str()), ("limit", "10")])
-            .send()
-            .await?
-            .error_for_status()?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(Unavailable::from)
-            .and_then(deezer_body)?;
+        let q = format!("{artist} {title}");
+        let response: Response =
+            deezer_body(self.deezer_json("/search/track", &[("q", q.as_str()), ("limit", "10")]).await?)?;
         let wanted_artist = normalize(artist);
         // The release should be named for the song, as singles are.
         let best = response.data.into_iter().find(|t| {
@@ -359,18 +417,8 @@ impl ArtworkService {
             data: Vec<QueryAlbum>,
         }
 
-        let _permit = self.deezer.acquire().await;
-        let response: Response = self
-            .http
-            .get(format!("{}/search/album", self.deezer_base))
-            .query(&[("q", query), ("limit", "10")])
-            .send()
-            .await?
-            .error_for_status()?
-            .json::<serde_json::Value>()
-            .await
-            .map_err(Unavailable::from)
-            .and_then(deezer_body)?;
+        let response: Response =
+            deezer_body(self.deezer_json("/search/album", &[("q", query), ("limit", "10")]).await?)?;
         Ok(pick_for_query(query, response.data))
     }
 }
@@ -420,9 +468,91 @@ fn pick_for_query(query: &str, found: Vec<QueryAlbum>) -> Option<Artwork> {
         })
 }
 
+/// When it was listed, and what: `None` when Deezer doesn't know them.
+type Kept<T> = (std::time::Instant, Option<Arc<T>>);
+
+/// One artist's releases on Deezer.
+#[derive(Debug)]
+struct Discography {
+    name: String,
+    releases: Vec<Release>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Release {
+    title: String,
+    cover_medium: Option<String>,
+    cover_xl: Option<String>,
+}
+
+/// What an artist's releases say about an album.
+#[derive(Debug)]
+enum Listed {
+    Found(Artwork),
+    /// Deezer knows the artist, and this isn't one of their releases.
+    NotThere,
+}
+
 impl ArtworkService {
-    /// `album` among everything the artist has released.
-    async fn search_discography(&self, artist: &str, album: &str) -> Result<Option<Artwork>, Unavailable> {
+    /// `album` among everything the artist has released, listed once per artist.
+    /// `Ok(None)`: Deezer doesn't know the artist.
+    async fn in_discography(&self, artist: &str, forms: &[String]) -> Result<Option<Listed>, Unavailable> {
+        let Some(listing) = self.discography(artist).await? else { return Ok(None) };
+        let found = forms.iter().find_map(|album| {
+            let wanted = normalize(album);
+            let exact = listing.releases.iter().find(|r| normalize(&r.title) == wanted);
+            exact.or_else(|| listing.releases.iter().find(|r| titles_match(album, &r.title)))
+        });
+        Ok(Some(
+            match found.and_then(|r| {
+                Some(Artwork {
+                    artist: listing.name.clone(),
+                    album: r.title.clone(),
+                    thumb: proxy_url(r.cover_medium.as_deref()?),
+                    cover: proxy_url(r.cover_xl.as_deref()?),
+                })
+            }) {
+                Some(artwork) => Listed::Found(artwork),
+                None => Listed::NotThere,
+            },
+        ))
+    }
+
+    /// The artist's releases, kept a while; listed once however many rows ask at once.
+    async fn discography(&self, artist: &str) -> Result<Option<Arc<Discography>>, Unavailable> {
+        let key = delune_core::album_match::artist_key(artist);
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let kept = |this: &Self| {
+            let kept = this.discographies.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.get(&key).filter(|(at, _)| at.elapsed() < DISCOGRAPHY_FOR).map(|(_, d)| d.clone())
+        };
+        if let Some(hit) = kept(self) {
+            return Ok(hit);
+        }
+        let lock = {
+            let mut listing = self.listing.lock().unwrap_or_else(PoisonError::into_inner);
+            if listing.len() >= MAX_CACHED_LOOKUPS {
+                listing.retain(|_, l| Arc::strong_count(l) > 1);
+            }
+            listing.entry(key.clone()).or_default().clone()
+        };
+        let _listing = lock.lock().await;
+        // Someone else may have just listed them.
+        if let Some(hit) = kept(self) {
+            return Ok(hit);
+        }
+        let found = self.list_discography(artist).await?;
+        let mut kept = self.discographies.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.len() >= MAX_CACHED_LOOKUPS {
+            kept.clear();
+        }
+        kept.insert(key, (std::time::Instant::now(), found.clone()));
+        Ok(found)
+    }
+
+    async fn list_discography(&self, artist: &str) -> Result<Option<Arc<Discography>>, Unavailable> {
         #[derive(Deserialize)]
         #[serde(bound = "T: Deserialize<'de>")]
         struct Page<T> {
@@ -434,52 +564,86 @@ impl ArtworkService {
             id: u64,
             name: String,
         }
-        #[derive(Deserialize)]
-        struct Release {
-            title: String,
-            cover_medium: Option<String>,
-            cover_xl: Option<String>,
-        }
 
-        let found: Page<Artist> = {
-            let _permit = self.deezer.acquire().await;
-            self.http
-                .get(format!("{}/search/artist", self.deezer_base))
-                .query(&[("q", artist), ("limit", "5")])
-                .send()
-                .await?
-                .error_for_status()?
-                .json::<serde_json::Value>()
-                .await
-                .map_err(Unavailable::from)
-                .and_then(deezer_body)?
-        };
+        let found: Page<Artist> =
+            deezer_body(self.deezer_json("/search/artist", &[("q", artist), ("limit", "5")]).await?)?;
         let wanted = normalize(artist);
         let Some(who) = found.data.into_iter().find(|a| names_match(&wanted, &normalize(&a.name))) else {
             return Ok(None);
         };
-        let releases: Page<Release> = {
-            let _permit = self.deezer.acquire().await;
-            self.http
-                .get(format!("{}/artist/{}/albums", self.deezer_base, who.id))
-                .query(&[("limit", "300")])
-                .send()
-                .await?
-                .error_for_status()?
-                .json::<serde_json::Value>()
-                .await
-                .map_err(Unavailable::from)
-                .and_then(deezer_body)?
-        };
-        Ok(releases.data.into_iter().find(|r| titles_match(album, &r.title)).and_then(|r| {
-            Some(Artwork {
-                artist: who.name,
-                album: r.title,
-                thumb: proxy_url(r.cover_medium.as_deref()?),
-                cover: proxy_url(r.cover_xl.as_deref()?),
-            })
+        let releases: Page<Release> =
+            deezer_body(self.deezer_json(&format!("/artist/{}/albums", who.id), &[("limit", "300")]).await?)?;
+        Ok(Some(Arc::new(Discography { name: who.name, releases: releases.data })))
+    }
+
+    /// The cover of a MusicBrainz release group from the Cover Art Archive, checked to
+    /// exist (and kept, so the row's image is served at once). `Ok(None)`: no art there.
+    pub(crate) async fn cover_art_archive(
+        &self,
+        release_group: &str,
+        artist: &str,
+        album: &str,
+    ) -> Result<Option<Artwork>, Unavailable> {
+        if !release_group.chars().all(|c| c.is_ascii_hexdigit() || c == '-') || release_group.is_empty() {
+            return Ok(None);
+        }
+        let thumb = format!("{COVER_ART_ARCHIVE}/release-group/{release_group}/front-250");
+        let cover = format!("{COVER_ART_ARCHIVE}/release-group/{release_group}/front-1200");
+        let response = self.images_http.get(&thumb).send().await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let response = response.error_for_status()?;
+        let content_type =
+            response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        if !content_type.starts_with("image/") {
+            return Ok(None);
+        }
+        let bytes = response.bytes().await?;
+        if bytes.len() <= MAX_IMAGE_BYTES {
+            self.keep_image(&thumb, (bytes, content_type));
+        }
+        Ok(Some(Artwork {
+            artist: artist.to_owned(),
+            album: album.to_owned(),
+            thumb: proxy_url(&thumb),
+            cover: proxy_url(&cover),
         }))
     }
+
+    fn keep_image(&self, src: &str, image: (Bytes, String)) {
+        let mut cache = self.images.lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.bytes + image.0.len() > MAX_CACHED_IMAGE_BYTES {
+            *cache = ImageCache::default();
+        }
+        cache.bytes += image.0.len();
+        cache.entries.insert(src.to_owned(), image);
+    }
+
+    /// A lookup kept under `key`, such as a MusicBrainz answer: `Some` once answered.
+    #[allow(clippy::option_option)]
+    pub(crate) fn kept(&self, key: &str) -> Option<Option<Artwork>> {
+        self.lookups.lock().unwrap_or_else(PoisonError::into_inner).get(key).cloned()
+    }
+
+    pub(crate) fn keep(&self, key: String, found: Option<Artwork>) {
+        let mut lookups = self.lookups.lock().unwrap_or_else(PoisonError::into_inner);
+        if lookups.len() >= MAX_CACHED_LOOKUPS {
+            lookups.clear();
+        }
+        lookups.insert(key, found);
+    }
+}
+
+/// Where a cover image may redirect to: the hosts it may come from, and the
+/// Internet Archive, where the Cover Art Archive keeps its images.
+fn is_cover_redirect(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.host_str().is_some_and(|host| {
+            ALLOWED_IMAGE_HOSTS.contains(&host) || host == "archive.org" || host.ends_with(".archive.org")
+        })
 }
 
 /// How to phrase a Deezer search.
@@ -501,7 +665,7 @@ const EDITION_WORDS: &[&str] =
 
 /// A title without its brackets or a trailing edition: "Selections - EP (2016)" →
 /// "Selections".
-fn without_edition(title: &str) -> String {
+pub(crate) fn without_edition(title: &str) -> String {
     let stripped = strip_brackets(title);
     let trimmed = stripped.trim();
     if let Some((head, tail)) = trimmed.rsplit_once(" - ") {
@@ -616,14 +780,119 @@ pub struct LookupParams {
         ("context" = Option<String>, Query),
     ),
     responses(
-        (status = 200, description = "OK", body = Option<Artwork>),
+        (status = 200, description = "OK: the library's cover, else Deezer's, else the Cover Art Archive's", body = Option<Artwork>),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+        (status = 503, description = "The covers' sources couldn't be asked just now: ask again later"),
     ),
 )]
 pub async fn lookup(State(app): State<AppState>, Query(params): Query<LookupParams>) -> Response {
-    let found = app.artwork.find(params.artist.as_deref(), &params.album, params.context.as_deref()).await;
-    let max_age = if found.is_some() { "private, max-age=86400" } else { "private, max-age=3600" };
-    ([(header::CACHE_CONTROL, max_age)], Json(found)).into_response()
+    let looked_up = resolve(&app, params.artist.as_deref(), &params.album, params.context.as_deref());
+    match tokio::time::timeout(LOOKUP_FOR, looked_up).await.unwrap_or(Err(Unavailable::Busy)) {
+        Ok(found) => {
+            let max_age = if found.is_some() { "private, max-age=86400" } else { "private, max-age=3600" };
+            ([(header::CACHE_CONTROL, max_age)], Json(found)).into_response()
+        }
+        // Not "no cover": nothing could be asked just now. Not kept, so the row asks again.
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")]).into_response(),
+    }
+}
+
+/// How long a row's cover lookup may take in all, inside the app's 20 second wait.
+const LOOKUP_FOR: Duration = Duration::from_secs(15);
+/// How long a lookup waits for its turn to ask MusicBrainz (once a second, for everyone).
+const MUSICBRAINZ_PATIENCE: Duration = Duration::from_secs(8);
+
+/// A search result's cover: the library's own copy's art, else Deezer's, else the
+/// Cover Art Archive's for the MusicBrainz release group. `Err` when a source that
+/// might have one couldn't be asked.
+pub(crate) async fn resolve(
+    app: &AppState,
+    artist: Option<&str>,
+    album: &str,
+    context: Option<&str>,
+) -> Result<Option<Artwork>, Unavailable> {
+    let (clean_artist, clean_album) = clean_names(artist, album);
+    if clean_album.is_empty() {
+        return Ok(None);
+    }
+    if let Some(found) = from_library(app, clean_artist.as_deref(), &album_forms(album, &clean_album), context) {
+        return Ok(Some(found));
+    }
+    let deezer = app.artwork.find_checked(artist, album, context).await?;
+    if deezer.is_some() {
+        return Ok(deezer);
+    }
+    let Some(artist) = clean_artist else { return Ok(None) };
+    musicbrainz_cover(app, &artist, &clean_album).await
+}
+
+/// The cover of the library's copy, when the library listing has the album.
+fn from_library(app: &AppState, artist: Option<&str>, forms: &[String], context: Option<&str>) -> Option<Artwork> {
+    let index = crate::explore::shelves::library_now(app)?;
+    let found = forms.iter().find_map(|album| index.matching(artist, album, context))?;
+    let art: String = url::form_urlencoded::byte_serialize(found.cover.as_deref()?.as_bytes()).collect();
+    let address = format!("/api/v1/library/cover/{art}");
+    Some(Artwork { artist: found.artist.clone(), album: found.name.clone(), thumb: address.clone(), cover: address })
+}
+
+/// The Cover Art Archive's cover for the album's MusicBrainz release group, kept.
+async fn musicbrainz_cover(app: &AppState, artist: &str, album: &str) -> Result<Option<Artwork>, Unavailable> {
+    use delune_core::album_match::{album_key, title_key};
+    let key = format!("mb\u{1f}{}", album_key(artist, album));
+    if let Some(kept) = app.artwork.kept(&key) {
+        return Ok(kept);
+    }
+    let title = without_edition(album);
+    if title_key(&title).is_empty() {
+        return Ok(None);
+    }
+    let query = format!("releasegroup:\"{}\" AND artist:\"{}\"", lucene_phrase(&title), lucene_phrase(artist));
+    let params = [("query", query.as_str()), ("fmt", "json"), ("limit", "5")];
+    let asked = app.explore.services.musicbrainz_json("/ws/2/release-group", &params);
+    let found = tokio::time::timeout(MUSICBRAINZ_PATIENCE, asked)
+        .await
+        .map_err(|_| Unavailable::Busy)?
+        .map_err(|_| Unavailable::Network)?;
+    let result = match read_release_group(&found, artist, album) {
+        Some((id, name, credited)) => app.artwork.cover_art_archive(&id, &credited, &name).await?,
+        None => None,
+    };
+    app.artwork.keep(key, result.clone());
+    Ok(result)
+}
+
+/// Quotes and backslashes escaped, for a phrase in a MusicBrainz (Lucene) query.
+fn lucene_phrase(s: &str) -> String {
+    s.replace(['\\', '"'], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The release group MusicBrainz found that is this album: its id, title and artist.
+/// Only a confident hit by the same artist, by [`delune_core::album_match`]'s rules.
+fn read_release_group(found: &serde_json::Value, artist: &str, album: &str) -> Option<(String, String, String)> {
+    use delune_core::album_match::{AlbumName, same_album};
+    let groups = found.get("release-groups")?.as_array()?;
+    groups.iter().find_map(|group| {
+        let score = group.get("score").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let id = group.get("id")?.as_str()?;
+        let title = group.get("title")?.as_str()?;
+        if score < 90 {
+            return None;
+        }
+        let credits = group.get("artist-credit")?.as_array()?;
+        let credited = credits.iter().find_map(|credit| {
+            let names = [
+                credit.get("name").and_then(serde_json::Value::as_str),
+                credit.pointer("/artist/name").and_then(serde_json::Value::as_str),
+            ];
+            names.into_iter().flatten().find(|name| {
+                same_album(
+                    &AlbumName { artist: Some(artist), title: album, ..AlbumName::default() },
+                    &AlbumName { artist: Some(name), title, ..AlbumName::default() },
+                )
+            })
+        })?;
+        Some((id.to_owned(), title.to_owned(), credited.to_owned()))
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -681,14 +950,9 @@ pub async fn image(State(app): State<AppState>, Query(params): Query<ImageParams
     let cached = service.images.lock().unwrap_or_else(PoisonError::into_inner).entries.get(&src).cloned();
     let (bytes, content_type) = match cached {
         Some(hit) => hit,
-        None => match fetch_image(&service.http, &src).await {
+        None => match fetch_image(&service.images_http, &src).await {
             Some(fresh) => {
-                let mut cache = service.images.lock().unwrap_or_else(PoisonError::into_inner);
-                if cache.bytes + fresh.0.len() > MAX_CACHED_IMAGE_BYTES {
-                    *cache = ImageCache::default();
-                }
-                cache.bytes += fresh.0.len();
-                cache.entries.insert(src.clone(), fresh.clone());
+                service.keep_image(&src, fresh.clone());
                 fresh
             }
             None => return StatusCode::BAD_GATEWAY.into_response(),
@@ -717,6 +981,21 @@ pub(crate) fn is_allowed_image(src: &str) -> bool {
             && url.username().is_empty()
             && url.host_str().is_some_and(|host| ALLOWED_IMAGE_HOSTS.contains(&host))
     })
+}
+
+/// The album as [`clean_names`] read it, and, when that took a leading number for a
+/// release year ("2000 Followers"), first the title as written with it.
+pub(crate) fn album_forms(written: &str, cleaned: &str) -> Vec<String> {
+    let mut forms = Vec::with_capacity(2);
+    let as_written = strip_brackets(written).split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(head) = as_written.strip_suffix(cleaned).map(str::trim)
+        && head.len() == 4
+        && head.chars().all(|c| c.is_ascii_digit())
+    {
+        forms.push(format!("{head} {cleaned}"));
+    }
+    forms.push(cleaned.to_owned());
+    forms
 }
 
 /// Turn a Soulseek folder title and parent into a plausible artist and album.
@@ -1001,6 +1280,117 @@ mod tests {
         let asked = calls.load(std::sync::atomic::Ordering::SeqCst);
         assert!(service.find(Some("Burial"), "Untrue", None).await.is_some());
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), asked, "the found cover is cached");
+    }
+
+    /// A fake Deezer that knows one artist and three of their releases, counting requests.
+    async fn deezer_with_discography() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (a, b, c) = (calls.clone(), calls.clone(), calls.clone());
+        let cover = |n: &str| format!("https://cdn-images.dzcdn.net/images/cover/{n}/250x250.jpg");
+        let releases = serde_json::json!({"data": [
+            {"title": "Here Comes the Rot!", "cover_medium": cover("rot"), "cover_xl": cover("rot-xl")},
+            {"title": "Graffiti Lounge", "cover_medium": cover("lounge"), "cover_xl": cover("lounge-xl")},
+            {"title": "2000 Followers", "cover_medium": cover("followers"), "cover_xl": cover("followers-xl")},
+        ]});
+        let router = axum::Router::new()
+            .route(
+                "/search/artist",
+                axum::routing::get(move || {
+                    a.fetch_add(1, Ordering::SeqCst);
+                    async { Json(serde_json::json!({"data": [{"id": 7, "name": "eVOID"}]})) }
+                }),
+            )
+            .route(
+                "/artist/7/albums",
+                axum::routing::get(move || {
+                    b.fetch_add(1, Ordering::SeqCst);
+                    let releases = releases.clone();
+                    async move { Json(releases) }
+                }),
+            )
+            .route(
+                "/search/album",
+                axum::routing::get(move || {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    async { Json(serde_json::json!({"data": []})) }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (base, calls)
+    }
+
+    #[tokio::test]
+    async fn one_listing_covers_every_folder_by_the_artist() {
+        let (base, calls) = deezer_with_discography().await;
+        let service = Arc::new(ArtworkService::new(&base));
+        // A page of one artist's folders, asked for at once.
+        let folders = ["Here Comes the Rot!", "(2021) Graffiti Lounge [FLAC]", "2000 Followers EP"];
+        let asked = folders.map(|folder| {
+            let service = service.clone();
+            tokio::spawn(async move { service.find_checked(Some("eVOID"), folder, None).await })
+        });
+        for (folder, task) in folders.iter().zip(asked) {
+            let found = task.await.unwrap().expect("Deezer answered");
+            assert!(found.is_some(), "{folder} has a cover");
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2, "one artist search, one listing");
+        // Not among their releases: no cover, and no search per folder to say so.
+        assert_eq!(service.find_checked(Some("eVOID"), "Unreleased Demos", None).await.unwrap(), None);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn musicbrainz_release_groups_match_on_artist_and_title() {
+        let found = serde_json::json!({"release-groups": [
+            {"id": "aaaa-1", "score": 100, "title": "Greatest Hits", "artist-credit": [{"name": "ABBA", "artist": {"name": "ABBA"}}]},
+            {"id": "bbbb-2", "score": 95, "title": "Greatest Hits", "artist-credit": [{"name": "Queen", "artist": {"name": "Queen"}}]},
+        ]});
+        let (id, title, artist) = read_release_group(&found, "Queen", "Greatest Hits").expect("Queen's");
+        assert_eq!((id.as_str(), title.as_str(), artist.as_str()), ("bbbb-2", "Greatest Hits", "Queen"));
+        assert!(read_release_group(&found, "Blur", "Greatest Hits").is_none(), "nobody else's");
+        let live = serde_json::json!({"release-groups": [
+            {"id": "cccc-3", "score": 100, "title": "Untrue (Live)", "artist-credit": [{"name": "Burial"}]},
+        ]});
+        assert!(read_release_group(&live, "Burial", "Untrue").is_none(), "another release");
+        let unsure = serde_json::json!({"release-groups": [
+            {"id": "dddd-4", "score": 60, "title": "Untrue", "artist-credit": [{"name": "Burial"}]},
+        ]});
+        assert!(read_release_group(&unsure, "Burial", "Untrue").is_none(), "a weak hit");
+        let edition = serde_json::json!({"release-groups": [
+            {"id": "eeee-5", "score": 100, "title": "2000 Followers", "artist-credit": [{"name": "eVOID"}]},
+        ]});
+        assert!(read_release_group(&edition, "eVOID", "2000 Followers EP").is_some());
+    }
+
+    #[test]
+    fn cover_images_redirect_only_to_the_archive() {
+        let ok = |s: &str| is_cover_redirect(&Url::parse(s).unwrap());
+        assert!(ok("https://archive.org/download/mbid-x/front.jpg"));
+        assert!(ok("https://ia800505.us.archive.org/1/items/mbid-x/front-250.jpg"));
+        assert!(ok("https://coverartarchive.org/release/x/front"));
+        assert!(!ok("http://archive.org/download/x.jpg"), "not https");
+        assert!(!ok("https://archive.org.example.com/x.jpg"));
+        assert!(!ok("https://notarchive.org/x.jpg"));
+        assert!(!ok("https://127.0.0.1/x.jpg"));
+    }
+
+    #[test]
+    fn a_title_that_starts_with_a_number_keeps_it_as_well() {
+        let (_, cleaned) = clean_names(Some("eVOID"), "2000 Followers EP");
+        assert_eq!(album_forms("2000 Followers EP", &cleaned), ["2000 Followers EP", "Followers EP"]);
+        let (_, cleaned) = clean_names(Some("Boards of Canada"), "(1998) Music Has the Right to Children [FLAC]");
+        assert_eq!(
+            album_forms("(1998) Music Has the Right to Children [FLAC]", &cleaned),
+            ["Music Has the Right to Children"]
+        );
+    }
+
+    #[test]
+    fn lucene_phrases_cant_close_the_quote() {
+        assert_eq!(lucene_phrase(r#"Say "Hi" \ Bye"#), "Say Hi Bye");
     }
 
     fn clean(artist: Option<&str>, album: &str) -> (Option<String>, String) {

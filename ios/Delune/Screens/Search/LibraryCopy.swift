@@ -27,12 +27,20 @@ enum LibraryCopy {
         return audio.filter { !owned.contains(SearchModel.key(Format.trackTitle($0.name))) }
     }
 
-    /// A folder's cover state from what the library holds: every track, some, or none.
+    /// A folder's cover state from what the library holds: every track, some, or the album with
+    /// none of its songs named alike (files named "Track 01", say), which is still the album.
     static func state(_ holding: LibraryHolding?, audio: [CandidateFile]) -> CoverState? {
         guard let holding, holding.owned else { return nil }
         let missing = missing(audio, in: holding).count
-        if missing == 0 { return .inLibrary }
-        return missing < audio.count ? .partial : nil
+        return missing > 0 && missing < audio.count ? .partial : .inLibrary
+    }
+
+    /// The library's album a copy repeats, to open in place of the copy (Apple Music opens your
+    /// copy of what you have). Nil when the copy would add something.
+    static func libraryAlbum(_ holding: LibraryHolding?, audio: [CandidateFile]) -> AlbumHit? {
+        guard state(holding, audio: audio) == .inLibrary, let holding, let album = holding.album, let artist = holding.artist
+        else { return nil }
+        return AlbumHit(title: album, artist: artist, year: holding.year, cover: nil)
     }
 
     /// The one line under the confirm's title, e.g. "In library, FLAC 24/96".
@@ -66,25 +74,42 @@ extension View {
     }
 }
 
-/// One library lookup per album a minute for result rows, like the web's per-row query.
-actor LibraryHoldings {
+/// What the library holds of the albums on screen: asked once a minute per album, like the web's
+/// per-row query, and readable at once so a row's tap and marks follow the last answer.
+@MainActor @Observable
+final class LibraryHoldings {
     static let shared = LibraryHoldings()
-    private var found: [String: (at: Date, holding: LibraryHolding)] = [:]
+    private(set) var found: [String: LibraryHolding] = [:]
+    @ObservationIgnored private var asked: [String: Date] = [:]
 
-    func lookup(artist: String?, album: String, context: String?, fetch: @Sendable () async -> LibraryHolding?) async -> LibraryHolding? {
-        let key = "\(artist ?? "")|\(album)|\(context ?? "")"
-        if let hit = found[key], hit.at.timeIntervalSinceNow > -60 { return hit.holding }
-        guard let result = await fetch() else { return nil }
-        found[key] = (Date(), result)
+    nonisolated static func key(artist: String?, album: String, context: String?) -> String {
+        "\(artist ?? "")|\(album)|\(context ?? "")"
+    }
+
+    func known(artist: String?, album: String, context: String?) -> LibraryHolding? {
+        found[Self.key(artist: artist, album: album, context: context)]
+    }
+
+    func lookup(artist: String?, album: String, context: String?, fetch: () async -> LibraryHolding?) async -> LibraryHolding? {
+        let key = Self.key(artist: artist, album: album, context: context)
+        if let hit = found[key], let at = asked[key], at.timeIntervalSinceNow > -60 { return hit }
+        guard let result = await fetch() else { return found[key] }
+        asked[key] = Date()
+        if found[key] != result { found[key] = result }
         return result
     }
 }
 
 extension AppModel {
-    /// What the library holds of a Soulseek folder, cached for the session.
+    /// What the library holds of a Soulseek folder or catalogue album, cached for the session.
     func holding(artist: String?, album: String, context: String?) async -> LibraryHolding? {
         await LibraryHoldings.shared.lookup(artist: artist, album: album, context: context) {
             try? await self.api { try await $0.libraryAlbum(artist: artist, album: album, context: context) }
         }
+    }
+
+    /// The last answer for an album, without asking.
+    func knownHolding(artist: String?, album: String, context: String?) -> LibraryHolding? {
+        LibraryHoldings.shared.known(artist: artist, album: album, context: context)
     }
 }

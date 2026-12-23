@@ -54,6 +54,25 @@ import Testing
         #expect(LibraryCopy.state(nil, audio: kidA.audio) == nil)
     }
 
+    @Test func anOwnedAlbumWhoseFilesNameNoSongIsStillInTheLibrary() {
+        let kidA = DemoFixtures.candidate(DemoCatalogue.kidA, sharer: 1)
+        // The library has Kid A, but under other song names (or none it can read).
+        let renamed = LibraryHolding(state: "in-library", album: "Kid A", artist: "Radiohead",
+                                     tracks: [LibraryTrack(title: "Untitled", track: 1, disc: 1)])
+        #expect(LibraryCopy.state(renamed, audio: kidA.audio) == .inLibrary)
+        #expect(LibraryCopy.state(LibraryHolding(state: "not-in-library", tracks: []), audio: kidA.audio) == nil)
+    }
+
+    @Test func aCopyOfAnOwnedAlbumOpensTheLibrarysAlbum() {
+        let kidA = DemoFixtures.candidate(DemoCatalogue.kidA, sharer: 1)
+        let whole = DemoFixtures.libraryHolding(artist: "Radiohead", album: "Kid A")
+        #expect(LibraryCopy.libraryAlbum(whole, audio: kidA.audio) == AlbumHit(title: "Kid A", artist: "Radiohead", year: whole.year, cover: nil))
+        // Part of it: the copy adds tracks, so it opens as itself.
+        let rounds = DemoFixtures.candidate(DemoCatalogue.rounds, sharer: 1)
+        #expect(LibraryCopy.libraryAlbum(DemoFixtures.libraryHolding(artist: "Four Tet", album: "Rounds"), audio: rounds.audio) == nil)
+        #expect(LibraryCopy.libraryAlbum(nil, audio: kidA.audio) == nil)
+    }
+
     @Test func theConfirmSaysOnlyWhatTheLibraryHas() {
         #expect(LibraryCopy.fact(DemoFixtures.libraryHolding(artist: "Radiohead", album: "Kid A")) == "In library, FLAC 16/44.1")
         #expect(LibraryCopy.fact(LibraryHolding(state: "in-library", tracks: [])) == "In library")

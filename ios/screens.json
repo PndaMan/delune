@@ -67,6 +67,7 @@
     "search-running": ["@search"],
     "search-cleared": ["@search"],
     "search-results-owned": ["@search"],
+    "search-owned-all": ["@search"],
     "search-nothing": ["@search"],
     "search-fixed": ["@search"],
     "search-failed": ["@search"],

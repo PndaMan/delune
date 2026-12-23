@@ -21,7 +21,7 @@ use delune_navidrome::{AlbumWithSongs, Song};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::artwork::{clean_names, names_match, normalize};
+use crate::artwork::{album_forms, clean_names, normalize, without_edition};
 
 const CACHE_FOR: Duration = Duration::from_secs(60);
 
@@ -155,37 +155,40 @@ pub async fn album(State(app): State<AppState>, Query(params): Query<AlbumParams
 /// Whether the library has an album, from a folder's artist and title as shared.
 pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: Option<&str>) -> LibraryMatch {
     let Some(navidrome) = &app.navidrome else { return unknown() };
+    let written = album;
     let (artist, album) = clean_names(artist, album);
     if album.is_empty() {
         return unknown();
     }
+    let forms = album_forms(written, &album);
     let key = cache_key(artist.as_deref(), &album, context);
     if let Some(hit) = app.library_cache.get(&key) {
         return hit;
     }
 
-    let found = match navidrome.search(&album, 20, 0).await {
-        Ok(results) => results,
-        Err(error) => {
-            tracing::debug!(%error, "library check failed");
-            return unknown();
-        }
-    };
-    let wanted = normalize(&album);
-    let context = context.map(normalize).unwrap_or_default();
-    let matched = found.album.into_iter().find(|candidate| {
-        let title_ok = names_match(&wanted, &normalize(&candidate.name));
-        let found_artist = normalize(candidate.artist.as_deref().unwrap_or_default());
-        let artist_ok = match &artist {
-            Some(a) => names_match(&normalize(a), &found_artist),
-            None => found_artist.len() >= 3 && context.contains(&found_artist),
-        };
-        title_ok && artist_ok
+    // The library listing first: one lookup in memory instead of a Navidrome search per row.
+    let listed = crate::explore::shelves::library_now(app).and_then(|index| {
+        forms.iter().find_map(|album| index.matching(artist.as_deref(), album, context)).map(|a| a.id.clone())
     });
+    let matched = match listed {
+        Some(id) => Some(id),
+        // Not listed, or no listing yet: Navidrome's search also knows albums imported since.
+        None => match navidrome.search(&without_edition(&forms[0]), 20, 0).await {
+            Ok(found) => found
+                .album
+                .into_iter()
+                .find(|candidate| forms.iter().any(|album| same_album(artist.as_deref(), album, context, candidate)))
+                .map(|candidate| candidate.id),
+            Err(error) => {
+                tracing::debug!(%error, "library check failed");
+                return unknown();
+            }
+        },
+    };
 
     let result = match matched {
         None => LibraryMatch { state: LibraryState::NotInLibrary, ..unknown() },
-        Some(summary) => match navidrome.album(&summary.id).await {
+        Some(id) => match navidrome.album(&id).await {
             Ok(full) => LibraryMatch {
                 navidrome_link: album_link(crate::server_settings::navidrome_url(app), &full.id),
                 ..describe(&full)
@@ -195,6 +198,23 @@ pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: 
     };
     app.library_cache.put(key, result.clone());
     result
+}
+
+/// Whether a library album Navidrome found is the album a result names. Without an
+/// artist, the library album's artist must be in `context` (what was searched for).
+fn same_album(artist: Option<&str>, album: &str, context: Option<&str>, found: &delune_navidrome::Album) -> bool {
+    use delune_core::album_match::{AlbumName, artist_key, same_album, title_key};
+    let found_artist = found.artist.as_deref().unwrap_or_default();
+    if let Some(artist) = artist {
+        return same_album(
+            &AlbumName { artist: Some(artist), title: album, ..AlbumName::default() },
+            &AlbumName { artist: Some(found_artist), title: &found.name, ..AlbumName::default() },
+        );
+    }
+    let who = artist_key(found_artist);
+    title_key(album) == title_key(&found.name)
+        && who.len() >= 3
+        && context.is_some_and(|c| artist_key(c).contains(&who))
 }
 
 fn cache_key(artist: Option<&str>, album: &str, context: Option<&str>) -> String {

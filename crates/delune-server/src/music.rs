@@ -75,6 +75,25 @@ pub(crate) async fn deezer_turn() {
     }
 }
 
+/// [`deezer_turn`], unless the turn is more than `patience` away: then `false`, and
+/// no turn is taken, so a lookup nobody is waiting long for doesn't hold up the rest.
+pub(crate) async fn deezer_turn_within(patience: Duration) -> bool {
+    let wait = {
+        let mut next = DEEZER_NEXT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Instant::now();
+        let at = next.map_or(now, |n| n.max(now));
+        if at - now > patience {
+            return false;
+        }
+        *next = Some(at + DEEZER_GAP);
+        at - now
+    };
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+    true
+}
+
 /// Deezer couldn't be asked: over quota, busy or unreachable, however often it was tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Unreachable;
