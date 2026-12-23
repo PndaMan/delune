@@ -141,12 +141,12 @@ impl std::fmt::Debug for Api {
 }
 
 /// `name`, or the contents of the file `name_FILE` names, trimmed.
-fn from_env(name: &str) -> Option<String> {
+pub(crate) fn from_env(name: &str) -> Option<String> {
     let value = std::env::var(name).ok().or_else(|| {
         let path = std::env::var(format!("{name}_FILE")).ok()?;
         let read = std::fs::read_to_string(&path);
         if read.is_err() {
-            tracing::warn!(%path, "couldn't read {name}_FILE; Last.fm is off");
+            tracing::warn!(%path, "couldn't read {name}_FILE");
         }
         read.ok()
     })?;

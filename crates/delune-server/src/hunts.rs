@@ -818,11 +818,11 @@ async fn hand_over(app: &AppState, id: &str, manual: bool) -> Result<Hunt, NoFet
 /// `error`): the copies kept aside are back on offer, and the reason is a line, not
 /// its status, in the downloader's own words when it said why
 /// ([`crate::external::missed_line`]).
-fn fetch_missed(hunt: &mut Hunt, name: &str, error: Option<&str>) {
+fn fetch_missed(hunt: &mut Hunt, name: &str, error: Option<&str>, last_line: Option<&str>) {
     hunt.download_id = None;
     hunt.options = std::mem::take(&mut hunt.kept_options);
     hunt.status = if hunt.options.is_empty() { HuntStatus::Watching } else { HuntStatus::NeedsPick };
-    hunt.message = Some(crate::external::missed_line(name, error));
+    hunt.message = Some(crate::external::missed_line(name, error, last_line));
 }
 
 fn external_attempt(name: &str, job_id: String, outcome: AttemptOutcome, reason: Option<String>) -> HuntAttempt {
@@ -1251,7 +1251,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         app.hunts.update(&hunt.id, |h| {
             finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
             if let Some(name) = &external {
-                fetch_missed(h, name, job.error.as_deref());
+                fetch_missed(h, name, job.error.as_deref(), job.last_line.as_deref());
             } else {
                 h.download_id = None;
                 h.status = HuntStatus::Watching;
@@ -2406,6 +2406,7 @@ mod tests {
             hunt_id: Some("h1".into()),
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         }
     }
 

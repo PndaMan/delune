@@ -87,8 +87,22 @@ const NOTE_LIMIT: usize = 200;
 pub const MAX_CALLBACK_ERROR: usize = 300;
 
 /// What the command's arguments may hold; anything else in braces is left as written.
-pub const PLACEHOLDERS: &[&str] =
-    &["url", "output", "kind", "artist", "album", "track", "deezer_url", "deezer_id", "upc", "isrcs", "track_count"];
+pub const PLACEHOLDERS: &[&str] = &[
+    "url",
+    "output",
+    "kind",
+    "artist",
+    "album",
+    "track",
+    "title",
+    "deezer_url",
+    "deezer_id",
+    "spotify_url",
+    "upc",
+    "isrc",
+    "isrcs",
+    "track_count",
+];
 
 /// What's saved: the settings, with the webhook secret sealed.
 #[derive(Clone, Serialize, Deserialize)]
@@ -160,6 +174,8 @@ pub struct Metadata {
     pub track: Option<String>,
     /// That song's id on Deezer.
     pub deezer_track_id: Option<u64>,
+    /// Its link on Spotify, when delune could find one ([`crate::spotify_links`]).
+    pub spotify_url: Option<String>,
 }
 
 impl Metadata {
@@ -180,6 +196,28 @@ impl Metadata {
         }
     }
 
+    /// The song's ISRC, for one song.
+    fn isrc(&self) -> Option<String> {
+        self.isrcs.first().filter(|_| self.is_track()).cloned()
+    }
+
+    /// The song's title for one song, else the album's.
+    fn title(&self) -> Option<String> {
+        if self.is_track() { self.track.clone() } else { self.album.clone() }
+    }
+
+    /// What to look for on Spotify: the song by its ISRC, or the album by its barcode,
+    /// and either by its title and artist.
+    #[must_use]
+    pub fn spotify_wanted(&self) -> crate::spotify_links::Wanted {
+        crate::spotify_links::Wanted {
+            track: self.is_track(),
+            code: if self.is_track() { self.isrc() } else { self.upc.clone() },
+            title: self.title(),
+            artist: self.artist.clone(),
+        }
+    }
+
     /// A placeholder's value; empty when unknown.
     fn value(&self, key: &str) -> String {
         match key {
@@ -187,9 +225,12 @@ impl Metadata {
             "artist" => self.artist.clone().unwrap_or_default(),
             "album" => self.album.clone().unwrap_or_default(),
             "track" => self.track.clone().unwrap_or_default(),
+            "title" => self.title().unwrap_or_default(),
             "deezer_url" => self.deezer_url().unwrap_or_default(),
             "deezer_id" => self.deezer_id.map(|id| id.to_string()).unwrap_or_default(),
+            "spotify_url" => self.spotify_url.clone().unwrap_or_default(),
             "upc" => self.upc.clone().unwrap_or_default(),
+            "isrc" => self.isrc().unwrap_or_default(),
             "isrcs" => self.isrcs.join(","),
             "track_count" => self.track_count.map(|n| n.to_string()).unwrap_or_default(),
             _ => String::new(),
@@ -203,9 +244,12 @@ impl Metadata {
             "artist": self.artist,
             "album": self.album,
             "track": self.track,
+            "title": self.title(),
             "deezer_url": self.deezer_url(),
             "deezer_id": self.deezer_id,
+            "spotify_url": self.spotify_url,
             "upc": self.upc,
+            "isrc": self.isrc(),
             "isrcs": self.isrcs,
             "track_count": self.track_count,
         })
@@ -253,6 +297,8 @@ pub struct External {
     waiting: Mutex<HashMap<String, Waiting>>,
     /// Hunts being handed over right now, so two taps never start two fetches.
     handing: Mutex<std::collections::HashSet<String>>,
+    /// Finds Spotify links for downloaders that take nothing else.
+    pub spotify: crate::spotify_links::SpotifyLinks,
 }
 
 impl std::fmt::Debug for External {
@@ -263,7 +309,7 @@ impl std::fmt::Debug for External {
 
 impl Default for External {
     fn default() -> Self {
-        Self::with(None, &random_bytes::<32>())
+        Self::with(None, &random_bytes::<32>(), crate::spotify_links::SpotifyLinks::default())
     }
 }
 
@@ -282,12 +328,12 @@ impl External {
     pub fn open(db: &Arc<Database>, data_dir: &Path) -> Self {
         let Some(key) = load_secret_file(data_dir, SECRET_FILE) else {
             tracing::warn!("couldn't keep a key for the webhook secret; it will need setting again after a restart");
-            return Self::with(Some(db.clone()), &random_bytes::<32>());
+            return Self::with(Some(db.clone()), &random_bytes::<32>(), crate::spotify_links::SpotifyLinks::from_env());
         };
-        Self::with(Some(db.clone()), &key)
+        Self::with(Some(db.clone()), &key, crate::spotify_links::SpotifyLinks::from_env())
     }
 
-    fn with(store: Option<Arc<Database>>, key: &[u8; 32]) -> Self {
+    fn with(store: Option<Arc<Database>>, key: &[u8; 32], spotify: crate::spotify_links::SpotifyLinks) -> Self {
         let saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let used = store.as_ref().and_then(|db| db.load(FALLBACK_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("32 bytes is an AES-256 key"));
@@ -298,6 +344,7 @@ impl External {
             used: Mutex::new(used),
             waiting: Mutex::default(),
             handing: Mutex::default(),
+            spotify,
         }
     }
 
@@ -868,6 +915,7 @@ fn track_metadata_from(id: u64, request: &FetchRequest, found: Option<&serde_jso
         track_count: Some(1),
         track: asked(Some(&request.title)).or_else(|| text("/title").map(str::to_owned)),
         deezer_track_id: Some(id),
+        spotify_url: None,
     }
 }
 
@@ -884,9 +932,10 @@ fn spawn(
     let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
     let (app, id) = (app.clone(), job.id.clone());
     tokio::spawn(async move {
+        let meta = with_spotify_link(&app.external.spotify, &settings, &url, meta).await;
         match settings.mode {
             ExternalMode::Command => {
-                let work = run(&settings, &url, &staging, &meta);
+                let work = run_trying(&settings, &url, &staging, &meta, app.external.spotify.configured());
                 crate::downloads::run_fetch(&app, &id, cancelled, work).await;
             }
             ExternalMode::Webhook => {
@@ -1051,7 +1100,7 @@ impl Hook {
             return Err(format!("The webhook answered {}.", status.as_u16()));
         }
         match tokio::time::timeout(TIMEOUT, answer).await {
-            Ok(Ok(outcome)) => outcome.map(|()| Some(Ending::default())),
+            Ok(Ok(outcome)) => outcome.map(|()| Some(Ending { track: meta.is_track(), ..Ending::default() })),
             Ok(Err(_)) => Err("The downloader never called back.".to_owned()),
             Err(_) => Err("The downloader took longer than an hour; gave up.".to_owned()),
         }
@@ -1360,40 +1409,71 @@ pub struct Ending {
     pub exit: Option<String>,
     /// The last line it printed, on either stream.
     pub last_line: Option<String>,
+    /// It was one song, not an album.
+    pub track: bool,
 }
 
 /// What a hunt says when `name`'s fetch didn't get it, from its job's `error`: the
 /// downloader's own last line when it printed one ("spotty: No results for this
 /// track"), what went wrong when that's known (not installed, timed out, its webhook's
 /// error), and "Not found with `name`" only when it said nothing.
+///
+/// `last_line` is the job's own copy of what the downloader printed last, used when
+/// `error` only says it got nothing.
 #[must_use]
-pub fn missed_line(name: &str, error: Option<&str>) -> String {
+pub fn missed_line(name: &str, error: Option<&str>, last_line: Option<&str>) -> String {
     let error = error.map(str::trim).filter(|e| !e.is_empty());
     let Some(error) = error else { return format!("Not found with {name}") };
     if let Some((_, said)) = error.split_once(LAST_LINE) {
         return format!("{name}: {said}");
     }
-    if error.ends_with(LEFT_NOTHING) || error == NO_MUSIC {
-        return format!("Not found with {name}");
+    if error.ends_with(LEFT_NOTHING) || error.ends_with(GOT_NOTHING) || error == NO_MUSIC {
+        return match last_line.map(str::trim).filter(|l| !l.is_empty()) {
+            Some(said) if error.ends_with(GOT_NOTHING) => format!("{name}: {said}"),
+            _ => format!("Not found with {name}"),
+        };
     }
     error.to_owned()
 }
 
 /// How [`left_nothing`] and [`stopped`] bring in the program's last line.
 const LAST_LINE: &str = " Last line: ";
-/// How [`left_nothing`] ends when the program printed nothing.
+/// How fetches that left nothing were explained before (kept for jobs saved then).
 const LEFT_NOTHING: &str = "but left no files.";
+/// How [`left_nothing`] ends when the downloader's last line doesn't say it found nothing.
+const GOT_NOTHING: &str = "didn't get anything.";
 /// A fetch that said nothing about how it ended and left nothing.
 pub const NO_MUSIC: &str = "The command didn't leave any music behind.";
 
-/// What to say when `name` finished but left no files.
+/// What to say when `name` finished but left no files, once and in plain words:
+/// "SpotiFLAC couldn't find this song." when its last line says it found nothing,
+/// else that it didn't get anything. The line itself goes on the job separately
+/// (`last_line`), never repeated in here.
 #[must_use]
 pub fn left_nothing(name: &str, ending: &Ending) -> String {
-    let note = match &ending.exit {
-        Some(exit) => format!("{name} finished ({exit}) {LEFT_NOTHING}"),
-        None => format!("{name} finished {LEFT_NOTHING}"),
-    };
-    with_last_line(note, ending.last_line.as_deref())
+    let what = if ending.track { "song" } else { "album" };
+    if ending.last_line.as_deref().is_some_and(says_not_found) {
+        return format!("{name} couldn't find this {what}.");
+    }
+    format!("{name} {GOT_NOTHING}")
+}
+
+/// Whether a downloader's last line says it found nothing to fetch.
+fn says_not_found(line: &str) -> bool {
+    let line = line.to_lowercase();
+    [
+        "no tracks found",
+        "no results",
+        "not found",
+        "nothing found",
+        "couldn't find",
+        "could not find",
+        "unable to find",
+        "no match",
+        "not available",
+    ]
+    .iter()
+    .any(|phrase| line.contains(phrase))
 }
 
 /// What to say when `name` failed (`status`, such as `exit 1`): its own last line
@@ -1469,13 +1549,127 @@ fn arguments_for(settings: &ExternalSource, url: &str, staging: &Path, meta: &Me
     settings.arguments.iter().map(|a| fill(a, value)).collect()
 }
 
-/// Run the command, returning how it ended, or what went wrong if anything did.
+/// Whether `link` is already a Spotify link.
+fn is_spotify(link: &str) -> bool {
+    link.starts_with("https://open.spotify.com/") || link.starts_with("spotify:")
+}
+
+/// Whether the downloader is one that only takes Spotify links: SpotiFLAC, by its
+/// name or its program's, whose argument parser refuses anything else and then
+/// exits 0 saying "No tracks found to download.".
+fn takes_only_spotify(settings: &ExternalSource) -> bool {
+    [settings.name.as_str(), file_name(&settings.program)].iter().any(|n| n.to_lowercase().contains("spotiflac"))
+}
+
+/// `meta` with its Spotify link, when the downloader may use one: its arguments
+/// name `{spotify_url}` or `{url}` (which may become it), or it's a webhook. Only for
+/// what delune found on Deezer, never for a link someone pasted.
+async fn with_spotify_link(
+    links: &crate::spotify_links::SpotifyLinks,
+    settings: &ExternalSource,
+    url: &str,
+    mut meta: Metadata,
+) -> Metadata {
+    let wants = match settings.mode {
+        ExternalMode::Webhook => true,
+        ExternalMode::Command => settings.arguments.iter().any(|a| a.contains("{url}") || a.contains("{spotify_url}")),
+    };
+    if wants && meta.spotify_url.is_none() && meta.deezer_url().is_some() && !is_spotify(url) {
+        meta.spotify_url = links.find(&meta.spotify_wanted()).await;
+        if meta.spotify_url.is_none() && takes_only_spotify(settings) && !links.configured() {
+            tracing::warn!(
+                "the downloader only takes Spotify links; set DELUNE_SPOTIFY_CLIENT_ID and DELUNE_SPOTIFY_CLIENT_SECRET so delune can find them"
+            );
+        }
+    }
+    meta
+}
+
+/// The links to try as `{url}`, in order: the one given (Deezer's, or what was
+/// pasted), then the Spotify link if there is one, for a downloader that left
+/// nothing with the first. A downloader that only takes Spotify links gets only that.
+///
+/// # Errors
+/// When it only takes Spotify links and there's none.
+fn links_to_try(
+    settings: &ExternalSource,
+    url: &str,
+    meta: &Metadata,
+    configured: bool,
+) -> Result<Vec<String>, String> {
+    if is_spotify(url) {
+        return Ok(vec![url.to_owned()]);
+    }
+    let spotify = meta.spotify_url.clone().filter(|s| s != url);
+    if takes_only_spotify(settings) {
+        let name = shown_name(settings);
+        let what = if meta.is_track() { "song" } else { "album" };
+        return match spotify {
+            Some(link) => Ok(vec![link]),
+            None if !configured => {
+                Err(format!("{name} needs a Spotify link, and delune has no Spotify keys to find one."))
+            }
+            None => Err(format!("{name} needs a Spotify link, and this {what} isn't on Spotify.")),
+        };
+    }
+    let uses_url = settings.arguments.iter().any(|a| a.contains("{url}"));
+    Ok(std::iter::once(url.to_owned()).chain(spotify.filter(|_| uses_url)).collect())
+}
+
+/// What the apps call the downloader: its name, or its program's file name.
+fn shown_name(settings: &ExternalSource) -> String {
+    if settings.name.is_empty() { file_name(&settings.program).to_owned() } else { settings.name.clone() }
+}
+
+/// Whether anything is in `folder`, at any depth.
+fn has_files(folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else { return false };
+    entries.filter_map(Result::ok).any(|e| {
+        let path = e.path();
+        if path.is_dir() { has_files(&path) } else { true }
+    })
+}
+
+/// Run the command with each of [`links_to_try`] as `{url}` in turn, moving on only
+/// when one finished (exit 0) and left nothing; how the last one ended otherwise.
 async fn run(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metadata) -> Result<Option<Ending>, String> {
+    run_trying(settings, url, staging, meta, true).await
+}
+
+/// [`run`], told whether Spotify links can be looked up at all (`configured`).
+async fn run_trying(
+    settings: &ExternalSource,
+    url: &str,
+    staging: &Path,
+    meta: &Metadata,
+    configured: bool,
+) -> Result<Option<Ending>, String> {
+    let links = links_to_try(settings, url, meta, configured)?;
+    let mut ended = Ok(None);
+    for (n, link) in links.iter().enumerate() {
+        ended = run_once(settings, link, staging, meta).await;
+        let left_nothing = matches!(ended, Ok(Some(_))) && !has_files(staging);
+        if !left_nothing || n + 1 == links.len() {
+            break;
+        }
+        tracing::info!(next = %loggable_url(&links[n + 1]), "the downloader left nothing; trying the next link");
+    }
+    ended
+}
+
+/// Run the command once with `url`, returning how it ended, or what went wrong if
+/// anything did.
+async fn run_once(
+    settings: &ExternalSource,
+    url: &str,
+    staging: &Path,
+    meta: &Metadata,
+) -> Result<Option<Ending>, String> {
     if let Err(e) = tokio::fs::create_dir_all(staging).await {
         return Err(format!("Couldn't make a folder to download into: {e}"));
     }
     let arguments = arguments_for(settings, url, staging, meta);
-    let name = if settings.name.is_empty() { file_name(&settings.program).to_owned() } else { settings.name.clone() };
+    let name = shown_name(settings);
     let mut child = match tokio::process::Command::new(&settings.program)
         .args(&arguments)
         .current_dir(staging)
@@ -1517,7 +1711,9 @@ async fn run(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metada
         "fetch command finished"
     );
     match waited {
-        Ok(Ok(exit)) if exit.success() => Ok(Some(Ending { exit: Some(status), last_line: tail.0.back().cloned() })),
+        Ok(Ok(exit)) if exit.success() => {
+            Ok(Some(Ending { exit: Some(status), last_line: tail.0.back().cloned(), track: meta.is_track() }))
+        }
         Ok(Ok(_)) => Err(stopped(&name, &status, tail.0.back().map(String::as_str))),
         Ok(Err(e)) => Err(format!("Couldn't wait for {name}: {e}")),
         Err(_) => Err(format!("{name} took longer than an hour; gave up.")),
@@ -1640,10 +1836,12 @@ mod tests {
         let ending = run(&settings, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
         assert_eq!(ending.exit.as_deref(), Some("exit 0"));
         assert_eq!(ending.last_line.as_deref(), Some("No results for this album"));
-        let note = left_nothing("tool", &ending);
-        assert_eq!(note, "tool finished (exit 0) but left no files. Last line: No results for this album");
-        let long = left_nothing("tool", &Ending { exit: Some("exit 0".into()), last_line: Some("x".repeat(900)) });
-        assert!(long.chars().count() <= NOTE_LIMIT, "{long}");
+        // Said once, in plain words; the line itself is kept apart.
+        assert_eq!(left_nothing("tool", &ending), "tool couldn't find this album.");
+        let song = Ending { track: true, ..ending.clone() };
+        assert_eq!(left_nothing("SpotiFLAC", &song), "SpotiFLAC couldn't find this song.");
+        let odd = Ending { exit: Some("exit 0".into()), last_line: Some("x".repeat(900)), track: false };
+        assert_eq!(left_nothing("tool", &odd), "tool didn't get anything.");
 
         // Lots of output on both streams, and a line that never ends, don't stall it.
         let noisy = command("sh", &["-c", "head -c 2000000 /dev/zero | tr '\\0' a; seq 1 50000 >&2; echo done"]);
@@ -1817,19 +2015,25 @@ mod tests {
         };
         let error = run(&said, "https://www.deezer.com/track/1", &dir, &Metadata::default()).await.unwrap_err();
         assert_eq!(error, "tool stopped (exit 1). Last line: Track not found on any service");
-        assert_eq!(missed_line("tool", Some(&error)), "tool: Track not found on any service");
+        assert_eq!(missed_line("tool", Some(&error), None), "tool: Track not found on any service");
 
-        let ending = Ending { exit: Some("exit 0".into()), last_line: Some("No results".into()) };
-        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &ending))), "tool: No results");
+        let ending = Ending { exit: Some("exit 0".into()), last_line: Some("No results".into()), track: false };
+        let said = left_nothing("tool", &ending);
+        assert_eq!(missed_line("tool", Some(&said), Some("No results")), "tool couldn't find this album.");
+        let odd = Ending { last_line: Some("Rate limited".into()), ..ending };
+        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &odd)), Some("Rate limited")), "tool: Rate limited");
 
-        let silent = Ending { exit: Some("exit 0".into()), last_line: None };
-        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &silent))), "Not found with tool");
-        assert_eq!(missed_line("tool", Some(NO_MUSIC)), "Not found with tool");
-        assert_eq!(missed_line("tool", None), "Not found with tool");
-        assert_eq!(missed_line("tool", Some("  ")), "Not found with tool");
-        assert_eq!(missed_line("tool", Some("tool stopped (exit 2).")), "tool stopped (exit 2).");
+        let silent = Ending { exit: Some("exit 0".into()), last_line: None, track: false };
+        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &silent)), None), "Not found with tool");
+        // Jobs saved before still read the same.
+        let old = "tool finished (exit 0) but left no files.";
+        assert_eq!(missed_line("tool", Some(old), None), "Not found with tool");
+        assert_eq!(missed_line("tool", Some(NO_MUSIC), None), "Not found with tool");
+        assert_eq!(missed_line("tool", None, None), "Not found with tool");
+        assert_eq!(missed_line("tool", Some("  "), None), "Not found with tool");
+        assert_eq!(missed_line("tool", Some("tool stopped (exit 2)."), None), "tool stopped (exit 2).");
         assert_eq!(
-            missed_line("tool", Some("tool isn't installed where delune can see it.")),
+            missed_line("tool", Some("tool isn't installed where delune can see it."), None),
             "tool isn't installed where delune can see it."
         );
         std::fs::remove_dir_all(dir).ok();
@@ -1977,5 +2181,154 @@ mod tests {
         assert_eq!(test_command(&settings).await, ExternalTest { ok: true, line: "tool 1.2".into() });
         let missing = test_command(&command("delune-not-a-program", &[])).await;
         assert!(!missing.ok && missing.line.contains("isn't installed"), "{missing:?}");
+    }
+
+    /// A song from Deezer with its ISRC and the Spotify link delune found.
+    fn seven_tune() -> Metadata {
+        Metadata {
+            artist: Some("Esmeralda Road".into()),
+            album: Some("7 Tune".into()),
+            deezer_id: Some(1_070_417_542),
+            isrcs: vec!["DEG932500444".into()],
+            track_count: Some(1),
+            track: Some("7 Tune".into()),
+            deezer_track_id: Some(4_265_033_552),
+            spotify_url: Some("https://open.spotify.com/track/sevenTune1".into()),
+            upc: None,
+        }
+    }
+
+    #[test]
+    fn the_new_placeholders_say_what_spotify_needs() {
+        let settings = command("tool", &["{spotify_url}", "{isrc}", "{title}", "{upc}", "{url}"]);
+        let song = seven_tune();
+        let link = song.deezer_url().unwrap();
+        assert_eq!(
+            arguments_for(&settings, &link, Path::new("/s"), &song),
+            ["https://open.spotify.com/track/sevenTune1", "DEG932500444", "7 Tune", "", link.as_str()]
+        );
+        let album = Metadata {
+            upc: Some("196874754092".into()),
+            deezer_track_id: None,
+            track: None,
+            spotify_url: None,
+            ..song.clone()
+        };
+        let link = album.deezer_url().unwrap();
+        // An album has no one ISRC, and its title is the album's.
+        assert_eq!(
+            arguments_for(&settings, &link, Path::new("/s"), &album),
+            ["", "", "7 Tune", "196874754092", link.as_str()]
+        );
+        assert_eq!(
+            album.spotify_wanted(),
+            crate::spotify_links::Wanted {
+                track: false,
+                code: Some("196874754092".into()),
+                title: Some("7 Tune".into()),
+                artist: Some("Esmeralda Road".into()),
+            }
+        );
+        assert_eq!(song.spotify_wanted().code.as_deref(), Some("DEG932500444"));
+        assert_eq!(song.json()["spotify_url"], "https://open.spotify.com/track/sevenTune1");
+    }
+
+    /// A fake SpotiFLAC: like the real one, it takes only Spotify links, says "No
+    /// tracks found to download." and exits 0 for anything else.
+    const ONLY_SPOTIFY: &str = r#"case "$1" in https://open.spotify.com/*) printf %s "$1" > "$2/got.flac";; *) echo 'Invalid URL: ERROR: url is not supported'; echo 'No tracks found to download.';; esac; printf '%s\n' "$1" >> "$2/../tried.txt""#;
+
+    #[tokio::test]
+    async fn an_empty_exit_0_moves_on_to_the_spotify_link() {
+        let root = scratch("forms");
+        let dir = root.join("job");
+        let settings = ExternalSource {
+            name: "Getter".into(),
+            ..command("sh", &["-c", ONLY_SPOTIFY, "tool", "{url}", "{output}"])
+        };
+        let song = seven_tune();
+        let deezer = song.deezer_url().unwrap();
+        let ending = run(&settings, &deezer, &dir, &song).await.unwrap().unwrap();
+        assert_eq!(ending.exit.as_deref(), Some("exit 0"));
+        assert_eq!(std::fs::read_to_string(dir.join("got.flac")).unwrap(), "https://open.spotify.com/track/sevenTune1");
+        let tried = std::fs::read_to_string(root.join("tried.txt")).unwrap();
+        assert_eq!(tried.lines().collect::<Vec<_>>(), [deezer.as_str(), "https://open.spotify.com/track/sevenTune1"]);
+
+        // No Spotify link: one try, and it says plainly that it found nothing.
+        let _ = std::fs::remove_dir_all(&root);
+        let unknown = Metadata { spotify_url: None, ..song.clone() };
+        let ending = run(&settings, &deezer, &dir, &unknown).await.unwrap().unwrap();
+        assert_eq!(ending.last_line.as_deref(), Some("No tracks found to download."));
+        assert_eq!(left_nothing("Getter", &ending), "Getter couldn't find this song.");
+        assert_eq!(std::fs::read_to_string(root.join("tried.txt")).unwrap().lines().count(), 1);
+
+        // A downloader that got something with the first link isn't run again.
+        let _ = std::fs::remove_dir_all(&root);
+        let any =
+            command("sh", &["-c", r#"touch "$2/a.flac"; echo "$1" >> "$2/../tried.txt""#, "tool", "{url}", "{output}"]);
+        run(&any, &deezer, &dir, &song).await.unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("tried.txt")).unwrap().lines().count(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn spotiflac_gets_only_the_spotify_link() {
+        let root = scratch("spotiflac");
+        let dir = root.join("job");
+        let settings = ExternalSource {
+            name: "SpotiFLAC".into(),
+            ..command("sh", &["-c", ONLY_SPOTIFY, "tool", "{url}", "{output}"])
+        };
+        assert!(takes_only_spotify(&settings));
+        assert!(takes_only_spotify(&command("/opt/venv/bin/spotiflac", &[])));
+        assert!(!takes_only_spotify(&command("yt-dlp", &[])));
+        let song = seven_tune();
+        let deezer = song.deezer_url().unwrap();
+        run(&settings, &deezer, &dir, &song).await.unwrap();
+        let tried = std::fs::read_to_string(root.join("tried.txt")).unwrap();
+        assert_eq!(tried.lines().collect::<Vec<_>>(), ["https://open.spotify.com/track/sevenTune1"]);
+
+        // Without one it isn't run at all, and says why once.
+        let unknown = Metadata { spotify_url: None, ..song };
+        let no_keys = run_trying(&settings, &deezer, &dir, &unknown, false).await.unwrap_err();
+        assert_eq!(no_keys, "SpotiFLAC needs a Spotify link, and delune has no Spotify keys to find one.");
+        let missing = run_trying(&settings, &deezer, &dir, &unknown, true).await.unwrap_err();
+        assert_eq!(missing, "SpotiFLAC needs a Spotify link, and this song isn't on Spotify.");
+        // A pasted Spotify link goes as it is.
+        let pasted = "https://open.spotify.com/album/abc";
+        assert_eq!(links_to_try(&settings, pasted, &Metadata::default(), false).unwrap(), [pasted]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_hostile_title_stays_one_argument_in_every_placeholder() {
+        let dir = scratch("hostile");
+        let settings = command(
+            "sh",
+            &[
+                "-c",
+                r#"for a in "$@"; do printf '%s\n' "$a"; done > "$0"/args.txt"#,
+                "{output}",
+                "{title}",
+                "--t={track}",
+                "{spotify_url}",
+                "{isrc}",
+            ],
+        );
+        let evil = "x\"; touch /tmp/delune-injected-title; echo \"$(id) `id` {output} {url}\n--evil";
+        let meta = Metadata {
+            track: Some(evil.into()),
+            artist: Some("$(touch /tmp/delune-injected-title)".into()),
+            spotify_url: Some("https://open.spotify.com/track/a;touch /tmp/delune-injected-title".into()),
+            ..seven_tune()
+        };
+        let link = meta.deezer_url().unwrap();
+        run(&settings, &link, &dir, &meta).await.unwrap();
+        let got = std::fs::read_to_string(dir.join("args.txt")).unwrap();
+        let expected = format!(
+            "{evil}\n--t={evil}\nhttps://open.spotify.com/track/a;touch /tmp/delune-injected-title\nDEG932500444\n"
+        );
+        assert_eq!(got, expected);
+        assert!(!Path::new("/tmp/delune-injected-title").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

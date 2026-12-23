@@ -164,6 +164,7 @@ pub(crate) mod tests {
             hunt_id: hunt.map(str::to_owned),
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         }
     }
 

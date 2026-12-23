@@ -27,6 +27,8 @@ as fixed in Settings → Connections.
 | `DELUNE_TICKETMASTER_KEY` | A Ticketmaster Discovery API key: turns on concerts near you. Or `DELUNE_TICKETMASTER_KEY_FILE`, a file holding it |
 | `DELUNE_LASTFM_KEY` | A Last.fm API key: turns on Last.fm scrobbling (with the next one). Or `DELUNE_LASTFM_KEY_FILE`, a file holding it |
 | `DELUNE_LASTFM_SECRET` | That API account's shared secret. Or `DELUNE_LASTFM_SECRET_FILE` |
+| `DELUNE_SPOTIFY_CLIENT_ID` | A Spotify app's client id: lets delune find Spotify links for a downloader that only takes those, like SpotiFLAC ([Spotify links](../use/fetch-command.md#spotify-links)). Or `DELUNE_SPOTIFY_CLIENT_ID_FILE` |
+| `DELUNE_SPOTIFY_CLIENT_SECRET` | That app's client secret. Or `DELUNE_SPOTIFY_CLIENT_SECRET_FILE` |
 
 Prefer environment variables (or `config.toml`) for passwords: flags end up in shell
 history and process listings.

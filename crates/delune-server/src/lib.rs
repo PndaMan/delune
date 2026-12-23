@@ -64,6 +64,7 @@ pub mod sharing;
 pub mod soundcloud;
 pub mod speed;
 pub mod split_albums;
+pub mod spotify_links;
 pub mod stats;
 pub mod storage;
 pub mod store;
@@ -1121,6 +1122,7 @@ mod tests {
             hunt_id: Some(hunt.id.clone()),
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         };
         requests::job_changed(&state, &job);
         let (_, body) = call("GET", "/api/v1/requests", &sam, None).await;
