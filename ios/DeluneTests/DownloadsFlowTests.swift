@@ -147,3 +147,18 @@ private func request(_ id: String, album: String, _ status: RequestStatus, by: S
         #expect(snapshot.asOf(later).readyToCheck == snapshot.readyToCheck)
     }
 }
+
+// MARK: - A failed fetch puts the picks back, with why
+
+@Suite struct FetchMissedTests {
+    @Test func aNeedsPickHuntSaysTheDownloaderMissed() {
+        var missed = hunt("h", album: "Untrue", .needsPick)
+        missed.message = "Not found with Lidarr"
+        #expect(missed.missedLine == "Not found with Lidarr")
+        missed.status = .watching
+        #expect(missed.missedLine == nil, "the status line says it then")
+        var other = hunt("h2", album: "Untrue", .needsPick)
+        other.message = "3 close copies"
+        #expect(other.missedLine == nil)
+    }
+}

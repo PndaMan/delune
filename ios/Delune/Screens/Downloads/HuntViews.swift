@@ -14,6 +14,13 @@ extension Hunt {
 
     /// Copies that were tried and didn't work out.
     var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
+
+    /// "Not found with <downloader>": its fetch failed and the picks are back on offer. The status
+    /// line says Pick a copy, so this is the line under it.
+    var missedLine: String? {
+        guard status == .needsPick, let message, message.hasPrefix("Not found with") else { return nil }
+        return message
+    }
 }
 
 /// One album delune is getting the best copy of, in the Downloads list: the album, then its artist and
@@ -36,7 +43,7 @@ struct HuntRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                if let reason = hunt.reason {
+                if let reason = hunt.reason ?? hunt.missedLine {
                     ReasonLine(reason: reason)
                 }
             }
@@ -185,15 +192,31 @@ struct HuntDetailView: View {
                     }
                 }
 
-                if controls.findByHand {
-                    // Nothing to pick yet: look by hand, or leave it to keep looking.
-                    Button(action: findByHand) {
-                        Label("Find on Soulseek", systemImage: "magnifyingglass")
-                            .font(.plex(.bodyMedium))
-                            .frame(maxWidth: .infinity)
+                if controls.findByHand || fetchWith != nil {
+                    // Nothing to pick yet: look by hand, have the outside downloader fetch it, or
+                    // leave it to keep looking.
+                    GlassEffectContainer(spacing: Spacing.s) {
+                        HStack(spacing: Spacing.s) {
+                            if controls.findByHand {
+                                Button(action: findByHand) {
+                                    Label("Find on Soulseek", systemImage: "magnifyingglass")
+                                        .font(.plex(.bodyMedium))
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.glass)
+                            }
+                            if let fetchWith {
+                                Button(action: fetch) {
+                                    Label("Fetch with \(fetchWith)", systemImage: "arrow.down.circle")
+                                        .font(.plex(.bodyMedium))
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.glass)
+                            }
+                        }
+                        .controlSize(.large)
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
                     .titleRow()
                 }
 
@@ -266,6 +289,19 @@ struct HuntDetailView: View {
     /// A free copy to get or an album to review: that's the sheet's main button.
     private var hasPrimary: Bool {
         (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || (hunt.status == .review && controls.review)
+    }
+
+    /// "Fetch with <name>" for people who may, while the hunt waits on Soulseek and the downloader
+    /// hasn't had its one try.
+    private var fetchWith: String? {
+        GetAbilities.canFetch(hunt) ? app.getting.fetchWith : nil
+    }
+
+    /// The downloader gets it now, through the hunt: it shows as downloading at once, its picks kept.
+    private func fetch() {
+        Haptics.impact()
+        let hunt = hunt
+        app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
     }
 
     /// Open by default when you need to pick, like the web.
@@ -352,7 +388,7 @@ struct HuntDetailView: View {
                 }
                 if let reason = hunt.reason, controls.retry {
                     ReasonLine(reason: reason) { retry() }
-                } else if let reason = hunt.reason {
+                } else if let reason = hunt.reason ?? hunt.missedLine {
                     ReasonLine(reason: reason)
                 } else if let message = hunt.message, hunt.freeOffer == nil {
                     Text(message)
