@@ -40,7 +40,15 @@ struct DeluneApp: App {
     private func handle(_ url: URL) {
         // Music shared from another app ("Open in delune"): send it to the server.
         if url.isFileURL {
-            guard case .ready = app.phase, app.canDownload else { return }
+            // Never dropped without a word (Files and Photos say why a share didn't go).
+            guard case .ready = app.phase else {
+                Toasts.shared.error(app.phase == .pairing ? "Connect to your server to add music" : "Sign in to add music")
+                return
+            }
+            guard app.canDownload else {
+                Toasts.shared.error("Ask an admin to let you add music")
+                return
+            }
             router.go(.tab(.downloads))
             AddMusicModel.shared.add([url])
             return

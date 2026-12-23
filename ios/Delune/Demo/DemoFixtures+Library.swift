@@ -271,7 +271,7 @@ extension DemoScreen {
     /// Where the app starts for this screen: sign-in and pairing are shown before the tabs.
     var startPhase: AppModel.Phase? {
         switch self {
-        case .signIn: .signIn(URL(string: "https://music.example.com")!)
+        case .signIn, .signInExpired: .signIn(URL(string: "https://music.example.com")!)
         case .pairing: .pairing
         default: nil
         }
@@ -310,6 +310,9 @@ extension Router {
         case .addMusicFailed:
             go(.tab(.downloads))
             AddMusicModel.shared.show(.init(name: "In Rainbows", progress: 0.42, failure: UploadJob.keepsDropping))
+        case .addMusicCopyFailed:
+            go(.tab(.downloads))
+            AddMusicModel.shared.show(.init(name: "Voice memos", failure: "Only lossless music can be added.", notStaged: true))
         case .downloadSheet:
             go(.tab(.downloads))
             Task {

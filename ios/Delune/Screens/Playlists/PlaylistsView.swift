@@ -57,7 +57,7 @@ struct PlaylistsView: View {
                     }
                 }
             } else if let error = app.loadFailure(model.error) {
-                ErrorState(error) { Task { await model.refresh() } }.titleRow()
+                ErrorState(message: error, retrying: { await model.refresh() }).titleRow()
             } else {
                 LoadingState(inList: true).titleRow()
             }

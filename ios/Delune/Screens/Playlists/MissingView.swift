@@ -175,14 +175,47 @@ struct MissingAlbumRow: View {
     }
 }
 
-/// A song no album was found for.
+/// A song no album was found for: it opens Search for it, to look by hand (Apple Music's
+/// "Show in Search" for a song it can't play).
 struct MissingSongRow: View {
     let song: SavedSong
 
     var body: some View {
-        FlatRow(song.title, detail: song.artist.map { "\($0), not found" } ?? "Not found") {
-            CoverArt(nil, size: CoverSize.row)
+        UnmatchedSongRow(title: song.title, artist: song.artist)
+    }
+}
+
+/// A playlist's song with no album: its title and artist, opening Search for both.
+struct UnmatchedSongRow: View {
+    let title: String
+    let artist: String?
+
+    var body: some View {
+        Button {
+            Router.shared.search([artist, title].compactMap { $0 }.joined(separator: " "))
+        } label: {
+            HStack(spacing: Spacing.s) {
+                CoverArt(nil, size: CoverSize.row)
+                VStack(alignment: .leading, spacing: Spacing.hair) {
+                    Text(title)
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1)
+                    Text(artist.map { "\($0), not found" } ?? "Not found")
+                        .font(.plex(.detail))
+                        .foregroundStyle(.inkSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: Spacing.xs)
+                Image(systemName: "magnifyingglass")
+                    .font(.glyph(.footnote, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
+            }
+            .padding(.vertical, Spacing.xs)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.row)
+        .accessibilityHint("Searches for it")
     }
 }
 
@@ -216,9 +249,13 @@ struct MissingView: View {
 
     @Environment(AppModel.self) private var app
     @State private var actions = MissingActions()
+    /// An album opened from a hunt's sheet, pushed in this stack (Search's or Profile's).
+    @State private var album: AlbumHit?
 
     private var playlist: SavedPlaylist? { app.playlists.playlists[id] }
     private var readOnly: Bool { playlist.map { $0.owner != app.me?.username } ?? true }
+    /// Get, Get all and Pick need hunting; someone who may only ask sees where each album is.
+    private var getsMissing: Bool { !readOnly && app.canHunt }
 
     var body: some View {
         List {
@@ -245,13 +282,13 @@ struct MissingView: View {
                 }
                 ForEach(groups) { section in
                     Section {
-                        MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: readOnly)
+                        MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: !getsMissing)
                     } header: {
                         header(section.group, playlist)
                     }
                 }
             } else if let error = app.loadFailure(app.playlists.errors[id]) {
-                ErrorState(error) { Task { await app.playlists.refresh(id) } }.titleRow()
+                ErrorState(message: error, retrying: { await app.playlists.refresh(id) }).titleRow()
             } else {
                 LoadingState(inList: true).titleRow()
             }
@@ -265,8 +302,9 @@ struct MissingView: View {
         .task { await app.playlists.refresh(id) }
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }
+        .navigationDestination(item: $album) { SearchDestination(route: .album($0)) }
         .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt) { SettingsNavigation.shared.path.append(SearchRoute.album($0)) }
+            HuntDetailView(huntID: hunt.id, fallback: hunt) { album = $0 }
         }
     }
 
@@ -278,7 +316,7 @@ struct MissingView: View {
                 .textCase(nil)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if group == .available, !readOnly, !playlist.getAllAlbums.isEmpty {
+            if group == .available, getsMissing, !playlist.getAllAlbums.isEmpty {
                 Button { actions.getAll(playlist) } label: {
                     Text("Get all")
                         .font(.plex(.body, weight: .semibold))

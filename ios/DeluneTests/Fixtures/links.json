@@ -6,6 +6,7 @@
     { "route": "/", "link": "/?wishlist=true", "ios": "wishlist" },
     { "route": "/downloads", "link": "/downloads", "ios": "tab:downloads" },
     { "route": "/downloads", "link": "/downloads?wishlist=true", "ios": "wishlist" },
+    { "route": "/downloads", "link": "/downloads?requests=true", "ios": "requests" },
     { "route": "/review", "link": "/review", "ios": "review" },
     { "route": "/stats", "link": "/stats", "ios": "stats" },
     { "route": "/radar", "link": "/radar", "ios": "radar" },
@@ -42,7 +43,7 @@
     { "route": null, "link": "/identify", "ios": "identify" },
     { "route": null, "link": "/notifications", "ios": "inbox" },
     { "route": null, "link": "/wishlist", "ios": "wishlist" },
-    { "route": null, "link": "/requests", "ios": "tab:downloads" },
+    { "route": null, "link": "/requests", "ios": "requests" },
     { "route": null, "link": "delune://open/album/Japanese%20Breakfast/Be%20the%20Cowboy", "ios": "album" }
   ]
 }

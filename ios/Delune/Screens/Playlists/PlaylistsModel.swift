@@ -160,6 +160,16 @@ final class PlaylistsModel {
         if server.isApp { await app.hunts.refresh() }
     }
 
+    /// Made into a Navidrome playlist, so it plays there (and in Nautiline). The saved playlist
+    /// picks up its Navidrome copy, which turns Add to Navidrome into Play.
+    @discardableResult
+    func addToNavidrome(_ playlist: SavedPlaylist) async throws -> NavidromePlaylist {
+        let url = playlist.url
+        let made = try await server.api { try await $0.makeNavidromePlaylist(url: url) }
+        await refresh(playlist.id)
+        return made
+    }
+
     /// Why the last Get on this playlist didn't go.
     func reason(_ id: String) -> String? { Starts.shared.reason(id) }
 

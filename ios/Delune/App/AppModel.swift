@@ -27,6 +27,8 @@ final class AppModel {
     private(set) var lastTopic: (seq: Int, name: String) = (0, "")
     /// Shown on the pairing screen after a session ended.
     var pairingNotice: String? = nil
+    /// Shown on sign-in after a session ended, so it doesn't read as a bug.
+    var signInNotice: String? = nil
     /// The pairing screen was opened from a working setup, so it can be left again.
     private var resumable = false
 
@@ -46,6 +48,7 @@ final class AppModel {
             client = DemoAPI()
             me = DemoFixtures.me
             phase = DemoMode.screen?.startPhase ?? .ready
+            if DemoMode.screen == .signInExpired { signInNotice = "Your session ended" }
         } else if let server = Store.server {
             client = APIClient(base: server, token: Store.token)
             phase = .ready
@@ -130,6 +133,7 @@ final class AppModel {
         let client = APIClient(base: base, token: Store.server == base ? Store.token : nil)
         resetData()
         pairingNotice = nil
+        signInNotice = nil
         if Store.server != base {
             Store.token = nil
             Store.password = nil
@@ -174,6 +178,7 @@ final class AppModel {
         Store.pairedWithCode = false
         client = APIClient(base: base, token: me.token)
         self.me = me
+        signInNotice = nil
         phase = .ready
         Haptics.success()
         becameActive()
@@ -238,6 +243,7 @@ final class AppModel {
         Store.token = nil
         Store.password = nil
         resetData()
+        signInNotice = nil
         if let base = Store.server {
             client = APIClient(base: base, token: nil)
             phase = Store.pairedWithCode ? .pairing : .signIn(base)
@@ -326,6 +332,8 @@ final class AppModel {
             pairingNotice = "Your session ended. Make a new code on your server."
             phase = .pairing
         } else {
+            // The tab and its pages stay put (Router keeps them), so signing in lands back there.
+            signInNotice = "Your session ended"
             phase = .signIn(base)
         }
     }

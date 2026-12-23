@@ -22,6 +22,8 @@ enum Destination: Equatable, Sendable {
     case tab(AppTab)
     /// Downloads, at Ready to check.
     case review
+    /// Requests to approve (or your own), pushed in Downloads.
+    case requests
     /// Profile (the avatar sheet), at its top.
     case settings
     /// One settings section in Profile (`/settings/<section>`, the web's section names).
@@ -57,7 +59,7 @@ enum Destination: Equatable, Sendable {
     case shelf(String)
 
     /// Maps a web-UI path (APNs `link`, inbox items) or a `delune://open/<path>` link (ntfy):
-    /// `review` → Downloads (Ready to check), `downloads` and `requests` → Downloads, `explore` →
+    /// `review` → Downloads (Ready to check), `requests` and `downloads?requests` → Requests, `downloads` → Downloads, `explore` →
     /// Explore, `soulseek` → the Soulseek tab, `settings/library` → Upgrades, `settings/<section>` →
     /// that section in Profile, other `settings` and `profile` → Profile, `wishlist` or `?wishlist` on
     /// any page → the wishlist, `history` → History in Downloads, `radar` → new releases, `notifications` → the inbox,
@@ -89,7 +91,11 @@ enum Destination: Equatable, Sendable {
         if URLComponents(string: original)?.queryItems?.contains(where: { $0.name == "wishlist" }) == true { return .wishlist }
         if let linked = linkedPage(original) { return linked }
         if matches(path, "/review") { return .review }
-        if matches(path, "/downloads") || matches(path, "/requests") { return .tab(.downloads) }
+        if matches(path, "/requests") { return .requests }
+        if matches(path, "/downloads") {
+            let requests = URLComponents(string: original)?.queryItems?.contains { $0.name == "requests" } == true
+            return requests ? .requests : .tab(.downloads)
+        }
         if matches(path, "/explore") { return .tab(.explore) }
         if matches(path, "/soulseek") { return .soulseek(SoulseekLink.from(path: original) ?? .home) }
         if matches(path, "/settings/library") { return .upgrades }
@@ -306,6 +312,13 @@ final class Router {
             pendingReview = true
             reviewAlbum = nil
             reviewFocus += 1
+        case .requests:
+            sheet = nil
+            identify = nil
+            tab = .downloads
+            DownloadsNavigation.shared.openJob = nil
+            DownloadsNavigation.shared.openHunt = nil
+            DownloadsNavigation.shared.show(.requests)
         case .settings:
             SettingsNavigation.shared.path = NavigationPath()
             sheet = .profile
@@ -454,7 +467,9 @@ final class Router {
         case .history: go(.history)
         case .searchOwned, .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .albumOwned, .albumAsk, .artist, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
-             .reviewDetail, .reviewDeleted, .downloadSheet, .huntFree, .downloadsListener, .huntListener, .addMusic, .addMusicFailed: openLibraryDemoScreen(screen)
+             .reviewDetail, .reviewDeleted, .downloadSheet, .huntFree, .downloadsListener, .huntListener, .addMusic, .addMusicFailed,
+             .addMusicCopyFailed, .signInExpired: openLibraryDemoScreen(screen)
+        case .playlistImportListener: search(DemoFixtures.demoPlaylistLink)
         case .downloadsOffline: go(.tab(.downloads))
         case .historyEmpty: go(.history)
         case .wishlistFailed: go(.wishlist)

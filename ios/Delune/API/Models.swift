@@ -111,6 +111,15 @@ struct Me: Codable, Sendable, Equatable {
     var token: String?
 }
 
+extension Me {
+    /// Who may import a download: approvers always; others their own, when imports don't need
+    /// approval (the server checks the same).
+    func mayImport(_ job: DownloadJob) -> Bool {
+        let own = job.requestedBy == nil || job.requestedBy == username
+        return permissions.approve || (own && canImport)
+    }
+}
+
 /// How delune behaves for this person, saved to their account.
 struct Preferences: Codable, Sendable, Equatable {
     /// Make a pasted playlist into a Navidrome playlist without asking.
@@ -406,6 +415,35 @@ struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
     var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
     var isRunning: Bool { status == .queued || status == .downloading }
     var isStopped: Bool { status == .failed || status == .cancelled }
+    /// Paused by someone (the server says cancelled): Resume carries on where it was.
+    var isPaused: Bool { status == .cancelled }
+    /// The files came from the server itself (free FLAC, Bandcamp: no Soulseek folder), so there's
+    /// nobody to ask again and nothing to resume.
+    var isFetched: Bool { folder.isEmpty }
+
+    /// What a row, its menu and its sheet offer: never a button the server would refuse, and
+    /// never a Pause that can't be undone (Apple Music).
+    var controls: JobControls {
+        let soulseek = !isFetched
+        return JobControls(
+            pause: isRunning && soulseek,
+            resume: isPaused && soulseek,
+            tryAgain: status == .failed && soulseek,
+            anotherSource: isStopped && soulseek && huntId == nil,
+            findAnother: isStopped,
+            startNext: isRunning && (waitingForSlot ?? 0) > 1)
+    }
+}
+
+/// A download's controls (`DownloadJob.controls`). ▶ resumes a pause; ↻ tries a failed one again.
+struct JobControls: Equatable {
+    var pause: Bool
+    var resume: Bool
+    var tryAgain: Bool
+    /// Someone else's copy: only for a stopped download no album hunt owns (the hunt does that).
+    var anotherSource: Bool
+    var findAnother: Bool
+    var startNext: Bool
 }
 
 struct RequestedFile: Codable, Sendable, Equatable {
@@ -677,10 +715,14 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         me.map { $0.permissions.search && $0.permissions.download } ?? true
     }
 
-    /// The Downloads tab's badge: albums ready to review, and picks only for someone who may make
-    /// them (an admin picks a listener's).
-    static func badgeCount(readyForReview: Int, hunts: [Hunt], me: Me?) -> Int {
-        readyForReview + hunts.filter { $0.controls(for: me).waitsOnYou }.count
+    /// The Downloads tab's badge (and the widget's count): only what this person can act on, as an
+    /// iOS badge means "needs you". Albums they may import from Ready to check, picks they may make
+    /// (an admin picks a listener's), and requests waiting on them when they approve.
+    static func badgeCount(ready: [DownloadJob], hunts: [Hunt], requests: [MusicRequest], me: Me?) -> Int {
+        let importable = ready.filter { me?.mayImport($0) ?? false }.count
+        let picks = hunts.filter { $0.controls(for: me).waitsOnYou }.count
+        let approvals = me?.permissions.approve == true ? requests.filter { $0.status == .pending }.count : 0
+        return importable + picks + approvals
     }
 
     /// The controls this person gets on the hunt: none they'd be refused (web: hunts.ts huntControls).

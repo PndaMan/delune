@@ -46,16 +46,15 @@ struct DownloadsView: View {
     @Environment(Router.self) private var router
     @State private var navigation = DownloadsNavigation.shared
     @State private var declining: MusicRequest?
-    @State private var picking = false
     @State private var addMusic = AddMusicModel.shared
     @Namespace private var zoom
 
     private var model: DownloadsModel { app.downloads }
-    private var hunts: [Hunt] { app.hunts.active }
     private var requests: RequestsModel { RequestsModel.shared }
-    /// Ready ones show under Ready to check instead, failed ones under Failed.
-    private var jobs: [DownloadJob] { model.active.filter { $0.status != .ready && $0.status != .failed } }
-    private var failed: [DownloadJob] { model.active.filter { $0.status == .failed } }
+    /// One row per album: a hunt's download is its hunt's row, a request folds into what it started.
+    private var sections: DownloadsList {
+        DownloadsList(active: model.active, ready: model.readyForReview, hunts: app.hunts.active, requests: requests.current)
+    }
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -65,7 +64,7 @@ struct DownloadsView: View {
                 .toolbar {
                     if app.canDownload {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Add music", systemImage: "plus") { picking = true }
+                            Button("Add music", systemImage: "plus") { addMusic.picking = true }
                         }
                     }
                 }
@@ -91,7 +90,7 @@ struct DownloadsView: View {
             JobSheet(jobID: job.id, fallback: job)
         }
         .modifier(DeclineReasonAlert(request: $declining))
-        .fileImporter(isPresented: $picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $addMusic.picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { addMusic.add(urls) }
         }
         .task { await requests.refresh() }
@@ -114,28 +113,30 @@ struct DownloadsView: View {
         }
         router.reviewOpened()
     }
-    private var isEmpty: Bool {
-        jobs.isEmpty && failed.isEmpty && hunts.isEmpty && requests.current.isEmpty && ready.isEmpty && addMusic.sending == nil
-    }
-
     private var list: some View {
         ScrollViewReader { proxy in
+            let shown = self.sections
+            let hunts = shown.hunts, jobs = shown.onTheWay, failed = shown.failed
+            let shownRequests = shown.requests
             List {
                 PageTitle("Downloads").titleRow()
 
-                if !model.loaded && model.jobs.isEmpty && hunts.isEmpty {
+                if !model.loaded && model.jobs.isEmpty && app.hunts.active.isEmpty {
                     Group {
-                        if let error = app.loadFailure(model.error) {
-                            ErrorState(error) {
+                        if app.connection.showsBanner {
+                            // Offline: the capsule under the top bar says so, with its Try again.
+                            EmptyView()
+                        } else if let error = app.loadFailure(model.error) {
+                            ErrorState(message: error, retrying: {
                                 app.connection.reconnect()
-                                Task { await model.refresh() }
-                            }
+                                await model.refresh()
+                            })
                         } else {
                             LoadingState(inList: true)
                         }
                     }
                     .titleRow()
-                } else if isEmpty {
+                } else if shown.isEmpty, addMusic.sending == nil {
                     EmptyState("Nothing downloading", illumination: 0.25, actionTitle: "Find an album") {
                         router.go(.tab(.search))
                     }
@@ -159,9 +160,9 @@ struct DownloadsView: View {
                     }
                 }
 
-                if !requests.current.isEmpty {
+                if !shownRequests.isEmpty {
                     Section {
-                        ForEach(requests.current) { request in
+                        ForEach(shownRequests) { request in
                             RequestRow(request: request) { declining = $0 }
                                 .modifier(RequestActions(request: request) { declining = $0 })
                                 .flatListRow()
@@ -215,7 +216,7 @@ struct DownloadsView: View {
                             .modifier(JobActions(job: job))
                         }
                     } header: {
-                        if !hunts.isEmpty || !requests.current.isEmpty || !ready.isEmpty { SectionHeader("On the way", inList: true) }
+                        if !hunts.isEmpty || !shownRequests.isEmpty || !ready.isEmpty { SectionHeader("On the way", inList: true) }
                     }
                 }
 
@@ -236,7 +237,7 @@ struct DownloadsView: View {
                     }
                 }
 
-                if requests.current.isEmpty, !requests.requests.isEmpty {
+                if shownRequests.isEmpty, !requests.requests.isEmpty {
                     Button { navigation.path.append(DownloadsRoute.requests) } label: {
                         HStack {
                             Text("Requests")
@@ -268,7 +269,7 @@ struct DownloadsView: View {
                 await requests.refresh()
             }
             .onChange(of: router.huntsFocus) {
-                guard let first = hunts.first else { return }
+                guard let first = shown.hunts.first else { return }
                 withAnimation { proxy.scrollTo(first.id, anchor: .top) }
             }
             // A review link (push, inbox, delune://open/review) opens the check it means, even at
@@ -297,7 +298,7 @@ struct DownloadsView: View {
                 Button { Task { await model.pauseAll() } } label: { Label("Pause all", systemImage: "pause.fill") }
             }
             if !model.clearableFinished.isEmpty {
-                Button { model.clearWithUndo(model.clearableFinished) } label: {
+                Button { model.hideFinished(model.clearableFinished) } label: {
                     Label("Clear finished", systemImage: "checkmark.circle")
                 }
             }
@@ -334,9 +335,7 @@ struct JobActions: ViewModifier {
 
     @Environment(AppModel.self) private var app
     private var model: DownloadsModel { app.downloads }
-
-    /// The files came from the server itself (no Soulseek folder), so there's no one else to ask.
-    private var fetched: Bool { job.folder.isEmpty }
+    private var controls: JobControls { job.controls }
 
     func body(content: Content) -> some View {
         content
@@ -344,7 +343,7 @@ struct JobActions: ViewModifier {
                 Button(role: .destructive) { model.removeWithUndo(job) } label: {
                     Label("Delete", systemImage: "trash")
                 }
-                if job.isRunning {
+                if controls.pause {
                     Button {
                         Haptics.impact()
                         Task { await model.stop(job) }
@@ -353,12 +352,12 @@ struct JobActions: ViewModifier {
                     }
                     // Pausing isn't a warning: a quiet ground, not orange.
                     .tint(.swipeNeutral)
-                } else if job.isStopped, !fetched {
+                } else if controls.resume || controls.tryAgain {
                     Button {
                         Haptics.impact()
                         Task { await model.resume(job) }
                     } label: {
-                        Label("Resume", systemImage: "play.fill")
+                        controls.resume ? Label("Resume", systemImage: "play.fill") : Label("Try again", systemImage: "arrow.clockwise")
                     }
                     .tint(.brand)
                 }
@@ -367,7 +366,7 @@ struct JobActions: ViewModifier {
                 if job.status == .ready {
                     Button { Router.shared.openReview(job.id) } label: { Label("Review", systemImage: "tray") }
                         .tint(.brand)
-                } else if !fetched {
+                } else if controls.anotherSource {
                     Button { model.anotherSource(job) } label: {
                         Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                     }
@@ -383,28 +382,33 @@ struct JobMenu: View {
     let job: DownloadJob
     @Environment(AppModel.self) private var app
     private var model: DownloadsModel { app.downloads }
-    private var fetched: Bool { job.folder.isEmpty }
 
     var body: some View {
+        let controls = job.controls
         if job.status == .ready {
             Button { Router.shared.openReview(job.id) } label: { Label("Review", systemImage: "tray") }
         }
-        if job.isRunning {
+        if controls.pause {
             Button { Task { await model.stop(job) } } label: {
                 Label("Pause", systemImage: "pause.fill")
             }
-            if let place = job.waitingForSlot, place > 1 {
-                Button { Task { await model.prioritise(job) } } label: {
-                    Label("Start next", systemImage: "arrow.up.to.line")
-                }
+        }
+        if controls.startNext {
+            Button { Task { await model.prioritise(job) } } label: {
+                Label("Start next", systemImage: "arrow.up.to.line")
             }
-        } else if job.isStopped, !fetched {
+        }
+        if controls.resume {
             Button { Task { await model.resume(job) } } label: { Label("Resume", systemImage: "play.fill") }
+        } else if controls.tryAgain {
+            Button { Task { await model.resume(job) } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+        }
+        if controls.anotherSource {
             Button { model.anotherSource(job) } label: {
                 Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
             }
         }
-        if job.isStopped {
+        if controls.findAnother {
             Button { Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))") } label: {
                 Label("Find another copy", systemImage: "magnifyingglass")
             }
@@ -459,6 +463,12 @@ struct DownloadRow: View {
                 .tint(.brand)
         } else if job.isPlaceholder, job.status != .failed {
             StartingMark()
+        } else if job.status == .failed, job.isPlaceholder || job.controls.tryAgain {
+            // Apple Music and the App Store: an inline retry on a failed download.
+            RowIconButton("Try again", systemImage: "arrow.clockwise") { retry() }
+        } else if job.controls.resume {
+            // ▶ only ever resumes a pause; it never means play the album.
+            RowIconButton("Resume", systemImage: "play.fill") { retry() }
         } else if job.isRunning {
             // The figure and the speed on the detail size: the row keeps three sizes.
             VStack(alignment: .trailing, spacing: Spacing.hair) {
@@ -473,6 +483,11 @@ struct DownloadRow: View {
             }
             .monospacedDigit()
         }
+    }
+
+    private func retry() {
+        Haptics.impact()
+        Task { await app.downloads.resume(job) }
     }
 
     /// "Radiohead, for Maya, track 7 of 10 from vinylghost", the state in its colour.
@@ -511,7 +526,7 @@ struct JobSheet: View {
     @Environment(\.dismiss) private var dismiss
     private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
     private var model: DownloadsModel { app.downloads }
-    private var fetched: Bool { job.folder.isEmpty }
+    private var controls: JobControls { job.controls }
 
     var body: some View {
         NavigationStack {
@@ -594,27 +609,28 @@ struct JobSheet: View {
                         dismiss()
                         Router.shared.openReview(job.id)
                     }
-                } else if job.isRunning {
+                } else if controls.pause {
                     action("Pause", "pause.fill") { Task { await model.stop(job) } }
-                } else if job.isStopped, !fetched {
-                    action("Resume", "play.fill", prominent: true) {
+                } else if controls.resume || controls.tryAgain || (job.isPlaceholder && job.status == .failed) {
+                    // ▶ resumes a pause; a failed one gets ↻, never a play mark.
+                    action(controls.resume ? "Resume" : "Try again", controls.resume ? "play.fill" : "arrow.clockwise", prominent: true) {
                         // A download starting again under the finger.
                         Haptics.impact()
                         Task { await model.resume(job) }
                     }
                 }
                 Menu {
-                    if job.isRunning, let place = job.waitingForSlot, place > 1 {
+                    if controls.startNext {
                         Button { Task { await model.prioritise(job) } } label: {
                             Label("Start next", systemImage: "arrow.up.to.line")
                         }
                     }
-                    if job.isStopped, !fetched {
+                    if controls.anotherSource {
                         Button { model.anotherSource(job) } label: {
                             Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
                         }
                     }
-                    if job.isStopped {
+                    if controls.findAnother {
                         Button {
                             dismiss()
                             Router.shared.search("\(job.parent ?? "") \(Format.albumName(job.title))")
@@ -698,8 +714,34 @@ struct JobSheet: View {
         case .starting: "Starting"
         case .done: "Done"
         case .failed: "Failed"
-        case .cancelled: "Stopped"
+        case .cancelled: "Paused"
         case .unknown: ""
         }
+    }
+}
+
+/// A row's one trailing action as a round glass icon (↻ for a failed download, ▶ for a paused one).
+struct RowIconButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    init(_ title: String, systemImage: String, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.glyph(.footnote, weight: .semibold))
+                .frame(width: 18, height: 18)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .tint(.brand)
+        .controlSize(.small)
+        .accessibilityLabel(title)
     }
 }

@@ -57,6 +57,18 @@ final class InboxModel {
         await send { try await $0.markRead([item.id]) }
     }
 
+    /// A push was opened: its inbox item is read, as Mail marks a message opened from a banner.
+    /// Works before the inbox has loaded too.
+    func markRead(id: String) async {
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            guard !items[index].read else { return }
+            change { $0.items[index].read = true }
+        } else {
+            generation += 1
+        }
+        await send { try await $0.markRead([id]) }
+    }
+
     func markAllRead() async {
         guard unread > 0 else { return }
         change { model in model.items = model.items.map { var item = $0; item.read = true; return item } }

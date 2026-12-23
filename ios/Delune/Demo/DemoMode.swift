@@ -55,7 +55,9 @@ enum DemoScreen: String, CaseIterable, Sendable {
          profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me",
          exploreShelf = "explore-shelf"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
-    case addMusic = "add-music", addMusicFailed = "add-music-failed"
+    case addMusic = "add-music", addMusicFailed = "add-music-failed", addMusicCopyFailed = "add-music-copy-failed"
+    // Signed out by the server mid-use, and a pasted playlist for someone who may only ask.
+    case signInExpired = "sign-in-expired", playlistImportListener = "playlist-import-listener"
     case appearance
     // Out now, concerts and upgrades (DemoFixtures+Watch.swift).
     case upgrades, concertCity = "concert-city", artistConcerts = "artist-concerts"

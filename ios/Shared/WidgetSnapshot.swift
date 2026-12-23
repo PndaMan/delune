@@ -71,6 +71,21 @@ struct WidgetDownload: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension WidgetSnapshot {
+    /// How long a download's progress may stand on the Home Screen without the app to update it.
+    static let downloadsLast: TimeInterval = 15 * 60
+
+    /// When the downloads in it stop being worth showing: the app hasn't been back to update them.
+    var downloadsGoStale: Date { updatedAt.addingTimeInterval(Self.downloadsLast) }
+
+    /// The snapshot as of `date`: downloads whose progress is too old to trust are left out, so the
+    /// widget never shows "42%" for hours. What's ready to check stays.
+    func asOf(_ date: Date) -> WidgetSnapshot {
+        guard !downloads.isEmpty, date >= downloadsGoStale else { return self }
+        var fresh = self
+        fresh.downloads = []
+        return fresh
+    }
+
     /// The download the widgets lead with: the furthest along of those downloading, else the newest.
     var leadDownload: WidgetDownload? {
         downloads.filter { $0.status == .downloading }.max { $0.progress < $1.progress } ?? downloads.first

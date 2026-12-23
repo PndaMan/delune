@@ -15,9 +15,18 @@ final class AddMusicModel {
         var name: String
         var progress: Double = 0
         var failure: String? = nil
+        /// The files couldn't be copied in (not lossless, unreadable): nothing went up, so Try
+        /// again can't help. Choose again opens Files instead.
+        var notStaged = false
+        /// Picked while this one goes: sent after it, in order.
+        var queued = 0
     }
 
     private(set) var sending: Sending?
+    /// The Files picker is up (Downloads' + and Choose again).
+    var picking = false
+    /// Picks waiting for the one going now (Files never drops a share).
+    @ObservationIgnored private var queue: [[URL]] = []
 
     @ObservationIgnored private var staging: Task<Void, Never>?
     /// The saved upload this row shows, once its files are staged.
@@ -70,9 +79,16 @@ final class AddMusicModel {
         uploads.setForeground(foreground)
     }
 
-    /// Send what was picked or shared. Folders are walked for the music in them.
+    /// Send what was picked or shared. Folders are walked for the music in them. One already
+    /// going: this one waits its turn, and the row says how many are next.
     func add(_ urls: [URL]) {
-        guard sending == nil || sending?.failure != nil, !urls.isEmpty else { return }
+        guard !urls.isEmpty else { return }
+        if sending != nil, sending?.failure == nil {
+            queue.append(urls)
+            sending?.queued = queue.count
+            Haptics.impact()
+            return
+        }
         stop()
         let name = Self.name(for: urls)
         sending = Sending(name: name)
@@ -88,6 +104,7 @@ final class AddMusicModel {
             switch copied {
             case .failure(let failure):
                 self.sending?.failure = failure.message
+                self.sending?.notStaged = true
             case .success(let (id, files)):
                 self.current = id
                 self.uploads.begin(UploadJob(id: id, title: name, files: files))
@@ -96,6 +113,7 @@ final class AddMusicModel {
     }
 
     func retry() {
+        guard sending?.notStaged != true else { return chooseAgain() }
         guard current != nil, sending?.failure != nil else { return }
         sending?.failure = nil
         Task {
@@ -107,6 +125,21 @@ final class AddMusicModel {
     func cancel() {
         stop()
         sending = nil
+        next()
+    }
+
+    /// The copy-in failed: off the list, and Files again to pick something else.
+    func chooseAgain() {
+        cancel()
+        picking = true
+    }
+
+    /// The next pick waiting, if any.
+    private func next() {
+        guard sending == nil, !queue.isEmpty else { return }
+        let urls = queue.removeFirst()
+        add(urls)
+        sending?.queued = queue.count
     }
 
     private func stop() {
@@ -131,9 +164,10 @@ final class AddMusicModel {
             Haptics.success()
             sending = nil
             Task { await AppModel.shared.downloads.refresh() }
+            next()
             return
         }
-        sending = Sending(name: job.title, progress: job.progress, failure: job.failure)
+        sending = Sending(name: job.title, progress: job.progress, failure: job.failure, queued: queue.count)
     }
 
     /// Leave nothing half-sent on the server. Best effort: it forgets idle uploads anyway.
@@ -229,6 +263,12 @@ struct AddMusicRow: View {
     let sending: AddMusicModel.Sending
     private var model: AddMusicModel { .shared }
 
+    /// "Sending", "Sending, 2 next".
+    private var status: String {
+        let state = sending.progress > 0 ? "Sending" : "Getting ready"
+        return sending.queued > 0 ? "\(state), \(sending.queued) next" : state
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s) {
             CoverArt.album(nil, artist: nil, album: sending.name, size: CoverSize.row,
@@ -240,19 +280,29 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let failure = sending.failure {
-                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 1, role: .detail)
+                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 2, role: .detail)
                 } else {
-                    StatusLine(text: sending.progress > 0 ? "Sending" : "Getting ready", systemImage: nil, color: .inkSecondary,
+                    StatusLine(text: status, systemImage: nil, color: .inkSecondary,
                                spinning: sending.progress == 0, role: .detail)
                 }
             }
             Spacer(minLength: Spacing.xs)
             if sending.failure != nil {
-                Button("Try again") { model.retry() }
+                // Nothing went up when the files couldn't be copied in: pick again, or let it go.
+                Button(sending.notStaged ? "Choose again" : "Try again") { model.retry() }
                     .font(.plex(.detail, weight: .semibold))
                     .buttonStyle(.glass)
                     .tint(.brand)
                     .controlSize(.small)
+                Button { model.cancel() } label: {
+                    Image(systemName: "xmark")
+                        .font(.glyph(.footnote, weight: .semibold))
+                        .foregroundStyle(.inkSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
             } else {
                 Text("\(Int((sending.progress * 100).rounded()))%")
                     .font(.plex(.detail, weight: .medium))

@@ -52,7 +52,7 @@ struct HistoryScreen: View {
 
     private var entries: [Entry] {
         let jobs = app.downloads.jobs.map { job in
-            let (what, tone) = describe(job)
+            let (what, tone) = Self.outcome(job)
             return Entry(
                 id: job.id, title: Format.albumName(job.title), artist: job.parent, what: what, tone: tone,
                 at: job.importedAt ?? job.createdAt,
@@ -74,7 +74,7 @@ struct HistoryScreen: View {
                 case .everything: true
                 case .added: entry.what.hasPrefix("Added")
                 case .requests: entry.isRequest
-                case .problems: entry.tone == .bad || entry.tone == .warn || entry.what == "Stopped"
+                case .problems: Self.isProblem(entry.tone)
                 }
             }
             .filter { entry in
@@ -103,13 +103,7 @@ struct HistoryScreen: View {
                             router.go(.tab(.search))
                         }
                     } else if let error = app.loadFailure(app.downloads.error ?? requests.error) {
-                        ErrorState(error) {
-                            Task {
-                                async let downloads: Void = app.downloads.refresh()
-                                async let others: Void = requests.refresh()
-                                _ = await (downloads, others)
-                            }
-                        }
+                        ErrorState(message: error, retrying: { await refresh() })
                     } else {
                         LoadingState(inList: true)
                     }
@@ -208,12 +202,16 @@ struct HistoryScreen: View {
         }
     }
 
-    private func describe(_ job: DownloadJob) -> (String, Tone) {
+    /// Failed and declined go under Failed; a pause doesn't.
+    static func isProblem(_ tone: Tone) -> Bool { tone == .bad || tone == .warn }
+
+    static func outcome(_ job: DownloadJob) -> (String, Tone) {
         switch job.status {
         case .imported:
             return ("Added", .good)
         case .failed: return ("Failed", .bad)
-        case .cancelled: return ("Stopped", .plain)
+        // Paused, not failed: Resume carries on.
+        case .cancelled: return ("Paused", .plain)
         case .ready: return ("In review", .plain)
         default: return ("Downloading", .plain)
         }

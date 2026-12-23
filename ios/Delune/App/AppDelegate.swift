@@ -56,7 +56,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if response.actionIdentifier == "get", let pick = info["pick"] as? String {
             if await Self.get(pick) { return }
         }
+        let id = info["id"] as? String
         await MainActor.run { Router.shared.open(link: link) }
+        // Opened from the banner: the bell's copy is read too.
+        if let id { await AppModel.shared.inbox.markRead(id: id) }
     }
 
     /// Starts a pick's Get best copy; false if it didn't go (the app opens instead).
