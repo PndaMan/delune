@@ -6,6 +6,7 @@ import { RouteError } from "@/components/route-error"
 import { trackBack } from "@/lib/back"
 import { pickParam } from "@/lib/explore-links"
 import { HISTORY_FILTERS, type HistoryFilter } from "@/lib/history-filters"
+import { movedSection } from "@/lib/settings-outline"
 import { SearchPage } from "@/pages/search-page"
 
 // Search is the front page, so it ships with the app; every other page loads when
@@ -175,6 +176,11 @@ const profileRoute = createRoute({
 const settingsSectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/$section",
+  // A group that moved (`/settings/bandcamp`, `/settings/tidy`) redirects to where it lives now.
+  beforeLoad: ({ params }) => {
+    const moved = movedSection(params.section)
+    if (moved) throw redirect({ to: "/settings/$section", params: { section: moved }, replace: true })
+  },
   component: lazyRouteComponent(() => import("@/pages/route-views"), "SettingsSection"),
 })
 

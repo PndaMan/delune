@@ -6,8 +6,8 @@ Every file in a folder is queued with that person at once. The Downloads page sh
 progress, your place in their queue, and lets you:
 
 - **Stop** (keeping what's arrived) and **Resume**;
-- **Start next**, when only a few downloads may run at once (Settings → Sharing →
-  *downloads at once*);
+- **Start next**, when only a few downloads may run at once (Settings → Soulseek →
+  Downloads → *Albums at once*);
 - **Try someone else**, when a download failed: delune searches again and takes the best
   copy from anyone this album hasn't already failed with;
 - **Find another copy**, to search for it yourself;
@@ -71,7 +71,7 @@ than one disc, numbers are left as they are.
 
 ## Artwork and lyrics
 
-On import (Settings → Library and imports):
+On import (Settings → Library → Imports):
 
 - **Artwork:** the folder's cover image goes alongside, and is embedded in each file.
 - **Lyrics** from [LRCLIB](https://lrclib.net): a `.lrc` file beside each track, in the

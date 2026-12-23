@@ -4,11 +4,18 @@ import SwiftUI
 import UIKit
 import WebKit
 
-// Account › Linked accounts: Last.fm, ListenBrainz and Bandcamp as one group of flat rows, each
-// connected through the service's own sign-in, each unlinked only after a confirmation (Apple
-// Settings › Apps' connected accounts). A failure shows on the row it belongs to.
+// Profile › Linked accounts: Last.fm, ListenBrainz and Bandcamp as flat rows, each connected
+// through the service's own sign-in, each unlinked only after a confirmation (Apple Settings ›
+// Apps' connected accounts). A failure shows on the row it belongs to.
 
-/// The group, in Account.
+/// The page, from Profile's own settings.
+struct LinkedAccountsSettings: View {
+    var body: some View {
+        SettingsPage("Linked accounts") { LinkedAccountsSection() }
+    }
+}
+
+/// The rows.
 struct LinkedAccountsSection: View {
     @Environment(AppModel.self) private var app
     @State private var lastfm: LastfmAccount?
@@ -24,7 +31,7 @@ struct LinkedAccountsSection: View {
             }
             NavigationLink(value: SettingsRoute.bandcamp) {
                 HStack(spacing: Spacing.s) {
-                    AccountMark(text: "bc", color: .bandcamp)
+                    AccountMark(systemImage: "bag.fill", color: .bandcamp)
                     Text("Bandcamp").font(.plex(.rowTitle)).foregroundStyle(.ink)
                     Spacer(minLength: Spacing.xs)
                     if let bandcamp, bandcamp.linked {
@@ -37,22 +44,31 @@ struct LinkedAccountsSection: View {
                 .padding(.vertical, Spacing.xs)
             }
             .flatListRow()
-        } header: {
-            SettingsHeader("Linked accounts")
         }
         .task { lastfm = try? await app.api { try await $0.lastfm() } }
         .task { bandcamp = try? await app.api { try await $0.bandcampAccount() } }
     }
 }
 
-/// A service's initials on its colour, the size of a row glyph.
+/// A service's initials, or a plain symbol, on its colour, the size of a row glyph. Bandcamp gets
+/// a shopping bag: it publishes no terms for its logo in other apps, so delune doesn't use or
+/// redraw it (the web shows the same bag).
 struct AccountMark: View {
-    var text: String
+    private var content: Text
     var color: Color
 
+    init(text: String, color: Color) {
+        content = Text(text).font(.plex(.caption, weight: .semibold))
+        self.color = color
+    }
+
+    init(systemImage: String, color: Color) {
+        content = Text(Image(systemName: systemImage)).font(.glyph(.caption, weight: .semibold))
+        self.color = color
+    }
+
     var body: some View {
-        Text(text)
-            .font(.plex(.caption, weight: .semibold))
+        content
             .foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(color, in: Circle())

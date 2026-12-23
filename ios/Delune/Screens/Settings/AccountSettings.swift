@@ -45,8 +45,6 @@ struct AccountSettings: View {
                 if me.permissions.download || me.permissions.request {
                     SourcePreferences()
                 }
-
-                LinkedAccountsSection()
             }
         }
         .onChange(of: photo) { _, item in

@@ -100,3 +100,13 @@ describe("iOS consistency", () => {
     expect(stale).toEqual([])
   })
 })
+
+describe("settings outline", () => {
+  test("Profile on the iPhone has the web's settings sections, in the same order", async () => {
+    const { SETTINGS_SECTIONS } = await import("@/lib/settings-outline")
+    const outline = readFileSync(join(repo, "ios/Delune/Screens/Settings/SettingsOutline.swift"), "utf8")
+    const cases = outline.match(/case (you, [a-z, ]+)\n/)?.[1].split(", ")
+    expect(cases).toEqual(SETTINGS_SECTIONS.map((s) => s.id))
+    for (const s of SETTINGS_SECTIONS) expect(outline).toContain(`case .${s.id}: "${s.title}"`)
+  })
+})

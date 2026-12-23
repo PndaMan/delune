@@ -23,7 +23,7 @@ New people can search, download and request. **Imports need approval** (a switch
 same page) makes members' downloads wait for an admin.
 
 Members don't see the Soulseek tab (the account, chat, rooms and uploads) or the
-Library and imports settings.
+settings that run the server.
 
 ## Requests
 

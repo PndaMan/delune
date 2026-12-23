@@ -48,8 +48,8 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         func row(_ id: String) -> ServiceStatus { ServiceStatus(id: id, name: id, state: .notSetUp) }
         #expect(row("navidrome").settingsRoute == .connections)
         #expect(row("soulseek").settingsRoute == .connections)
-        #expect(row("lastfm").settingsRoute == .account)
-        #expect(row("listenbrainz").settingsRoute == .account)
+        #expect(row("lastfm").settingsRoute == .linkedAccounts)
+        #expect(row("listenbrainz").settingsRoute == .linkedAccounts)
         #expect(row("bandcamp").settingsRoute == .bandcamp)
         #expect(row("ntfy").settingsRoute == .notifications)
         #expect(row("external").settingsRoute == .sources)
@@ -65,6 +65,64 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(Load.retrying(.server(status: 409, code: "busy", message: ""), retry) == nil)
         #expect(Load.retrying(.offline, retry) != nil)
         #expect(Load.retrying(.server(status: 503, code: "http", message: ""), retry) != nil)
+    }
+}
+
+// MARK: - Outline
+
+@Suite struct SettingsOutlineTests {
+    private func outline(_ me: Me?) -> [String] { SettingsOutline.groups(for: me).map(\.title) }
+    private func routes(_ me: Me?) -> [SettingsRoute] { SettingsOutline.groups(for: me).flatMap { $0.rows.map(\.route) } }
+
+    @Test func adminsSeeEverySectionInOrder() {
+        let admin = me(.all, admin: true)
+        #expect(outline(admin) == ["You", "Getting music", "Library", "Soulseek", "Server", "About"])
+        let rows = SettingsOutline.groups(for: admin).map { "\($0.title): " + $0.rows.map(\.title).joined(separator: ", ") }
+        #expect(rows == [
+            "You: Account, Linked accounts, Notifications, Appearance, Devices",
+            "Getting music: Other sources, Automation",
+            "Library: Library, Imports",
+            "Soulseek: Sharing, Downloads",
+            "Server: People, Connections, Services, Health",
+            "About: Server",
+        ])
+    }
+
+    @Test func noPageIsInTwoPlaces() {
+        for person in [me(.all, admin: true), me(Permissions(request: true)), me(Permissions(approve: true, delete: true, people: true))] {
+            let all = routes(person)
+            #expect(Set(all).count == all.count)
+        }
+    }
+
+    @Test func membersSeeOnlyTheirOwnAndAbout() {
+        let member = me(Permissions(search: true, download: true, request: true))
+        #expect(outline(member) == ["You", "About"])
+        #expect(routes(member).contains(.unplayed), "Never played sits with their own settings")
+        for route: SettingsRoute in [.sources, .automation, .libraryHub, .library, .sharing, .transfers, .people, .connections,
+                                     .services, .health] {
+            #expect(!routes(member).contains(route))
+            #expect(!route.allowed(for: member), "a link can't open what the list hides")
+        }
+        #expect(outline(nil) == ["You", "About"], "before sign-in finishes, nothing an admin runs")
+    }
+
+    @Test func managersSeeWhatTheirPermissionsAllow() {
+        let manager = me(Permissions(search: true, download: true, request: true, approve: true, delete: true, people: true))
+        #expect(outline(manager) == ["You", "Library", "Server", "About"])
+        #expect(routes(manager).contains(.libraryHub))
+        #expect(!routes(manager).contains(.library), "imports are server settings")
+        #expect(routes(manager).contains(.people))
+        #expect(!routes(manager).contains(.connections))
+        #expect(!routes(manager).contains(.unplayed), "they find Never played in Library")
+    }
+
+    @Test func movedPagesOpenFromWhereTheyLiveNow() {
+        #expect(SettingsRoute.bandcamp.stack == [.linkedAccounts, .bandcamp])
+        #expect(Destination.from(link: "/settings/linked-accounts") == .settingsSection(.linkedAccounts))
+        #expect(Destination.from(link: "/settings/bandcamp") == .settingsSection(.bandcamp))
+        #expect(Destination.from(link: "/settings/imports") == .settingsSection(.library))
+        #expect(Destination.from(link: "/settings/tidy") == .settingsSection(.libraryHub))
     }
 }
 

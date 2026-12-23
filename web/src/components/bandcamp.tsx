@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileUp,
   RefreshCw,
+  ShoppingBag,
   X,
 } from "lucide-react"
 import { useRef, useState } from "react"
@@ -34,14 +35,13 @@ import { errorText } from "@/lib/api"
 import { Spinner } from "@/components/ui/spinner"
 import { SkeletonRows } from "@/components/ui/skeleton"
 
-/** Bandcamp's mark: a leaning parallelogram. */
-// `strokeWidth` is accepted so the mark can stand in for an icon; it has no strokes.
-export function BandcampGlyph({ className }: { className?: string; strokeWidth?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={cn("size-4", className)}>
-      <path d="M0 18.75 7.44 5.25H24l-7.44 13.5z" fill="currentColor" />
-    </svg>
-  )
+/**
+ * What stands for Bandcamp here: a plain shopping bag, not Bandcamp's logo. Bandcamp publishes
+ * no terms that cover its logo in other apps, so delune doesn't use or redraw it. The iPhone
+ * uses the matching SF Symbol, `bag.fill`.
+ */
+export function BandcampMark({ className, strokeWidth = 1.8 }: { className?: string; strokeWidth?: number }) {
+  return <ShoppingBag aria-hidden className={cn("size-4", className)} strokeWidth={strokeWidth} />
 }
 
 const FORMATS = [
@@ -76,7 +76,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 sm:px-6">
         <p className="flex min-w-0 flex-1 items-center gap-2 type-detail">
-          <BandcampGlyph className="text-brand-bandcamp" />
+          <BandcampMark className="text-brand-bandcamp" />
           <span className="truncate">Bought on Bandcamp</span>
         </p>
         {download.isPending || download.isSuccess ? (
@@ -110,7 +110,7 @@ export function BandcampOfferLine({ artist, title }: { artist: string | null; ti
       rel="noreferrer"
       className="group flex items-center gap-3 border-t px-5 py-3 type-detail outline-none hover:bg-accent/50 focus-visible:bg-accent/50 sm:px-6"
     >
-      <BandcampGlyph className="text-brand-bandcamp" />
+      <BandcampMark className="text-brand-bandcamp" />
       <span className="min-w-0 flex-1 truncate">
         Buy on Bandcamp
         {price && <span className="text-muted-foreground">, {price}</span>}
@@ -141,7 +141,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
       <div>
         <div className="flex flex-wrap items-center gap-4">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand-bandcamp/15 text-brand-bandcamp">
-            <BandcampGlyph className="size-6" />
+            <BandcampMark className="size-6" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate type-row-title font-semibold">{a.name ?? a.username}</p>
@@ -188,7 +188,7 @@ export function BandcampSettings({ onOpenPurchases }: { onOpenPurchases: () => v
     <div>
       <div>
         <p className="flex items-center gap-2 type-row-title font-semibold">
-          <BandcampGlyph className="size-5 text-brand-bandcamp" /> Link your Bandcamp
+          <BandcampMark className="size-5 text-brand-bandcamp" /> Link your Bandcamp
         </p>
         <p className="mt-0.5 max-w-[60ch] type-detail text-muted-foreground">
           See what you've bought, spot albums you already own, and let delune fetch the files for review. Your login
@@ -273,7 +273,7 @@ export function PurchasesButton() {
       variant="outline"
       onClick={() => void navigate({ to: "/", search: (old: { q?: string }) => ({ ...old, purchases: true }) })}
     >
-      <BandcampGlyph className="text-brand-bandcamp" /> Purchases
+      <BandcampMark className="text-brand-bandcamp" /> Purchases
     </Button>
   )
 }
@@ -306,7 +306,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
         <Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col overflow-hidden rounded-t-3xl border-t bg-card outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full sm:inset-0 sm:m-auto sm:h-[min(88dvh,820px)] sm:w-[min(94vw,680px)] sm:rounded-3xl sm:border sm:shadow-[0_40px_120px_-20px_rgb(0_0_0/0.8)] sm:data-ending-style:translate-y-0 sm:data-starting-style:translate-y-0">
           <header className="border-b p-5 pb-4 sm:p-6 sm:pb-4">
             <div className="flex items-center gap-3">
-              <BandcampGlyph className="size-5 text-brand-bandcamp" />
+              <BandcampMark className="size-5 text-brand-bandcamp" />
               <Dialog.Title className="flex-1 type-section">Bought on Bandcamp</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
@@ -351,7 +351,7 @@ export function PurchasesSheet({ open, onClose }: { open: boolean; onClose: () =
                 <Button
                   className="mt-4"
                   nativeButton={false}
-                  render={<Link to="/settings/$section" params={{ section: "bandcamp" }} onClick={onClose} />}
+                  render={<Link to="/settings/$section" params={{ section: "linked-accounts" }} onClick={onClose} />}
                 >
                   Link Bandcamp
                 </Button>

@@ -185,7 +185,7 @@ extension Router {
             case .transferSettings: [.transfers]
             case .sharingSettings: [.sharing]
             case .follows: [.follows]
-            default: [.bandcamp]
+            default: SettingsRoute.bandcamp.stack
             }
             SettingsNavigation.shared.path = NavigationPath(path)
         case .readyToCheck:

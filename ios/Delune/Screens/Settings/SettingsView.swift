@@ -12,9 +12,9 @@ final class SettingsNavigation {
     var pairing = false
 }
 
-/// Profile: who you are, the albums Explore listens to and what you keep, then Settings in the
-/// order people reach for them: yours, then Soulseek, the library and the server for people
-/// allowed to run them, then About. Server settings apply as they change. No cards, no blurbs.
+/// Profile: who you are, the albums Explore listens to and what you keep, then Settings as
+/// `SettingsOutline` orders them: yours, then getting music, the library, Soulseek and the server
+/// for people allowed to run them, then About. Everything applies as it changes. No cards, no blurbs.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var navigation = SettingsNavigation.shared
@@ -77,94 +77,22 @@ struct SettingsView: View {
                         link(.concerts, "Concerts", "ticket", value: concerts?.city ?? "Off")
                     }
                     if app.me?.permissions.search ?? false { link(.follows, "Artists you follow", "person.wave.2") }
-                    // Everyone else finds it under Library.
-                    if !(app.canDelete || app.canPeople || app.canSettings || app.canApprove) {
-                        link(.unplayed, "Never played", "moon.zzz")
-                    }
                 }
 
-                // Settings for you, on every device you use.
-                Section {
-                    link(.account, "Account", "person.crop.circle")
-                    link(.notifications, "Notifications", "bell")
-                    link(.appearance, "Appearance", "paintpalette")
-                    if app.me?.mode == .navidrome { link(.devices, "Devices", "iphone") }
-                    if app.me?.mode == .navidrome, app.canHunt {
-                        SettingsToggle(title: "Auto-create playlists", isOn: Binding(
-                            get: { app.autoPlaylists },
-                            set: { on in save(.autoPlaylists) { try await app.setAutoPlaylists(on) } }
-                        ))
-                        .flatListRow()
-                        if let why = refused[.autoPlaylists] { SaveErrorRow(message: why).flatListRow() }
-                    }
-                    if app.me?.mode == .navidrome, app.canExplore {
-                        // Off until turned on: Friends and Most played here on others' Explore.
-                        SettingsToggle(title: "Share what I play", isOn: Binding(
-                            get: { app.shareListening },
-                            set: { on in save(.shareListening) { try await app.setShareListening(on) } }
-                        ))
-                        .flatListRow()
-                        if let why = refused[.shareListening] { SaveErrorRow(message: why).flatListRow() }
-                    }
-                    Button { navigation.pairing = true } label: {
-                        SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
-                    }
-                    .buttonStyle(.plain)
-                    .flatListRow()
-                } header: {
-                    SettingsHeader("Settings")
-                }
-
-                // The server, for people allowed to run it. Every change here applies at once.
-                // Soulseek itself has its own tab; these are its server settings.
-                if app.canSettings {
+                // Settings: yours, then what someone running delune manages, by task, then About.
+                ForEach(SettingsOutline.groups(for: app.me)) { group in
                     Section {
-                        link(.sharing, "Sharing", "point.3.connected.trianglepath.dotted")
-                        link(.transfers, "Downloads", "arrow.down.to.line")
-                    } header: {
-                        SettingsHeader("Soulseek")
-                    }
-                }
-
-                if app.canDelete || app.canPeople || app.canSettings || app.canApprove {
-                    Section {
-                        link(.libraryHub, "Library", "books.vertical.fill")
-                        if app.canSettings {
-                            link(.library, "Imports", "square.and.arrow.down")
-                            link(.automation, "Automation", "gearshape.2")
+                        ForEach(group.rows, id: \.self) { row in
+                            link(row.route, row.title, row.systemImage, value: row.route == .server ? serverHost : nil)
+                        }
+                        switch group.section {
+                        case .you: yourSwitches
+                        case .about: about
+                        default: EmptyView()
                         }
                     } header: {
-                        SettingsHeader("Library")
+                        SettingsHeader(group.title)
                     }
-                }
-
-                if app.canPeople || app.canSettings {
-                    Section {
-                        if app.canPeople { link(.people, "People", "person.2") }
-                        if app.canSettings {
-                            link(.connections, "Connections", "powerplug")
-                            link(.sources, "Other sources", "globe")
-                            link(.services, "Services", "waveform.path.ecg")
-                            link(.health, "Health", "heart.text.square")
-                        }
-                    } header: {
-                        SettingsHeader("Server")
-                    }
-                }
-
-                Section {
-                    link(.server, "Server", "server.rack", value: serverHost)
-                    SettingsValue(title: "Version", value: version).flatListRow()
-                    if app.me?.admin == true, let explore = ExploreModel.shared.explore,
-                       let reason = explore.reasonDetail ?? explore.reason {
-                        SettingsValue(title: "Explore", value: reason).flatListRow()
-                        if let at = explore.reasonAt {
-                            SettingsValue(title: "Explore tried", value: Date(timeIntervalSince1970: TimeInterval(at))
-                                .formatted(date: .abbreviated, time: .shortened)).flatListRow()
-                        }
-                    }
-                } header: {
-                    SettingsHeader("About")
                 }
 
                 // Leaving: once, as buttons, at the very end.
@@ -214,6 +142,47 @@ struct SettingsView: View {
             .task { if !app.playlists.loaded { await app.playlists.refresh() } }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
+    }
+
+    /// Your own switches and pairing, under your settings' pages.
+    @ViewBuilder
+    private var yourSwitches: some View {
+        if app.me?.mode == .navidrome, app.canHunt {
+            SettingsToggle(title: "Auto-create playlists", isOn: Binding(
+                get: { app.autoPlaylists },
+                set: { on in save(.autoPlaylists) { try await app.setAutoPlaylists(on) } }
+            ))
+            .flatListRow()
+            if let why = refused[.autoPlaylists] { SaveErrorRow(message: why).flatListRow() }
+        }
+        if app.me?.mode == .navidrome, app.canExplore {
+            // Off until turned on: Friends and Most played here on others' Explore.
+            SettingsToggle(title: "Share what I play", isOn: Binding(
+                get: { app.shareListening },
+                set: { on in save(.shareListening) { try await app.setShareListening(on) } }
+            ))
+            .flatListRow()
+            if let why = refused[.shareListening] { SaveErrorRow(message: why).flatListRow() }
+        }
+        Button { navigation.pairing = true } label: {
+            SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
+        }
+        .buttonStyle(.plain)
+        .flatListRow()
+    }
+
+    /// The version, and why Explore last failed, for admins.
+    @ViewBuilder
+    private var about: some View {
+        SettingsValue(title: "Version", value: version).flatListRow()
+        if app.me?.admin == true, let explore = ExploreModel.shared.explore,
+           let reason = explore.reasonDetail ?? explore.reason {
+            SettingsValue(title: "Explore", value: reason).flatListRow()
+            if let at = explore.reasonAt {
+                SettingsValue(title: "Explore tried", value: Date(timeIntervalSince1970: TimeInterval(at))
+                    .formatted(date: .abbreviated, time: .shortened)).flatListRow()
+            }
+        }
     }
 
     /// Live save: the switch moves now, and snaps back with the reason under it if it didn't go.
@@ -274,6 +243,7 @@ struct SettingsView: View {
         case .naming: NamingSettingsView()
         case .follows: FollowsSettings()
         case .bandcamp: BandcampSettingsView()
+        case .linkedAccounts: LinkedAccountsSettings()
         case .soulseek:
             if app.canSoulseek {
                 SoulseekScreen()
