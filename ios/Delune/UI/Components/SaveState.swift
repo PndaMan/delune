@@ -33,20 +33,23 @@ struct SaveErrorRow: View {
 struct CommitTextField: View {
     let placeholder: String
     let value: String
+    /// `.vertical` grows to more lines; Return then adds a line, so leaving the field saves.
+    var axis: Axis = .horizontal
     var onCommit: (String) -> Void
 
     @State private var text: String
     @FocusState private var focused: Bool
 
-    init(_ placeholder: String, value: String, onCommit: @escaping (String) -> Void) {
+    init(_ placeholder: String, value: String, axis: Axis = .horizontal, onCommit: @escaping (String) -> Void) {
         self.placeholder = placeholder
         self.value = value
+        self.axis = axis
         self.onCommit = onCommit
         _text = State(initialValue: value)
     }
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        TextField(placeholder, text: $text, axis: axis)
             .focused($focused)
             .submitLabel(.done)
             .onSubmit(commit)

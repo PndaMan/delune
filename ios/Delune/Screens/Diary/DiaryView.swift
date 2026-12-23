@@ -43,7 +43,7 @@ struct DiaryView: View {
             }
             .titleRow()
         } else if model.unavailable {
-            EmptyState("Update your delune server", illumination: 0.1).titleRow()
+            EmptyState("Needs a newer delune server", illumination: 0.1).titleRow()
         } else if model.entries.isEmpty {
             EmptyState("Nothing logged yet", illumination: 0.2).titleRow()
         } else {
@@ -57,7 +57,7 @@ struct DiaryView: View {
                     .flatListRow()
                     .swipeActions(edge: .trailing) {
                         Button("Remove", systemImage: "minus.circle", role: .destructive) {
-                            Task { await model.delete(entry) }
+                            model.delete(entry)
                         }
                     }
                 }

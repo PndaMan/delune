@@ -132,25 +132,69 @@ struct SettingsPage<Content: View>: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .scrollDismissesKeyboard(.interactively)
+        .offlineBanner()
         .detailPage(title)
     }
 }
 
-/// Loading, failed, or the content, for a settings group that fetches something.
+extension View {
+    /// The quiet "Can't reach your server" capsule under the bar, as on every tab's root.
+    func offlineBanner() -> some View { modifier(OfflineInset()) }
+
+    /// Loads again by itself once the server is back (the app reconnected or came back to the
+    /// front), for a screen that's showing a failure: Apple Music doesn't wait for a tap either.
+    func reloadOnReconnect(failed: Bool, _ reload: @escaping () -> Void) -> some View {
+        onTopic([]) { if failed { reload() } }
+    }
+}
+
+private struct OfflineInset: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if app.connection.showsBanner {
+                    OfflineBanner().transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth, value: app.connection.showsBanner)
+    }
+}
+
+/// Loading, failed, or the content, for a settings group that fetches something. A failure that
+/// comes once the content is there (a refused save, a refresh that didn't go) shows above it.
 struct SettingsLoad<Value, Content: View>: View {
     var value: Value?
     var error: String?
+    /// The failure itself, when the screen keeps it: a refusal (no access, an older server, a
+    /// conflict) says why without Try again, since asking again gets the same answer.
+    var failure: APIError? = nil
     var retry: () -> Void
     @ViewBuilder var content: (Value) -> Content
 
     var body: some View {
-        if let value {
-            content(value)
-        } else if let error {
-            ErrorState(error, retry: retry).titleRow()
-        } else {
-            LoadingState(inList: true).titleRow()
+        Group {
+            if let value {
+                if let line = error ?? failure?.localizedDescription {
+                    SaveErrorRow(message: line).titleRow()
+                }
+                content(value)
+            } else if let failure {
+                ErrorState(failure, retry: Self.retrying(failure, retry)).titleRow()
+            } else if let error {
+                ErrorState(error, retry: retry).titleRow()
+            } else {
+                LoadingState(inList: true).titleRow()
+            }
         }
+        .reloadOnReconnect(failed: value == nil && (error != nil || failure != nil), retry)
+    }
+
+    /// Try again only for a failure that could go the next time (`APIError.isTransient`).
+    static func retrying(_ failure: APIError, _ retry: @escaping () -> Void) -> (() -> Void)? {
+        guard failure.isTransient else { return nil }
+        return retry
     }
 }
 

@@ -187,24 +187,20 @@ final class AppModel {
     /// Whether a pasted playlist becomes a Navidrome playlist without asking.
     var autoPlaylists: Bool { me?.preferences?.autoPlaylists ?? false }
 
-    func setAutoPlaylists(_ on: Bool) async {
+    /// Saved at once; a refusal snaps the switch back and throws why.
+    func setAutoPlaylists(_ on: Bool) async throws {
         var preferences = me?.preferences ?? Preferences()
         preferences.autoPlaylists = on
-        me?.preferences = preferences
-        if let saved = try? await api({ [preferences] in try await $0.setPreferences(preferences) }) {
-            me?.preferences = saved
-        } else if let fresh = try? await api({ try await $0.currentSession() }) {
-            me = fresh
-        }
+        try await setPreferences(preferences)
     }
 
     /// Whether others here may see what you play. Off until turned on.
     var shareListening: Bool { me?.preferences?.shareListening ?? false }
 
-    func setShareListening(_ on: Bool) async {
+    func setShareListening(_ on: Bool) async throws {
         var preferences = me?.preferences ?? Preferences()
         preferences.shareListening = on
-        try? await setPreferences(preferences)
+        try await setPreferences(preferences)
     }
 
     /// Shows `next` at once and saves it; on failure puts the saved ones back and throws the

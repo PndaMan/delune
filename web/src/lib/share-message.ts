@@ -27,11 +27,17 @@ export function inviteMessage({
     `delune: ${delune}`,
     addresses.navidrome_url && `Navidrome: ${addresses.navidrome_url}`,
     addresses.ios_app_url && `iPhone app: ${addresses.ios_app_url}`,
+    `Open in the app: ${connectLink(delune)}`,
     `Username: ${username}`,
     `Password: ${password}`,
   ]
     .filter(Boolean)
     .join("\n")
+}
+
+/** `delune://connect?server=<address>`: a tap opens the iPhone app with the address filled in. */
+export function connectLink(server: string): string {
+  return `delune://connect?server=${encodeURIComponent(server.trim())}`
 }
 
 /** After a reset: Navidrome's address (or delune's), then the login. */

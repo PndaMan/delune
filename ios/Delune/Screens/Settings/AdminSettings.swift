@@ -9,17 +9,17 @@ struct HealthSettings: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @State private var diagnostics: Diagnostics?
-    @State private var error: String?
+    @State private var error: APIError?
     @State private var checking = false
 
+    /// Services have their own page; Health only says how many need you and links there.
     private static let areas: [(id: String, title: String)] = [
         ("soulseek", "Soulseek"), ("sharing", "Sharing"), ("library", "Library"), ("downloads", "Downloads"),
-        ("services", "Services"),
     ]
 
     var body: some View {
         SettingsPage("Health") {
-            SettingsLoad(value: diagnostics, error: error, retry: { Task { await load() } }) { diagnostics in
+            SettingsLoad(value: diagnostics, error: nil, failure: error, retry: { Task { await load() } }) { diagnostics in
                 header(diagnostics).titleRow()
                 ForEach(Self.areas, id: \.id) { area in
                     let checks = diagnostics.checks.filter { $0.area == area.id }
@@ -31,6 +31,7 @@ struct HealthSettings: View {
                         }
                     }
                 }
+                servicesLink(diagnostics.checks.filter { $0.area == "services" })
             }
         }
         .refreshable { await load() }
@@ -44,7 +45,35 @@ struct HealthSettings: View {
             diagnostics = try await app.api { try await $0.diagnostics() }
             error = nil
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            if !failed.isCancelled { self.error = failed }
+        }
+    }
+
+    /// One row into Services, with how many there need you.
+    @ViewBuilder
+    private func servicesLink(_ checks: [DiagnosticCheck]) -> some View {
+        if !checks.isEmpty {
+            let needing = checks.filter { $0.state == .problem || $0.state == .warning }.count
+            Section {
+                NavigationLink(value: SettingsRoute.services) {
+                    SettingsLabel(title: "Services", systemImage: "waveform.path.ecg",
+                                  value: needing > 0 ? "\(needing) to look at" : nil,
+                                  tint: needing > 0 ? .qualityHiRes : .inkSecondary)
+                }
+                .flatListRow()
+            }
+        }
+    }
+
+    /// Where a check's Fix goes: a settings page pushes over Health, so Back comes back here;
+    /// anything else opens as a link does.
+    private func fix(_ link: String) {
+        if case .settingsSection(let route) = Destination.from(link: link) {
+            guard route.allowed(for: app.me) else { return }
+            SettingsNavigation.shared.path.append(route)
+        } else {
+            router.open(link: link)
         }
     }
 
@@ -97,7 +126,7 @@ struct HealthSettings: View {
                     Text(fix).font(.plex(.detail)).foregroundStyle(.ink).padding(.top, Spacing.hair)
                 }
                 if needsYou, let link = check.link {
-                    Button("Fix") { router.open(link: link) }
+                    Button("Fix") { fix(link) }
                         .rowButton()
                         .padding(.top, Spacing.xxs)
                 }
@@ -119,7 +148,10 @@ final class SharingDraft {
     var draft: [String: JSONValue] = [:] {
         didSet { if draft != oldValue { scheduleSave() } }
     }
+    /// Why the last change didn't save (or a reload didn't go), under the rows.
     var error: String?
+    /// Why the settings didn't load at all.
+    var failure: APIError?
     var saving = false
     /// The settings that didn't save, for Try again.
     var failed: [String: JSONValue]?
@@ -141,8 +173,22 @@ final class SharingDraft {
             let loaded = try await app.api { try await $0.sharing() }
             adopt(loaded)
             error = nil
+            failure = nil
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            guard !failed.isCancelled else { return }
+            if document == nil { failure = failed } else { self.error = failed.localizedDescription }
+        }
+    }
+
+    /// Sharing and slots changed through `SharingLive`: take them as saved, without sending.
+    func follow(_ live: SharingDocument?) {
+        guard let live, document != nil else { return }
+        withoutSaving {
+            for key in SharingLive.keys {
+                document?.settings[key] = live.settings[key]
+                draft[key] = live.settings[key]
+            }
         }
     }
 
@@ -175,10 +221,16 @@ final class SharingDraft {
         guard let app, let document, draft != document.settings else { return }
         saving = true
         defer { saving = false }
-        let settings = draft
+        var settings = draft
+        // Sharing and slots belong to `SharingLive` (the same switch and stepper as the tab):
+        // send what it has, never a stale copy.
+        for key in SharingLive.keys {
+            if let live = SharingLive.shared.document?.settings[key] { settings[key] = live }
+        }
         do {
-            let saved = try await app.api { try await $0.saveSharing(settings) }
+            let saved = try await app.api { [settings] in try await $0.saveSharing(settings) }
             self.document = saved
+            SharingLive.shared.adopt(saved)
             // Keep anything changed while this was on its way; it's saved next.
             if draft == settings { withoutSaving { draft = saved.settings } }
             error = nil
@@ -241,7 +293,7 @@ struct TransferSettings: View {
 
     var body: some View {
         SettingsPage("Downloads") {
-            SettingsLoad(value: model.document, error: model.error, retry: { Task { await model.load(app) } }) { _ in
+            SettingsLoad(value: model.document, error: nil, failure: model.failure, retry: { Task { await model.load(app) } }) { _ in
                 SettingsNumberField(title: "Albums at once", value: model.number("downloads_at_once")).flatListRow()
                 SettingsNumberField(title: "Download limit, KiB/s", value: model.number("download_limit_kib")).flatListRow()
                 SettingsNumberField(title: "Upload limit, KiB/s", value: model.number("speed_limit_kib")).flatListRow()
@@ -258,17 +310,14 @@ struct TransferSettings: View {
 struct SharingSettings: View {
     @Environment(AppModel.self) private var app
     @State private var model = SharingDraft()
+    @State private var live = SharingLive.shared
     @State private var rescanning = false
 
     var body: some View {
         SettingsPage("Sharing") {
-            SettingsLoad(value: model.document, error: model.error, retry: { Task { await model.load(app) } }) { document in
-                SettingsToggle(
-                    title: "Share my library on Soulseek", isOn: model.flag("enabled"),
-                    disabled: document.libraryDir == nil
-                )
-                .flatListRow()
-                if document.settings["enabled"]?.bool == true {
+            SettingsLoad(value: model.document, error: nil, failure: model.failure, retry: { Task { await model.load(app) } }) { document in
+                SharingSwitchRows { SettingsNavigation.shared.path.append(SettingsRoute.connections) }
+                if live.enabled, document.libraryDir != nil {
                     HStack {
                         if document.scanning {
                             StatusLine(text: "Indexing your library", color: .inkSecondary, spinning: true)
@@ -283,7 +332,11 @@ struct SharingSettings: View {
                         Button("Rescan") {
                             rescanning = true
                             Task {
-                                try? await app.api { try await $0.rescanShares() }
+                                do {
+                                    try await app.api { try await $0.rescanShares() }
+                                } catch {
+                                    if !APIError.from(error).isCancelled { Toasts.shared.error(APIError.message(error)) }
+                                }
                                 await model.load(app)
                                 rescanning = false
                             }
@@ -297,7 +350,6 @@ struct SharingSettings: View {
                     .flatListRow()
                 }
                 Section {
-                    SettingsNumberField(title: "Upload slots", value: model.number("slots"), placeholder: "4").flatListRow()
                     SettingsNumberField(title: "Files per person", value: model.number("queue_per_user"), placeholder: "200")
                         .flatListRow()
                     SettingsToggle(title: "Only share with people who share", isOn: model.flag("refuse_leechers")).flatListRow()
@@ -329,6 +381,7 @@ struct SharingSettings: View {
             }
         }
         .task { await model.load(app) }
+        .onChange(of: live.document) { _, document in model.follow(document) }
     }
 }
 
@@ -613,211 +666,6 @@ struct SourcesSettings: View {
             sources = try await app.api { try await $0.sources() }
         } catch {
             self.error = APIError.message(error)
-        }
-    }
-}
-
-/// The outside downloader: a command the server runs, or a webhook it POSTs to.
-struct ExternalSourceRows: View {
-    @Environment(AppModel.self) private var app
-    @State private var saved: ExternalSource?
-    @State private var enabled = false
-    @State private var mode = "command"
-    @State private var program = ""
-    @State private var arguments = ""
-    @State private var check = ""
-    @State private var webhook = ""
-    @State private var secret = ""
-    @State private var name = ""
-    @State private var fallback = false
-    @State private var perDay = 5
-    @State private var working = false
-    @State private var result: ExternalTest?
-    @State private var problem: String?
-
-    private var dirty: Bool {
-        guard let saved else { return false }
-        return enabled != saved.enabled
-            || mode != (saved.mode ?? "command")
-            || program != saved.program
-            || arguments != saved.arguments.joined(separator: "\n")
-            || check != (saved.checkArguments ?? []).joined(separator: " ")
-            || webhook != (saved.webhookUrl ?? "")
-            || !secret.isEmpty
-            || name != (saved.customName ?? "")
-            || fallback != (saved.fallback ?? false)
-            || perDay != (saved.fallbackPerDay ?? 5)
-    }
-
-    var body: some View {
-        Group {
-            if saved != nil {
-                SettingsHeader("Your own downloader")
-                SettingsToggle(title: "Use my own downloader", isOn: $enabled).flatListRow()
-                if enabled {
-                    field("Name", text: $name, placeholder: saved?.displayName ?? "yt-dlp")
-                    Picker("Mode", selection: $mode) {
-                        Text("Command").tag("command")
-                        Text("Webhook").tag("webhook")
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, Spacing.s)
-                    .flatListRow()
-                    if mode == "webhook" {
-                        field("Address", text: $webhook, placeholder: "https://downloader.example.com/hook", url: true)
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text("Secret").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-                            SecureField(saved?.secretSet == true ? "Saved" : "None", text: $secret)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .deluneField(height: 44)
-                        }
-                        .padding(.vertical, Spacing.xxs)
-                        .flatListRow()
-                    } else {
-                        field("Program", text: $program, placeholder: "yt-dlp")
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text("Arguments").font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-                            TextField("{url}", text: $arguments, axis: .vertical)
-                                .lineLimit(3...8)
-                                .font(.mono(.detail))
-                                .foregroundStyle(.ink)
-                                .tint(.brand)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .padding(.horizontal, Spacing.m)
-                                .padding(.vertical, Spacing.s)
-                                .background(Color.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
-                                        .strokeBorder(Color.fieldBorder, lineWidth: 1)
-                                )
-                        }
-                        .padding(.vertical, Spacing.xxs)
-                        .flatListRow()
-                        field("Check with", text: $check, placeholder: "--version")
-                    }
-                    SettingsToggle(title: "Use as fallback", isOn: $fallback).flatListRow()
-                    if fallback {
-                        Stepper("\(perDay) a day", value: $perDay, in: 0...50)
-                            .font(.plex(.body))
-                            .foregroundStyle(.ink)
-                            .padding(.vertical, Spacing.xs)
-                            .flatListRow()
-                    }
-                }
-                actions
-            }
-        }
-        .task { await load() }
-    }
-
-    @ViewBuilder private var actions: some View {
-        HStack(spacing: Spacing.s) {
-            if dirty {
-                Button(action: save) {
-                    HStack(spacing: Spacing.xs) {
-                        if working { InlineSpinner(.small) }
-                        Text("Save")
-                    }
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(working)
-            } else if saved?.enabled == true {
-                Button(action: test) {
-                    HStack(spacing: Spacing.xs) {
-                        if working { InlineSpinner(.small) }
-                        Text("Test")
-                    }
-                }
-                .buttonStyle(.glass)
-                .disabled(working)
-            }
-            if let result, !dirty {
-                Text(result.line)
-                    .font(.plex(.footnote))
-                    .foregroundStyle(result.ok ? Color.statusGood : .danger)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.plex(.bodyMedium))
-        .padding(.vertical, Spacing.s)
-        .titleRow()
-        if let problem {
-            Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
-        }
-    }
-
-    private func field(_ title: String, text: Binding<String>, placeholder: String, url: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(title).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
-            TextField(placeholder, text: text)
-                .keyboardType(url ? .URL : .default)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .deluneField(height: 44)
-        }
-        .padding(.vertical, Spacing.xxs)
-        .flatListRow()
-    }
-
-    private func show(_ source: ExternalSource) {
-        saved = source
-        enabled = source.enabled
-        mode = source.mode ?? "command"
-        program = source.program
-        arguments = source.arguments.joined(separator: "\n")
-        check = (source.checkArguments ?? []).joined(separator: " ")
-        webhook = source.webhookUrl ?? ""
-        secret = ""
-        name = source.customName ?? ""
-        fallback = source.fallback ?? false
-        perDay = source.fallbackPerDay ?? 5
-    }
-
-    private func load() async {
-        if let source = try? await app.api({ try await $0.externalSource() }) {
-            show(source)
-        }
-    }
-
-    private func save() {
-        let words = { (text: String, separator: Character) in
-            text.split(separator: separator).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        }
-        let update = ExternalSourceUpdate(
-            enabled: enabled, mode: mode, program: program.trimmingCharacters(in: .whitespaces),
-            arguments: words(arguments, "\n"), checkArguments: words(check, " "),
-            webhookUrl: webhook.trimmingCharacters(in: .whitespaces), secret: secret.isEmpty ? nil : secret,
-            name: name.trimmingCharacters(in: .whitespaces), fallback: fallback, fallbackPerDay: perDay
-        )
-        working = true
-        problem = nil
-        result = nil
-        Task {
-            defer { working = false }
-            do {
-                let next = try await app.api { try await $0.saveExternalSource(update) }
-                show(next)
-                Haptics.success()
-            } catch {
-                problem = APIError.message(error)
-                Haptics.error()
-            }
-        }
-    }
-
-    private func test() {
-        working = true
-        problem = nil
-        Task {
-            defer { working = false }
-            do {
-                result = try await app.api { try await $0.testExternalSource() }
-            } catch {
-                problem = APIError.message(error)
-            }
         }
     }
 }

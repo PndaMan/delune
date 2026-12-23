@@ -10,6 +10,13 @@ struct ConversationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var messages: [ChatMessage]?
     @State private var failed: String?
+    @Environment(Router.self) private var router
+
+    /// Open Connections, for people who may fix a Soulseek that's down.
+    private var fix: (() -> Void)? {
+        guard app.canSettings, !model.online else { return nil }
+        return { router.go(.settingsSection(.connections)) }
+    }
 
     var body: some View {
         Group {
@@ -18,6 +25,7 @@ struct ConversationView: View {
                     messages: messages, me: model.me, empty: "Say hello to \(username).",
                     placeholder: model.online ? "Message \(username)" : (model.status?.summary ?? "Offline"),
                     canSend: model.online,
+                    fix: fix,
                     send: { [username] text in
                         let sent = try await app.api { try await $0.sendMessage(text, to: username) }
                         if self.messages?.contains(where: { $0.id == sent.id }) == false {
@@ -98,6 +106,12 @@ struct RoomChatView: View {
     @State private var joining = false
     @State private var joinError: String?
     @State private var showingPeople = false
+    @Environment(Router.self) private var router
+
+    private var fix: (() -> Void)? {
+        guard app.canSettings, !model.online else { return nil }
+        return { router.go(.settingsSection(.connections)) }
+    }
 
     var body: some View {
         Group {
@@ -107,6 +121,7 @@ struct RoomChatView: View {
                     empty: "No messages yet",
                     placeholder: model.online ? "Say something in \(name)" : (model.status?.summary ?? "Offline"),
                     canSend: model.online,
+                    fix: fix,
                     send: { [name] text in
                         try await app.api { try await $0.say(text, in: name) }
                         // The line comes back through the chat events; fetch too, in case they're down.
@@ -208,7 +223,8 @@ struct RoomChatView: View {
             await model.loadOverview()
             dismiss()
         } catch {
-            Haptics.error()
+            guard !APIError.from(error).isCancelled else { return }
+            Toasts.shared.error(APIError.message(error))
         }
     }
 }

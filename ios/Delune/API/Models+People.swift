@@ -340,6 +340,7 @@ enum ShareMessage {
             "delune: \(delune)",
             nonEmpty(addresses?.navidromeUrl).map { "Navidrome: \($0)" },
             nonEmpty(addresses?.iosAppUrl).map { "iPhone app: \($0)" },
+            connectLink(delune).map { "Open in the app: \($0)" },
             "Username: \(username)",
             "Password: \(password)",
         ]
@@ -353,6 +354,17 @@ enum ShareMessage {
             ?? "delune: \(nonEmpty(addresses?.publicUrl) ?? fallback)"
         return ["\(name), your password is new.", where_, "Username: \(username)", "Password: \(password)"]
             .joined(separator: "\n")
+    }
+
+    /// `delune://connect?server=<address>`: a tap in Messages opens the app with the address
+    /// filled in. Encoded as the web's `encodeURIComponent` does, so both send the same text.
+    static func connectLink(_ server: String) -> String? {
+        let server = server.trimmingCharacters(in: .whitespaces)
+        guard !server.isEmpty else { return nil }
+        var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        allowed.insert(charactersIn: "-_.!~*'()")
+        guard let encoded = server.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return "delune://connect?server=\(encoded)"
     }
 
     private static func nonEmpty(_ value: String?) -> String? {

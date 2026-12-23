@@ -1,22 +1,25 @@
 import SwiftUI
 
-/// Your own Bandcamp: link it with the identity cookie, see what you've bought, and fetch any of
-/// it for review (web: bandcamp.tsx).
+/// Your own Bandcamp: sign in on bandcamp.com's page (delune keeps the session cookie it sets),
+/// see what you've bought, and fetch any of it for review (web: bandcamp.tsx). The cookie field
+/// stays one tap away for anyone who'd rather paste it.
 struct BandcampSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var account: BandcampAccount?
     @State private var purchases: [BandcampPurchase] = []
-    @State private var error: String?
+    @State private var error: APIError?
     @State private var problem: String?
     @State private var cookie = ""
     @State private var busy = false
     @State private var format: BandcampFormat = .flac
     @State private var fetching: Set<String> = []
     @State private var confirmingUnlink = false
+    @State private var signingIn = false
+    @State private var pasting = false
 
     var body: some View {
         SettingsPage("Bandcamp") {
-            SettingsLoad(value: account, error: error, retry: { Task { await load() } }) { account in
+            SettingsLoad(value: account, error: nil, failure: error, retry: { Task { await load() } }) { account in
                 if account.linked {
                     linked(account)
                 } else {
@@ -41,11 +44,46 @@ struct BandcampSettingsView: View {
                 act { try await $0.unlinkBandcamp() }
             }
         }
+        .glassSheet(isPresented: $signingIn, detents: [.large]) {
+            BandcampLoginSheet { identity in
+                signingIn = false
+                act { try await $0.linkBandcamp(cookie: identity) }
+            }
+        }
     }
 
     // MARK: Not linked
 
+    @ViewBuilder
     private var link: some View {
+        Button { signingIn = true } label: {
+            HStack(spacing: Spacing.xs) {
+                if busy { InlineSpinner(tint: .onBrand) }
+                Text("Sign in to Bandcamp")
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .font(.plex(.bodyMedium))
+        .buttonStyle(.glassProminent)
+        .tint(.brand)
+        .controlSize(.large)
+        .disabled(busy)
+        .padding(.vertical, Spacing.s)
+        .titleRow()
+        if pasting {
+            cookieField
+        } else {
+            Button("Paste a cookie instead") { withAnimation(.smooth) { pasting = true } }
+                .font(.plex(.footnote, weight: .semibold))
+                .foregroundStyle(.inkSecondary)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .titleRow()
+        }
+    }
+
+    /// For people who'd rather paste the `identity` cookie from a signed-in browser.
+    private var cookieField: some View {
         HStack(spacing: Spacing.s) {
             SecureField("Identity cookie", text: $cookie)
                 .font(.plex(.body))
@@ -182,7 +220,8 @@ struct BandcampSettingsView: View {
                 purchases = []
             }
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            if !failed.isCancelled, account == nil { self.error = failed }
         }
     }
 

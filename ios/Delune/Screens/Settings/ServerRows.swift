@@ -168,35 +168,40 @@ struct SharingProfileSection: View {
 
 // MARK: - Artists you follow
 
-/// Everyone's followed artists, whose new releases show in Search. Unfollow what you added, or
-/// anything if you may delete.
+/// Everyone's followed artists, whose new releases show in Search. A row opens the artist (Apple
+/// Music's Library); swipe to unfollow what you added, or anything if you may delete.
 struct FollowsSettings: View {
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
     @State private var follows: [Follow]?
-    @State private var error: String?
-    @State private var working: Set<Int64> = []
+    @State private var error: APIError?
 
     var body: some View {
         SettingsPage("Artists you follow") {
-            SettingsLoad(value: follows, error: error, retry: { Task { await load() } }) { follows in
+            SettingsLoad(value: follows, error: nil, failure: error, retry: { Task { await load() } }) { follows in
                 if follows.isEmpty {
-                    EmptyState("No one followed yet", illumination: 0.15).titleRow()
+                    EmptyState("No one followed yet", illumination: 0.15, actionTitle: "Find an artist") {
+                        router.go(.tab(.search))
+                    }
+                    .titleRow()
                 }
                 ForEach(follows.sorted { $0.artist.localizedCaseInsensitiveCompare($1.artist) == .orderedAscending }, id: \.deezerId) { follow in
-                    FlatRow(follow.artist, detail: follow.addedBy.flatMap { $0 == app.me?.username ? nil : $0.firstName }) {
-                        CoverArt(follow.picture, size: AvatarSize.row, cornerRadius: AvatarSize.row / 2)
-                    } trailing: {
-                        if canRemove(follow) {
-                            Button { unfollow(follow) } label: {
-                                if working.contains(follow.deezerId) { InlineSpinner(.mini) } else { Text("Unfollow") }
-                            }
-                            .font(.plex(.bodyMedium))
-                            .buttonStyle(.glass)
-                            .controlSize(.small)
-                            .disabled(working.contains(follow.deezerId))
+                    NavigationLink(value: SearchRoute.artist(follow.artist)) {
+                        FlatRow(follow.artist, detail: follow.addedBy.flatMap { $0 == app.me?.username ? nil : $0.firstName }) {
+                            CoverArt(follow.picture, size: AvatarSize.row, cornerRadius: AvatarSize.row / 2)
                         }
                     }
                     .flatListRow()
+                    .swipeActions(edge: .trailing) {
+                        if canRemove(follow) {
+                            Button("Unfollow", systemImage: "person.badge.minus", role: .destructive) { unfollow(follow) }
+                        }
+                    }
+                    .contextMenu {
+                        if canRemove(follow) {
+                            Button("Unfollow", systemImage: "person.badge.minus", role: .destructive) { unfollow(follow) }
+                        }
+                    }
                 }
             }
         }
@@ -216,22 +221,24 @@ struct FollowsSettings: View {
             withAnimation(.smooth) { follows = list }
             error = nil
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            if !failed.isCancelled, follows == nil { self.error = failed }
         }
     }
 
+    /// Goes at once; comes back with the reason if the server says no.
     private func unfollow(_ follow: Follow) {
-        working.insert(follow.deezerId)
+        let before = follows
+        withAnimation(.smooth) { follows?.removeAll { $0.deezerId == follow.deezerId } }
+        Haptics.impact()
         Task {
             do {
                 try await app.api { try await $0.unfollow(follow) }
-                Haptics.success()
-                withAnimation(.smooth) { follows?.removeAll { $0.deezerId == follow.deezerId } }
             } catch {
-                Haptics.error()
-                self.error = APIError.message(error)
+                guard !APIError.from(error).isCancelled else { return }
+                withAnimation(.smooth) { follows = before }
+                Toasts.shared.error(APIError.message(error))
             }
-            working.remove(follow.deezerId)
         }
     }
 }

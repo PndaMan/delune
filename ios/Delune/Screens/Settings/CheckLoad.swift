@@ -41,6 +41,10 @@ struct CheckLoad<Value: BackgroundCheck, Content: View, Partial: View>: View {
     @ViewBuilder var content: (Value) -> Content
 
     var body: some View {
+        phase.reloadOnReconnect(failed: value == nil && error != nil, retry)
+    }
+
+    @ViewBuilder private var phase: some View {
         switch CheckPhase.of(value, error: error) {
         case .loading:
             LoadingState(inList: true).titleRow()

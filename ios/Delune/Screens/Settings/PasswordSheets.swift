@@ -127,6 +127,9 @@ struct InviteSheet: View {
     @State private var working = false
     @State private var problem: String?
     @State private var done: (name: String, username: String, password: String)?
+    /// The password has been copied or shared: only then may a swipe close the sheet.
+    @State private var handedOver = false
+    @Environment(\.dismiss) private var dismiss
 
     private var ready: Bool {
         !username.trimmingCharacters(in: .whitespaces).isEmpty && choice.valid && !working
@@ -134,6 +137,8 @@ struct InviteSheet: View {
 
     var body: some View {
         // Closes at the top left like every sheet; the one filled action is Invite, then Share.
+        // Once they're in, the password exists only here: Done ends it (HIG), and nothing closes
+        // it by accident before it's been copied or shared.
         NavigationStack {
             ScrollView {
                 if let done {
@@ -143,8 +148,9 @@ struct InviteSheet: View {
                 }
             }
             .nightSky()
-            .sheetBar("Invite")
+            .modifier(InviteBar(finished: done != nil, done: { dismiss() }))
         }
+        .interactiveDismissDisabled(done != nil && !handedOver)
         .task {
             await cache.loadAddresses(app)
             if DemoMode.screen == .inviteDone, done == nil {
@@ -216,7 +222,10 @@ struct InviteSheet: View {
                 .padding(Spacing.m)
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 20))
             HStack(spacing: Spacing.xs) {
-                Button { Handoff.copy(message) } label: {
+                Button {
+                    Handoff.copy(message)
+                    handedOver = true
+                } label: {
                     Label("Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity).padding(.vertical, Spacing.xs)
                 }
                 .buttonStyle(.glass)
@@ -225,6 +234,7 @@ struct InviteSheet: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
+                .simultaneousGesture(TapGesture().onEnded { handedOver = true })
             }
             .font(.plex(.headline))
             .controlSize(.large)
@@ -247,6 +257,29 @@ struct InviteSheet: View {
         } catch {
             Haptics.error()
             problem = APIError.message(error)
+        }
+    }
+}
+
+/// The invite's bar: the close x while filling it in; once they're in, Done at the top right
+/// instead, since the password can't be seen again after.
+private struct InviteBar: ViewModifier {
+    var finished: Bool
+    var done: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if finished {
+            content
+                .detailPage("Invite")
+                .navigationBarBackButtonHidden()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done", role: .confirm, action: done)
+                    }
+                }
+        } else {
+            content.sheetBar("Invite")
         }
     }
 }

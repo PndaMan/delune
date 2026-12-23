@@ -99,6 +99,10 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case song, hiddenPeople = "hidden-people", linkBandcamp = "link-bandcamp", linkSoundcloud = "link-soundcloud"
     // Settings › Server › Services (DemoFixtures+Services.swift).
     case services
+    // Settings flow fixes: linked accounts, your own downloader, a settings page offline, a message
+    // that didn't send.
+    case accountLinked = "account-linked", otherSources = "other-sources", healthOffline = "health-offline",
+         messageFailed = "message-failed"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.
@@ -141,6 +145,7 @@ extension DemoScreen {
         case .wishlistFailed: .broken(path: "/wishlist")
         case .artistFailed: .broken(path: "/music/artist")
         case .statsForbidden: .forbidden(path: "/stats")
+        case .healthOffline: .offline
         case .soulseekOffline, .searchFailed: .soulseekDown
         default: nil
         }

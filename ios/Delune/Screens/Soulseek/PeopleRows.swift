@@ -4,6 +4,7 @@ import SwiftUI
 /// browsed lately, then what this node is doing as glyph rows.
 struct PeopleRows: View {
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
     @Environment(SoulseekModel.self) private var model
     @State private var lookup = ""
 
@@ -51,10 +52,15 @@ struct PeopleRows: View {
                 }
             }
             Spacer(minLength: 0)
+            // Down or never set up: the one place that fixes it, for whoever may change it.
+            if app.canSettings, state == .stopped || state == .notConfigured {
+                Button("Open Connections") { router.go(.settingsSection(.connections)) }
+                    .rowButton(prominent: state == .notConfigured)
+            }
         }
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.xs)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .animation(.smooth, value: state)
     }
 

@@ -325,7 +325,9 @@ final class Router {
             SettingsNavigation.shared.path = NavigationPath()
             sheet = .profile
         case .settingsSection(let route):
-            SettingsNavigation.shared.path = NavigationPath([route])
+            // A page they can't use would only say no: Profile instead.
+            let allowed = route.allowed(for: AppModel.shared.me)
+            SettingsNavigation.shared.path = allowed ? NavigationPath([route]) : NavigationPath()
             sheet = .profile
         case .upgrades:
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
@@ -367,6 +369,12 @@ final class Router {
             ExploreNavigation.shared.path = NavigationPath([ExploreRoute.shelf(id, title)])
         case .soulseek(let link):
             sheet = nil
+            if let me = AppModel.shared.me, !me.permissions.soulseek {
+                // A message notification, say, for someone Soulseek isn't on for: say so.
+                tab = .downloads
+                Toasts.shared.show("Soulseek isn't on for you")
+                return
+            }
             tab = .soulseek
             pendingSoulseek = link
             SoulseekNavigation.shared.path = NavigationPath()
@@ -513,6 +521,15 @@ final class Router {
         case .services:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.services])
+        case .accountLinked, .otherSources, .healthOffline:
+            go(.settings)
+            let route: SettingsRoute = switch screen {
+            case .accountLinked: .account
+            case .otherSources: .sources
+            default: .health
+            }
+            SettingsNavigation.shared.path = NavigationPath([route])
+        case .messageFailed: go(.soulseek(.conversation("vinylghost")))
         }
     }
 }

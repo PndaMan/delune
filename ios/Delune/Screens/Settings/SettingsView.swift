@@ -22,6 +22,10 @@ struct SettingsView: View {
     @State private var confirmingSignOut = false
     /// Concerts this server can look up, and your city; nil until asked or when it can't.
     @State private var concerts: Concerts?
+    /// Why a switch here snapped back, under that switch.
+    @State private var refused: [Preference: String] = [:]
+
+    private enum Preference { case autoPlaylists, shareListening }
 
     private var version: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -85,21 +89,22 @@ struct SettingsView: View {
                     link(.notifications, "Notifications", "bell")
                     link(.appearance, "Appearance", "paintpalette")
                     if app.me?.mode == .navidrome { link(.devices, "Devices", "iphone") }
-                    link(.bandcamp, "Bandcamp", "bag")
                     if app.me?.mode == .navidrome, app.canHunt {
                         SettingsToggle(title: "Auto-create playlists", isOn: Binding(
                             get: { app.autoPlaylists },
-                            set: { on in Task { await app.setAutoPlaylists(on) } }
+                            set: { on in save(.autoPlaylists) { try await app.setAutoPlaylists(on) } }
                         ))
                         .flatListRow()
+                        if let why = refused[.autoPlaylists] { SaveErrorRow(message: why).flatListRow() }
                     }
                     if app.me?.mode == .navidrome, app.canExplore {
                         // Off until turned on: Friends and Most played here on others' Explore.
                         SettingsToggle(title: "Share what I play", isOn: Binding(
                             get: { app.shareListening },
-                            set: { on in Task { await app.setShareListening(on) } }
+                            set: { on in save(.shareListening) { try await app.setShareListening(on) } }
                         ))
                         .flatListRow()
+                        if let why = refused[.shareListening] { SaveErrorRow(message: why).flatListRow() }
                     }
                     Button { navigation.pairing = true } label: {
                         SettingsLabel(title: "Pair a phone", systemImage: "qrcode")
@@ -209,6 +214,20 @@ struct SettingsView: View {
             .task { if !app.playlists.loaded { await app.playlists.refresh() } }
         }
         .glassSheet(isPresented: $navigation.pairing, detents: [.large]) { PairPhoneSheet() }
+    }
+
+    /// Live save: the switch moves now, and snaps back with the reason under it if it didn't go.
+    private func save(_ which: Preference, _ change: @escaping @MainActor () async throws -> Void) {
+        refused[which] = nil
+        Task {
+            do {
+                try await change()
+            } catch {
+                guard !APIError.from(error).isCancelled else { return }
+                Haptics.error()
+                withAnimation(.smooth) { refused[which] = APIError.message(error) }
+            }
+        }
     }
 
     private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String? = nil) -> some View {

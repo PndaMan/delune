@@ -13,7 +13,6 @@ struct AccountSettings: View {
     @State private var photo: PhotosPickerItem?
     @State private var saving = false
     @State private var problem: String?
-    @State private var lastfm: LastfmAccount?
 
     var body: some View {
         SettingsPage("Account") {
@@ -47,23 +46,13 @@ struct AccountSettings: View {
                     SourcePreferences()
                 }
 
-                if app.canExplore {
-                    Section {
-                        ListenBrainzRow().flatListRow()
-                        if lastfm?.enabled == true {
-                            LastfmRow(account: $lastfm).flatListRow()
-                        }
-                    } header: {
-                        SettingsHeader("Scrobbling")
-                    }
-                }
+                LinkedAccountsSection()
             }
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             Task { await upload(item) }
         }
-        .task { lastfm = try? await app.api { try await $0.lastfm() } }
     }
 
     private func upload(_ item: PhotosPickerItem) async {
