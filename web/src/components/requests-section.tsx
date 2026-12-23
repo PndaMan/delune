@@ -1,5 +1,5 @@
 import { Check, CircleMinus, X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { AlbumRowLink } from "@/components/album-row-link"
 import { Cover } from "@/components/cover"
@@ -14,14 +14,32 @@ import { cn } from "@/lib/utils"
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
-/** Albums people asked for: theirs, or everyone's for people who approve. */
-export function RequestsSection() {
+/**
+ * Albums people asked for: theirs, or everyone's for people who approve. `focus` (a request's
+ * notification, `/downloads?requests`) scrolls here and focuses it once they've loaded.
+ */
+export function RequestsSection({ focus = false }: { focus?: boolean }) {
   const requests = useRequests()
   const items = requests.data ?? []
-  if (!items.length) return null
+  const section = useRef<HTMLElement>(null)
+  const shown = items.length > 0
+  const focused = useRef(false)
+  useEffect(() => {
+    if (!focus || !shown || focused.current || !section.current) return
+    focused.current = true
+    section.current.scrollIntoView({ block: "start", behavior: "smooth" })
+    section.current.focus({ preventScroll: true })
+  }, [focus, shown])
+  if (!shown) return null
 
   return (
-    <section className="mt-section">
+    <section
+      ref={section}
+      id="requests"
+      tabIndex={-1}
+      aria-label="Requests"
+      className="mt-section scroll-mt-24 outline-none"
+    >
       <SectionHeader title="Requests" />
       <ul>
         {items.map((request) => (

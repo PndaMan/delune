@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { SkeletonHeader, SkeletonRows } from "@/components/ui/skeleton"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { api, type DownloadJob, type ReviewReport, type ReviewTrack, errorText } from "@/lib/api"
+import { api, type DownloadJob, type ReviewReport, type ReviewTrack } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { useDownloads, useUndoableRemoveDownload } from "@/lib/downloads"
 import { canRemove, mayReview } from "@/lib/roles"
@@ -180,8 +180,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   })
   // What's wrong with the album as a whole blocks the import until someone accepts it.
   const faulty = !!report.data?.faults.length && !job.faults_accepted && !!report.data.blocked_reason
+  // A failed import is an error toast (the mutation cache's), said once.
   const importRelease = useMutation({
-    meta: { quiet: true },
     mutationFn: async () => {
       if (faulty) {
         const accepted = await api.acceptFaults(job.id)
@@ -295,12 +295,6 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
         </div>
         <div className="hidden items-center gap-2 sm:flex">{actions}</div>
       </header>
-
-      {importRelease.isError && (
-        <p role="alert" className="mt-4 type-detail text-destructive">
-          {errorText(importRelease.error)}
-        </p>
-      )}
 
       {report.isError && (
         <SectionError error={report.error} retry={() => void report.refetch()} busy={report.isFetching} />

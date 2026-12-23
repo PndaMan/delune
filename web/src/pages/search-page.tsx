@@ -1,6 +1,7 @@
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { ArrowDownToLine, Bookmark, History, Undo2, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 
 import { SectionHeader } from "@/components/section-header"
 import { BestCopyButton } from "@/components/best-copy"
@@ -24,7 +25,10 @@ import { SearchField, type SearchFieldHandle } from "@/components/search-field"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { SkeletonRows } from "@/components/ui/skeleton"
-import { type Candidate, type Codec, PROVIDER_NAMES, type ResolvedLink, errorText } from "@/lib/api"
+import { type Candidate, type Codec, type DownloadJob, PROVIDER_NAMES, type ResolvedLink, errorText } from "@/lib/api"
+import { jobForAlbum, jobForCandidate } from "@/lib/downloads"
+import { type LibraryMatch, libraryAlbumOf, libraryKey } from "@/lib/library"
+import { albumParams } from "@/lib/library-checks"
 import { useExternalSource, useFetchWithCommand } from "@/lib/external"
 import { useHiddenUsers } from "@/lib/hidden-users"
 import { useMe } from "@/lib/session"
@@ -303,7 +307,7 @@ function Results({
   }, [music.data?.albums, artist])
   const plainSearch = !search.resolved
 
-  const onOpen = useCallback(
+  const openCopy = useCallback(
     (c: Candidate) => {
       // One song of a copy keeps which song it was.
       const whole = search.candidates.find((x) => x.id === c.id)
@@ -311,6 +315,19 @@ function Results({
       void navigate({ search: (old) => ({ ...old, copy: c.id, song }) })
     },
     [navigate, search.candidates],
+  )
+  // A copy of what the library has opens the library's album, by the row's last answer.
+  const client = useQueryClient()
+  const context = useContext(SearchContext)
+  const onOpen = useCallback(
+    (c: Candidate) => {
+      const jobs = client.getQueryData<DownloadJob[]>(["downloads"]) ?? []
+      const library = client.getQueryData<LibraryMatch>(libraryKey(c.parent, c.title, context))
+      const album = jobForCandidate(jobs, c) || jobForAlbum(jobs, c) ? null : libraryAlbumOf(c, library)
+      if (!album) return openCopy(c)
+      void navigate({ to: "/album/$artist/$title", params: albumParams(album.artist, album.title), search: {} })
+    },
+    [client, context, navigate, openCopy],
   )
   const onLeaveTop = useCallback(() => {
     setKeyboard(false)
@@ -533,6 +550,7 @@ function Results({
                       selected={selected}
                       onSelect={setSelected}
                       onOpen={onOpen}
+                      onOpenCopy={openCopy}
                       keyboard={keyboard}
                       onKeyboard={setKeyboard}
                       onLeaveTop={onLeaveTop}

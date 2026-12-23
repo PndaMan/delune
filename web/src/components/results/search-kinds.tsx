@@ -12,6 +12,7 @@ import { CatalogueMark } from "@/components/source-marks"
 import type { Candidate } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { formatBytes, formatSpeed, plural } from "@/lib/format"
+import { useLibraryAlbum } from "@/lib/library"
 import { type AlbumHit, type ArtistHit, useArtist } from "@/lib/music"
 import type { TrackHit } from "@/lib/search-kinds"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
@@ -91,17 +92,26 @@ export function AlbumStrip({ albums, title }: { albums: AlbumHit[]; title: strin
       <TileRow className="sm:-mx-10 sm:scroll-px-10 sm:px-10">
         {albums.map((album) => (
           <TileRowItem key={`${album.artist}${album.title}`}>
-            <AlbumTile
-              artist={album.artist}
-              title={album.title}
-              cover={album.cover}
-              detail={[album.artist, album.year].filter(Boolean).join(", ")}
-              badge={<CatalogueMark />}
-            />
+            <CatalogueTile album={album} />
           </TileRowItem>
         ))}
       </TileRow>
     </section>
+  )
+}
+
+/** A catalogue album, marked on its cover when the library has it (asked per tile, as on iOS). */
+function CatalogueTile({ album }: { album: AlbumHit }) {
+  const library = useLibraryAlbum(album.artist, album.title, true)
+  return (
+    <AlbumTile
+      artist={album.artist}
+      title={album.title}
+      cover={album.cover}
+      detail={[album.artist, album.year].filter(Boolean).join(", ")}
+      status={library.data?.state === "in-library" ? { kind: "in-library" } : undefined}
+      badge={<CatalogueMark />}
+    />
   )
 }
 

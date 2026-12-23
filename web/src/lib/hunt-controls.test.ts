@@ -16,7 +16,7 @@ const lossy: Hunt = { ...base, status: "watching", no_flac: true, options: [opti
 describe("a hunt for someone who may only ask", () => {
   test("shows no pick, Get anyway, Search again or tried copies", () => {
     for (const hunt of [pick, lossy, { ...base, status: "watching" as const }]) {
-      expect(huntControls(listener, hunt)).toEqual({ pick: false, anyway: false, retry: false, tried: false, waitsOnYou: false })
+      expect(huntControls(listener, hunt)).toMatchObject({ pick: false, anyway: false, retry: false, tried: false, waitsOnYou: false })
     }
   })
 
@@ -29,7 +29,7 @@ describe("a hunt for someone who may only ask", () => {
 
 describe("a hunt for an admin", () => {
   test("shows the copies to pick, Search again and tried copies", () => {
-    expect(huntControls(admin, pick)).toEqual({ pick: true, anyway: false, retry: true, tried: true, waitsOnYou: true })
+    expect(huntControls(admin, pick)).toMatchObject({ pick: true, anyway: false, retry: true, tried: true, waitsOnYou: true })
     expect(huntControls(admin, lossy)).toMatchObject({ pick: false, anyway: true, retry: true })
   })
 

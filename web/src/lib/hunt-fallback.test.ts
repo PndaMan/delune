@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Hunt, HuntAttempt } from "@/lib/api.generated"
-import { canFetch, fetchLeads, fetchWithName, huntLabel, huntRequest } from "@/lib/hunts"
+import { canFetch, fetchLeads, fetchWithName, huntLabel, huntRequest, plainMissed } from "@/lib/hunts"
 import { placeholderHunt } from "@/lib/hunt-starts"
 
 const attempt = (patch: Partial<HuntAttempt>): HuntAttempt => ({
@@ -26,10 +26,13 @@ describe("a hunt that fell back to the outside downloader", () => {
       "Fetching with Getter",
     )
     const missed = attempt({ outcome: "failed", reason: "Over today's limit of 5", job_id: "" })
-    expect(huntLabel({ ...base, status: "watching", attempts: [missed] })).toBe("Not found with Getter")
-    expect(huntLabel({ ...base, status: "watching", attempts: [missed], message: "Getter: No results" })).toBe(
-      "Getter: No results",
+    // The status says the state alone; why is the plain reason line under it, once.
+    expect(huntLabel({ ...base, status: "watching", attempts: [missed] })).toBe("Not found")
+    expect(huntLabel({ ...base, status: "watching", attempts: [missed], message: "Getter: No results" })).toBe("Not found")
+    expect(plainMissed({ ...base, status: "watching", attempts: [missed], message: "Getter: No results" })).toBe(
+      "Getter couldn't find it",
     )
+    expect(plainMissed({ ...base, status: "watching", attempts: [missed] })).toBe("Getter couldn't find it")
   })
 
   test("a Soulseek copy reads as before", () => {

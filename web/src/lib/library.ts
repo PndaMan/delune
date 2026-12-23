@@ -19,11 +19,19 @@ export type LibraryMatch = {
   navidrome_link: string | null
 }
 
-/** What your Navidrome library already holds of this release. Cached briefly, like the server. */
-export function useLibraryAlbum(artist: string | null, album: string | null) {
-  const context = useContext(SearchContext)
+/** The cache key for one library lookup, so a tap can read the row's last answer without asking. */
+export const libraryKey = (artist: string | null | undefined, album: string | null | undefined, context: string | null) =>
+  ["library", artist ?? "", album ?? "", context ?? ""] as const
+
+/**
+ * What your Navidrome library already holds of this release. Cached briefly, like the server.
+ * A Soulseek copy matches with the search as context; a catalogue album passes `null`.
+ */
+export function useLibraryAlbum(artist: string | null, album: string | null, catalogue = false) {
+  const searched = useContext(SearchContext)
+  const context = catalogue ? null : searched
   return useQuery({
-    queryKey: ["library", artist ?? "", album ?? "", context ?? ""],
+    queryKey: libraryKey(artist, album, context),
     enabled: !!album,
     staleTime: 60_000,
     retry: false,
@@ -66,12 +74,30 @@ export function ownership(candidate: Candidate, library: LibraryMatch | undefine
   return { complete: missing.size === 0, missing, owned }
 }
 
+/**
+ * The library has the album this copy is: every track, or the album with none of its songs named
+ * alike (files named "Track 01", say), which is still the album (iOS LibraryCopy.state).
+ */
+export const holdsAlbum = (owned: Ownership | null): boolean => !!owned && (owned.complete || owned.owned === 0)
+
+/**
+ * The library's album a copy only repeats, to open in place of the copy (Apple Music opens your
+ * copy of what you have). Null when the copy would add something.
+ */
+export function libraryAlbumOf(
+  candidate: Candidate,
+  library: LibraryMatch | undefined,
+): { artist: string; title: string } | null {
+  if (!holdsAlbum(ownership(candidate, library)) || !library?.album || !library.artist) return null
+  return { artist: library.artist, title: library.album }
+}
+
 /** Which overlay a cover gets: an active download wins over what the library holds. */
 export function coverStatus(job: DownloadJob | undefined, owned: Ownership | null): CoverStatus | undefined {
   if (job && (job.status === "queued" || job.status === "downloading")) {
     return { kind: "downloading", progress: job.total_bytes ? job.bytes / job.total_bytes : 0 }
   }
-  if (job?.status === "imported" || owned?.complete) return { kind: "in-library" }
+  if (job?.status === "imported" || holdsAlbum(owned)) return { kind: "in-library" }
   if (owned && owned.owned > 0) return { kind: "in-library", partial: true }
   return undefined
 }

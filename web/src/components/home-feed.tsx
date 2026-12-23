@@ -6,12 +6,11 @@ import { SectionHeader } from "@/components/section-header"
 import { useSoulseekStatus } from "@/components/soulseek-indicator"
 import { Button } from "@/components/ui/button"
 import { ExploreShelves } from "@/components/explore-shelves"
-import { ConcertsRow, OutNow } from "@/components/watch-rows"
+import { ConcertsRow, NewReleasesRow } from "@/components/watch-rows"
 import { useLibraryStats, useRecentAlbums } from "@/lib/library-stats"
 import { useRecentlyOpened } from "@/lib/recent"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
-import { RadarStrip } from "@/pages/radar-page"
 
 /**
  * Search's start page below the field: Soulseek only when it's down, what you opened lately,
@@ -23,9 +22,8 @@ export function HomeFeed() {
     <div className="mx-auto w-full max-w-[1100px] space-y-section px-page pb-16">
       <ServerProblem />
       <RecentlyOpened />
-      <OutNow />
+      <NewReleasesRow />
       <ExploreShelves />
-      <RadarStrip />
       <ConcertsRow />
       <RecentlyAdded />
       {me.permissions.search && <LibraryHeadline />}

@@ -44,7 +44,7 @@ import { describeQuality, isRepeat, TIER_TEXT, tierOf } from "@/lib/quality"
 import { albumFromFolder, artistFromFolder, parseTrackName } from "@/lib/track-name"
 import { matchLink, useResolved } from "@/lib/tracklist"
 import { useHiddenUsers } from "@/lib/hidden-users"
-import { huntLabel, huntRequest, useHuntFor, useStartHunt } from "@/lib/hunts"
+import { huntLabel, huntRequest, repeatMessage, useHuntFor, useStartHunt } from "@/lib/hunts"
 import { REQUEST_STATUS, useCreateRequest, useRequests } from "@/lib/requests"
 import { useBack } from "@/lib/back"
 import { useMe } from "@/lib/session"
@@ -169,7 +169,6 @@ function ReleaseDetail({
         <div className="mt-group w-full">
           <DownloadAction
             candidate={c}
-            title={artwork.data?.album ?? albumFromFolder(c.title)}
             owned={owned}
             library={library.data}
             picked={picked}
@@ -373,21 +372,18 @@ function Facts({ candidate: c, owned }: { candidate: Candidate; owned: Ownership
 
 function DownloadAction({
   candidate,
-  title,
   owned,
   library,
   picked,
   onPickAll,
 }: {
   candidate: Candidate
-  title: string
   owned: Ownership | null
   library: LibraryMatch | undefined
   /** The tracks chosen, when not all of them are. */
   picked: CandidateFile[] | null
   onPickAll: () => void
 }) {
-  const [confirming, setConfirming] = useState<CandidateFile[] | "folder" | null>(null)
   const start = useStartDownload()
   const match = matchLink(candidate, useResolved())
   const track = match?.kind === "track" ? match.file : undefined
@@ -404,8 +400,14 @@ function DownloadAction({
       : files
         ? owned !== null && !!track && !owned.missing.has(track.name)
         : owned?.complete
-    // Ask first only when this copy is no better than the library's; a better one is an upgrade.
-    if (alreadyOwned && isRepeat(library?.quality, candidate.quality)) return setConfirming(files ?? "folder")
+    // A copy no better than the library's asks nothing: a toast says what the library has, with
+    // Get again to go ahead. A better one is an upgrade and just starts.
+    if (alreadyOwned && isRepeat(library?.quality, candidate.quality)) {
+      return toast(repeatMessage(library?.quality_label), "info", {
+        label: "Get again",
+        run: () => start.mutate({ candidate, files }),
+      })
+    }
     start.mutate({ candidate, files })
   }
   const downloads = useDownloads()
@@ -463,32 +465,6 @@ function DownloadAction({
           <RequestAction candidate={candidate} files={trackFiles} picked={picked} />
         </div>
         {menu}
-      </div>
-    )
-  }
-
-  // Owning every track already: ask once before fetching a second copy.
-  if (confirming) {
-    return (
-      <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
-        <p className="truncate type-body font-semibold">{title}</p>
-        <p className="type-detail text-muted-foreground">
-          {library?.quality_label ? `In library, ${library.quality_label}` : "In library"}
-        </p>
-        <div className="mt-3 flex gap-2">
-          <Button
-            className="h-10 flex-1 rounded-lg"
-            onClick={() => {
-              setConfirming(null)
-              start.mutate({ candidate, files: confirming === "folder" ? undefined : confirming })
-            }}
-          >
-            Download anyway
-          </Button>
-          <Button variant="outline" className="h-10 flex-1 rounded-lg" onClick={() => setConfirming(null)}>
-            Cancel
-          </Button>
-        </div>
       </div>
     )
   }

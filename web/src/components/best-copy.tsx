@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowDownToLine, Check, CircleCheck, Hand, PackageOpen } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ApiError, errorText } from "@/lib/api"
+import { errorText } from "@/lib/api"
 import {
   canFetch,
   fetchLeads,
@@ -85,17 +85,6 @@ export function BestCopyButton({
       >
         {start.isPending ? <Spinner /> : <ArrowDownToLine />} {label}
       </Button>
-      {start.isError &&
-        (start.error instanceof ApiError && start.error.code === "in-library" ? (
-          <p className="mt-2 flex items-center gap-inline type-detail text-q-lossless">
-            In library
-            <Button variant="outline" size="sm" onClick={() => start.mutate(huntRequest({ ...album, again: true }))}>
-              Get again
-            </Button>
-          </p>
-        ) : (
-          <p className="mt-2 type-detail text-destructive">{errorText(start.error)}</p>
-        ))}
       {fetchWith && <FetchWithButton album={album} size={size} />}
     </div>
   )
@@ -116,7 +105,6 @@ export function FetchWithButton({ album, size = "default" }: { album: Album; siz
       <Button size={size} className="w-full" disabled={fetch.isPending} onClick={() => fetch.mutate({ hunt, album })}>
         {fetch.isPending ? <Spinner /> : <PackageOpen />} Fetch with {name}
       </Button>
-      {fetch.isError && <p className="mt-2 type-detail text-destructive">{errorText(fetch.error)}</p>}
     </div>
   )
 }

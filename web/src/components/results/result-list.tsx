@@ -21,6 +21,8 @@ type Props = {
   selected: number
   onSelect: (index: number) => void
   onOpen: (candidate: Candidate) => void
+  /** The copy itself, from a row whose tap opens the library's album. */
+  onOpenCopy: (candidate: Candidate) => void
   /** Rows highlight the selection only once someone starts using the keyboard. */
   keyboard: boolean
   onKeyboard: (active: boolean) => void
@@ -30,7 +32,7 @@ type Props = {
 }
 
 /** A virtualised list: 800 results scroll as smoothly as 8. */
-export function ResultList({ candidates, selected, onSelect, onOpen, keyboard, onKeyboard, onLeaveTop, paused }: Props) {
+export function ResultList({ candidates, selected, onSelect, onOpen, onOpenCopy, keyboard, onKeyboard, onLeaveTop, paused }: Props) {
   const listRef = useRef<HTMLDivElement>(null)
   const rowHeight = useIsDesktop() ? ROW_HEIGHT.desktop : ROW_HEIGHT.mobile
   const [scrollMargin, setScrollMargin] = useState(0)
@@ -99,6 +101,7 @@ export function ResultList({ candidates, selected, onSelect, onOpen, keyboard, o
               candidate={candidate}
               selected={keyboard && item.index === selected}
               onOpen={() => onOpen(candidate)}
+              onOpenCopy={() => onOpenCopy(candidate)}
               onHover={() => keyboard && item.index !== selected && onSelect(item.index)}
             />
           </div>
