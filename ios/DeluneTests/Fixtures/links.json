@@ -37,7 +37,7 @@
     { "route": "/history", "link": "/history?show=imported&who=maya", "ios": "history" },
     { "route": "/settings", "link": "/settings", "ios": "settings", "profile": "" },
     { "route": "/settings/$section", "link": "/settings/connections", "ios": "settings", "profile": "connections" },
-    { "route": "/settings/$section", "link": "/settings/library", "ios": "upgrades", "profile": "libraryHub/upgrades" },
+    { "route": "/settings/$section", "link": "/settings/library", "ios": "upgrades" },
     { "route": "/settings/$section", "link": "/settings/library-check", "ios": "settings", "profile": "libraryHub" },
     { "route": "/settings/$section", "link": "/settings/tidy", "ios": "settings", "profile": "libraryHub" },
     { "route": "/settings/$section", "link": "/settings/people", "ios": "settings", "profile": "people" },

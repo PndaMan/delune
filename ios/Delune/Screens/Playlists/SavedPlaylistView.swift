@@ -75,7 +75,6 @@ struct SavedPlaylistView: View {
         .listStyle(.plain)
         .listSectionSeparator(.hidden)
         .nightSky()
-        .refreshable { await app.playlists.refresh(id) }
         .task {
             if let initial, app.playlists.playlists[id] == nil { app.playlists.store(initial) }
             await app.playlists.refresh(id)

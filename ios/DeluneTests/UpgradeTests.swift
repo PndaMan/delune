@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SwiftUI
 
 @testable import Delune
 
@@ -61,13 +62,12 @@ import Testing
         #expect(Destination.from(link: link) == expected)
     }
 
-    @MainActor @Test func upgradesOpenInsideProfileLibrary() {
+    @MainActor @Test func upgradesOpenAsAPageInDownloads() {
         let router = Router()
-        router.go(.inbox)
+        router.go(.settings)
         router.open(link: "/settings/library")
-        #expect(router.sheet == .profile)
-        #expect(SettingsNavigation.shared.path.count == 2, "Library, then Upgrades")
-        router.open(link: "/settings")
-        #expect(SettingsNavigation.shared.path.isEmpty)
+        #expect(router.sheet == nil, "no sheet: Upgrades is Downloads content, like History")
+        #expect(router.tab == .downloads)
+        #expect(DownloadsNavigation.shared.path == NavigationPath([DownloadsRoute.upgrades]))
     }
 }

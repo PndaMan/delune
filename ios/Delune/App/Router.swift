@@ -11,7 +11,6 @@ enum AppTab: String, Hashable, Sendable, CaseIterable {
 enum AppSheet: String, Identifiable, Sendable {
     /// The bell in the top bar.
     case inbox
-    case wishlist
     /// Profile and settings, from the avatar in the top bar.
     case profile
     var id: String { rawValue }
@@ -28,7 +27,7 @@ enum Destination: Equatable, Sendable {
     case settings
     /// One settings section in Profile (`/settings/<section>`, the web's section names).
     case settingsSection(SettingsRoute)
-    /// Upgrades, in Profile's Library (a better-copy alert's Get).
+    /// Upgrades, a page in Downloads (a better-copy alert's Get).
     case upgrades
     case wishlist
     case inbox
@@ -281,11 +280,6 @@ final class Router {
     /// Identify, over everything, while set.
     var identify: IdentifyRequest? = nil
 
-    var showingWishlist: Bool {
-        get { sheet == .wishlist }
-        set { sheet = newValue ? .wishlist : (sheet == .wishlist ? nil : sheet) }
-    }
-
     /// A review link waiting for Downloads to open it: the album's check when it can tell which,
     /// the only one waiting, or Ready to check.
     private(set) var pendingReview = false
@@ -327,23 +321,18 @@ final class Router {
             DownloadsNavigation.shared.openJob = nil
             DownloadsNavigation.shared.openHunt = nil
             DownloadsNavigation.shared.show(.requests)
-        case .settings, .settingsSection, .upgrades, .playlists, .diary:
+        case .settings, .settingsSection, .playlists, .diary:
             // Profile's pages: the link names the whole stack, so back goes where a tap would have.
             SettingsNavigation.shared.path = NavigationPath(Self.profileStack(destination, me: AppModel.shared.me) ?? [])
             sheet = .profile
-        case .wishlist:
-            // Over whichever tab is showing, as on the web.
-            sheet = .wishlist
+        case .wishlist, .upgrades:
+            // Pages in Downloads, like History: they push there, never a sheet of their own.
+            openInDownloads(destination == .wishlist ? .wishlist : .upgrades)
         case .inbox:
             sheet = .inbox
         case .history:
             // Content, so a page in Downloads (from its ⋯), not a sheet.
-            sheet = nil
-            identify = nil
-            tab = .downloads
-            DownloadsNavigation.shared.openJob = nil
-            DownloadsNavigation.shared.openHunt = nil
-            DownloadsNavigation.shared.show(.history)
+            openInDownloads(.history)
         case .radar:
             openInSearch(.radar)
         case .stats:
@@ -391,13 +380,22 @@ final class Router {
         switch destination {
         case .settings: return []
         case .settingsSection(let route): return route.allowed(for: me) ? route.stack : []
-        case .upgrades: return [.libraryHub, .upgrades]
         case .playlists(let id, let missing):
             guard let id else { return [.playlists] }
             return missing ? [.playlists, .playlist(id), .playlistMissing(id)] : [.playlists, .playlist(id)]
         case .diary(let albumID): return [.diary] + (albumID.map { [.diaryAlbum($0)] } ?? [])
         default: return nil
         }
+    }
+
+    /// One of Downloads' own pages, alone over its list.
+    private func openInDownloads(_ route: DownloadsRoute) {
+        sheet = nil
+        identify = nil
+        tab = .downloads
+        DownloadsNavigation.shared.openJob = nil
+        DownloadsNavigation.shared.openHunt = nil
+        DownloadsNavigation.shared.show(route)
     }
 
     /// One page in the Search tab, over its home.
@@ -408,8 +406,8 @@ final class Router {
         pendingPath = [route]
     }
 
-    /// The stack a push lands in: Profile's while it's up, else the tab in front. A sheet with a
-    /// stack of its own (the inbox, the wishlist) closes first, so the page shows in the tab.
+    /// The stack a push lands in: Profile's while it's up, else the tab in front. The inbox closes
+    /// first, so the page shows in the tab.
     enum Stack: Equatable, Sendable {
         case profile
         case tab(AppTab)

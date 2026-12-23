@@ -22,9 +22,6 @@ struct LibraryHubSettings: View {
             if app.canDelete, !tidyIDs.isEmpty || jobs.isFixing(Self.tidyID) {
                 tidyButton.titleRow()
             }
-            if app.canApprove {
-                link(.upgrades, "Upgrades", "arrow.up.circle", value: nil)
-            }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
                 link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })

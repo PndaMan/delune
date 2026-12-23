@@ -6,7 +6,7 @@ enum SettingsRoute: Hashable, Sendable {
     case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
     case soulseek
     case libraryHub, duplicates, mixedQuality, tags, storage, splitAlbums, splitAlbum(String), unplayed
-    case concerts, upgrades
+    case concerts
     /// The album diary, and one album in it (by Navidrome id).
     case diary, diaryAlbum(String)
     /// Saved playlists, one of them, and what it's missing.
