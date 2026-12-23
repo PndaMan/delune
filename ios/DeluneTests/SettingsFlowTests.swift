@@ -128,8 +128,11 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         let id = outbox.add("hello", at: 100)
         #expect(id < 0)
         #expect(outbox.state(id) == .sending)
-        #expect(outbox.messages(from: "moonlit").map(\.text) == ["hello"])
-        #expect(outbox.messages(from: "moonlit").allSatisfy(\.outgoing))
+        let shown = outbox.messages(from: "moonlit")
+        let texts = shown.map { $0.text }
+        let ours = shown.allSatisfy { $0.outgoing }
+        #expect(texts == ["hello"])
+        #expect(ours)
         outbox.sent(id)
         outbox.settle(with: [])
         #expect(outbox.state(id) == .sent, "stays until the thread has it, so it never blinks out")
@@ -158,7 +161,8 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         outbox.sent(a)
         outbox.sent(b)
         outbox.settle(with: [ChatMessage(id: 1, at: 100, from: "me", text: "ok", outgoing: true)])
-        #expect(outbox.items.map(\.id) == [b])
+        let left = outbox.items.map { $0.id }
+        #expect(left == [b])
         #expect(a != b)
     }
 
