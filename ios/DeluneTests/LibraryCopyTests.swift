@@ -73,10 +73,11 @@ import Testing
         #expect(LibraryCopy.libraryAlbum(nil, audio: kidA.audio) == nil)
     }
 
-    @Test func theConfirmSaysOnlyWhatTheLibraryHas() {
-        #expect(LibraryCopy.fact(DemoFixtures.libraryHolding(artist: "Radiohead", album: "Kid A")) == "In library, FLAC 16/44.1")
-        #expect(LibraryCopy.fact(LibraryHolding(state: "in-library", tracks: [])) == "In library")
+    @Test func theToastSaysOnlyWhatTheLibraryHas() {
+        #expect(LibraryCopy.fact(DemoFixtures.libraryHolding(artist: "Radiohead", album: "Kid A")) == "In your library as FLAC 16/44.1")
+        #expect(LibraryCopy.fact(LibraryHolding(state: "in-library", tracks: [])) == "In your library")
         #expect(LibraryCopy.fact(nil) == nil)
+        #expect(RepeatDownload(album: "Kid A", fact: nil) {}.message == "In your library")
     }
 
     @Test func gettingAgainIsSentOnlyWhenAsked() throws {

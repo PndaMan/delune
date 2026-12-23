@@ -488,7 +488,7 @@ enum JobDescription {
     }
 
     static func describe(_ job: DownloadJob) -> String {
-        if job.isPlaceholder { return job.status == .failed ? job.error ?? "Didn't start" : "Starting" }
+        if job.isPlaceholder { return job.status == .failed ? job.error.map(JobReason.plain) ?? "Didn't start" : "Starting" }
         let tracks = job.files.filter { isAudio($0.name) }
         let done = tracks.filter { $0.status == .done }.count
         let active = job.files.first { ![.waiting, .done, .failed, .cancelled].contains($0.status) }
@@ -500,10 +500,10 @@ enum JobDescription {
         case .imported:
             return "In your library"
         case .failed:
-            if let error = job.error { return error }
+            if let error = job.error { return JobReason.plain(error) }
             // Web: describeJob. The first file's reason, else just how many.
             let failed = job.files.filter { $0.status == .failed }
-            return failed.first?.error ?? "\(Format.plural(failed.count, "file")) failed"
+            return failed.first?.error.map(JobReason.plain) ?? "\(Format.plural(failed.count, "file")) failed"
         case .downloading:
             return "Track \(min(done + 1, max(tracks.count, 1))) of \(max(tracks.count, 1)) from \(job.username)"
         case .queued:
@@ -520,6 +520,62 @@ enum JobDescription {
         case .unknown:
             return ""
         }
+    }
+}
+
+extension JobDescription {
+    /// A file's own reason, in plain words, only when the header doesn't already say it (simplicity
+    /// audit D6): five files that failed the same way show "Failed" and nothing more.
+    static func fileReason(_ file: JobFile, in job: DownloadJob) -> String? {
+        guard let error = file.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty else { return nil }
+        let plain = JobReason.plain(error)
+        return plain == describe(job) ? nil : plain
+    }
+}
+
+/// Soulseek's and the server's download failures in a few plain words ("anna is offline").
+/// Local to Downloads for now; it folds into the shared PlainReason once that lands (audit S8).
+enum JobReason {
+    private static let rules: [(pattern: String, plain: @Sendable (String) -> String)] = [
+        (#"^couldn't connect to (.+?)(;.*)?$"#, { "\($0) is offline" }),
+        (#"^(.+?) didn't answer in time"#, { "\($0) didn't answer" }),
+        (#"^(.+?) accepted but never started sending"#, { "\($0) never started sending" }),
+        (#"^the transfer from (.+?) dropped"#, { "\($0)'s connection dropped" }),
+        (#"^(.+?)'s upload failed"#, { "\($0) couldn't send it" }),
+        (#"^the connection to (.+?) closed"#, { "\($0) hung up" }),
+        (#"^(.+?) declined: file not shared"#, { "\($0) stopped sharing it" }),
+        (#"^(.+?) declined: (too many files|too many megabytes|queue full)"#, { "\($0)'s queue is full" }),
+        (#"^(.+?) declined: banned"#, { "\($0) doesn't share with you" }),
+        (#"^there's no soulseek user called (.+?)\.?$"#, { "\($0) is gone" }),
+    ]
+
+    private static let fixed: [(prefix: String, plain: String)] = [
+        ("not connected to soulseek", "Soulseek isn't connected"),
+        ("soulseek-unavailable", "Soulseek isn't connected"),
+        ("couldn't save the file", "Couldn't save to your music folder"),
+        ("the download was abandoned", "Stopped"),
+        ("delune restarted before this finished", "Interrupted by a restart"),
+        ("a file couldn't be downloaded", "A track failed"),
+    ]
+
+    static func plain(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "gave up after 5 tries: <why>": the count says nothing a person can act on.
+        if let gaveUp = text.range(of: #"^gave up[^:]*:\s*"#, options: [.regularExpression, .caseInsensitive]) {
+            text = String(text[gaveUp.upperBound...])
+        }
+        let lower = text.lowercased()
+        for rule in fixed where lower.hasPrefix(rule.prefix) { return rule.plain }
+        for rule in rules {
+            guard let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let name = Range(match.range(at: 1), in: text)
+            else { continue }
+            return rule.plain(String(text[name]))
+        }
+        // Anything else as it came, capitalised and on one line.
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        return line.prefix(1).uppercased() + line.dropFirst()
     }
 }
 

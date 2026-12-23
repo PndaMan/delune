@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 /// Every delete works the same way (web: lib/removal.ts): the row leaves at once, comes back if
-/// the server says no, and one alert says why. A 404 counts as done: it was already gone.
+/// the server says no, and one error toast says why. A 404 counts as done: it was already gone.
 ///
 ///     await Removals.shared.run("Couldn't remove", id: item.id,
 ///                               take: { items.removeAll { $0.id == item.id } },
@@ -19,13 +19,6 @@ import SwiftUI
 final class Removals {
     static let shared = Removals()
 
-    struct Failure: Identifiable, Equatable {
-        let id = UUID()
-        let title: String
-        let message: String
-    }
-
-    var failure: Failure?
     /// Ids on their way out. Refreshes leave these out, so a list fetched just before the delete
     /// can't bring the row back.
     fileprivate(set) var pending: Set<String> = []
@@ -40,7 +33,7 @@ final class Removals {
     func hold(_ id: String) { pending.insert(id) }
     func release(_ id: String) { pending.remove(id) }
 
-    /// Takes the row out (animated), asks the server, and puts it back with an alert if that fails.
+    /// Takes the row out (animated), asks the server, and puts it back with an error toast if that fails.
     @discardableResult
     func run(
         _ failureTitle: String, id: String,
@@ -67,7 +60,7 @@ final class Removals {
             pending.remove(id)
             Haptics.error()
             withAnimation(.smooth) { putBack() }
-            failure = Failure(title: failureTitle, message: error.localizedDescription)
+            Toasts.shared.show(Self.failureMessage(failureTitle, error.localizedDescription), tone: .error)
             return false
         }
     }
@@ -116,26 +109,22 @@ extension APIError {
     }
 }
 
-/// The alert a failed delete shows. Attach once per presentation layer: the tabs (off while a
-/// router sheet is up) and any sheet that deletes things itself.
+extension Removals {
+    /// One line for the toast: "Couldn't remove. Can't reach your server."
+    nonisolated static func failureMessage(_ title: String, _ reason: String) -> String {
+        let title = title.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard !title.isEmpty else { return reason }
+        guard !reason.isEmpty else { return title }
+        return "\(title). \(reason)"
+    }
+}
+
+/// A failed delete is an error toast now, like every other failure (simplicity audit S26). The
+/// modifier stays so the layers that attached it don't change; it adds nothing.
 struct RemovalFailureAlert: ViewModifier {
     var enabled = true
 
-    func body(content: Content) -> some View {
-        let removals = Removals.shared
-        content.alert(
-            removals.failure?.title ?? "",
-            isPresented: Binding(
-                get: { enabled && removals.failure != nil },
-                set: { if !$0 { removals.failure = nil } }
-            ),
-            presenting: removals.failure
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { failure in
-            Text(failure.message)
-        }
-    }
+    func body(content: Content) -> some View { content }
 }
 
 extension View {

@@ -209,7 +209,7 @@ final class CleanImports {
             }
             await app.downloads.refresh()
             running = false
-            withAnimation(.smooth) { ReviewActions.shared.problem = problem }
+            ReviewActions.say(problem)
         }
     }
 }

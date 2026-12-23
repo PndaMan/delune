@@ -10,13 +10,10 @@ struct ArtistView: View {
     @State private var info: ArtistInfo?
     @State private var gettingMissing = false
     @State private var gotMissing: Int?
-    @State private var missingProblem: String?
     /// Why the lookup failed: nil while it hasn't, `.server(404, ...)` when Deezer doesn't know them.
     @State private var failure: APIError?
     /// Find on Soulseek: the results push over this page.
     @State private var finding: String?
-    /// "Get 7 albums?", before starting more than a few at once.
-    @State private var confirmingMissing = false
 
     private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
                            GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
@@ -63,11 +60,6 @@ struct ArtistView: View {
             }
         }
         .findDestination($finding)
-        .confirmationDialog(
-            "Get \(Format.plural(missing.count, "album"))?", isPresented: $confirmingMissing, titleVisibility: .visible
-        ) {
-            Button("Get \(Format.plural(missing.count, "album"))") { getMissing(confirmed: true) }
-        }
         .task { await load() }
         // The ⋯ menu's Follow shows whether you already do.
         .task { await FollowsModel.shared.refreshIfStale() }
@@ -142,13 +134,6 @@ struct ArtistView: View {
                         .padding(.horizontal, Spacing.page)
                         .padding(.top, Spacing.group)
                 }
-                if let missingProblem {
-                    Text(missingProblem)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.danger)
-                        .padding(.horizontal, Spacing.page)
-                        .padding(.top, Spacing.xs)
-                }
                 // Following didn't go: the ⋯ switch went back, and this says why.
                 if let reason = FollowsModel.shared.reason(.artist(info?.name ?? name)) {
                     ReasonLine(reason: reason)
@@ -179,7 +164,7 @@ struct ArtistView: View {
                 .padding(.vertical, Spacing.xs)
                 .glassEffect(.regular, in: .capsule)
         } else {
-            Button { getMissing(confirmed: false) } label: {
+            Button { getMissing() } label: {
                 HStack(spacing: Spacing.xs) {
                     if gettingMissing {
                         InlineSpinner(.small, tint: .onBrand)
@@ -197,32 +182,26 @@ struct ArtistView: View {
         }
     }
 
-    /// More than a few at once asks first.
-    static let confirmAbove = 3
-
-    private func getMissing(confirmed: Bool) {
+    /// Nothing asks first: "Getting 6 albums" with Undo, and the server hears when the toast goes
+    /// (Mail's send; simplicity audit S20). A failure takes "Getting" back and the toast says why.
+    private func getMissing() {
         guard let info else { return }
         let requests = missing.map {
             HuntRequest(artist: info.name, album: $0.title, year: $0.year, cover: $0.cover, minQuality: .lossless)
         }
         guard !requests.isEmpty else { return }
-        if !confirmed, requests.count > Self.confirmAbove {
-            confirmingMissing = true
-            return
-        }
-        gettingMissing = true
-        missingProblem = nil
-        Task {
-            defer { gettingMissing = false }
-            do {
-                let batch = try await app.hunts.startMany(requests)
-                withAnimation(.smooth) { gotMissing = batch.started + batch.already }
-                Haptics.success()
-            } catch {
-                missingProblem = APIError.message(error)
-                Haptics.error()
+        let hunts = app.hunts
+        Toasts.shared.undoable(
+            "Getting \(Format.plural(requests.count, "album"))",
+            apply: { gotMissing = requests.count },
+            revert: { gotMissing = nil },
+            commit: {
+                gettingMissing = true
+                defer { gettingMissing = false }
+                let batch = try await hunts.startMany(requests)
+                gotMissing = batch.started + batch.already
             }
-        }
+        )
     }
 
     /// "3 in your library, 14 released".

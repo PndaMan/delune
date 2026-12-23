@@ -19,9 +19,12 @@ struct ReleaseView: View {
     @State private var problem: String?
     @State private var repeatDownload: RepeatDownload?
     @State private var wished = false
-    /// A note for the request, written from ⋯ by someone who may only ask.
+    /// A note for the request, written under Ask for it once ⋯ "Add a note" opens the field.
     @State private var note = ""
     @State private var writingNote = false
+    @FocusState private var noteFocused: Bool
+    /// The sharer pages this copy was reached through: opening one of them goes back to it.
+    @Environment(\.popToSharer) private var popToSharer
 
     private var job: DownloadJob? { app.downloads.job(for: candidate) }
     private var audio: [CandidateFile] { candidate.audio }
@@ -49,10 +52,6 @@ struct ReleaseView: View {
         .toolbar { toolbar }
         .task { await FollowsModel.shared.refreshIfStale() }
         .repeatDownloadConfirm($repeatDownload)
-        .alert("Add a note", isPresented: $writingNote) {
-            TextField("Note", text: $note)
-            Button("Done") {}
-        }
         .navigationDestination(item: $sharer) { SharerPage(username: $0) }
         .task(id: candidate.id) { await load() }
     }
@@ -230,7 +229,8 @@ struct ReleaseView: View {
                 }
                 if job == nil, !app.canDownload, app.canRequest {
                     Button {
-                        writingNote = true
+                        withAnimation(.smooth) { writingNote = true }
+                        noteFocused = true
                     } label: {
                         Label(note.isEmpty ? "Add a note" : "Edit the note", systemImage: "text.bubble")
                     }
@@ -247,8 +247,9 @@ struct ReleaseView: View {
                     Divider()
                 }
                 Button {
-                    // Their shares push here, in this stack (Apple Music's artist link does).
-                    sharer = candidate.username
+                    // Their shares push here, in this stack (Apple Music's artist link does). Reached
+                    // from their page already: back to it, not another copy of it (audit S22).
+                    if popToSharer?(candidate.username) != true { sharer = candidate.username }
                 } label: {
                     Label(candidate.username, systemImage: "person")
                     if let speed = SearchFormat.speed(candidate.avgSpeed) { Text(speed) }
@@ -328,6 +329,18 @@ struct ReleaseView: View {
                 AskForItButton(artist: artistName ?? "", album: albumTitle, cover: artwork?.cover,
                                download: DownloadJobRequest(candidate: candidate), qualityLabel: candidate.qualityLabel,
                                note: note)
+                if writingNote || !note.isEmpty {
+                    TextField("Note", text: $note, axis: .vertical)
+                        .font(.plex(.body))
+                        .foregroundStyle(.ink)
+                        .lineLimit(1...4)
+                        .focused($noteFocused)
+                        .submitLabel(.done)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, Spacing.s)
+                        .glassEffect(.regular, in: .rect(cornerRadius: Radius.lg))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             } else {
                 Text("Downloading isn't turned on for your account.")
                     .font(.plex(.detail))
@@ -395,9 +408,10 @@ private struct ReleaseGlow: View {
     }
 }
 
-/// A download in flight, where the Download button was: a flat row with a ring for progress. Its
-/// button opens the download's sheet over this page while it's on its way, its review once it's
-/// ready, and the album once it's in the library (Apple Music turns Get into Play).
+/// A download in flight, where the Download button was: a flat row with a ring for progress. The
+/// whole row is the button (simplicity audit S23): it pushes the download's page while it's on its
+/// way, opens its review once it's ready, and the album once it's in the library (Apple Music
+/// turns Get into Play).
 struct JobProgressCard: View {
     let job: DownloadJob
     /// The album it's of, for Open album once it's imported.
@@ -406,6 +420,27 @@ struct JobProgressCard: View {
     @State private var showing: DownloadJob?
 
     var body: some View {
+        Group {
+            switch job.status {
+            case .ready:
+                Button { Router.shared.openReview(job.id) } label: { row(trailing: "Review") }
+            case .imported:
+                if let album, !album.title.isEmpty {
+                    NavigationLink(value: SearchRoute.album(album)) { row(trailing: "Open album") }
+                } else {
+                    row(trailing: nil)
+                }
+            default:
+                Button { showing = job } label: { row(trailing: nil, chevron: true) }
+            }
+        }
+        .buttonStyle(.plain)
+        .navigationDestination(item: $showing) { shown in
+            JobSheet(jobID: shown.id, fallback: shown, asPage: true)
+        }
+    }
+
+    private func row(trailing: String?, chevron: Bool = false) -> some View {
         HStack(spacing: Spacing.s) {
             ZStack {
                 Circle().stroke(Color.ink.opacity(0.15), lineWidth: 3)
@@ -424,29 +459,18 @@ struct JobProgressCard: View {
                 .foregroundStyle(.ink)
                 .lineLimit(2)
             Spacer(minLength: Spacing.xs)
-            action
-                .font(.plex(.bodyMedium))
-                .buttonStyle(.borderless)
-                .foregroundStyle(.brand)
+            if let trailing {
+                Text(trailing)
+                    .font(.plex(.bodyMedium))
+                    .foregroundStyle(.brand)
+            } else if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.glyph(.footnote, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
+            }
         }
         .padding(.vertical, Spacing.xs)
-        .glassSheet(item: $showing, detents: [.medium, .large]) { shown in
-            JobSheet(jobID: shown.id, fallback: shown)
-        }
-    }
-
-    @ViewBuilder
-    private var action: some View {
-        switch job.status {
-        case .ready:
-            Button("Review") { Router.shared.openReview(job.id) }
-        case .imported:
-            if let album, !album.title.isEmpty {
-                NavigationLink("Open album", value: SearchRoute.album(album))
-            }
-        default:
-            Button("Progress") { showing = job }
-        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -455,6 +479,8 @@ struct JobProgressCard: View {
 private struct SharerPage: View {
     let username: String
 
+    /// The pages below this one: opening someone already on the way here goes back to them.
+    @Environment(\.popToSharer) private var parentPop
     @State private var model: SoulseekModel = {
         let model = SoulseekModel()
         model.pushesHere = true
@@ -476,6 +502,29 @@ private struct SharerPage: View {
                     }
                 }
                 .environment(model)
+                .environment(\.popToSharer, popper)
+            }
+            .onChange(of: model.pushedHere) { _, route in
+                // A user already in the path: back to their page instead of a push (audit S22).
+                if case .user(let name)? = route { _ = popper(name) }
             }
     }
+
+    /// Pops back to a user's page if it's this one or one below; false when they aren't in the path.
+    private var popper: @MainActor @Sendable (String) -> Bool {
+        let (model, username, parentPop) = (model, username, parentPop)
+        return { name in
+            if name.caseInsensitiveCompare(username) == .orderedSame {
+                model.pushedHere = nil
+                return true
+            }
+            return parentPop?(name) == true
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set by a sharer page for what it pushes: goes back to that user's page when they're already
+    /// in the path, and says whether it did.
+    @Entry var popToSharer: (@MainActor @Sendable (String) -> Bool)? = nil
 }
