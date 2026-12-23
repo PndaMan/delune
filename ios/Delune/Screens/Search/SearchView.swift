@@ -146,7 +146,7 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(300))
             let album = DemoCatalogue.okComputer
             path = [.song(SongRef(title: album.tracks[4], artist: album.artist, album: album.title, year: album.year, cover: album.cover,
-                                  durationSecs: Double(album.lengths[4])))]
+                                  durationSecs: Double(album.lengths[4]), deezerId: 3_135_554))]
         case .hiddenPeople:
             submit("radiohead ok computer")
             for _ in 0..<40 where model.visible.count < 3 {

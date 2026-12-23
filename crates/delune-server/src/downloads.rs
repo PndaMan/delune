@@ -657,7 +657,7 @@ async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::ext
                 let name = app.downloads.get(id).map(|job| job.username).unwrap_or_default();
                 crate::external::left_nothing(if name.is_empty() { "The downloader" } else { &name }, ending)
             }
-            _ => "The command didn't leave any music behind.".to_owned(),
+            _ => crate::external::NO_MUSIC.to_owned(),
         }),
         Ok(()) => None,
     };

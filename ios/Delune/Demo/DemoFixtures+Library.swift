@@ -63,7 +63,7 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty
                     ? .ok([Hunt]())
-                    : .ok((DemoStarted.shared.hunts + libraryHunts).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
+                    : .ok((DemoStarted.shared.hunts + libraryHunts + (screen == .playlistMissing ? [missedHunt] : [])).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
                         // A listener sees only their own (the server's `can_see`).
                         var hunt = found
                         if !me.permissions.approve { hunt.requestedBy = me.username }
@@ -235,6 +235,20 @@ extension DemoFixtures {
             freeOffer: FreeOffer(source: "internet-archive", url: "https://archive.org/details/demo-rounds", foundAt: ago(minutes: 2)))
         return [free] + hunts + [watching]
     }()
+
+    /// The playlist's "not found" album: the downloader missed it, and said why.
+    static var missedHunt: Hunt {
+        let sable = DemoCatalogue.sable
+        var hunt = Hunt(
+            id: "hunt-sable", artist: sable.artist, album: sable.title, year: sable.year, cover: sable.cover,
+            tracks: [], requestedBy: "aidan", createdAt: ago(minutes: 60 * 6), status: .watching, minQuality: .lossless,
+            attempts: [HuntAttempt(username: "yt-dlp", folder: "", qualityLabel: nil, jobId: "job-sable", outcome: .failed,
+                                   reason: "yt-dlp stopped (exit 1). Last line: ERROR: No video formats found",
+                                   picked: false, startedAt: ago(minutes: 60 * 2), external: "yt-dlp")],
+            options: [], message: "yt-dlp: ERROR: No video formats found", lastSearched: ago(minutes: 60))
+        hunt.fallbackTried = true
+        return hunt
+    }
 
     // MARK: Account
 

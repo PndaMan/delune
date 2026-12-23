@@ -348,6 +348,8 @@ struct AlbumTrack: Codable, Sendable, Equatable, Hashable {
     var title: String
     var artist: String?
     var durationSecs: Double?
+    /// The song on Deezer, so it can be fetched on its own. Older servers leave it out.
+    var deezerId: Int64? = nil
 }
 
 struct LibraryMatch: Codable, Sendable, Equatable {
@@ -770,6 +772,14 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         return last.external
     }
 
+    /// Why the outside downloader's fetch missed, as the server put it (web: hunts.ts missedReason).
+    var missedReason: String? {
+        guard fallbackMissed != nil, let message = message?.trimmingCharacters(in: .whitespaces), !message.isEmpty else {
+            return nil
+        }
+        return message
+    }
+
     /// Where it is, in a few words (web: hunts.ts huntLabel).
     var label: String {
         if isPlaceholder { return status == .cancelled ? "Didn't start" : "Starting" }
@@ -783,7 +793,8 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         case .review: return "Ready to review"
         case .needsPick: return "Pick a copy"
         case .watching:
-            if let fallbackMissed { return "Not found with \(fallbackMissed)" }
+            // The downloader's own words when it said why (the server's line), else "Not found".
+            if let fallbackMissed { return missedReason ?? "Not found with \(fallbackMissed)" }
             return noFlac == true ? "No FLAC" : "Waiting for a better copy"
         case .done: return "In your library"
         case .cancelled: return "Stopped"

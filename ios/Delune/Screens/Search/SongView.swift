@@ -8,6 +8,8 @@ struct SongRef: Hashable, Sendable {
     var year: Int?
     var cover: String?
     var durationSecs: Double?
+    /// The song on Deezer, so it can be fetched on its own.
+    var deezerId: Int64? = nil
 }
 
 /// One song: its cover, where it's from, and its words verse by verse (web: SongBody).
@@ -173,21 +175,29 @@ struct SongView: View {
 
     // MARK: Actions
 
-    /// Get the album it's on, or look for the song itself on Soulseek.
+    /// Get the album it's on, or look for the song itself: on Soulseek, or with the server's
+    /// downloader, which gets the song's own link (not the album's).
     private var actions: some View {
         VStack(spacing: Spacing.xs) {
             // Get best copy, or Ask for it for people who may only ask.
             if let artist = song.artist, !artist.isEmpty, let album = song.album, !album.isEmpty {
                 BestCopyButton(artist: artist, album: album, year: song.year, cover: song.cover)
             }
-            if app.canSearch {
-                Button(action: find) {
-                    Label("Find on Soulseek", systemImage: "magnifyingglass")
-                        .font(.plex(.bodyMedium))
-                        .foregroundStyle(.ink)
-                        .frame(maxWidth: .infinity)
+            HStack(alignment: .top, spacing: Spacing.xs) {
+                if app.canSearch {
+                    Button(action: find) {
+                        Label("Find on Soulseek", systemImage: "magnifyingglass")
+                            .font(.plex(.bodyMedium))
+                            .foregroundStyle(.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
                 }
-                .buttonStyle(.glass)
+                if let deezerId = song.deezerId {
+                    FetchSongButton(deezerId: deezerId, title: song.title, artist: song.artist)
+                }
             }
         }
         .padding(.horizontal, Spacing.page)

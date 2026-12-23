@@ -170,7 +170,8 @@ enum DemoFixtures {
         AlbumInfo(
             title: album.title, artist: album.artist, year: album.year, cover: album.cover,
             tracks: zip(album.tracks, album.seconds).enumerated().map {
-                AlbumTrack(position: $0.offset + 1, title: $0.element.0, artist: nil, durationSecs: Double($0.element.1))
+                AlbumTrack(position: $0.offset + 1, title: $0.element.0, artist: nil, durationSecs: Double($0.element.1),
+                           deezerId: Int64(3_135_550 + $0.offset))
             },
             inLibrary: album.title == "Kid A"
                 ? LibraryMatch(state: "in-library", qualityLabel: "FLAC 16/44.1",

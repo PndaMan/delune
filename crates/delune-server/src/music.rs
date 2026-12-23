@@ -413,6 +413,7 @@ pub(crate) async fn find_album_checked(
                             .get("duration")
                             .and_then(Value::as_u64)
                             .and_then(|d| u32::try_from(d).ok()),
+                        deezer_id: track.get("id").and_then(Value::as_u64),
                     })
                 })
                 .collect::<Vec<_>>()

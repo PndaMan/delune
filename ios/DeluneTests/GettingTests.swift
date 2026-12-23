@@ -47,11 +47,11 @@ import Testing
         #expect(GetAbilities(me(.admin, admin: true)).fetchWith == nil, "an older server sends no downloader")
     }
 
-    @Test func fetchWithGoesOncePerHuntAndOnlyWhileItWaits() {
+    @Test func fetchWithGoesAgainAfterAMissButOnlyWhileItWaits() {
         #expect(GetAbilities.canFetch(nil))
         #expect(GetAbilities.canFetch(hunt(.watching)))
         #expect(GetAbilities.canFetch(hunt(.needsPick, options: 2)), "a pick list doesn't stop it by hand")
-        #expect(!GetAbilities.canFetch(hunt(.watching, tried: true)))
+        #expect(GetAbilities.canFetch(hunt(.watching, tried: true)), "a fetch that missed can go again by hand")
         #expect(!GetAbilities.canFetch(hunt(.downloading, downloading: true)))
         #expect(!GetAbilities.canFetch(hunt(.review)))
         var placeholder = hunt(.watching)

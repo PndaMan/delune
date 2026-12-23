@@ -395,14 +395,23 @@ final class SearchModel {
             if link.kind == "track", let album = link.album { return BestCopyTarget(artist: artist, album: album, year: link.year) }
             return nil
         }
-        let q = Self.key(searchedFor ?? query ?? "")
-        if let hit = albums.first(where: { Self.key($0.title).count >= 2 && q.contains(Self.key($0.title)) }) {
+        if let hit = Self.namedAlbum(albums, words: searchedFor ?? query ?? "", artist: artist?.name) {
             return BestCopyTarget(artist: hit.artist, album: hit.title, year: hit.year, cover: hit.cover)
         }
         if artist == nil, let top = visible.first, let parent = top.parent {
             return BestCopyTarget(artist: parent, album: Format.albumName(top.title))
         }
         return nil
+    }
+
+    /// The catalogue album the words name. When they name an artist too, only one of theirs: "Pink Floyd
+    /// Money" is a song search, not someone else's album called Money (which Fetch with would then miss).
+    nonisolated static func namedAlbum(_ albums: [AlbumHit], words: String, artist: String?) -> AlbumHit? {
+        let q = key(words)
+        return albums.first { hit in
+            key(hit.title).count >= 2 && q.contains(key(hit.title))
+                && (artist.map { hit.artist.lowercased() == $0.lowercased() } ?? true)
+        }
     }
 
     /// "12 releases", or what's happening while it runs.

@@ -21,11 +21,11 @@ struct GetAbilities: Equatable, Sendable {
         fetchWith = permissions?.settings == true ? me?.external.flatMap { $0.ready ? $0.name : nil } : nil
     }
 
-    /// Fetch with can still go for this album: no hunt yet, or one waiting on Soulseek that hasn't
-    /// tried the downloader (the server allows that once per hunt).
+    /// Fetch with can go for this album: no hunt yet, or one waiting on Soulseek with nothing on its
+    /// way, including after a fetch that missed (by hand it may go again; the fallback goes once).
     static func canFetch(_ hunt: Hunt?) -> Bool {
         guard let hunt else { return true }
-        guard !hunt.isPlaceholder, hunt.fallbackTried != true, hunt.downloadId == nil else { return false }
+        guard !hunt.isPlaceholder, hunt.downloadId == nil else { return false }
         return hunt.status == .watching || hunt.status == .needsPick
     }
 
