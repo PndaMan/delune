@@ -1632,6 +1632,7 @@ fn has_files(folder: &Path) -> bool {
 
 /// Run the command with each of [`links_to_try`] as `{url}` in turn, moving on only
 /// when one finished (exit 0) and left nothing; how the last one ended otherwise.
+#[cfg(test)]
 async fn run(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metadata) -> Result<Option<Ending>, String> {
     run_trying(settings, url, staging, meta, true).await
 }
