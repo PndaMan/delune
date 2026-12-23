@@ -528,6 +528,10 @@ pub struct DownloadJob {
     /// background. If none turns up, this clears and `error` says why.
     #[serde(default)]
     pub finding_another: bool,
+    /// The last line the outside downloader printed, as it printed it, when its fetch
+    /// got nothing; `error` says what that means in plain words.
+    #[serde(default)]
+    pub last_line: Option<String>,
 }
 
 impl DownloadJob {
@@ -4501,6 +4505,7 @@ mod tests {
             hunt_id: None,
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

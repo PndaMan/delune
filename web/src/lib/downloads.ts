@@ -83,6 +83,7 @@ export function placeholderJob(
     hunt_id: null,
     faults_accepted: false,
     finding_another: false,
+    last_line: null,
   })
 }
 

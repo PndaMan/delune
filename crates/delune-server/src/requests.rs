@@ -621,6 +621,7 @@ mod tests {
             hunt_id: Some(hunt.into()),
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         }
     }
 

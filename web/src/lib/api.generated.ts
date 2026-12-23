@@ -514,6 +514,11 @@ export type DownloadJob = {
    * background. If none turns up, this clears and `error` says why.
    */
   finding_another: boolean
+  /**
+   * The last line the outside downloader printed, as it printed it, when its fetch
+   * got nothing; `error` says what that means in plain words.
+   */
+  last_line: string | null
 }
 
 export type DownloadJobRequest = {

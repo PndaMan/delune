@@ -316,12 +316,25 @@ impl Downloads {
     /// What a fetch command left behind. Unlike a Soulseek job the status can't be
     /// worked out from the files: a fetch that got nothing has none.
     fn fetched(&self, id: &str, files: Vec<JobFile>, status: JobStatus, error: Option<String>) {
+        self.fetched_saying(id, files, status, error, None);
+    }
+
+    /// [`Self::fetched`], with the downloader's own last line when it got nothing.
+    fn fetched_saying(
+        &self,
+        id: &str,
+        files: Vec<JobFile>,
+        status: JobStatus,
+        error: Option<String>,
+        last_line: Option<String>,
+    ) {
         let changed = self.lock().iter_mut().find(|e| e.job.id == id).map(|entry| {
             let before = entry.job.status;
             entry.job.files = files;
             entry.job.refresh();
             entry.job.status = status;
             entry.job.error.clone_from(&error);
+            entry.job.last_line = last_line;
             if let Some(error) = error {
                 entry.job.files.iter_mut().for_each(|f| f.error = Some(error.clone()));
             }
@@ -525,6 +538,7 @@ pub fn begin_with(
         hunt_id,
         faults_accepted: false,
         finding_another: false,
+        last_line: None,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -588,6 +602,7 @@ pub(crate) fn begin_fetch(
         hunt_id,
         faults_accepted: false,
         finding_another: false,
+        last_line: None,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -650,6 +665,10 @@ async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::ext
     .await
     .unwrap_or_default();
     let status = crate::external::status_of(found.len(), &outcome);
+    let last_line = match &ending {
+        Ok(Some(ending)) if found.is_empty() => ending.last_line.clone(),
+        _ => None,
+    };
     let reason = match &outcome {
         Err(reason) => Some(reason.clone()),
         Ok(()) if found.is_empty() => Some(match &ending {
@@ -662,7 +681,7 @@ async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::ext
         Ok(()) => None,
     };
     if let Some(reason) = &reason {
-        tracing::warn!(%id, %reason, "fetch command didn't work out");
+        tracing::warn!(%id, %reason, last_line = last_line.as_deref().unwrap_or(""), "fetch command didn't work out");
     }
     let files = found
         .iter()
@@ -676,7 +695,7 @@ async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::ext
             error: reason.clone(),
         })
         .collect();
-    app.downloads.fetched(id, files, status, reason);
+    app.downloads.fetched_saying(id, files, status, reason, last_line);
     if status == JobStatus::Ready {
         let job = app.downloads.list().into_iter().find(|j| j.id == id);
         if let Some(job) = job {
@@ -1844,6 +1863,7 @@ mod tests {
             hunt_id: None,
             faults_accepted: false,
             finding_another: false,
+            last_line: None,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -1888,6 +1908,7 @@ mod tests {
                 hunt_id: None,
                 faults_accepted: false,
                 finding_another: false,
+                last_line: None,
             },
             cancel: watch::channel(false).0,
             checked: None,

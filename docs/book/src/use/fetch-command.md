@@ -38,10 +38,14 @@ in, so a link or an album title can't become a command or another argument. It r
 as the delune service, with an hour's limit, and can be stopped from Downloads. delune
 reviews what's in the folder when the program exits.
 
-When it exits without leaving any files, the download says so with its exit code and
-the last line it printed on either stream, such as `yt-dlp finished (exit 0) but left
-no files. Last line: ERROR: Unsupported URL`. Each run is logged once at info level,
-with the program, its arguments (credentials and web addresses past their host
+When it exits 0 without leaving any files, delune first tries the next link it has
+for `{url}` (the [Spotify link](#spotify-links), when it found one), then says so once,
+in plain words: `yt-dlp couldn't find this song.` when its last line says it found
+nothing (`No tracks found`, `No results`, `not found`), otherwise `yt-dlp didn't get
+anything.` The last line itself is kept on the download as it was printed. A program
+that stops with an error says so with its exit code and last line, such as `yt-dlp
+stopped (exit 1). Last line: ERROR: Unsupported URL`. Each run is logged once at info
+level, with the program, its arguments (credentials and web addresses past their host
 hidden), the exit status and the folder.
 
 ### Placeholders
@@ -54,15 +58,41 @@ hidden), the exit status and the folder.
 | `{artist}`      | The album's artist                            |
 | `{album}`       | The album's title                             |
 | `{track}`       | The song's title, for one song                |
+| `{title}`       | The song's title for one song, else the album's |
 | `{deezer_url}`  | `https://www.deezer.com/album/<id>`, or `https://www.deezer.com/track/<id>` for one song |
 | `{deezer_id}`   | The album's Deezer id                         |
+| `{spotify_url}` | Its [Spotify link](#spotify-links), `https://open.spotify.com/album/<id>` or `/track/<id>` |
 | `{upc}`         | Its barcode                                   |
+| `{isrc}`        | The song's ISRC, for one song                 |
 | `{isrcs}`       | Its tracks' ISRCs, comma-separated (the song's own for one song) |
 | `{track_count}` | How many tracks it has (1 for one song)       |
 
 Anything delune doesn't know is empty. Other text in braces is left as written. For a
 link pasted into Search only `{url}`, `{output}`, `{album}` and `{artist}` are known;
 a [fallback](#use-as-fallback) knows them all.
+
+### Spotify links
+
+Some downloaders only take Spotify links. [SpotiFLAC](https://pypi.org/project/SpotiFLAC/)
+refuses anything but `open.spotify.com` and `spotify:` links, then exits 0 saying
+`No tracks found to download.`. delune can find an album's or a song's Spotify link
+from Deezer's barcode (UPC) or ISRC, or else from its exact title and artist, with
+Spotify's Web API. That needs an app's keys: create one at
+[developer.spotify.com](https://developer.spotify.com/dashboard) (no redirect or
+sign-in is used) and set `DELUNE_SPOTIFY_CLIENT_ID` and `DELUNE_SPOTIFY_CLIENT_SECRET`
+(or their `_FILE` variants) where delune runs. Without them delune never asks Spotify.
+
+- A downloader called SpotiFLAC (its **Name**, or its program's file name) gets the
+  Spotify link as `{url}`, and isn't run when there's none: the download says
+  `SpotiFLAC needs a Spotify link, …`.
+- Any other downloader gets Deezer's link as `{url}` first, and the Spotify link only
+  if that left nothing. `{spotify_url}` is always the Spotify link (empty if none).
+- A link someone pasted is handed over as it is.
+- Lookups give up after 8 seconds, are kept a quarter of a second apart, and are
+  remembered (a week when found, an hour when not). They send nothing but the code or
+  the names being looked for, with a plain `delune/<version>` User-Agent.
+
+For SpotiFLAC, `{url}` and `{output}` on two lines are enough.
 
 ## Webhook
 
@@ -89,6 +119,7 @@ For each link delune sends the same details as the [placeholders](#placeholders)
   "album": "Discovery",
   "deezer_url": "https://www.deezer.com/album/302127",
   "deezer_id": 302127,
+  "spotify_url": "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc",
   "upc": "724384960650",
   "isrcs": ["GBDUW0000053", "GBDUW0000054"],
   "track_count": 14
@@ -128,8 +159,9 @@ So does a song on an album's page (hold it) and on the song's own page: the down
 gets the song's link, `https://www.deezer.com/track/<id>`, with `{kind}` set to `track`,
 never the album's.
 
-When a fetch doesn't get anything, the hunt says what the downloader printed last
-(`tool: No results for this track`), or how it failed (`tool stopped (exit 1).`, not
+When a fetch doesn't get anything, the hunt says so plainly (`tool couldn't find this
+album.`), or what the downloader printed last when that says something else
+(`tool: Rate limited`), or how it failed (`tool stopped (exit 1).`, not
 installed, timed out); **Not found with …** only when it said nothing. A hunt whose
 fetch missed can be fetched again by hand (**Fetch with …**, on the album, the hunt or
 the playlist's Missing screen), within the daily limit.

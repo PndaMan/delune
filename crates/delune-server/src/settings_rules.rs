@@ -1038,7 +1038,8 @@ async fn a_hunt_that_found_nothing_falls_back_once_within_the_daily_limit() {
     w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Failed)).await;
     let job = w.app.downloads.get(&job_id).unwrap();
     assert_eq!(job.username, "Getter");
-    assert_eq!(job.error.as_deref(), Some("Getter finished (exit 0) but left no files. Last line: nothing found"),);
+    assert_eq!(job.error.as_deref(), Some("Getter couldn't find this album."));
+    assert_eq!(job.last_line.as_deref(), Some("nothing found"), "its own words, kept apart");
     let _ = std::fs::remove_dir_all(dir);
 }
 
