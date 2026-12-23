@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+/// Where an app's token comes from.
+const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
+/// Where searches go.
+const SEARCH_URL: &str = "https://api.spotify.com/v1/search";
 /// The longest a whole lookup (token and searches) may take.
 pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(8);
 /// How far apart requests to Spotify are kept.
@@ -69,9 +73,10 @@ struct Credentials {
 
 pub struct SpotifyLinks {
     credentials: Option<Credentials>,
-    /// Where the token comes from, and where searches go; tests stand fakes in.
-    accounts: String,
-    api: String,
+    /// A fake Spotify standing in, in tests. Credentials and tokens otherwise only
+    /// ever go to [`TOKEN_URL`] and [`SEARCH_URL`], over https.
+    #[cfg(test)]
+    fake: Option<String>,
     http: reqwest::Client,
     token: tokio::sync::Mutex<Option<(String, Instant)>>,
     kept: Mutex<HashMap<String, (Option<String>, Instant)>>,
@@ -87,7 +92,7 @@ impl std::fmt::Debug for SpotifyLinks {
 impl Default for SpotifyLinks {
     /// One that never asks Spotify.
     fn default() -> Self {
-        Self::with(None, "https://accounts.spotify.com", "https://api.spotify.com")
+        Self::new(None)
     }
 }
 
@@ -111,12 +116,36 @@ impl SpotifyLinks {
                 None
             }
         };
-        Self::with(credentials.map(|c| (c.id, c.secret)), "https://accounts.spotify.com", "https://api.spotify.com")
+        Self::new(credentials)
     }
 
-    /// Against `accounts` and `api`, with `credentials` (id, secret) if any.
-    #[must_use]
-    pub fn with(credentials: Option<(String, String)>, accounts: &str, api: &str) -> Self {
+    /// Against a fake Spotify at `base`, with `credentials` (id, secret).
+    #[cfg(test)]
+    fn at(credentials: (String, String), base: &str) -> Self {
+        let mut links = Self::new(Some(Credentials { id: credentials.0, secret: credentials.1 }));
+        links.fake = Some(base.trim_end_matches('/').to_owned());
+        links
+    }
+
+    #[cfg_attr(not(test), allow(clippy::unused_self))]
+    fn token_url(&self) -> String {
+        #[cfg(test)]
+        if let Some(base) = &self.fake {
+            return format!("{base}/api/token");
+        }
+        TOKEN_URL.to_owned()
+    }
+
+    #[cfg_attr(not(test), allow(clippy::unused_self))]
+    fn search_url(&self) -> String {
+        #[cfg(test)]
+        if let Some(base) = &self.fake {
+            return format!("{base}/v1/search");
+        }
+        SEARCH_URL.to_owned()
+    }
+
+    fn new(credentials: Option<Credentials>) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("delune/", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
@@ -125,9 +154,9 @@ impl SpotifyLinks {
             .build()
             .unwrap_or_default();
         Self {
-            credentials: credentials.map(|(id, secret)| Credentials { id, secret }),
-            accounts: accounts.trim_end_matches('/').to_owned(),
-            api: api.trim_end_matches('/').to_owned(),
+            credentials,
+            #[cfg(test)]
+            fake: None,
             http,
             token: tokio::sync::Mutex::new(None),
             kept: Mutex::default(),
@@ -221,7 +250,7 @@ impl SpotifyLinks {
         self.turn().await?;
         let response = self
             .http
-            .post(format!("{}/api/token", self.accounts))
+            .post(self.token_url())
             .basic_auth(&credentials.id, Some(&credentials.secret))
             .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body("grant_type=client_credentials")
@@ -261,7 +290,7 @@ impl SpotifyLinks {
         self.turn().await?;
         let response = self
             .http
-            .get(format!("{}/v1/search", self.api))
+            .get(self.search_url())
             .bearer_auth(&token)
             .query(&[("q", query), ("type", kind), ("limit", "5")])
             .send()
@@ -381,7 +410,7 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let links = SpotifyLinks::with(Some(("id".into(), "secret".into())), &base, &base);
+        let links = SpotifyLinks::at(("id".into(), "secret".into()), &base);
         let song = Wanted { track: true, code: Some("DEG932500444".into()), ..Wanted::default() };
         assert_eq!(links.find(&song).await.as_deref(), Some("https://open.spotify.com/track/sevenTune1"));
         // Kept: not asked again.
