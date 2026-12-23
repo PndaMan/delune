@@ -1,52 +1,97 @@
 import SwiftUI
 
-// Profile › Library (spec round 4, items 6 to 8): albums held twice, tags and covers to fix, and
-// what the library takes on disk. Flat rows on the night sky; every change asks first and goes
-// through the library's trash, so the web's Recent changes can undo it.
+// Profile › Library: the library's health on one page, with Tidy all at the top (iPhone Storage's
+// recommendations), a row per problem with its count, and Recent changes to undo. Every fix runs as
+// a job on the server: rows go to Fixing at once, and a toast with Undo says when it's done.
 
 // MARK: - Library
 
-/// The library's health at a glance: one row each, with the count or size beside it.
+/// The library at a glance: Tidy all, one row per problem with its count, then Recent changes.
 struct LibraryHubSettings: View {
     @Environment(AppModel.self) private var app
     @State private var health: LibraryHealthReport?
     @State private var storage: LibraryStorage?
+    @State private var confirmingTidy = false
     private var splits: SplitAlbumsModel { .shared }
+    private var jobs: LibraryJobs { .shared }
+    /// The one Tidy all job, while it runs.
+    private static let tidyID = "tidy-all"
 
     var body: some View {
         SettingsPage("Library") {
+            if app.canDelete, !tidyIDs.isEmpty || jobs.isFixing(Self.tidyID) {
+                tidyButton.titleRow()
+            }
             if app.canApprove {
                 link(.upgrades, "Upgrades", "arrow.up.circle", value: nil)
             }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
+                link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
                 link(.mixedQuality, "Mixed quality", "waveform", value: Self.count(health) { $0.mixedQuality.count })
                 link(.tags, "Tags and covers", "tag", value: nil)
-                link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
-                link(.libraryCheck, "Library check", "checkmark.seal", value: nil)
             }
+            link(.unplayed, "Never played", "moon.zzz", value: nil)
             if app.canPeople || app.canSettings {
                 link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))
             }
-            link(.unplayed, "Never played", "moon.zzz", value: nil)
+            if app.canDelete, let health {
+                RecentChanges(batches: health.trash, ignored: health.ignored ?? 0) { await load() }
+            }
         }
+        .refreshable { await load() }
         // Each on its own: a slow measure doesn't hold up the counts.
         .task {
             if app.canPeople || app.canSettings {
                 storage = try? await app.api { try await $0.libraryStorage() }
             }
         }
-        .task {
-            if app.canDelete { health = try? await app.api { try await $0.libraryHealth() } }
+        .task { await load() }
+        .onTopic(["library"]) { await load() }
+        .onChange(of: jobs.ended) { Task { await load() } }
+        .confirmationDialog("Tidy \(Format.plural(tidyIDs.count, "album"))?", isPresented: $confirmingTidy,
+                            titleVisibility: .visible) {
+            Button("Tidy all") { tidy() }
         }
-        .task {
-            if app.canDelete { await splits.load(app) }
+    }
+
+    private func load() async {
+        guard app.canDelete else { return }
+        if let fresh = try? await app.api({ try await $0.libraryHealth() }) {
+            withAnimation(.smooth) { health = fresh }
         }
-        .onTopic(["library"]) {
-            guard app.canDelete else { return }
-            health = try? await app.api { try await $0.libraryHealth() }
-            await splits.load(app)
+        await splits.load(app)
+    }
+
+    /// What Tidy all fixes: albums and tracks held twice, and split albums. Retagging is for
+    /// admins, so others leave tag splits out.
+    private var tidyIDs: [String] {
+        let duplicates = health?.duplicates.map(\.id) ?? []
+        let split = splits.report?.findings.filter { $0.blocked == nil && (app.me?.admin == true || $0.kind != .tags) } ?? []
+        return (duplicates + split.map(\.id)).filter { !jobs.isFixing($0) }
+    }
+
+    private var tidyButton: some View {
+        let running = jobs.isFixing(Self.tidyID)
+        return Button { confirmingTidy = true } label: {
+            HStack(spacing: Spacing.xs) {
+                if running { InlineSpinner(.small, tint: .onBrand) }
+                Text(running ? "Tidying" : "Tidy all (\(tidyIDs.count))")
+            }
+            .font(.plex(.rowTitle, weight: .semibold))
+            .foregroundStyle(Color.onBrand)
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.glassProminent)
+        .tint(.brand)
+        .controlSize(.large)
+        .disabled(running)
+        .padding(.vertical, Spacing.xs)
+    }
+
+    private func tidy() {
+        let ids = tidyIDs
+        jobs.run([Self.tidyID] + ids) { try await $0.tidyAll(ids) }
     }
 
     /// A count once there's a finished check to count; none while the first is running.
@@ -63,14 +108,72 @@ struct LibraryHubSettings: View {
     }
 }
 
+/// The last fixes, each with Undo, and ignored findings to show again.
+struct RecentChanges: View {
+    var batches: [TrashBatch]
+    var ignored: Int
+    var reload: () async -> Void
+    @Environment(AppModel.self) private var app
+    @State private var showingIgnored = false
+    private var jobs: LibraryJobs { .shared }
+
+    var body: some View {
+        if !batches.isEmpty {
+            Section {
+                ForEach(batches.prefix(5)) { batch in row(batch).flatListRow() }
+            } header: {
+                SettingsHeader("Recent changes")
+            }
+        }
+        if ignored > 0 {
+            Button {
+                showingIgnored = true
+                Task {
+                    try? await app.api { try await $0.unignoreFindings() }
+                    showingIgnored = false
+                    await reload()
+                }
+            } label: {
+                SettingsLabel(title: "Show \(Format.plural(ignored, "ignored finding"))", systemImage: "eye")
+            }
+            .disabled(showingIgnored)
+            .flatListRow()
+        }
+    }
+
+    private func row(_ batch: TrashBatch) -> some View {
+        HStack(spacing: Spacing.s) {
+            VStack(alignment: .leading, spacing: Spacing.hair) {
+                Text(batch.label ?? "Changes to your library")
+                    .font(.plex(.rowTitle))
+                    .foregroundStyle(.ink)
+                    .lineLimit(2)
+                Text(When.short(batch.createdAt))
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+            }
+            Spacer(minLength: Spacing.xs)
+            if jobs.isFixing(batch.id) {
+                InlineSpinner(.small)
+            } else {
+                Button("Undo", systemImage: "arrow.uturn.backward") { jobs.undo(batch.id) }
+                    .labelStyle(.iconOnly)
+                    .rowButton()
+                    .accessibilityLabel("Undo \(batch.label ?? "")")
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+    }
+}
+
 // MARK: - Duplicates
 
 struct DuplicatesSettings: View {
     @Environment(AppModel.self) private var app
     @State private var report: LibraryHealthReport?
     @State private var error: String?
-    @State private var busy: Set<String> = []
     @State private var confirm: Confirm?
+    private var jobs: LibraryJobs { .shared }
 
     private enum Confirm: Identifiable {
         case one(HealthFinding), all([HealthFinding])
@@ -84,7 +187,9 @@ struct DuplicatesSettings: View {
 
     var body: some View {
         SettingsPage("Duplicates") {
-            CheckLoad(value: report, error: error, retry: { Task { await load(again: true) } }) { report in
+            CheckLoad(value: report, error: error, retry: { Task { await load(again: true) } }, partial: { report in
+                ForEach(report.partialDuplicates) { finding in group(finding, found: true) }
+            }) { report in
                 let found = report.duplicates
                 if found.isEmpty {
                     EmptyState("No duplicates", illumination: 0.1).titleRow()
@@ -94,14 +199,14 @@ struct DuplicatesSettings: View {
             }
         }
         .toolbar {
-            // One action for the screen: keep the best copy of everything.
-            if let found = report?.duplicates, found.count > 1 {
+            // One action for the screen: keep the best copy of everything, as one job.
+            let ready = (report?.duplicates ?? []).filter { !jobs.isFixing($0.id) }
+            if ready.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keep the best") { confirm = .all(found) }
+                    Button("Keep the best") { confirm = .all(ready) }
                         .font(.plex(.bodyMedium))
                         .buttonStyle(.glassProminent)
                         .tint(.brand)
-                        .disabled(!busy.isEmpty)
                 }
             }
         }
@@ -113,8 +218,8 @@ struct DuplicatesSettings: View {
                             titleVisibility: .visible, presenting: confirm) { choice in
             Button("Move to trash", role: .destructive) {
                 switch choice {
-                case .one(let finding): Task { await remove([finding]) }
-                case .all(let findings): Task { await remove(findings) }
+                case .one(let finding): fix([finding])
+                case .all(let findings): fix(findings)
                 }
             }
         }
@@ -128,11 +233,17 @@ struct DuplicatesSettings: View {
         }
     }
 
+    /// One album held twice (its copies, the kept one first), or one album with tracks in twice.
+    /// `found`: from a check still running, shown but not acted on yet.
     @ViewBuilder
-    private func group(_ finding: HealthFinding) -> some View {
+    private func group(_ finding: HealthFinding, found: Bool = false) -> some View {
+        let fixing = jobs.isFixing(finding.id)
         Section {
             ForEach(Array(finding.copies.enumerated()), id: \.element.id) { index, copy in
                 copyRow(copy, kept: index == 0).flatListRow()
+            }
+            if let why = jobs.reason(finding.id) {
+                Text(why).font(.plex(.footnote)).foregroundStyle(.danger).flatListRow()
             }
         } header: {
             HStack(spacing: Spacing.s) {
@@ -141,21 +252,29 @@ struct DuplicatesSettings: View {
                         CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
                         VStack(alignment: .leading, spacing: Spacing.hair) {
                             Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
-                            Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
+                            Text(finding.twiceText.map { "\(finding.artist), \($0)" } ?? finding.artist)
+                                .font(.plex(.detail))
+                                .foregroundStyle(.inkSecondary)
+                                .lineLimit(1)
                         }
                     }
                 }
                 Spacer(minLength: Spacing.xs)
-                if busy.contains(finding.id) {
-                    InlineSpinner(.small)
-                } else {
+                if fixing {
+                    HStack(spacing: Spacing.xxs) {
+                        InlineSpinner(.small)
+                        Text("Fixing").font(.plex(.detail)).foregroundStyle(.inkSecondary)
+                    }
+                } else if !found {
                     RowMoreMenu(subject: finding.title) {
                         Button("Keep the best", systemImage: "checkmark.circle", role: .destructive) {
                             confirm = .one(finding)
                         }
+                        Button("Ignore", systemImage: "eye.slash") { ignore(finding) }
                     }
                 }
             }
+            .opacity(fixing ? 0.6 : 1)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xs)
             .textCase(nil)
@@ -196,25 +315,27 @@ struct DuplicatesSettings: View {
         }
     }
 
-    private func remove(_ findings: [HealthFinding]) async {
-        busy.formUnion(findings.map(\.id))
-        defer { busy.subtract(findings.map(\.id)) }
-        var failed: String?
-        for finding in findings {
+    /// One job for all of them, so one Undo puts them all back.
+    private func fix(_ findings: [HealthFinding]) {
+        let ids = findings.map(\.id)
+        let gone: @MainActor (LibraryJob) -> Void = { _ in report?.findings.removeAll { ids.contains($0.id) } }
+        if let one = findings.first, findings.count == 1 {
+            jobs.run(ids) { try await $0.fixHealth(one.id) } done: { gone($0) }
+        } else {
+            jobs.run(ids) { try await $0.fixHealthAll(ids) } done: { gone($0) }
+        }
+    }
+
+    private func ignore(_ finding: HealthFinding) {
+        withAnimation(.smooth) { report?.findings.removeAll { $0.id == finding.id } }
+        Task {
             do {
-                _ = try await app.api { try await $0.fixHealth(finding.id) }
+                try await app.api { try await $0.ignoreFinding(finding.key) }
             } catch {
-                failed = APIError.message(error)
-                break
+                Toasts.shared.error(APIError.message(error))
+                await load()
             }
         }
-        if let failed {
-            Haptics.error()
-            error = failed
-        } else {
-            Haptics.success()
-        }
-        await load()
     }
 }
 
@@ -224,8 +345,8 @@ struct TagsSettings: View {
     @Environment(AppModel.self) private var app
     @State private var tags: LibraryTags?
     @State private var error: String?
-    @State private var busy: Set<String> = []
     @State private var confirmingAll = false
+    private var jobs: LibraryJobs { .shared }
 
     var body: some View {
         SettingsPage("Tags and covers") {
@@ -239,13 +360,13 @@ struct TagsSettings: View {
         }
         .toolbar {
             // One action for the screen: fix everything listed.
-            if let found = tags?.findings, found.count > 1 {
+            let ready = (tags?.findings ?? []).filter { !jobs.isFixing($0.id) }
+            if ready.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Fix all") { confirmingAll = true }
                         .font(.plex(.bodyMedium))
                         .buttonStyle(.glassProminent)
                         .tint(.brand)
-                        .disabled(!busy.isEmpty)
                 }
             }
         }
@@ -255,29 +376,29 @@ struct TagsSettings: View {
         .pollWhileChecking(tags?.checking == true) { await load() }
         .confirmationDialog("Fix \(Format.plural(tags?.findings.count ?? 0, "album"))?", isPresented: $confirmingAll,
                             titleVisibility: .visible) {
-            Button("Fix all") { Task { await fix(tags?.findings ?? []) } }
+            Button("Fix all") { fix((tags?.findings ?? []).filter { !jobs.isFixing($0.id) }) }
         }
     }
 
     private func row(_ finding: TagFinding) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s) {
+        let fixing = jobs.isFixing(finding.id)
+        return HStack(alignment: .top, spacing: Spacing.s) {
             AlbumLink(row: finding) { tagAlbum(finding) }
             Spacer(minLength: Spacing.xs)
-            if busy.contains(finding.id) {
+            if fixing {
                 InlineSpinner(.small).frame(width: 44, height: 44)
             } else {
                 RowMoreMenu(subject: finding.album) {
-                    Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
+                    Button("Fix", systemImage: "checkmark.circle") { fix([finding]) }
                 }
-                .disabled(!busy.isEmpty)
             }
         }
-        .opacity(busy.contains(finding.id) ? 0.6 : 1)
+        .opacity(fixing ? 0.6 : 1)
         .padding(.vertical, Spacing.s)
         .swipeActions(edge: .leading) {
-            Button("Fix", systemImage: "checkmark.circle") { Task { await fix([finding]) } }
+            Button("Fix", systemImage: "checkmark.circle") { fix([finding]) }
                 .tint(.brand)
-                .disabled(!busy.isEmpty)
+                .disabled(fixing)
         }
     }
 
@@ -299,7 +420,9 @@ struct TagsSettings: View {
             VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(finding.album).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Text(finding.artist).font(.plex(.detail)).foregroundStyle(.inkSecondary).lineLimit(1)
-                if finding.coverProblem == .small {
+                if let why = jobs.reason(finding.id) {
+                    Text(why).font(.plex(.footnote)).foregroundStyle(.danger).lineLimit(2)
+                } else if finding.coverProblem == .small {
                     Text("Bigger cover").font(.plex(.footnote)).foregroundStyle(.qualityLossless)
                 }
                 ForEach(finding.changes) { change in changeLine(change) }
@@ -333,27 +456,12 @@ struct TagsSettings: View {
         }
     }
 
-    private func fix(_ findings: [TagFinding]) async {
-        error = nil
-        busy.formUnion(findings.map(\.id))
-        defer { busy.subtract(findings.map(\.id)) }
-        var failed: String?
-        var done: Set<String> = []
+    /// Each album is a job of its own (its cover comes from Deezer); the server runs them in turn.
+    private func fix(_ findings: [TagFinding]) {
         for finding in findings {
-            do {
-                _ = try await app.api { try await $0.fixTags(finding.id) }
-                done.insert(finding.id)
-            } catch {
-                failed = APIError.message(error)
-                break
+            jobs.run([finding.id], toast: findings.count == 1) { try await $0.fixTags(finding.id) } done: { _ in
+                tags?.findings.removeAll { $0.id == finding.id }
             }
-        }
-        withAnimation(.smooth) { tags?.findings.removeAll { done.contains($0.id) } }
-        if let failed {
-            Haptics.error()
-            error = failed
-        } else {
-            Haptics.success()
         }
     }
 }

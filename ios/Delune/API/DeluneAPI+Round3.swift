@@ -1,46 +1,9 @@
 import Foundation
 
-// The library check, file naming, Bandcamp and review files: what the web already does, for the
+// Recent changes, file naming, Bandcamp and review files: what the web already does, for the
 // iPhone (spec round 3).
 
-// MARK: - Library check
-
-struct LibraryCheckReport: Codable, Sendable, Equatable, BackgroundCheck {
-    var albums: Int
-    var tracks: Int
-    @Lossy var findings: [CheckFinding]
-    @Lossy var trash: [TrashBatch]
-    var trashDays: Int
-    var ignored: Int
-    var checking: Bool?
-    var checkedAt: Int64?
-    var error: String?
-    var progress: CheckProgress?
-
-    /// What a fix here can change; mixed quality has its own screen and is only flagged.
-    var fixable: [CheckFinding] { findings.filter { $0.kind != "mixed-quality" } }
-}
-
-struct CheckFinding: Codable, Sendable, Equatable, Identifiable {
-    var id: String
-    var key: String
-    /// `split-album`, `mixed-album` or `duplicate-tracks`.
-    var kind: String
-    var folders: [String]
-    var duplicates: [[String]]
-    var files: Int
-    var album: String?
-    var albumArtist: String?
-    var retag: Int
-    var strays: [String]
-}
-
-struct CheckFixed: Codable, Sendable, Equatable {
-    var moved: Int
-    var trashed: Int
-    var retagged: Int
-    var batch: String
-}
+// MARK: - Recent changes
 
 struct TrashBatch: Codable, Sendable, Equatable, Identifiable {
     var id: String
@@ -59,30 +22,7 @@ struct TrashRestored: Codable, Sendable, Equatable {
     var left: [String]
 }
 
-private struct FixFinding: Encodable, Sendable { var id: String }
 private struct IgnoreFinding: Encodable, Sendable { var key: String }
-
-extension CheckFinding {
-    /// "Punisher by Phoebe Bridgers is in 2 folders", and the button that fixes it.
-    var wording: (title: String, action: String) {
-        let first = folders.first ?? ""
-        let parts = first.split(separator: "/", maxSplits: 1).map(String.init)
-        let artist = parts.first ?? ""
-        // "USB (2025)" reads as "USB": the year is the folder's, not the album's.
-        let folderAlbum = (parts.count > 1 ? parts[1] : "")
-            .replacingOccurrences(of: #"\s*[(\[]\d{4}[)\]]$"#, with: "", options: .regularExpression)
-        let name = album ?? folderAlbum
-        switch kind {
-        case "split-album":
-            return ("\(name) by \(albumArtist ?? artist) is in \(folders.count) folders", "Merge")
-        case "mixed-album":
-            return ("\(name) shows up as more than one album", "Make it one album")
-        default:
-            let place = folderAlbum.isEmpty ? artist : folderAlbum
-            return ("\(Format.plural(duplicates.count, "track")) twice in \(place)", "Keep the best")
-        }
-    }
-}
 
 extension TrashBatch {
     /// "2 moved, 1 in the trash", in the order they first appear.
@@ -192,22 +132,12 @@ enum BandcampFormat: String, CaseIterable, Identifiable, Sendable {
 // MARK: - Endpoints
 
 extension DeluneAPI {
-    // Library check: reads every folder, so it gets the slow allowance.
-    func libraryCheckReport(again: Bool = false) async throws -> LibraryCheckReport {
-        let path = again ? "/library/health/check" : "/library/health"
-        let (_, data) = try await exchange(again ? "POST" : "GET", path, query: [], body: nil, slow: true)
-        do { return try APIClient.decoder.decode(LibraryCheckReport.self, from: data) } catch { throw APIError.from(error) }
-    }
-
-    func fixFinding(_ id: String) async throws -> CheckFixed {
-        try await send("POST", "/library/health/fix", body: FixFinding(id: id))
-    }
-
     func ignoreFinding(_ key: String) async throws { try await call("POST", "/library/health/ignore", body: IgnoreFinding(key: key)) }
 
     func unignoreFindings() async throws { try await call("DELETE", "/library/health/ignore") }
 
-    func restoreTrash(_ id: String) async throws -> TrashRestored {
+    /// Undo: puts a batch back, as a job. Undoing one that's back already changes nothing.
+    func restoreTrash(_ id: String) async throws -> LibraryJob {
         try await send("POST", "/library/trash/\(id.pathEscaped)/restore")
     }
 

@@ -13,25 +13,39 @@ extension DemoFixtures {
 
     static var healthRoutes: [Route] {
         [
-            healthRoute("GET", "/library/health") { _ in .json(libraryHealthJSON) },
-            healthRoute("POST", "/library/health/fix") { _ in
-                .json(#"{"moved":0,"trashed":10,"retagged":0,"batch":"1765900000-0"}"#)
+            healthRoute("GET", "/library/health") { _ in
+                .json(DemoMode.screen == .libraryDuplicatesPartial ? libraryHealthCheckingJSON : libraryHealthJSON)
+            },
+            // Every fix answers at once with a job; the demo's are done already, with Undo.
+            healthRoute("POST", "/library/health/fix") { _ in .json(job("health-fix", "Kept the best copy of Kid A by Radiohead")) },
+            healthRoute("POST", "/library/health/fix-all") { _ in .json(job("health-fix-all", "Tidied 3 albums", fixed: 3)) },
+            healthRoute("POST", "/library/tidy") { _ in .json(job("tidy", "Tidied 4 albums", fixed: 4)) },
+            healthRoute("POST", "/library/trash/:id/restore") { _ in .json(job("trash-restore", "Undid it", batch: nil)) },
+            healthRoute("GET", "/library/jobs/:id") { request in
+                .json(job("health-fix", "Kept the best copy of Kid A by Radiohead", id: request.segments[2], state: "done"))
             },
             healthRoute("GET", "/library/tags") { _ in .json(libraryTagsJSON) },
-            healthRoute("POST", "/library/tags/fix") { _ in .json(#"{"retagged":11,"cover":true,"batch":"1765900000-1"}"#) },
+            healthRoute("POST", "/library/tags/fix") { _ in .json(job("tag-fix", "Fixed the tags of Rounds by Four Tet")) },
             healthRoute("GET", "/library/splits") { _ in .json(splitsJSON) },
             healthRoute("POST", "/library/splits/check") { _ in .json(splitsJSON) },
-            healthRoute("POST", "/library/splits/fix") { _ in
-                .json(#"{"retagged":2,"batch":"1765900000-2","backup":".delune-trash/1765900000-2/.delune-album-tags"}"#)
-            },
+            healthRoute("POST", "/library/splits/fix") { _ in .json(job("split-fix", "Made Wish You Were Here 50 one album")) },
+            healthRoute("POST", "/library/splits/fix-all") { _ in .json(job("split-fix-all", "Tidied 2 albums", fixed: 2)) },
             healthRoute("GET", "/library/storage") { _ in .json(storageJSON) },
             healthRoute("GET", "/library/unplayed") { _ in .json(unplayedJSON) },
-            healthRoute("DELETE", "/library/unplayed/:id") { _ in .json(#"{"batch":"1765900000-2"}"#) },
-            healthRoute("POST", "/library/unplayed/undo/:batch") { _ in .json(#"{"left":[]}"#) },
+            healthRoute("DELETE", "/library/unplayed/:id") { _ in .json(job("unplayed-remove", "Removed Sable, fable", batch: "1765900000-2")) },
+            healthRoute("POST", "/library/unplayed/undo/:batch") { _ in .json(job("unplayed-undo", "Put it back", batch: nil)) },
             healthRoute("GET", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
             healthRoute("PUT", "/session/listenbrainz") { _ in .json(#"{"username":"aidan"}"#) },
             healthRoute("DELETE", "/session/listenbrainz") { _ in .json(#"{"username":null}"#) },
         ]
+    }
+
+    /// A library job as the server sends it (a real one answers `running`, then ends).
+    static func job(_ kind: String, _ label: String, id: String = "lj-demo", state: String = "done", fixed: Int = 1,
+                    batch: String? = "1765900000-9") -> String {
+        let done = state != "running"
+        let batch = done ? batch.map { #""\#($0)""# } ?? "null" : "null"
+        return #"{"id":"\#(id)","kind":"\#(kind)","state":"\#(state)","label":"\#(label)","items":[],"progress":null,"fixed":\#(done ? fixed : 0),"skipped":0,"batch":\#(batch),"left":[],"error":null,"code":null,"started_at":1765900000,"finished_at":\#(done ? "1765900001" : "null")}"#
     }
 
     private static func copy(_ folder: String, _ codec: String, _ depth: Int?, _ rate: Int?, _ kbps: Int?, _ label: String,
@@ -48,8 +62,38 @@ extension DemoFixtures {
         #"{"id":"\#(id)","key":"k-\#(id)","kind":"mixed-quality","folders":["\#(artist)/\#(album)"],"duplicates":[],"files":0,"album":"\#(album)","album_artist":"\#(artist)","retag":0,"strays":[],"copies":[\#(qualities.joined(separator: ","))]}"#
     }
 
+    private static func twice(_ id: String, _ artist: String, _ album: String, _ tracks: [String]) -> String {
+        let folder = "\(artist)/\(album)"
+        let pairs = tracks.map { #"["\#(folder)/\#($0).flac","\#(folder)/\#($0) (1).flac"]"# }.joined(separator: ",")
+        let copies = [copy(folder, "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: tracks.count * 2, bytes: 180_000_000)]
+        return #"{"id":"\#(id)","key":"k-\#(id)","kind":"duplicate-tracks","folders":["\#(folder)"],"duplicates":[\#(pairs)],"files":\#(tracks.count * 2),"album":"\#(album)","album_artist":"\#(artist)","retag":0,"strays":[],"copies":[\#(copies.joined(separator: ","))]}"#
+    }
+
+    /// Recent changes on the Library page, each with Undo.
+    private static var trashJSON: String {
+        let blonde = #"{"id":"batch-1","created_at":\#(Int64(Date().timeIntervalSince1970) - 3 * 3600),"label":"Merged Blonde by Frank Ocean","changes":[{"kind":"moved","path":"Frank Ocean/Blonde (Disc 2)/01 Nikes.flac","to":"Frank Ocean/Blonde (2016)/01 Nikes.flac"}]}"#
+        let rainbows = #"{"id":"batch-2","created_at":\#(Int64(Date().timeIntervalSince1970) - 30 * 3600),"label":"Kept the best copy of In Rainbows by Radiohead","changes":[{"kind":"removed","path":"Radiohead/In Rainbows (2007)/01 15 Step.mp3","to":null}]}"#
+        return "[\(blonde),\(rainbows)]"
+    }
+
+    /// The first check, part way: albums held twice are in, the tracks are still being read.
+    static var libraryHealthCheckingJSON: String {
+        let partial = [
+            duplicate("dup-kid-a", "Radiohead", "Kid A", [
+                copy("Radiohead/Kid A (2000)", "flac", 24, 96_000, nil, "FLAC 24/96", tracks: 10, bytes: 812_000_000),
+                copy("Radiohead/Kid A", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 10, bytes: 402_000_000),
+            ]),
+            duplicate("dup-untrue", "Burial", "Untrue", [
+                copy("Burial/Untrue (2007)", "flac", 24, 44_100, nil, "FLAC 24/44.1", tracks: 13, bytes: 610_000_000),
+                copy("Burial/Untrue [MP3]", "mp3", nil, nil, 320, "MP3 320", tracks: 13, bytes: 132_000_000),
+            ]),
+        ]
+        return #"{"albums":0,"tracks":0,"findings":[],"trash":[],"trash_days":30,"ignored":0,"checking":true,"checked_at":null,"progress":{"done":312,"total":864},"partial":[\#(partial.joined(separator: ","))]}"#
+    }
+
     static var libraryHealthJSON: String {
         let findings = [
+            twice("dup-rounds", "Four Tet", "Rounds", ["03 Spirit Fingers", "05 She Moves She"]),
             mixed("mixed-in-rainbows", "Radiohead", "In Rainbows", [
                 copy("Radiohead/In Rainbows", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 8, bytes: 240_000_000),
                 copy("Radiohead/In Rainbows", "mp3", nil, nil, 320, "MP3 320", tracks: 2, bytes: 21_000_000),
@@ -71,7 +115,7 @@ extension DemoFixtures {
                 copy("Phoebe Bridgers/Punisher", "flac", 16, 44_100, nil, "FLAC 16/44.1", tracks: 9, bytes: 331_000_000),
             ]),
         ]
-        return #"{"albums":864,"tracks":10241,"findings":[\#(findings.joined(separator: ","))],"trash":[],"trash_days":30,"ignored":0}"#
+        return #"{"albums":864,"tracks":10241,"findings":[\#(findings.joined(separator: ","))],"trash":\#(trashJSON),"trash_days":30,"ignored":1,"checked_at":1765900000,"partial":[]}"#
     }
 
     /// Wish You Were Here 50 as Navidrome showed it, and an album with another's tracks in it.
@@ -85,7 +129,8 @@ extension DemoFixtures {
         ].joined(separator: ",")
         let first = #"{"id":"wywh","artist":"Pink Floyd","album":"Wish You Were Here 50 [Explicit]","folders":["\#(wywh)"],"tracks":9,"pieces":3,"differs":["date","year","release-id"],"blocked":null,"changes":[\#(changes)]}"#
         let second = #"{"id":"kid-a","artist":"Radiohead","album":"Kid A Mnesia","folders":["Radiohead/Kid A Mnesia"],"tracks":34,"pieces":2,"differs":["album","date"],"blocked":"other-album","changes":[]}"#
-        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(second)],"checking":false,"checked_at":1765900000}"#
+        let folders = #"{"id":"punisher","artist":"Phoebe Bridgers","album":"Punisher","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Disc 2]"],"tracks":11,"pieces":2,"differs":[],"blocked":null,"changes":[],"kind":"folders"}"#
+        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(folders),\#(second)],"checking":false,"checked_at":1765900000}"#
     }
 
     static var libraryTagsJSON: String {

@@ -44,17 +44,6 @@ extension UpgradeAlbum: AlbumRow {
     var rowTitle: String { title }
 }
 
-extension CheckFinding: AlbumRow {
-    /// The tags' album when they agree, else the first folder's "<artist>/<album>".
-    var rowArtist: String { albumArtist ?? folderParts.artist }
-    var rowTitle: String { album ?? folderParts.album }
-
-    private var folderParts: (artist: String, album: String) {
-        let parts = (folders.first ?? "").split(separator: "/", maxSplits: 1).map(String.init)
-        return (parts.first ?? "", parts.count > 1 ? parts[1] : parts.first ?? "")
-    }
-}
-
 /// The cover and titles of a row, opening the album. Only this part is the link, so the row's
 /// own buttons, menus and swipes keep working.
 struct AlbumLink<Label: View>: View {

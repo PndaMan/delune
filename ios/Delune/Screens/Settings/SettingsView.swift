@@ -252,7 +252,6 @@ struct SettingsView: View {
         case .playlists: PlaylistsView()
         case .playlist(let id): SavedPlaylistView(id: id)
         case .playlistMissing(let id): MissingView(id: id)
-        case .libraryCheck: LibraryCheckSettings()
         case .naming: NamingSettingsView()
         case .follows: FollowsSettings()
         case .bandcamp: BandcampSettingsView()

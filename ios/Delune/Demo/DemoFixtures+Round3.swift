@@ -13,11 +13,6 @@ extension DemoFixtures {
 
     static var round3Routes: [Route] {
         [
-            // Library check
-            round3Route("GET", "/library/health") { _ in .ok(libraryHealth) },
-            round3Route("POST", "/library/health/fix") { _ in .ok(CheckFixed(moved: 4, trashed: 1, retagged: 4, batch: "batch-new")) },
-            round3Route("POST", "/library/trash/:id/restore") { _ in .ok(TrashRestored(left: [])) },
-
             // Naming
             round3Route("GET", "/naming") { _ in .ok(NamingSettings(template: NamingPresets.all[0].template, options: .standard)) },
             round3Route("GET", "/naming/tokens") { _ in .ok(namingTokens) },
@@ -55,37 +50,6 @@ extension DemoFixtures {
             },
         ]
     }
-
-    static let libraryHealth = LibraryCheckReport(
-        albums: 1_284, tracks: 15_902,
-        findings: [
-            CheckFinding(
-                id: "f-1", key: "split:punisher", kind: "split-album",
-                folders: ["Phoebe Bridgers/Punisher (2020)", "Phoebe Bridgers/Punisher [Deluxe]"], duplicates: [], files: 13,
-                album: "Punisher", albumArtist: "Phoebe Bridgers", retag: 0, strays: []),
-            CheckFinding(
-                id: "f-2", key: "mixed:kida", kind: "mixed-album",
-                folders: ["Radiohead/Kid A (2000)"], duplicates: [], files: 11,
-                album: "Kid A", albumArtist: "Radiohead", retag: 3, strays: ["Radiohead/Kid A (2000)/01 Packt Like Sardines.flac"]),
-            CheckFinding(
-                id: "f-3", key: "dupes:rounds", kind: "duplicate-tracks",
-                folders: ["Four Tet/Rounds (2003)"],
-                duplicates: [["Four Tet/Rounds (2003)/03 Spirit Fingers.flac", "Four Tet/Rounds (2003)/03 Spirit Fingers (1).flac"]],
-                files: 2, album: nil, albumArtist: nil, retag: 0, strays: []),
-        ],
-        trash: [
-            TrashBatch(
-                id: "batch-1", createdAt: now - 60 * 60 * 3, label: "Merged Blonde by Frank Ocean",
-                changes: [
-                    TrashChange(kind: "moved", path: "Frank Ocean/Blonde (Disc 2)/01 Nikes.flac", to: "Frank Ocean/Blonde (2016)/01 Nikes.flac"),
-                    TrashChange(kind: "moved", path: "Frank Ocean/Blonde (Disc 2)/02 Ivy.flac", to: "Frank Ocean/Blonde (2016)/02 Ivy.flac"),
-                    TrashChange(kind: "removed", path: "Frank Ocean/Blonde (Disc 2)/cover.jpg", to: nil),
-                ]),
-            TrashBatch(
-                id: "batch-2", createdAt: now - 60 * 60 * 30, label: "Upgraded In Rainbows to FLAC",
-                changes: [TrashChange(kind: "removed", path: "Radiohead/In Rainbows (2007)/01 15 Step.mp3", to: nil)]),
-        ],
-        trashDays: 30, ignored: 1)
 
     static let namingTokens: [NamingToken] = [
         NamingToken(name: "album_artist", description: "The album's artist"),
@@ -214,10 +178,9 @@ enum DemoSpectrogram {
 extension Router {
     func openRound3DemoScreen(_ screen: DemoScreen) {
         switch screen {
-        case .libraryCheck, .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp:
+        case .fileNaming, .transferSettings, .sharingSettings, .follows, .bandcamp:
             go(.settings)
             let path: [SettingsRoute] = switch screen {
-            case .libraryCheck: [.libraryHub, .libraryCheck]
             case .fileNaming: [.library, .naming]
             case .transferSettings: [.transfers]
             case .sharingSettings: [.sharing]

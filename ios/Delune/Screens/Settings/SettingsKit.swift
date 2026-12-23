@@ -11,7 +11,7 @@ enum SettingsRoute: Hashable, Sendable {
     case diary, diaryAlbum(String)
     /// Saved playlists, one of them, and what it's missing.
     case playlists, playlist(String), playlistMissing(String)
-    case libraryCheck, naming, follows, bandcamp
+    case naming, follows, bandcamp
     case services
 }
 

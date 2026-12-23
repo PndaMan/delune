@@ -28,19 +28,21 @@ private func check(problem: String? = nil, blocked: String? = nil, faults: [Stri
         #expect(!check(conflicts: ["Punisher"]).isClean)
     }
 
-    @Test func findingsReadLikeTheWeb() throws {
-        let split = try decode(CheckFinding.self, """
-        {"id":"1","key":"k","kind":"split-album","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Deluxe]"],
-         "duplicates":[],"files":13,"album":null,"album_artist":null,"retag":0,"strays":[]}
-        """)
-        #expect(split.wording.title == "Punisher by Phoebe Bridgers is in 2 folders")
-        #expect(split.wording.action == "Merge")
-
-        let dupes = try decode(CheckFinding.self, """
+    @Test func tracksHeldTwiceSayHowMany() throws {
+        let dupes = try decode(HealthFinding.self, """
         {"id":"2","key":"k","kind":"duplicate-tracks","folders":["Four Tet/Rounds (2003)"],
-         "duplicates":[["a.flac","a (1).flac"]],"files":2,"album":null,"album_artist":null,"retag":0,"strays":[]}
+         "duplicates":[["a.flac","a (1).flac"],["b.flac","b (1).flac"]],"files":4,"album":null,"album_artist":null,
+         "retag":0,"strays":[],"copies":[]}
         """)
-        #expect(dupes.wording.title == "1 track twice in Rounds")
+        #expect(dupes.twiceText == "2 tracks twice", "not 0 tracks twice")
+        #expect(dupes.title == "Rounds")
+        #expect(dupes.isDuplicate)
+
+        let album = try decode(HealthFinding.self, """
+        {"id":"3","key":"k","kind":"duplicate-album","folders":[],"duplicates":[],"files":10,"album":"Kid A",
+         "album_artist":"Radiohead","retag":0,"strays":[],"copies":[]}
+        """)
+        #expect(album.twiceText == nil)
     }
 
     @Test func trashBatchesCountTheirChanges() {

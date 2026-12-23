@@ -28,6 +28,8 @@ struct HealthFinding: Decodable, Sendable, Equatable, Identifiable {
     var key: String
     var kind: HealthKind
     @Lossy var folders: [String]
+    /// For tracks held twice: the copies of each track, library-relative.
+    @Lossy var duplicates: [[String]]
     var files: Int
     var album: String?
     var albumArtist: String?
@@ -45,27 +47,70 @@ struct HealthFinding: Decodable, Sendable, Equatable, Identifiable {
     var artist: String { albumArtist ?? fromFolder.artist }
     /// What removing the other copies frees.
     var freed: Int64 { copies.dropFirst().reduce(0) { $0 + $1.bytes } }
+
+    /// Albums or tracks held twice: what Duplicates lists and "Keep the best" fixes.
+    var isDuplicate: Bool { kind == .duplicateAlbum || kind == .duplicateTracks }
+
+    /// "2 tracks twice": only for tracks held twice, where `duplicates` says how many.
+    var twiceText: String? {
+        guard kind == .duplicateTracks, !duplicates.isEmpty else { return nil }
+        return "\(Format.plural(duplicates.count, "track")) twice"
+    }
 }
 
 /// `GET /library/health`, the parts the phone shows.
 struct LibraryHealthReport: Decodable, Sendable, Equatable, BackgroundCheck {
     var albums: Int
     @Lossy var findings: [HealthFinding]
+    /// Recent changes, newest first: each one undoes as a whole.
+    @Lossy var trash: [TrashBatch]
     var trashDays: Int
+    /// Findings someone chose to ignore, left out.
+    var ignored: Int?
     var checking: Bool?
     var checkedAt: Int64?
     var error: String?
     var progress: CheckProgress?
+    /// While the first check runs: what it has found so far, albums held twice first.
+    @Lossy var partial: [HealthFinding]
 
-    var duplicates: [HealthFinding] { findings.filter { $0.kind == .duplicateAlbum } }
+    /// Albums held twice, then tracks held twice.
+    var duplicates: [HealthFinding] { Self.duplicates(findings) }
     var mixedQuality: [HealthFinding] { findings.filter { $0.kind == .mixedQuality } }
+    var partialDuplicates: [HealthFinding] { Self.duplicates(partial) }
+
+    static func duplicates(_ findings: [HealthFinding]) -> [HealthFinding] {
+        findings.filter { $0.kind == .duplicateAlbum } + findings.filter { $0.kind == .duplicateTracks }
+    }
 }
 
-struct HealthFixed: Decodable, Sendable, Equatable {
-    var moved: Int
-    var trashed: Int
-    var retagged: Int
-    var batch: String
+// MARK: - Jobs
+
+enum LibraryJobState: String, Decodable, Sendable {
+    case running, done, failed, unknown
+    init(from decoder: any Decoder) throws {
+        self = LibraryJobState(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+/// A library fix the server runs in the background (`202` from every fix). It ends done, with the
+/// trash batch that undoes it, or failed with why.
+struct LibraryJob: Decodable, Sendable, Equatable, Identifiable {
+    var id: String
+    var kind: String
+    var state: LibraryJobState
+    var label: String
+    /// The findings, album or batch it acts on.
+    @Lossy var items: [String]
+    var progress: CheckProgress?
+    var fixed: Int
+    var skipped: Int
+    var batch: String?
+    @Lossy var left: [String]
+    var error: String?
+    var code: String?
+
+    var isRunning: Bool { state == .running }
 }
 
 enum CoverProblem: String, Decodable, Sendable {
@@ -183,7 +228,7 @@ enum SplitBlocked: String, Decodable, Sendable {
 
     var reason: String {
         switch self {
-        case .otherAlbum: "Another album's tracks are in here. Library check sorts it."
+        case .otherAlbum: "Another album's tracks are in here."
         case .copies: "Some tracks are here twice. Duplicates sorts it."
         case .tooBig: "Too many tracks to fix at once."
         case .unknown: "Can't be fixed here."
@@ -205,6 +250,15 @@ struct SplitFileChange: Decodable, Sendable, Equatable, Identifiable {
     var name: String { file.split(separator: "/").last.map(String.init) ?? file }
 }
 
+/// Why an album shows as several: tags that disagree, folders, or one folder holding another
+/// album's tracks.
+enum SplitKind: String, Decodable, Sendable {
+    case tags, folders, mixed, unknown
+    init(from decoder: any Decoder) throws {
+        self = SplitKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
 struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     var id: String
     var artist: String
@@ -215,10 +269,51 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     @Lossy var differs: [AlbumTag]
     var blocked: SplitBlocked?
     @Lossy var changes: [SplitFileChange]
+    /// Older servers send only tag splits.
+    var kind: SplitKind = .tags
+
+    enum CodingKeys: String, CodingKey {
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        artist = try c.decode(String.self, forKey: .artist)
+        album = try c.decode(String.self, forKey: .album)
+        folders = try c.decodeIfPresent([String].self, forKey: .folders) ?? []
+        tracks = try c.decodeIfPresent(Int.self, forKey: .tracks) ?? 0
+        pieces = try c.decodeIfPresent(Int.self, forKey: .pieces) ?? 2
+        _differs = try c.decode(Lossy<AlbumTag>.self, forKey: .differs)
+        blocked = try c.decodeIfPresent(SplitBlocked.self, forKey: .blocked)
+        _changes = try c.decode(Lossy<SplitFileChange>.self, forKey: .changes)
+        kind = try c.decodeIfPresent(SplitKind.self, forKey: .kind) ?? .tags
+    }
+
+    init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
+         differs: [AlbumTag], blocked: SplitBlocked?, changes: [SplitFileChange], kind: SplitKind = .tags) {
+        self.id = id
+        self.artist = artist
+        self.album = album
+        self.folders = folders
+        self.tracks = tracks
+        self.pieces = pieces
+        self._differs = Lossy(wrappedValue: differs)
+        self.blocked = blocked
+        self._changes = Lossy(wrappedValue: changes)
+        self.kind = kind
+    }
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    var differsText: String { differs.map(\.label).joined(separator: ", ") }
+    /// What's wrong, under the album: the tags that disagree, or how many folders.
+    var differsText: String {
+        switch kind {
+        case .folders: "In \(Format.plural(folders.count, "folder"))"
+        case .mixed: "Another album's tracks inside"
+        case .tags, .unknown: differs.map(\.label).joined(separator: ", ")
+        }
+    }
 }
 
 struct LibrarySplits: Decodable, Sendable, Equatable, BackgroundCheck {
@@ -231,17 +326,6 @@ struct LibrarySplits: Decodable, Sendable, Equatable, BackgroundCheck {
     var progress: CheckProgress?
 }
 
-struct SplitFixed: Decodable, Sendable, Equatable {
-    var retagged: Int
-    var batch: String
-    var backup: String
-}
-
-struct TagFixed: Decodable, Sendable, Equatable {
-    var retagged: Int
-    var cover: Bool
-    var batch: String
-}
 
 struct PersonStorage: Decodable, Sendable, Equatable, Identifiable {
     var username: String
@@ -295,6 +379,7 @@ struct ListenBrainzAccount: Decodable, Sendable, Equatable {
 
 private struct IdBody: Encodable, Sendable { var id: String }
 private struct ConfirmBody: Encodable, Sendable { var id: String; var confirm: Bool }
+private struct FixAllBody: Encodable, Sendable { var ids: [String]; var confirm: Bool }
 private struct TokenBody: Encodable, Sendable { var token: String }
 
 extension DeluneAPI {
@@ -310,8 +395,48 @@ extension DeluneAPI {
         try await slow(again ? "POST" : "GET", again ? "/library/health/check" : "/library/health")
     }
 
-    func fixHealth(_ id: String) async throws -> HealthFixed {
+    // Every fix answers at once with a job; `jobEnded` follows it to the end.
+
+    func fixHealth(_ id: String) async throws -> LibraryJob {
         try await send("POST", "/library/health/fix", body: IdBody(id: id))
+    }
+
+    /// Albums and tracks held twice, as one job with one Undo.
+    func fixHealthAll(_ ids: [String]) async throws -> LibraryJob {
+        try await send("POST", "/library/health/fix-all", body: FixAllBody(ids: ids, confirm: true))
+    }
+
+    /// Tidy all: duplicates and split albums (tag splits for admins), one job, one Undo.
+    func tidyAll(_ ids: [String]) async throws -> LibraryJob {
+        try await send("POST", "/library/tidy", body: FixAllBody(ids: ids, confirm: true))
+    }
+
+    func libraryJob(_ id: String) async throws -> LibraryJob { try await get("/library/jobs/\(Self.pathPart(id))") }
+
+    /// The job once it's no longer running, asking less often the longer it runs. A failed job
+    /// throws its reason, with its code.
+    func jobEnded(_ job: LibraryJob) async throws -> LibraryJob {
+        var now = job
+        var wait = 0.3
+        var misses = 0
+        while now.isRunning {
+            try await Task.sleep(for: .seconds(wait))
+            wait = min(wait * 1.5, 3)
+            do {
+                now = try await libraryJob(now.id)
+                misses = 0
+            } catch APIError.server(let status, let code, let message) where status == 403 || status == 404 {
+                throw APIError.server(status: status, code: code, message: message)
+            } catch {
+                // A dropped connection doesn't stop the job: keep asking for a while.
+                misses += 1
+                if misses >= 6 { throw error }
+            }
+        }
+        if now.state == .failed {
+            throw APIError.server(status: 409, code: now.code ?? "fix-failed", message: now.error ?? "That didn't work.")
+        }
+        return now
     }
 
     func libraryTags(again: Bool = false) async throws -> LibraryTags {
@@ -322,12 +447,24 @@ extension DeluneAPI {
         try await slow(again ? "POST" : "GET", again ? "/library/splits/check" : "/library/splits")
     }
 
-    /// Admins only: rewrites the tracks' album tags exactly as the dry run showed.
-    func fixSplit(_ id: String) async throws -> SplitFixed {
+    /// Checks one album again by itself: it leaves the list when it's one album now.
+    func recheckSplit(_ id: String) async throws -> LibrarySplits {
+        let (_, data) = try await exchange("POST", "/library/splits/check", query: [URLQueryItem(name: "id", value: id)],
+                                           body: nil, slow: true)
+        do { return try APIClient.decoder.decode(LibrarySplits.self, from: data) } catch { throw APIError.from(error) }
+    }
+
+    /// Admins only: rewrites the tracks' album tags (or merges the folders) exactly as shown.
+    func fixSplit(_ id: String) async throws -> LibraryJob {
         try await send("POST", "/library/splits/fix", body: ConfirmBody(id: id, confirm: true))
     }
 
-    func fixTags(_ id: String) async throws -> TagFixed {
+    /// Admins only: every split album listed (or these), as one job with one Undo.
+    func fixSplitsAll(_ ids: [String]) async throws -> LibraryJob {
+        try await send("POST", "/library/splits/fix-all", body: FixAllBody(ids: ids, confirm: true))
+    }
+
+    func fixTags(_ id: String) async throws -> LibraryJob {
         try await send("POST", "/library/tags/fix", body: IdBody(id: id))
     }
 
@@ -336,13 +473,15 @@ extension DeluneAPI {
 
     func unplayedAlbums() async throws -> UnplayedAlbums { try await slow("GET", "/library/unplayed") }
 
-    /// Moves the album to the library's trash; the batch puts it back.
+    /// Moves the album to the library's trash, as a job; the batch it ends with puts it back.
     func removeUnplayed(_ id: String) async throws -> UnplayedRemoved {
-        try await send("DELETE", "/library/unplayed/\(Self.pathPart(id))")
+        let job: LibraryJob = try await send("DELETE", "/library/unplayed/\(Self.pathPart(id))")
+        return UnplayedRemoved(batch: try await jobEnded(job).batch ?? "")
     }
 
     func undoUnplayed(_ batch: String) async throws -> TrashRestored {
-        try await send("POST", "/library/unplayed/undo/\(Self.pathPart(batch))")
+        let job: LibraryJob = try await send("POST", "/library/unplayed/undo/\(Self.pathPart(batch))")
+        return TrashRestored(left: try await jobEnded(job).left)
     }
 
     private static func pathPart(_ id: String) -> String {
