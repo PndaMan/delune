@@ -1,5 +1,4 @@
 import AuthenticationServices
-import SafariServices
 import SwiftUI
 import UIKit
 import WebKit
@@ -8,15 +7,38 @@ import WebKit
 // through the service's own sign-in, each unlinked only after a confirmation (Apple Settings ›
 // Apps' connected accounts). A failure shows on the row it belongs to.
 
-/// The page, from Profile's own settings.
+/// The page, from Profile's own settings. ListenBrainz's token page pushes here, kept out of
+/// Profile's path so a half-typed token goes when Profile closes.
 struct LinkedAccountsSettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var linkingListenBrainz = false
+    /// Bumped once ListenBrainz is linked, so its row reads the account again.
+    @State private var listenBrainzLinked = 0
+    @State private var demoOpened = false
+
     var body: some View {
-        SettingsPage("Linked accounts") { LinkedAccountsSection() }
+        SettingsPage("Linked accounts") {
+            LinkedAccountsSection(linkListenBrainz: { linkingListenBrainz = true }, listenBrainzLinked: listenBrainzLinked)
+        }
+        .task {
+            if !demoOpened, DemoMode.screen == .listenBrainzToken {
+                demoOpened = true
+                linkingListenBrainz = true
+            }
+        }
+        .navigationDestination(isPresented: $linkingListenBrainz) {
+            ListenBrainzTokenPage { token in
+                _ = try await app.api { try await $0.linkListenBrainz(token) }
+                listenBrainzLinked += 1
+            }
+        }
     }
 }
 
 /// The rows.
 struct LinkedAccountsSection: View {
+    var linkListenBrainz: () -> Void
+    var listenBrainzLinked: Int
     @Environment(AppModel.self) private var app
     @State private var lastfm: LastfmAccount?
     @State private var bandcamp: BandcampAccount?
@@ -24,7 +46,7 @@ struct LinkedAccountsSection: View {
     var body: some View {
         Section {
             if app.canExplore {
-                ListenBrainzRow().flatListRow()
+                ListenBrainzRow(connect: linkListenBrainz, linked: listenBrainzLinked).flatListRow()
                 if lastfm?.enabled == true {
                     LastfmRow(account: $lastfm).flatListRow()
                 }
@@ -215,13 +237,16 @@ struct LastfmRow: View {
 
 // MARK: - ListenBrainz
 
-/// ListenBrainz signs in with a user token: Connect opens a sheet with the token page and a
+/// ListenBrainz signs in with a user token: Connect pushes a page with a link to the token and a
 /// paste field. Linked shows the account and Unlink.
 struct ListenBrainzRow: View {
+    /// Pushes the token page.
+    var connect: () -> Void
+    /// Changes once the token page linked an account.
+    var linked: Int
     @Environment(AppModel.self) private var app
     @State private var account: ListenBrainzAccount?
     @State private var loadError: String?
-    @State private var asking = false
     @State private var unlinking = UnlinkFlow()
 
     var body: some View {
@@ -237,18 +262,12 @@ struct ListenBrainzRow: View {
                 }
             }
         }
-        .glassSheet(isPresented: $asking, detents: [.medium, .large]) {
-            ListenBrainzTokenSheet { token in
-                let linked = try await app.api { try await $0.linkListenBrainz(token) }
-                account = linked
-            }
-        }
-        .task { await load() }
+        .task(id: linked) { await load() }
     }
 
     /// Connect once it's known there's nothing linked; Try again's job when that didn't load.
     private var connectAction: (() -> Void)? {
-        if account != nil { return { asking = true } }
+        if account != nil { return connect }
         if loadError != nil { return { Task { await load() } } }
         return nil
     }
@@ -264,12 +283,13 @@ struct ListenBrainzRow: View {
     }
 }
 
-/// Where the token is, and a field to paste it into.
-private struct ListenBrainzTokenSheet: View {
+/// Where the token is (in the browser), and a field to paste it into. Pushed in Profile; the
+/// token is sent only with Link, and never shown back.
+struct ListenBrainzTokenPage: View {
     var link: @MainActor (String) async throws -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var token = ""
-    @State private var showingPage = false
     @State private var working = false
     @State private var problem: String?
 
@@ -278,46 +298,41 @@ private struct ListenBrainzTokenSheet: View {
     private var trimmed: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            List {
-                SheetTitle("ListenBrainz").titleRow()
-                Button { showingPage = true } label: {
-                    SettingsLabel(title: "Copy your user token", systemImage: "safari", tint: .brand)
-                }
-                .buttonStyle(.plain)
-                .flatListRow()
-                HStack(spacing: Spacing.s) {
-                    SecureField("User token", text: $token)
-                        .font(.plex(.body))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit { Task { await submit() } }
-                    Button {
-                        if let pasted = UIPasteboard.general.string { token = pasted }
-                    } label: {
-                        Image(systemName: "doc.on.clipboard")
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Paste")
-                }
-                .padding(.vertical, Spacing.xs)
-                .flatListRow()
-                if let problem {
-                    SaveErrorRow(message: problem).flatListRow()
-                }
-                StickyActionButton(title: "Link", isEnabled: !trimmed.isEmpty && !working, isWorking: working) {
-                    Task { await submit() }
-                }
-                .padding(.top, Spacing.s)
-                .titleRow()
+        List {
+            PageTitle("ListenBrainz").titleRow()
+            Button { openURL(Self.tokenPage) } label: {
+                SettingsLabel(title: "Copy your user token", systemImage: "safari", tint: .brand)
             }
-            .flatList()
-            .sheetBar("ListenBrainz")
+            .buttonStyle(.plain)
+            .flatListRow()
+            HStack(spacing: Spacing.s) {
+                SecureField("User token", text: $token)
+                    .font(.plex(.body))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit { Task { await submit() } }
+                Button {
+                    if let pasted = UIPasteboard.general.string { token = pasted }
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Paste")
+            }
+            .padding(.vertical, Spacing.xs)
+            .flatListRow()
+            if let problem {
+                SaveErrorRow(message: problem).flatListRow()
+            }
+            StickyActionButton(title: "Link", isEnabled: !trimmed.isEmpty && !working, isWorking: working) {
+                Task { await submit() }
+            }
+            .padding(.top, Spacing.s)
+            .titleRow()
         }
-        .sheet(isPresented: $showingPage) {
-            SafariSheet(url: Self.tokenPage).ignoresSafeArea()
-        }
+        .flatList()
+        .detailPage("ListenBrainz")
     }
 
     private func submit() async {
@@ -337,15 +352,6 @@ private struct ListenBrainzTokenSheet: View {
             Haptics.error()
         }
     }
-}
-
-/// A web page in the app (SFSafariViewController), for pages with nothing to hand back.
-struct SafariSheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
 // MARK: - Web sign-in
@@ -406,16 +412,15 @@ extension WebLogin: ASWebAuthenticationPresentationContextProviding {
 
 /// Bandcamp has no sign-in for other apps, so delune shows bandcamp.com's own sign-in page and
 /// hands the session cookie it sets (`identity`) to your server, which is all the cookie field
-/// used to take. The page keeps nothing: its cookies live in memory and go with the sheet.
-struct BandcampLoginSheet: View {
+/// used to take. Pushed in Profile. The page keeps nothing: its cookies live in memory and go
+/// with the page.
+struct BandcampLoginPage: View {
     var found: @MainActor (String) -> Void
 
     var body: some View {
-        NavigationStack {
-            BandcampLoginWeb(found: found)
-                .ignoresSafeArea(edges: .bottom)
-                .sheetBar("Bandcamp")
-        }
+        BandcampLoginWeb(found: found)
+            .ignoresSafeArea(edges: .bottom)
+            .detailPage("Bandcamp")
     }
 }
 

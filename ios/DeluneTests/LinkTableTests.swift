@@ -12,6 +12,8 @@ import Testing
             var route: String?
             var link: String
             var ios: String
+            /// The Profile pages it opens, bottom first, joined by "/"; "" for Profile's top.
+            var profile: String?
         }
         var links: [Entry]
     }
@@ -29,6 +31,21 @@ import Testing
     @Test func everyLinkLandsWhereTheTableSays() {
         for entry in Self.table.links {
             #expect(kind(Destination.from(link: entry.link)) == entry.ios, "\(entry.link)")
+        }
+    }
+
+    /// Old and new settings paths, /profile, /diary and saved playlists open the whole stack, so
+    /// back goes where a tap would have come from.
+    @Test func profileLinksOpenTheirWholeStack() {
+        let rows = Self.table.links.filter { $0.profile != nil }
+        #expect(rows.count >= 15)
+        for entry in rows {
+            let stack = Router.profileStack(Destination.from(link: entry.link), me: nil)
+            #expect(stack?.map { String(describing: $0) }.joined(separator: "/") == entry.profile, "\(entry.link)")
+        }
+        // Everything else isn't a Profile page.
+        for entry in Self.table.links where entry.profile == nil {
+            #expect(Router.profileStack(Destination.from(link: entry.link), me: nil) == nil, "\(entry.link)")
         }
     }
 

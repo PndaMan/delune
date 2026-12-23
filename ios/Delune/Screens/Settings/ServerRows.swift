@@ -205,7 +205,6 @@ struct FollowsSettings: View {
                 }
             }
         }
-        .refreshable { await load() }
         .task { await load() }
         .onTopic(["follows"]) { await load() }
     }

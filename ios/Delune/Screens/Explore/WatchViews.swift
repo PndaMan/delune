@@ -305,7 +305,7 @@ struct UpgradesView: View {
     @State private var upgrades: Upgrades?
     @State private var error: String?
     @State private var filter = Filter.all
-    /// A row's hunt, in its sheet over this page (Upgrades sits in the Profile sheet).
+    /// A row's hunt, in the one hunt sheet over this page (Upgrades is a page in Downloads).
     @State private var openHunt: Hunt?
 
     enum Filter: String, CaseIterable, Identifiable {

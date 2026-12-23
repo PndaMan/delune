@@ -34,7 +34,6 @@ struct HealthSettings: View {
                 servicesLink(diagnostics.checks.filter { $0.area == "services" })
             }
         }
-        .refreshable { await load() }
         .task { await load() }
     }
 

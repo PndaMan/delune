@@ -11,6 +11,10 @@ enum DownloadsRoute: Hashable, Sendable {
     case review(String)
     /// Everything downloaded and requested, from ⋯.
     case history
+    /// What delune keeps looking for, from ⋯ and "On your wishlist" toasts.
+    case wishlist
+    /// Better copies of what the library holds, from ⋯ (people who approve) and better-copy alerts.
+    case upgrades
 }
 
 /// The Downloads tab's navigation, so links (and demo screenshots) can push into it.
@@ -78,6 +82,8 @@ struct DownloadsView: View {
                         ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
                             .navigationTransition(.zoom(sourceID: id, in: zoom))
                     case .history: HistoryScreen()
+                    case .wishlist: WishlistView()
+                    case .upgrades: UpgradesView()
                     }
                 }
                 .searchDestinations()
@@ -274,13 +280,18 @@ struct DownloadsView: View {
         }
     }
 
-    /// Wishlist (a sheet: a task) and History (a page: content), then the bulk actions, under ⋯ in
-    /// the top bar; Add music is its own +.
+    /// Wishlist, Upgrades and History, each a page here, then the bulk actions, under ⋯ in the top
+    /// bar; Add music is its own +.
     @ViewBuilder
     private var moreMenu: some View {
         if app.canDownload {
-            Button { router.showingWishlist = true } label: {
+            Button { navigation.path.append(DownloadsRoute.wishlist) } label: {
                 Label("Wishlist", systemImage: "bookmark")
+            }
+        }
+        if app.canApprove {
+            Button { navigation.path.append(DownloadsRoute.upgrades) } label: {
+                Label("Upgrades", systemImage: "arrow.up.circle")
             }
         }
         Button { navigation.path.append(DownloadsRoute.history) } label: {

@@ -22,9 +22,6 @@ struct LibraryHubSettings: View {
             if app.canDelete, !tidyIDs.isEmpty || jobs.isFixing(Self.tidyID) {
                 tidyButton.titleRow()
             }
-            if app.canApprove {
-                link(.upgrades, "Upgrades", "arrow.up.circle", value: nil)
-            }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
                 link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
@@ -39,7 +36,6 @@ struct LibraryHubSettings: View {
                 RecentChanges(batches: health.trash, ignored: health.ignored ?? 0) { await load() }
             }
         }
-        .refreshable { await load() }
         // Each on its own: a slow measure doesn't hold up the counts.
         .task {
             if app.canPeople || app.canSettings {
@@ -201,6 +197,9 @@ struct DuplicatesSettings: View {
         .toolbar {
             // One action for the screen: keep the best copy of everything, as one job.
             let ready = (report?.duplicates ?? []).filter { !jobs.isFixing($0.id) }
+            ToolbarItem(placement: .topBarTrailing) {
+                CheckAgainButton(checking: report?.checking == true) { Task { await load(again: true) } }
+            }
             if ready.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Keep the best") { confirm = .all(ready) }
@@ -210,7 +209,6 @@ struct DuplicatesSettings: View {
                 }
             }
         }
-        .refreshable { await load(again: true) }
         .task { await load() }
         .onTopic(["library"]) { await load() }
         .pollWhileChecking(report?.checking == true) { await load() }
@@ -361,6 +359,9 @@ struct TagsSettings: View {
         .toolbar {
             // One action for the screen: fix everything listed.
             let ready = (tags?.findings ?? []).filter { !jobs.isFixing($0.id) }
+            ToolbarItem(placement: .topBarTrailing) {
+                CheckAgainButton(checking: tags?.checking == true) { Task { await load(again: true) } }
+            }
             if ready.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Fix all") { confirmingAll = true }
@@ -370,7 +371,6 @@ struct TagsSettings: View {
                 }
             }
         }
-        .refreshable { await load(again: true) }
         .task { await load() }
         .onTopic(["library"]) { await load() }
         .pollWhileChecking(tags?.checking == true) { await load() }
@@ -545,7 +545,6 @@ struct StorageSettings: View {
                 }
             }
         }
-        .refreshable { await load() }
         .task { await load() }
     }
 

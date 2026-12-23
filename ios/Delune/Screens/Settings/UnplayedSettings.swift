@@ -101,7 +101,6 @@ struct UnplayedSettings: View {
                 }
             }
         }
-        .refreshable { await model.load() }
         .task { await model.load() }
         .safeAreaInset(edge: .bottom) { undoBar }
         .removalFailureAlert()

@@ -14,6 +14,7 @@ struct BandcampSettingsView: View {
     @State private var format: BandcampFormat = .flac
     @State private var fetching: Set<String> = []
     @State private var confirmingUnlink = false
+    /// Bandcamp's own sign-in page, pushed here (not a sheet over Profile).
     @State private var signingIn = false
     @State private var pasting = false
 
@@ -30,7 +31,8 @@ struct BandcampSettingsView: View {
                 }
             }
         }
-        .refreshable { await load() }
+        // No pull to refresh inside Profile's sheet: the page loads as it shows, and Check again
+        // fetches purchases.
         .task { await load() }
         // While purchases are being fetched, check back until they're in.
         .task(id: account?.syncing == true) {
@@ -44,8 +46,8 @@ struct BandcampSettingsView: View {
                 act { try await $0.unlinkBandcamp() }
             }
         }
-        .glassSheet(isPresented: $signingIn, detents: [.large]) {
-            BandcampLoginSheet { identity in
+        .navigationDestination(isPresented: $signingIn) {
+            BandcampLoginPage { identity in
                 signingIn = false
                 act { try await $0.linkBandcamp(cookie: identity) }
             }

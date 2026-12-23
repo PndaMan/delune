@@ -398,7 +398,6 @@ struct MissingView: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .detailPage("Missing")
-        .refreshable { await refresh() }
         .task { await refresh() }
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }

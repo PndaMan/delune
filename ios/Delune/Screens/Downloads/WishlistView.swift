@@ -1,80 +1,74 @@
 import SwiftUI
 
 /// What delune keeps looking for on your behalf. Add straight from here; swipe to pause or remove.
+/// A page in Downloads, like History: an album opens over it in the same stack.
 struct WishlistView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var adding = ""
-    @State private var path = NavigationPath()
     @FocusState private var typing: Bool
 
     private var model: WishlistModel { app.wishlist }
 
     var body: some View {
-        // A sheet with its own stack: an album opens inside it, and back returns to the list.
-        NavigationStack(path: $path) {
-            List {
-                SheetTitle("Wishlist").titleRow()
-                // A list that didn't load can't take more: the error stands alone.
-                if model.error == nil || !model.items.isEmpty {
-                    addField.titleRow().padding(.bottom, Spacing.xs)
-                }
-                if model.items.isEmpty {
-                    Group {
-                        if model.loaded {
-                            EmptyState("Nothing on the wishlist", illumination: 0.15)
-                        } else if let error = model.error {
-                            ErrorState(message: error, retrying: { await model.refresh() })
-                        } else {
-                            LoadingState(inList: true)
-                        }
+        List {
+            PageTitle("Wishlist").titleRow()
+            // A list that didn't load can't take more: the error stands alone.
+            if model.error == nil || !model.items.isEmpty {
+                addField.titleRow().padding(.bottom, Spacing.xs)
+            }
+            if model.items.isEmpty {
+                Group {
+                    if model.loaded {
+                        EmptyState("Nothing on the wishlist", illumination: 0.15)
+                    } else if let error = model.error {
+                        ErrorState(message: error, retrying: { await model.refresh() })
+                    } else {
+                        LoadingState(inList: true)
                     }
-                    .titleRow()
-                } else {
-                    ForEach(ordered) { item in
-                        row(item)
-                        .flatListRow()
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                model.removeWithUndo(item)
-                            } label: {
-                                Label("Remove", systemImage: "minus.circle")
-                            }
-                            Button {
-                                Haptics.selection()
-                                Task { await model.setPaused(item, !item.paused) }
-                            } label: {
-                                Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
-                            }
-                            .tint(.swipeNeutral)
+                }
+                .titleRow()
+            } else {
+                ForEach(ordered) { item in
+                    row(item)
+                    .flatListRow()
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            model.removeWithUndo(item)
+                        } label: {
+                            Label("Remove", systemImage: "minus.circle")
                         }
-                        .contextMenu {
-                            Button { Router.shared.search(item.query) } label: {
-                                Label("Search for it", systemImage: "magnifyingglass")
-                            }
-                            Button { Task { await model.setPaused(item, !item.paused) } } label: {
-                                Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
-                            }
-                            Divider()
-                            Button(role: .destructive) { model.removeWithUndo(item) } label: {
-                                Label("Remove", systemImage: "minus.circle")
-                            }
+                        Button {
+                            Haptics.selection()
+                            Task { await model.setPaused(item, !item.paused) }
+                        } label: {
+                            Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
+                        }
+                        .tint(.swipeNeutral)
+                    }
+                    .contextMenu {
+                        Button { Router.shared.search(item.query) } label: {
+                            Label("Search for it", systemImage: "magnifyingglass")
+                        }
+                        Button { Task { await model.setPaused(item, !item.paused) } } label: {
+                            Label(item.paused ? "Resume" : "Pause", systemImage: item.paused ? "play.fill" : "pause.fill")
+                        }
+                        Divider()
+                        Button(role: .destructive) { model.removeWithUndo(item) } label: {
+                            Label("Remove", systemImage: "minus.circle")
                         }
                     }
                 }
             }
-            .listStyle(.plain)
-            .nightSky()
-            .scrollDismissesKeyboard(.interactively)
-            .sheetBar("Wishlist")
-            .searchDestinations()
         }
+        .listStyle(.plain)
+        .nightSky()
+        .scrollDismissesKeyboard(.interactively)
+        .offlineBanner()
+        .detailPage("Wishlist")
         .task { await model.refresh() }
-        // A sheet: the tabs' alert can't show over it.
-        .removalFailureAlert()
     }
 
-    /// The album, opened in this sheet's stack. One still on its way has nothing to open yet, and
+    /// The album, pushed over the list. One still on its way has nothing to open yet, and
     /// keeps its own Try again.
     @ViewBuilder
     private func row(_ item: WishlistItem) -> some View {
@@ -83,7 +77,8 @@ struct WishlistView: View {
         } else {
             Button {
                 let shown = item.display
-                path.append(SearchRoute.album(AlbumHit(title: shown.title, artist: shown.artist ?? "", cover: item.cover)))
+                DownloadsNavigation.shared.path.append(
+                    SearchRoute.album(AlbumHit(title: shown.title, artist: shown.artist ?? "", cover: item.cover)))
             } label: {
                 WishlistRow(item: item)
             }

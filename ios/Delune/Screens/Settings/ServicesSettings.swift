@@ -33,7 +33,6 @@ struct ServicesSettings: View {
                 ForEach(services) { service in row(service).flatListRow() }
             }
         }
-        .refreshable { await load() }
         .task { await load() }
     }
 

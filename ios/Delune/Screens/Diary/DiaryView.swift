@@ -24,7 +24,6 @@ struct DiaryView: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .detailPage("Diary")
-        .refreshable { await model.refresh() }
         .task { await model.refresh() }
     }
 

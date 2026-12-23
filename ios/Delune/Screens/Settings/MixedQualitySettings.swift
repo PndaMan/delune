@@ -22,7 +22,11 @@ struct MixedQualitySettings: View {
                 }
             }
         }
-        .refreshable { await load(again: true) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                CheckAgainButton(checking: report?.checking == true) { Task { await load(again: true) } }
+            }
+        }
         .task { await load() }
         .onTopic(["library"]) { await load() }
         .pollWhileChecking(report?.checking == true) { await load() }

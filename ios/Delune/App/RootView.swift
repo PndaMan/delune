@@ -26,7 +26,8 @@ struct RootView: View {
 }
 
 /// The app once signed in: Explore, Downloads and Soulseek on Liquid Glass with Search as the round
-/// button, sheets for the inbox, wishlist, history and Profile (the avatar), and the offline banner. Each tab's root view
+/// button, sheets for the inbox and Profile (the avatar), and the offline banner. Pages
+/// push in the stack in front (`Router.push`); no sheet opens on top of another. Each tab's root view
 /// owns its NavigationStack and `.deluneTopBar(_:)`; replace a tab's contents by changing the view
 /// inside its `Tab`.
 struct MainTabs: View {
@@ -65,7 +66,6 @@ struct MainTabs: View {
         .glassSheet(item: $router.sheet, detentsFor: { $0 == .inbox ? [.medium, .large] : [.large] }) { sheet in
             switch sheet {
             case .inbox: InboxView()
-            case .wishlist: WishlistView()
             case .profile: SettingsView()
             }
         }
@@ -105,6 +105,8 @@ struct MainTabs: View {
         .task {
             if let screen = DemoMode.screen { router.openDemoScreen(screen) }
         }
+        // Signed out or disconnected: Profile starts at its top for whoever signs in next.
+        .onDisappear { SettingsNavigation.shared.reset() }
         .fullScreenCover(item: $router.identify) { request in
             IdentifyView(request: request)
         }

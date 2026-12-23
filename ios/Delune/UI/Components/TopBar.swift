@@ -101,7 +101,7 @@ struct ProfileButton: View {
 
     var body: some View {
         if let me = app.me {
-            Button { router.go(.settings) } label: {
+            Button { router.openProfile() } label: {
                 AvatarView(username: me.username, version: me.avatar, size: 32)
             }
             .buttonStyle(.plain)

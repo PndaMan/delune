@@ -12,6 +12,7 @@ struct DiaryAlbumView: View {
     @State private var failure: APIError?
     @State private var editingNote = false
     @State private var logging = false
+    @State private var demoOpened = false
 
     private var model: DiaryModel { DiaryModel.shared }
     private var entry: DiaryEntry? { album?.entry ?? model.entry(album: albumID) }
@@ -46,10 +47,17 @@ struct DiaryAlbumView: View {
                 }
             }
         }
-        .task { await load() }
-        .glassSheet(isPresented: $editingNote, detents: [.medium]) {
+        .task {
+            await load()
+            if !demoOpened, DemoMode.screen == .diaryNote, entry != nil {
+                demoOpened = true
+                editingNote = true
+            }
+        }
+        // Pushed: the diary is in Profile's sheet, and nothing stacks a sheet on that.
+        .navigationDestination(isPresented: $editingNote) {
             if let entry {
-                DiaryNoteSheet(entry: entry) { saved in album?.entry = saved }
+                DiaryNotePage(entry: entry) { saved in album?.entry = saved }
             }
         }
     }
@@ -239,7 +247,7 @@ struct AlbumStars: View {
 }
 
 /// A short note on a diary entry. Empty removes it.
-struct DiaryNoteSheet: View {
+struct DiaryNotePage: View {
     let entry: DiaryEntry
     var saved: (DiaryEntry) -> Void
 
@@ -257,27 +265,25 @@ struct DiaryNoteSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                SheetTitle("Note").padding(.horizontal, Spacing.page)
-                TextField("", text: $text, axis: .vertical)
-                    .font(.plex(.body))
-                    .foregroundStyle(.ink)
-                    .lineLimit(3...8)
-                    .focused($focused)
-                    .padding(.horizontal, Spacing.page)
-                    .onChange(of: text) { _, next in
-                        if next.count > Self.limit { text = String(next.prefix(Self.limit)) }
-                    }
-                StickyActionButton(title: "Save", isWorking: working) {
-                    Task { await save() }
-                }
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            PageTitle("Note").padding(.horizontal, Spacing.page)
+            TextField("", text: $text, axis: .vertical)
+                .font(.plex(.body))
+                .foregroundStyle(.ink)
+                .lineLimit(3...8)
+                .focused($focused)
                 .padding(.horizontal, Spacing.page)
-                Spacer(minLength: 0)
+                .onChange(of: text) { _, next in
+                    if next.count > Self.limit { text = String(next.prefix(Self.limit)) }
+                }
+            StickyActionButton(title: "Save", isWorking: working) {
+                Task { await save() }
             }
-            .nightSky()
-            .sheetBar("Note")
+            .padding(.horizontal, Spacing.page)
+            Spacer(minLength: 0)
         }
+        .nightSky()
+        .detailPage("Note")
         .onAppear { focused = true }
     }
 

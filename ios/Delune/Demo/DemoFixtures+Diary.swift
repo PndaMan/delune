@@ -156,7 +156,7 @@ extension Router {
     func openDiaryDemoScreen(_ screen: DemoScreen) {
         go(.settings)
         let path: [SettingsRoute] = switch screen {
-        case .diaryAlbum: [.diary, .diaryAlbum(DemoFixtures.diarySuggestedAlbumID)]
+        case .diaryAlbum, .diaryNote: [.diary, .diaryAlbum(DemoFixtures.diarySuggestedAlbumID)]
         default: [.diary]
         }
         SettingsNavigation.shared.path = NavigationPath(path)
