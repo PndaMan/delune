@@ -10,12 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Cog,
+  FileDown,
   Globe,
   HeartPulse,
   Image as ImageIcon,
   KeyRound,
   Library,
   Lock,
+  Link2,
   LogOut,
   Mic2,
   Minus,
@@ -45,7 +47,7 @@ import { ListenBrainzLink } from "@/components/listenbrainz-link"
 import { LastfmLink } from "@/components/lastfm-link"
 import { StoragePanel, StorageRow } from "@/components/storage-panel"
 import { UnplayedPanel } from "@/components/unplayed-panel"
-import { BandcampGlyph, BandcampGroup } from "@/components/bandcamp"
+import { BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
 import { NamingEditor } from "@/components/naming-editor"
@@ -100,6 +102,7 @@ import {
   errorText,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { movedSection, SETTINGS_GROUPS, type SettingsGroupId, settingsOutline } from "@/lib/settings-outline"
 
 const UPGRADE_OPTIONS: { value: AutomationSettings["upgrade_to"]; label: string }[] = [
   { value: "lossless", label: "Lossless" },
@@ -111,166 +114,47 @@ const PREFERRED_OPTIONS: { value: AutomationSettings["preferred_quality"]; label
   { value: "cd", label: "CD quality" },
 ]
 
-const anyone = () => true
-
 /** Lets a group swap the phone back link for its own, like People going back from a person. */
 type Back = { label: string; go: () => void } | null
 const BackContext = createContext<(back: Back) => void>(() => {})
 
-const GROUPS = [
-  {
-    id: "account",
-    section: "you",
-    title: "Account",
+/** What each group shows, by its id in the outline (lib/settings-outline.ts). */
+const PANELS: Record<SettingsGroupId, { icon: typeof UserRound; panel: () => React.ReactNode }> = {
+  account: {
     icon: UserRound,
-    needs: anyone,
     panel: () => (
       <>
         <Account />
         <PreferencesRows />
-        <ListenBrainzLink />
-        <LastfmLink />
         <ConcertCityRow />
       </>
     ),
   },
-  {
-    id: "notifications",
-    section: "you",
-    title: "Notifications",
-    icon: Bell,
-    needs: anyone,
-    panel: () => <AlertsPanel />,
-  },
-  {
-    id: "appearance",
-    section: "you",
-    title: "Appearance",
-    icon: Palette,
-    needs: anyone,
-    panel: () => <AppearancePicker />,
-  },
-  {
-    id: "bandcamp",
-    section: "you",
-    title: "Bandcamp",
-    icon: BandcampGlyph,
-    needs: anyone,
-    panel: () => <BandcampGroup />,
-  },
-  {
-    id: "unplayed",
-    section: "you",
-    title: "Never played",
-    icon: MoonStar,
-    // Everyone else has it under Library and imports.
-    needs: (p: Permissions) => !(p.settings || p.delete || p.people || p.approve),
-    panel: () => <UnplayedPanel />,
-  },
-  {
-    id: "sharing",
-    section: "soulseek",
-    title: "Sharing",
-    icon: Share2,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <SharingSettingsPanel />,
-  },
-  {
-    id: "transfers",
-    section: "soulseek",
-    title: "Downloads",
-    icon: ArrowDownToLine,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <TransfersPanel />,
-  },
-  {
-    id: "library",
-    section: "library",
-    title: "Library and imports",
-    icon: Library,
-    // Naming and import options are server settings; the library check is for people who may delete,
-    // storage for people who manage others, upgrades for people who may approve.
-    needs: (p: Permissions) => p.settings || p.delete || p.people || p.approve,
-    panel: () => <LibraryGroup />,
-  },
-  {
-    id: "automation",
-    section: "library",
-    title: "Automation",
-    icon: Cog,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <AutomationSettingsPanel />,
-  },
-  {
-    id: "people",
-    section: "server",
-    title: "People",
-    icon: Users,
-    needs: (p: Permissions) => p.people,
-    panel: () => <PeopleSettings />,
-  },
-  {
-    id: "server",
-    section: "server",
-    title: "Server",
-    icon: Server,
-    // People managers see the addresses they hand out; changing them is a server setting.
-    needs: (p: Permissions) => p.settings || p.people,
-    panel: () => <ServerSettingsPanel />,
-  },
-  {
-    id: "connections",
-    section: "server",
-    title: "Connections",
-    icon: Plug,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <ConnectionsGroup />,
-  },
-  {
-    id: "sources",
-    section: "server",
-    title: "Other sources",
-    icon: Globe,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <OtherSourcesGroup />,
-  },
-  {
-    id: "services",
-    section: "server",
-    title: "Services",
-    icon: Activity,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <ServicesPanel />,
-  },
-  {
-    id: "health",
-    section: "server",
-    title: "Health",
-    icon: HeartPulse,
-    needs: (p: Permissions) => p.settings,
-    panel: () => <DiagnosticsPanel />,
-  },
-] as const
-
-/** Settings sections: yours first, then what runs the server, for people allowed to change it. */
-const SECTIONS = [
-  { id: "you", title: "You" },
-  { id: "soulseek", title: "Soulseek" },
-  { id: "library", title: "Library" },
-  { id: "server", title: "Server" },
-] as const
-
-type Group = (typeof GROUPS)[number]
-
-/** Visible groups under their section's title, empty sections left out. */
-function bySection(groups: readonly Group[]) {
-  return SECTIONS.map((section) => ({ ...section, groups: groups.filter((g) => g.section === section.id) })).filter(
-    (section) => section.groups.length > 0,
-  )
+  "linked-accounts": { icon: Link2, panel: () => <LinkedAccountsGroup /> },
+  notifications: { icon: Bell, panel: () => <AlertsPanel /> },
+  appearance: { icon: Palette, panel: () => <AppearancePicker /> },
+  unplayed: { icon: MoonStar, panel: () => <UnplayedPanel /> },
+  sources: { icon: Globe, panel: () => <OtherSourcesGroup /> },
+  automation: { icon: Cog, panel: () => <AutomationSettingsPanel /> },
+  library: { icon: Library, panel: () => <LibraryGroup /> },
+  imports: { icon: FileDown, panel: () => <ImportsGroup /> },
+  sharing: { icon: Share2, panel: () => <SharingSettingsPanel /> },
+  transfers: { icon: ArrowDownToLine, panel: () => <TransfersPanel /> },
+  people: { icon: Users, panel: () => <PeopleSettings /> },
+  connections: { icon: Plug, panel: () => <ConnectionsGroup /> },
+  services: { icon: Activity, panel: () => <ServicesPanel /> },
+  health: { icon: HeartPulse, panel: () => <DiagnosticsPanel /> },
+  server: { icon: Server, panel: () => <ServerSettingsPanel /> },
 }
 
-function visibleGroups(permissions: Permissions) {
-  return GROUPS.filter((group) => group.needs(permissions))
+type Group = (typeof SETTINGS_GROUPS)[number] & (typeof PANELS)[SettingsGroupId]
+
+/** Visible groups under their section's title, empty sections left out. */
+function outline(permissions: Permissions) {
+  return settingsOutline(permissions).map((section) => ({
+    ...section,
+    groups: section.groups.map((g): Group => ({ ...g, ...PANELS[g.id] })),
+  }))
 }
 
 /**
@@ -280,12 +164,14 @@ function visibleGroups(permissions: Permissions) {
 export function SettingsPage({ section }: { section?: string }) {
   const me = useMe()
   const navigate = useNavigate()
-  const groups = visibleGroups(me.permissions)
-  // The library check used to be its own group.
-  const wanted = section === "tidy" ? "library" : section
+  const sections = outline(me.permissions)
+  const groups = sections.flatMap((part) => part.groups)
+  // Moved groups redirect in the router; this covers a link followed before it loads.
+  const wanted = (section && movedSection(section)) ?? section
   const active = groups.find((group) => group.id === wanted)
   // Older links named the group in the hash (/settings#sharing); send them to its page.
-  const legacy = !section && groups.find((group) => `#${group.id}` === window.location.hash)
+  const hashed = window.location.hash.slice(1)
+  const legacy = !section && groups.find((group) => group.id === (movedSection(hashed) ?? hashed))
   useEffect(() => {
     if (legacy) void navigate({ to: "/settings/$section", params: { section: legacy.id }, hash: "", replace: true })
   }, [legacy, navigate])
@@ -298,7 +184,7 @@ export function SettingsPage({ section }: { section?: string }) {
     return (
       <PageFrame title="Settings" wide>
         <div className="mt-group space-y-section pb-16 md:hidden">
-          {bySection(groups).map((part) => (
+          {sections.map((part) => (
             <section key={part.id}>
               <h2 className="type-footnote font-semibold text-muted-foreground">{part.title}</h2>
               <ul>
@@ -322,7 +208,7 @@ export function SettingsPage({ section }: { section?: string }) {
           ))}
         </div>
         <div className="hidden md:block">
-          <SettingsPane groups={groups} active={groups[0]} heading />
+          <SettingsPane sections={sections} active={groups[0]} heading />
         </div>
       </PageFrame>
     )
@@ -349,7 +235,7 @@ export function SettingsPage({ section }: { section?: string }) {
           <active.panel />
         </div>
         <div className="hidden md:block">
-          <SettingsPane groups={groups} active={active} />
+          <SettingsPane sections={sections} active={active} />
         </div>
       </BackContext.Provider>
     </PageFrame>
@@ -358,11 +244,11 @@ export function SettingsPage({ section }: { section?: string }) {
 
 /** Wide screens: the groups down the side, the chosen one beside them. */
 function SettingsPane({
-  groups,
+  sections,
   active,
   heading,
 }: {
-  groups: readonly Group[]
+  sections: ReturnType<typeof outline>
   active: Group
   /** The page title already names the group when one is open. */
   heading?: boolean
@@ -371,7 +257,7 @@ function SettingsPane({
     <div className="mt-group grid gap-section pb-24 lg:grid-cols-[220px_minmax(0,1fr)]">
       <nav aria-label="Settings" className="lg:sticky lg:top-6 lg:self-start">
         <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:block lg:space-y-4 lg:overflow-visible">
-          {bySection(groups).map((part) => (
+          {sections.map((part) => (
             <div key={part.id} className="contents lg:block">
               <h2 className="hidden px-3 pb-1 type-footnote font-semibold text-muted-foreground lg:block">{part.title}</h2>
               <ul className="contents lg:block lg:space-y-0.5">
@@ -404,12 +290,11 @@ function SettingsPane({
   )
 }
 
-/** Naming, then what's added to each import. */
+/** What's in the library and how to tidy it. */
 function LibraryGroup() {
   const me = useMe()
   return (
     <div className="space-y-section">
-      {/* What's in the library first, then how imports are made. */}
       {(me.permissions.people || me.permissions.settings) && (
         <Part title="Storage">
           <StoragePanel />
@@ -438,16 +323,33 @@ function LibraryGroup() {
           <UpgradesPanel />
         </Part>
       )}
-      {me.permissions.settings && (
-        <Part title="Lyrics and artwork">
-          <ImportOptionsPanel editable />
-        </Part>
-      )}
-      {me.permissions.settings && (
-        <Part title="File naming">
-          <NamingEditor editable />
-        </Part>
-      )}
+    </div>
+  )
+}
+
+/** How each import is written: lyrics and artwork, then where its files go. */
+function ImportsGroup() {
+  return (
+    <div className="space-y-section">
+      <Part title="Lyrics and artwork">
+        <ImportOptionsPanel editable />
+      </Part>
+      <Part title="File naming">
+        <NamingEditor editable />
+      </Part>
+    </div>
+  )
+}
+
+/** Listening history services, then Bandcamp and what you've bought there. */
+function LinkedAccountsGroup() {
+  return (
+    <div className="space-y-section">
+      <div>
+        <ListenBrainzLink />
+        <LastfmLink />
+      </div>
+      <BandcampGroup />
     </div>
   )
 }

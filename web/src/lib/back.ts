@@ -1,6 +1,8 @@
 import { useRouter, useRouterState } from "@tanstack/react-router"
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 
+import { settingsTitle } from "@/lib/settings-outline"
+
 // Back, the iOS way: a pushed page's back button names the page it came from and
 // returns to it as it was (browser history, so scroll and filters come back too).
 // Opened straight from a link, it goes up to its section instead.
@@ -36,32 +38,12 @@ export function pageLabel(pathname: string, search: Record<string, unknown> = {}
       // A person, a conversation or a room is named by who or what it is.
       return (second === "users" || second === "messages" || second === "rooms") && third ? third : "Soulseek"
     case "settings":
-      return (second && SETTINGS[second]) || "Settings"
+      return (second && settingsTitle(second)) || "Settings"
     case "shelf":
       return typeof search.title === "string" ? search.title : "Search"
     default:
       return "Back"
   }
-}
-
-/** Settings sections by their path, named as their row in Settings names them. */
-const SETTINGS: Record<string, string> = {
-  account: "Account",
-  notifications: "Notifications",
-  appearance: "Appearance",
-  bandcamp: "Bandcamp",
-  unplayed: "Never played",
-  sharing: "Sharing",
-  transfers: "Downloads",
-  library: "Library and imports",
-  tidy: "Library and imports",
-  automation: "Automation",
-  people: "People",
-  server: "Server",
-  connections: "Connections",
-  sources: "Other sources",
-  services: "Services",
-  health: "Health",
 }
 
 function decode(segment: string) {

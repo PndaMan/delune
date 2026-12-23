@@ -6,7 +6,7 @@ extension ServiceStatus {
     var settingsRoute: SettingsRoute? {
         switch id {
         case "navidrome", "soulseek": .connections
-        case "lastfm", "listenbrainz": .account
+        case "lastfm", "listenbrainz": .linkedAccounts
         case "bandcamp": .bandcamp
         case "soundcloud": .follows
         case "ntfy", "discord", "apns": .notifications

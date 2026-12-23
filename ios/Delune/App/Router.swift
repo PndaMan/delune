@@ -164,7 +164,10 @@ enum Destination: Equatable, Sendable {
         case "account": .account
         case "notifications": .notifications
         case "appearance": .appearance
+        case "linked-accounts": .linkedAccounts
+        // Bandcamp opens from Linked accounts now; its own page is still one tap in.
         case "bandcamp": .bandcamp
+        case "imports": .library
         case "unplayed": .unplayed
         case "sharing": .sharing
         case "transfers": .transfers
@@ -176,7 +179,7 @@ enum Destination: Equatable, Sendable {
         case "services": .services
         case "health": .health
         // The library check is the Library page now.
-        case "library-check": .libraryHub
+        case "library-check", "tidy": .libraryHub
         default: nil
         }
     }
@@ -327,7 +330,7 @@ final class Router {
         case .settingsSection(let route):
             // A page they can't use would only say no: Profile instead.
             let allowed = route.allowed(for: AppModel.shared.me)
-            SettingsNavigation.shared.path = allowed ? NavigationPath([route]) : NavigationPath()
+            SettingsNavigation.shared.path = allowed ? NavigationPath(route.stack) : NavigationPath()
             sheet = .profile
         case .upgrades:
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.libraryHub, SettingsRoute.upgrades])
@@ -524,7 +527,7 @@ final class Router {
         case .accountLinked, .otherSources, .healthOffline:
             go(.settings)
             let route: SettingsRoute = switch screen {
-            case .accountLinked: .account
+            case .accountLinked: .linkedAccounts
             case .otherSources: .sources
             default: .health
             }
