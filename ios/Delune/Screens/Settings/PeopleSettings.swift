@@ -49,7 +49,9 @@ final class PeopleCache {
 struct PeopleSettings: View {
     @Environment(AppModel.self) private var app
     @State private var cache = PeopleCache.shared
-    @State private var error: String?
+    @State private var error: APIError?
+    /// Why "Imports need approval" snapped back, under it.
+    @State private var approvalError: String?
     @State private var inviting = DemoMode.screen == .invite || DemoMode.screen == .inviteDone
 
     var body: some View {
@@ -60,7 +62,7 @@ struct PeopleSettings: View {
                     .foregroundStyle(.inkSecondary)
                     .titleRow()
             } else {
-                SettingsLoad(value: cache.people, error: error, retry: { Task { await load() } }) { people in
+                SettingsLoad(value: cache.people, error: nil, failure: error, retry: { Task { await load() } }) { people in
                     // The people first; what someone new gets comes after.
                     ForEach(people.people) { person in
                         NavigationLink(value: SettingsRoute.person(person.username)) {
@@ -80,6 +82,7 @@ struct PeopleSettings: View {
                                 isOn: Binding(get: { people.requireApproval }, set: { on in setApproval(on) })
                             )
                             .flatListRow()
+                            if let approvalError { SaveErrorRow(message: approvalError).flatListRow() }
                         }
                     } header: {
                         SettingsHeader("Everyone")
@@ -105,19 +108,23 @@ struct PeopleSettings: View {
             try await cache.load(app)
             error = nil
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            if !failed.isCancelled, cache.people == nil { self.error = failed }
         }
     }
 
+    /// Live: the switch moves now and snaps back, with why under it, if the server says no.
     private func setApproval(_ on: Bool) {
+        let before = cache.people?.requireApproval
         cache.people?.requireApproval = on
+        approvalError = nil
         Task {
             do {
                 cache.people = try await app.api { try await $0.setRequireApproval(on) }
             } catch {
                 Haptics.error()
-                self.error = APIError.message(error)
-                await load()
+                if let before { cache.people?.requireApproval = before }
+                withAnimation(.smooth) { approvalError = APIError.message(error) }
             }
         }
     }
@@ -153,12 +160,13 @@ struct PersonSettings: View {
     @State private var resetting = DemoMode.screen == .resetPassword
 
     private enum Confirm: Identifiable {
-        case makeAdmin, demote(Role), signOut
+        case makeAdmin, demote(Role), signOut, remove
         var id: String {
             switch self {
             case .makeAdmin: "admin"
             case .demote(let role): "demote-\(role.rawValue)"
             case .signOut: "sign-out"
+            case .remove: "remove"
             }
         }
     }
@@ -189,13 +197,18 @@ struct PersonSettings: View {
                 }
             case .signOut:
                 Button("Sign out", role: .destructive) { run { try await $0.signOutPerson($1) } }
+            case .remove:
+                Button("Remove", role: .destructive) { remove() }
             }
+        } message: { choice in
+            if case .remove = choice { Text("They lose access to this server.") }
         }
         .glassSheet(isPresented: $resetting, detents: [.large]) {
             if let person { ResetPasswordSheet(person: person) }
         }
         .task { if cache.people == nil { await reload() } }
         .onTopic(["people"]) { await reload() }
+        .reloadOnReconnect(failed: person == nil && problem != nil) { Task { await reload() } }
     }
 
     private var confirmTitle: String {
@@ -204,6 +217,7 @@ struct PersonSettings: View {
         case .makeAdmin: return "Make \(name) an admin?"
         case .demote: return "Stop \(name) being an admin?"
         case .signOut: return "Sign \(name) out everywhere?"
+        case .remove: return "Remove \(name)?"
         case nil: return ""
         }
     }
@@ -290,15 +304,7 @@ struct PersonSettings: View {
                     .flatListRow()
                 }
                 if adminControl {
-                    Button {
-                        // Back to People first, so the row is seen leaving.
-                        dismiss()
-                        let app = app
-                        Task {
-                            try? await Task.sleep(for: Removals.afterTransition)
-                            PeopleCache.shared.remove(person, app: app)
-                        }
-                    } label: {
+                    Button { confirm = .remove } label: {
                         SettingsLabel(title: "Remove from Navidrome", systemImage: "person.badge.minus", tint: .danger)
                             .foregroundStyle(.danger)
                     }
@@ -310,8 +316,16 @@ struct PersonSettings: View {
             }
         }
 
-        if let problem {
-            SaveErrorRow(message: problem, retry: lastChange.map { change -> () -> Void in { run(change) } }).titleRow()
+    }
+
+    /// Back to People first, so the row is seen leaving with its Undo.
+    private func remove() {
+        guard let person else { return }
+        dismiss()
+        let app = app
+        Task {
+            try? await Task.sleep(for: Removals.afterTransition)
+            PeopleCache.shared.remove(person, app: app)
         }
     }
 
@@ -364,8 +378,15 @@ struct PersonSettings: View {
                 cache.people = try await app.api { try await change($0, name) }
                 then()
             } catch {
-                Haptics.error()
-                problem = APIError.message(error)
+                // The control snaps back; the reason shows over wherever the page is scrolled.
+                let why = APIError.message(error)
+                let retry: (() -> Void)? = lastChange.map { change in { run(change) } }
+                if let retry {
+                    Toasts.shared.show(why, tone: .error, action: ("Try again", retry))
+                    Haptics.error()
+                } else {
+                    Toasts.shared.error(why)
+                }
                 try? await cache.load(app)
             }
         }
@@ -385,7 +406,6 @@ struct PersonSettings: View {
 struct MemberDefaultsSettings: View {
     @Environment(AppModel.self) private var app
     @State private var cache = PeopleCache.shared
-    @State private var problem: String?
     @State private var busy = false
 
     private var defaults: MemberDefaults { cache.people?.defaults ?? .standard }
@@ -433,16 +453,12 @@ struct MemberDefaultsSettings: View {
                     SettingsHeader("Limits")
                 }
 
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
-                }
             }
         }
         .task { if cache.people == nil { try? await cache.load(app) } }
     }
 
     private func save(_ update: MemberDefaultsUpdate) {
-        problem = nil
         busy = true
         Task {
             defer { busy = false }
@@ -450,8 +466,9 @@ struct MemberDefaultsSettings: View {
                 let next = try await app.api { try await $0.setMemberDefaults(update) }
                 cache.people?.defaults = next
             } catch {
+                // The control snaps back; the reason shows over wherever the page is scrolled.
                 Haptics.error()
-                problem = APIError.message(error)
+                Toasts.shared.show(APIError.message(error), tone: .error, action: ("Try again", { save(update) }))
                 try? await cache.load(app)
             }
         }

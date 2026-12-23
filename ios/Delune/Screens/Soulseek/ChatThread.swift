@@ -11,7 +11,79 @@ struct ChatLine: Identifiable, Equatable {
     var endsGroup: Bool
     /// A centred time above this line: the first line, and after a quiet quarter of an hour.
     var timeAbove: Bool
+    /// Ours and not on the server yet: on its way, or it didn't go.
+    var outgoing: Outbox.State? = nil
     var id: Int64 { message.id }
+}
+
+/// Lines typed here that the server hasn't shown back yet (Messages): each shows at once as
+/// sending, turns red with a reason if it didn't go, and sends again on a tap. A sent line stays
+/// until the same words come back from the server, so it never blinks out and in.
+struct Outbox: Equatable {
+    enum State: Equatable {
+        case sending
+        case failed(String)
+        /// The server took it; waiting to see it in the thread.
+        case sent
+    }
+
+    struct Item: Identifiable, Equatable {
+        /// Below zero, so it never meets a server id.
+        let id: Int64
+        let text: String
+        let at: Int64
+        var state: State
+    }
+
+    private(set) var items: [Item] = []
+    private var last: Int64 = 0
+
+    /// Adds `text` as sending; its id.
+    mutating func add(_ text: String, at: Int64) -> Int64 {
+        last -= 1
+        items.append(Item(id: last, text: text, at: at, state: .sending))
+        return last
+    }
+
+    mutating func sent(_ id: Int64) { set(id, .sent) }
+    mutating func failed(_ id: Int64, _ reason: String) { set(id, .failed(reason)) }
+
+    /// A failed line's words to send again, now marked as sending; nil for any other line.
+    mutating func resend(_ id: Int64) -> String? {
+        guard let item = items.first(where: { $0.id == id }), case .failed = item.state else { return nil }
+        set(id, .sending)
+        return item.text
+    }
+
+    mutating func discard(_ id: Int64) { items.removeAll { $0.id == id } }
+
+    /// Drops sent lines the thread now has: each of `mine` (our lines from the server) accounts
+    /// for one sent line with the same words.
+    mutating func settle(with mine: [ChatMessage]) {
+        var unclaimed = mine
+        items.removeAll { item in
+            guard item.state == .sent,
+                  let match = unclaimed.firstIndex(where: { $0.text == item.text && $0.at >= item.at - Self.clockSlack })
+            else { return false }
+            unclaimed.remove(at: match)
+            return true
+        }
+    }
+
+    /// The phone's clock and the server's may disagree by this much.
+    static let clockSlack: Int64 = 120
+
+    /// The lines as messages, after the thread's own.
+    func messages(from me: String?) -> [ChatMessage] {
+        items.map { ChatMessage(id: $0.id, at: $0.at, from: me ?? "", text: $0.text, outgoing: true) }
+    }
+
+    func state(_ id: Int64) -> State? { items.first { $0.id == id }?.state }
+
+    private mutating func set(_ id: Int64, _ state: State) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].state = state
+    }
 }
 
 enum ChatLayout {
@@ -52,15 +124,29 @@ struct ChatThread: View {
     var empty: String
     var placeholder: String
     var canSend: Bool
+    /// What fixes a Soulseek that's down, for people who may change it (Open Connections).
+    var fix: (() -> Void)? = nil
     var send: @MainActor (String) async throws -> Void
     var openUser: @MainActor (String) -> Void
 
     @State private var draft = ""
-    @State private var sending = false
-    @State private var problem: String?
+    @State private var outbox = Outbox()
     @FocusState private var focused: Bool
 
-    private var lines: [ChatLine] { ChatLayout.lines(messages, me: me) }
+    private var lines: [ChatLine] {
+        ChatLayout.lines(messages + outbox.messages(from: me), me: me).map { line in
+            var line = line
+            line.outgoing = outbox.state(line.id)
+            return line
+        }
+    }
+
+    /// Our lines as the server has them, for `Outbox.settle`.
+    private var mine: [ChatMessage] {
+        messages.filter { message in
+            message.outgoing || (me.map { $0.caseInsensitiveCompare(message.from) == .orderedSame } ?? false)
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -87,6 +173,11 @@ struct ChatThread: View {
             .onChange(of: messages.last?.id) {
                 withAnimation(.smooth) { proxy.scrollTo(Self.bottom, anchor: .bottom) }
             }
+            .onChange(of: outbox.items.count) { before, now in
+                guard now > before else { return }
+                withAnimation(.smooth) { proxy.scrollTo(Self.bottom, anchor: .bottom) }
+            }
+            .onChange(of: messages) { outbox.settle(with: mine) }
             .onChange(of: focused) { _, focused in
                 guard focused else { return }
                 Task {
@@ -97,9 +188,19 @@ struct ChatThread: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatComposer(
-                text: $draft, placeholder: placeholder, enabled: canSend, sending: sending, problem: problem,
-                focused: $focused, send: submit)
+            VStack(spacing: Spacing.xs) {
+                if !canSend, let fix {
+                    Button("Open Connections", action: fix)
+                        .rowButton(prominent: true)
+                }
+                ChatComposer(text: $draft, placeholder: placeholder, enabled: canSend, focused: $focused, send: submit)
+            }
+        }
+        .task {
+            if DemoMode.screen == .messageFailed, outbox.items.isEmpty {
+                let id = outbox.add("Still have that Burial rip?", at: Int64(Date().timeIntervalSince1970))
+                outbox.failed(id, APIError.offline.localizedDescription)
+            }
         }
     }
 
@@ -144,28 +245,69 @@ struct ChatThread: View {
                     .frame(width: 30, height: 30)
                     .padding(.leading, Spacing.xxs)
                 }
-                ChatBubble(line: line)
+                ChatBubble(line: line, resend: { resend(line.id) }, discard: { outbox.discard(line.id) })
             }
             .padding(.top, line.startsGroup && !line.timeAbove && !(showsSenders && !line.mine) ? Spacing.s : 2)
+            if let state = line.outgoing {
+                OutgoingStatus(state: state)
+            }
         }
     }
 
+    /// The line shows at once and the field clears; the server is asked in the background.
     private func submit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, canSend, !sending else { return }
-        sending = true
-        problem = nil
+        guard !text.isEmpty, canSend else { return }
+        draft = ""
+        Haptics.impact()
+        let id = withAnimation(.smooth) { outbox.add(text, at: Int64(Date().timeIntervalSince1970)) }
+        deliver(text, id)
+    }
+
+    private func resend(_ id: Int64) {
+        guard canSend, let text = withAnimation(.smooth, { outbox.resend(id) }) else { return }
+        deliver(text, id)
+    }
+
+    private func deliver(_ text: String, _ id: Int64) {
         Task {
             do {
                 try await send(text)
-                draft = ""
-                Haptics.impact()
+                withAnimation(.smooth) {
+                    outbox.sent(id)
+                    outbox.settle(with: mine)
+                }
             } catch {
-                problem = APIError.message(error)
                 Haptics.error()
+                withAnimation(.smooth) { outbox.failed(id, APIError.message(error)) }
             }
-            sending = false
         }
+    }
+}
+
+/// Under a line of ours the server hasn't shown back: Sending, or why it didn't go (Messages'
+/// "Not Delivered").
+private struct OutgoingStatus: View {
+    var state: Outbox.State
+
+    var body: some View {
+        Group {
+            switch state {
+            case .sending:
+                Text("Sending").foregroundStyle(.inkTertiary)
+            case .failed(let why):
+                Text("Not sent. Tap to try again.")
+                    .foregroundStyle(.danger)
+                    .accessibilityHint(why)
+            case .sent:
+                EmptyView()
+            }
+        }
+        .font(.plex(.footnote))
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, Spacing.xs)
+        .padding(.top, Spacing.hair)
+        .transition(.opacity)
     }
 }
 
@@ -173,8 +315,38 @@ struct ChatThread: View {
 /// group share a flatter corner on the speaker's side, like Messages.
 struct ChatBubble: View {
     var line: ChatLine
+    /// Sends a failed line of ours again.
+    var resend: () -> Void = {}
+    /// Takes a failed line of ours away.
+    var discard: () -> Void = {}
+
+    private var failed: Bool {
+        if case .failed = line.outgoing { return true }
+        return false
+    }
 
     var body: some View {
+        HStack(alignment: .center, spacing: Spacing.xs) {
+            bubble
+                .opacity(line.outgoing == .sending ? 0.6 : 1)
+            if failed {
+                Button(action: resend) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.glyph(.headline))
+                        .foregroundStyle(.danger)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Not sent. Try again")
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: line.mine ? .trailing : .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { if failed { resend() } }
+    }
+
+    @ViewBuilder
+    private var bubble: some View {
         let big: CGFloat = 20
         let small: CGFloat = 6
         let shape = line.mine
@@ -193,15 +365,21 @@ struct ChatBubble: View {
             .background(line.mine ? Color.brand : Color.wash, in: shape)
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {
+                if failed {
+                    Button(action: resend) { Label("Try again", systemImage: "arrow.clockwise") }
+                }
                 Button {
                     UIPasteboard.general.string = line.message.text
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
-                Text(ChatClock.separator(line.message.at))
+                if failed {
+                    Button(role: .destructive, action: discard) { Label("Delete", systemImage: "trash") }
+                } else {
+                    Text(ChatClock.separator(line.message.at))
+                }
             }
             .frame(maxWidth: 290, alignment: line.mine ? .trailing : .leading)
-            .frame(maxWidth: .infinity, alignment: line.mine ? .trailing : .leading)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(line.mine ? "You: \(line.message.text)" : "\(line.message.from): \(line.message.text)")
     }
@@ -213,8 +391,6 @@ struct ChatComposer: View {
     @Binding var text: String
     var placeholder: String
     var enabled: Bool
-    var sending: Bool
-    var problem: String?
     var focused: FocusState<Bool>.Binding
     var send: () -> Void
 
@@ -224,13 +400,6 @@ struct ChatComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let problem {
-                Text(problem)
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.danger)
-                    .padding(.horizontal, Spacing.xs)
-                    .transition(.opacity)
-            }
             GlassEffectContainer(spacing: Spacing.xs) {
                 HStack(alignment: .bottom, spacing: Spacing.xs) {
                     TextField(placeholder, text: $text, axis: .vertical)
@@ -246,20 +415,13 @@ struct ChatComposer: View {
                         .glassEffectID("field", in: glass)
                     if hasText, enabled {
                         Button(action: send) {
-                            Group {
-                                if sending {
-                                    InlineSpinner(tint: .onBrand)
-                                } else {
-                                    Image(systemName: "arrow.up")
-                                        .font(.glyph(.headline, weight: .bold))
-                                }
-                            }
-                            .frame(width: 30, height: 30)
+                            Image(systemName: "arrow.up")
+                                .font(.glyph(.headline, weight: .bold))
+                                .frame(width: 30, height: 30)
                         }
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.circle)
                         .foregroundStyle(.onBrand)
-                        .disabled(sending)
                         .glassEffectID("send", in: glass)
                         .accessibilityLabel("Send")
                     }
@@ -267,7 +429,6 @@ struct ChatComposer: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: hasText)
-        .animation(.smooth, value: problem)
         .padding(.horizontal, Spacing.s)
         .padding(.top, Spacing.xs)
         .padding(.bottom, Spacing.xs)

@@ -196,6 +196,7 @@ extension ShapeStyle where Self == Color {
 
     static var lastfm: Color { Color(hex: 0xD51007) }
     static var listenBrainz: Color { Color(hex: 0xBF5520) }
+    static var bandcamp: Color { Color(hex: 0x147A94) }
 
     // MARK: Status (the avatar dot, job states)
 

@@ -19,6 +19,7 @@ describe("invite message", () => {
         "delune: https://delune.example.com",
         "Navidrome: https://music.example.com",
         "iPhone app: https://testflight.apple.com/join/abc",
+        "Open in the app: delune://connect?server=https%3A%2F%2Fdelune.example.com",
         "Username: sam",
         "Password: maple-orbit-velvet",
       ].join("\n"),
@@ -27,7 +28,9 @@ describe("invite message", () => {
 
   test("leaves out what isn't set, and falls back to where delune is open", () => {
     const text = inviteMessage({ name: "Sam", username: "sam", password: "pw-pw-pw-pw", addresses: none, fallbackUrl: "http://10.0.0.2:7474" })
-    expect(text).toBe("Sam, you're in.\ndelune: http://10.0.0.2:7474\nUsername: sam\nPassword: pw-pw-pw-pw")
+    expect(text).toBe(
+      "Sam, you're in.\ndelune: http://10.0.0.2:7474\nOpen in the app: delune://connect?server=http%3A%2F%2F10.0.0.2%3A7474\nUsername: sam\nPassword: pw-pw-pw-pw",
+    )
     expect(text).not.toContain("null")
   })
 })

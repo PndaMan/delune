@@ -15,9 +15,10 @@ struct UploadsRows: View {
     var body: some View {
         @Bindable var model = model
         if model.notSharing {
-            EmptyState("You're not sharing anything yet", illumination: 0.1, actionTitle: "Set up sharing") {
-                router.go(.settings)
-                SettingsNavigation.shared.path.append(SettingsRoute.sharing)
+            // Sharing is a server setting: only people who may change it get the way in.
+            EmptyState("You're not sharing anything yet", illumination: 0.1,
+                       actionTitle: app.canSettings ? "Set up sharing" : nil) {
+                router.go(.settingsSection(.sharing))
             }
             .listRowSeparator(.hidden)
             .flatListRow()
@@ -130,10 +131,13 @@ struct UploadsRows: View {
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
                 Label("Cancel", systemImage: "xmark")
             }
-            Button { model.block(upload.username) } label: {
-                Label("Block", systemImage: "nosign")
+            // Blocking edits the sharing settings, which the server keeps to settings holders.
+            if app.canSettings {
+                Button { model.block(upload.username) } label: {
+                    Label("Block", systemImage: "hand.raised")
+                }
+                .tint(.statusWait)
             }
-            .tint(.statusWait)
         }
         .contextMenu {
             Button { soulseek.open(.user(upload.username)) } label: {
@@ -143,8 +147,10 @@ struct UploadsRows: View {
             Button(role: .destructive) { Task { await model.cancel(upload) } } label: {
                 Label("Cancel", systemImage: "xmark")
             }
-            Button(role: .destructive) { model.block(upload.username) } label: {
-                Label("Block \(upload.username)", systemImage: "nosign")
+            if app.canSettings {
+                Button(role: .destructive) { model.block(upload.username) } label: {
+                    Label("Block \(upload.username)", systemImage: "hand.raised")
+                }
             }
         }
     }
@@ -193,10 +199,12 @@ struct UploadsRows: View {
                     .buttonStyle(.plain)
                     .flatListRow()
                     .swipeActions(edge: .trailing) {
-                        Button { model.block(person.username) } label: {
-                            Label("Block", systemImage: "nosign")
+                        if app.canSettings {
+                            Button { model.block(person.username) } label: {
+                                Label("Block", systemImage: "hand.raised")
+                            }
+                            .tint(.statusWait)
                         }
-                        .tint(.statusWait)
                     }
                 }
             } header: {

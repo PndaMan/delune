@@ -25,7 +25,9 @@ final class DiaryModel {
 
     func refresh() async {
         do {
-            let fresh = try await app.api { try await $0.diary() }
+            var fresh = try await app.api { try await $0.diary() }
+            // An entry being removed stays gone while its Undo is up.
+            fresh.entries.removeAll { !Removals.shared.keeps(Self.removalID($0.id)) }
             diary = fresh
             cantRate = false
             loaded = true
@@ -96,19 +98,25 @@ final class DiaryModel {
         }
     }
 
-    /// Takes it out of the diary at once; it comes back if the server says no.
-    func delete(_ entry: DiaryEntry) async {
+    /// Mail's delete: it leaves the diary at once with Undo, and the server hears when the toast
+    /// goes. If the server says no it comes back, with why.
+    func delete(_ entry: DiaryEntry) {
         guard let index = diary?.entries.firstIndex(of: entry) else { return }
-        diary?.entries.remove(at: index)
-        Haptics.impact()
-        do {
-            try await app.api { try await $0.deleteDiaryEntry(entry.id) }
-        } catch {
-            if APIError.from(error).isCancelled { return }
-            diary?.entries.insert(entry, at: min(index, diary?.entries.count ?? 0))
-            Haptics.error()
+        let id = entry.id
+        let app = app
+        Removals.shared.runWithUndo(
+            "Removed from your diary", id: Self.removalID(id),
+            take: { _ = diary?.entries.remove(at: index) },
+            putBack: { [weak self] in
+                guard let self, self.diary?.entries.contains(where: { $0.id == id }) == false else { return }
+                self.diary?.entries.insert(entry, at: min(index, self.diary?.entries.count ?? 0))
+            }
+        ) {
+            try await app.api { try await $0.deleteDiaryEntry(id) }
         }
     }
+
+    static func removalID(_ id: String) -> String { "diary-\(id)" }
 
     func reset() {
         diary = nil
@@ -118,11 +126,12 @@ final class DiaryModel {
         cantRate = false
     }
 
+    /// A rating or note that didn't go says why (the stars snap back on their own).
     private func failed(_ error: any Error) {
         let failed = APIError.from(error)
         if failed.isCancelled { return }
         if failed.code == "cant-rate" { cantRate = true }
-        Haptics.error()
+        Toasts.shared.error(failed.localizedDescription)
     }
 
     /// An album's fresh ratings onto its diary entries.

@@ -561,7 +561,7 @@ struct KeepLookingButton: View {
     var body: some View {
         if app.canHunt, !query.isEmpty {
             if let reason = Starts.shared.reason(id) {
-                ReasonLine(reason: reason, retry: add)
+                ReasonLine(reason: reason, retry: retry)
             } else if added {
                 VStack(spacing: Spacing.s) {
                     HStack(spacing: Spacing.xs) {
@@ -586,7 +586,12 @@ struct KeepLookingButton: View {
         }
     }
 
-    /// On the wishlist at once; a refusal shows its reason here, with Try again.
+    /// Try again only when it could go now; a refusal says why and stops there.
+    private var retry: (() -> Void)? {
+        Starts.shared.isTransient(id) ? add : nil
+    }
+
+    /// On the wishlist at once; a refusal shows its reason here.
     private func add() {
         app.wishlist.begin(query: query)
         withAnimation(.smooth) { added = true }

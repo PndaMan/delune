@@ -115,11 +115,20 @@ import Testing
                 "delune: https://delune.example.com",
                 "Navidrome: https://music.example.com",
                 "iPhone app: https://testflight.apple.com/join/abc",
+                "Open in the app: delune://connect?server=https%3A%2F%2Fdelune.example.com",
                 "Username: sam",
                 "Password: maple-orbit-velvet",
             ].joined(separator: "\n"))
         #expect(ShareMessage.invite(name: "Sam", username: "sam", password: "pw-pw-pw-pw", addresses: none, fallback: "http://10.0.0.2:7474")
-            == "Sam, you're in.\ndelune: http://10.0.0.2:7474\nUsername: sam\nPassword: pw-pw-pw-pw")
+            == "Sam, you're in.\ndelune: http://10.0.0.2:7474\nOpen in the app: delune://connect?server=http%3A%2F%2F10.0.0.2%3A7474"
+            + "\nUsername: sam\nPassword: pw-pw-pw-pw")
+    }
+
+    @Test func inviteLinkOpensTheApp() {
+        let link = ShareMessage.connectLink("https://delune.example.com/sub?x=1&y=2")
+        #expect(link == "delune://connect?server=https%3A%2F%2Fdelune.example.com%2Fsub%3Fx%3D1%26y%3D2")
+        #expect(PairingLink.server(from: link ?? "") == "https://delune.example.com/sub?x=1&y=2")
+        #expect(ShareMessage.connectLink("  ") == nil)
     }
 
     @Test func resetMatchesTheWeb() {

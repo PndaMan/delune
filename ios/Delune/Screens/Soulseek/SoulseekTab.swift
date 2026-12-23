@@ -20,18 +20,24 @@ struct SoulseekTab: View {
     }
 }
 
-/// The sharing settings the top of the tab and the Blocked list both read, kept whole so a change
-/// to one field sends every other field back untouched. Only people who manage settings load it;
-/// the server refuses everyone else.
+/// The sharing settings the top of the tab, Settings › Sharing and the Blocked list all read, kept
+/// whole so a change to one field sends every other field back untouched. Only people who manage
+/// settings load it; the server refuses everyone else.
 @MainActor
 @Observable
 final class SharingLive {
     static let shared = SharingLive()
 
+    /// The two settings both screens show with the same controls (`SharingSwitchRows`).
+    static let keys = ["enabled", "slots"]
+    static let slotRange = 1...20
+
     private(set) var document: SharingDocument?
-    var error: String?
+    /// Why the settings didn't load, or why the last change didn't save.
+    private(set) var failure: APIError?
     private(set) var saving = false
 
+    var error: String? { failure?.localizedDescription }
     var enabled: Bool { document?.settings["enabled"]?.bool ?? false }
     var slots: Int { document?.settings["slots"]?.int ?? 4 }
     var blocked: [String] {
@@ -43,10 +49,17 @@ final class SharingLive {
         guard app.canSettings else { document = nil; return }
         do {
             document = try await app.api { try await $0.sharing() }
-            error = nil
+            failure = nil
         } catch {
-            self.error = APIError.message(error)
+            let failed = APIError.from(error)
+            if !failed.isCancelled { failure = failed }
         }
+    }
+
+    /// What another screen saved, so the next change here doesn't send it back stale.
+    func adopt(_ saved: SharingDocument) {
+        document = saved
+        failure = nil
     }
 
     /// Shows the change at once and puts it back if the server says no.
@@ -60,11 +73,11 @@ final class SharingLive {
         defer { saving = false }
         do {
             document = try await app.api { try await $0.saveSharing(settings) }
-            error = nil
+            failure = nil
         } catch {
             Haptics.error()
             document = before
-            self.error = APIError.message(error)
+            failure = APIError.from(error)
         }
     }
 
@@ -82,57 +95,105 @@ private extension JSONValue {
 /// people can download at once. Both apply as soon as they change.
 struct SharingControls: View {
     @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if app.canSettings {
+            VStack(spacing: 0) {
+                SharingSwitchRows(inList: false) { router.go(.settingsSection(.connections)) }
+            }
+        }
+    }
+}
+
+/// Sharing on or off and the upload slots, the same on the tab and in Settings › Sharing, from
+/// one `SharingLive`. With no music folder there's nothing to share: the way to choose one
+/// stands where the switch would be. A failed load says why instead of vanishing.
+struct SharingSwitchRows: View {
+    /// Each part its own list row (Settings); otherwise stacked with a hairline (the tab).
+    var inList = true
+    /// Opens where the music folder is chosen.
+    var chooseFolder: () -> Void
+    @Environment(AppModel.self) private var app
     @State private var live = SharingLive.shared
     /// Slots while the stepper moves; saved once it settles.
     @State private var slots: Int?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if app.canSettings, let document = live.document {
-                Toggle(isOn: Binding(
-                    get: { live.enabled },
-                    set: { on in Task { await live.save(app, ["enabled": .bool(on)]) } }
-                )) {
-                    Text("Sharing").font(.plex(.rowTitle)).foregroundStyle(.ink)
-                }
-                .tint(.brand)
-                .disabled(document.libraryDir == nil)
-                .padding(.vertical, Spacing.xs)
-                .sensoryFeedback(.selection, trigger: live.enabled)
-
-                Divider().overlay(Color.hairline)
-
-                Stepper(value: Binding(get: { slots ?? live.slots }, set: { slots = $0 }), in: 1...20) {
-                    HStack {
-                        Text("Upload slots").font(.plex(.rowTitle)).foregroundStyle(.ink)
-                        Spacer()
-                        Text("\(slots ?? live.slots)")
-                            .font(.plex(.rowTitle, weight: .regular))
-                            .monospacedDigit()
-                            .foregroundStyle(.inkSecondary)
-                            .contentTransition(.numericText())
+        Group {
+            if let document = live.document {
+                if document.libraryDir == nil {
+                    Button(action: chooseFolder) {
+                        SettingsLabel(title: "Choose a music folder", systemImage: "folder.badge.plus", tint: .brand)
                     }
+                    .buttonStyle(.plain)
+                    .modifier(SharingRow(inList: inList))
+                } else {
+                    sharingSwitch.modifier(SharingRow(inList: inList))
+                    if !inList { Divider().overlay(Color.hairline) }
+                    slotStepper.modifier(SharingRow(inList: inList))
                 }
-                .padding(.vertical, Spacing.xs)
-                .disabled(!live.enabled)
-
                 if let error = live.error {
                     Text(error)
                         .font(.plex(.footnote))
                         .foregroundStyle(.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(SharingRow(inList: inList))
                 }
+            } else if let failure = live.failure {
+                ReasonLine(error: failure) { Task { await live.load(app) } }
+                    .padding(.vertical, Spacing.xs)
+                    .modifier(SharingRow(inList: inList))
             }
         }
         .task { await live.load(app) }
         .onTopic(["sharing"]) { await live.load(app) }
         .task(id: slots) {
             guard let wanted = slots, wanted != live.slots else { return }
+            // Waits for the stepper to settle, so one save goes for several taps.
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
             await live.save(app, ["slots": .int(Int64(wanted))])
             slots = nil
         }
+    }
+
+    private var sharingSwitch: some View {
+        Toggle(isOn: Binding(
+            get: { live.enabled },
+            set: { on in Task { await live.save(app, ["enabled": .bool(on)]) } }
+        )) {
+            Text("Sharing").font(.plex(.rowTitle)).foregroundStyle(.ink)
+        }
+        .tint(.brand)
+        .padding(.vertical, Spacing.xs)
+        .sensoryFeedback(.selection, trigger: live.enabled)
+    }
+
+    private var slotStepper: some View {
+        Stepper(value: Binding(get: { slots ?? live.slots }, set: { slots = $0 }), in: SharingLive.slotRange) {
+            HStack {
+                Text("Upload slots").font(.plex(.rowTitle)).foregroundStyle(.ink)
+                Spacer()
+                Text("\(slots ?? live.slots)")
+                    .font(.plex(.rowTitle, weight: .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .contentTransition(.numericText())
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+        .disabled(!live.enabled)
+    }
+}
+
+/// In a List each part is its own flat row; on the tab they sit in one VStack.
+private struct SharingRow: ViewModifier {
+    var inList: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if inList { content.flatListRow() } else { content }
     }
 }
 

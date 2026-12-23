@@ -1,0 +1,216 @@
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import Delune
+
+// iOS flow fixes for Settings, Soulseek, People, linked accounts and messages (audit C).
+
+private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode = .navidrome) -> Me {
+    Me(username: "sam", admin: admin, permissions: permissions, role: nil, canImport: false, mode: mode,
+       avatar: nil, token: nil)
+}
+
+// MARK: - Permission gates
+
+@Suite struct SettingsGateTests {
+    @Test func pagesFollowTheSamePermissionsAsProfilesRows() {
+        let listener = me(Permissions(request: true))
+        let soulseekOnly = me(Permissions(search: true, download: true, soulseek: true))
+        let manager = me(Permissions(search: true, download: true, request: true, approve: true, delete: true, people: true))
+        let admin = me(.all, admin: true)
+
+        #expect(!SettingsRoute.people.allowed(for: listener), "a member opening /settings/people lands on Profile")
+        #expect(!SettingsRoute.person("ada").allowed(for: listener))
+        #expect(SettingsRoute.people.allowed(for: manager))
+        #expect(!SettingsRoute.sharing.allowed(for: soulseekOnly), "sharing is a server setting")
+        #expect(!SettingsRoute.connections.allowed(for: manager))
+        #expect(SettingsRoute.libraryHub.allowed(for: manager))
+        #expect(!SettingsRoute.libraryHub.allowed(for: soulseekOnly))
+        #expect(!SettingsRoute.follows.allowed(for: listener))
+        for route: SettingsRoute in [.account, .notifications, .appearance, .bandcamp, .diary, .playlists, .unplayed, .server] {
+            #expect(route.allowed(for: listener), "everyone's own pages stay open")
+        }
+        for route: SettingsRoute in [.health, .services, .sources, .sharing, .transfers, .automation, .library, .people] {
+            #expect(route.allowed(for: admin))
+        }
+        #expect(SettingsRoute.people.allowed(for: nil), "before sign-in finishes the page itself asks")
+        #expect(!SettingsRoute.devices.allowed(for: me(.all, admin: true, mode: .open)))
+    }
+
+    @MainActor @Test func aSettingsLinkStillOpensProfile() {
+        let router = Router()
+        router.open(link: "/settings/people")
+        #expect(router.sheet == .profile)
+    }
+
+    @Test func servicesRowsOpenWhereTheyreSetUp() {
+        func row(_ id: String) -> ServiceStatus { ServiceStatus(id: id, name: id, state: .notSetUp) }
+        #expect(row("navidrome").settingsRoute == .connections)
+        #expect(row("soulseek").settingsRoute == .connections)
+        #expect(row("lastfm").settingsRoute == .account)
+        #expect(row("listenbrainz").settingsRoute == .account)
+        #expect(row("bandcamp").settingsRoute == .bandcamp)
+        #expect(row("ntfy").settingsRoute == .notifications)
+        #expect(row("external").settingsRoute == .sources)
+        #expect(row("musicbrainz").settingsRoute == nil, "nothing to set: no way in")
+        #expect(row("deezer").settingsRoute == nil)
+    }
+
+    @MainActor @Test func refusalsGetNoTryAgain() {
+        typealias Load = SettingsLoad<Int, EmptyView>
+        let retry = {}
+        #expect(Load.retrying(.server(status: 403, code: "not-allowed", message: ""), retry) == nil)
+        #expect(Load.retrying(.server(status: 404, code: APIError.outdatedServer, message: ""), retry) == nil)
+        #expect(Load.retrying(.server(status: 409, code: "busy", message: ""), retry) == nil)
+        #expect(Load.retrying(.offline, retry) != nil)
+        #expect(Load.retrying(.server(status: 503, code: "http", message: ""), retry) != nil)
+    }
+}
+
+// MARK: - Your own downloader
+
+@Suite struct ExternalDraftTests {
+    private let saved = ExternalSource(
+        enabled: true, program: "yt-dlp", arguments: ["{url}", "-o", "{output}/%(title)s.%(ext)s"], mode: "command",
+        checkArguments: ["--version"], webhookUrl: "", secretSet: true, name: "yt-dlp", customName: nil, fallback: false,
+        fallbackPerDay: 5)
+
+    @Test func aProgramAndArgumentsSaveOnlyTogether() {
+        var draft = ExternalDraft(saved)
+        #expect(draft.saveable)
+        draft.arguments = "{url}"
+        #expect(!draft.saveable, "no {output}: the server would refuse it, so nothing is sent")
+        #expect(draft.problem == "One argument has to contain {output}, the folder to write to.")
+        draft.arguments = "-o\n{output}"
+        #expect(draft.problem == "One argument has to contain {url}.")
+        draft.arguments = "{url}\n{output}"
+        draft.program = "  "
+        #expect(draft.problem == "Name the program delune should run.")
+        draft.program = "gallery-dl"
+        #expect(draft.saveable)
+    }
+
+    @Test func turningItOnWaitsForWhatItNeeds() {
+        var draft = ExternalDraft()
+        #expect(draft.saveable, "off always saves")
+        draft.enabled = true
+        #expect(!draft.saveable)
+        draft.mode = "webhook"
+        #expect(draft.problem == "Give the webhook's address.")
+        draft.webhook = "https://hook.example.com/in"
+        #expect(draft.saveable)
+    }
+
+    @Test func theSecretIsNeverSentOrShownWithAnEdit() throws {
+        let draft = ExternalDraft(saved)
+        #expect(draft.update.secret == nil, "every live save keeps the saved secret")
+        #expect(draft.update(secret: "s3cret").secret == "s3cret", "only the secret's own submit sends one")
+        // Nothing the server sends back holds it, so there's nothing to echo.
+        let json = String(data: try JSONEncoder().encode(draft.update), encoding: .utf8) ?? ""
+        #expect(!json.contains("s3cret"))
+        #expect(ExternalDraft(saved) == draft, "the draft has no secret field to fill in")
+    }
+
+    @Test func savedArgumentsReadBackTheSame() {
+        let draft = ExternalDraft(saved)
+        #expect(draft.update.arguments == saved.arguments)
+        #expect(draft.update.checkArguments == ["--version"])
+        #expect(ExternalDraft.words(" a \n\n b ", "\n") == ["a", "b"])
+    }
+}
+
+// MARK: - Messages
+
+@Suite struct OutboxTests {
+    @Test func aLineShowsAtOnceAndSettlesWhenTheServerHasIt() {
+        var outbox = Outbox()
+        let id = outbox.add("hello", at: 100)
+        #expect(id < 0)
+        #expect(outbox.state(id) == .sending)
+        #expect(outbox.messages(from: "moonlit").map(\.text) == ["hello"])
+        #expect(outbox.messages(from: "moonlit").allSatisfy(\.outgoing))
+        outbox.sent(id)
+        outbox.settle(with: [])
+        #expect(outbox.state(id) == .sent, "stays until the thread has it, so it never blinks out")
+        outbox.settle(with: [ChatMessage(id: 7, at: 101, from: "moonlit", text: "hello", outgoing: true)])
+        #expect(outbox.items.isEmpty)
+    }
+
+    @Test func aFailedLineSaysWhyAndSendsAgainOnATap() {
+        var outbox = Outbox()
+        let id = outbox.add("hello", at: 100)
+        outbox.failed(id, "Can't reach your server.")
+        #expect(outbox.state(id) == .failed("Can't reach your server."))
+        outbox.settle(with: [ChatMessage(id: 7, at: 101, from: "moonlit", text: "hello", outgoing: true)])
+        #expect(outbox.items.count == 1, "a failed line isn't taken for a sent one")
+        #expect(outbox.resend(id) == "hello")
+        #expect(outbox.state(id) == .sending)
+        #expect(outbox.resend(id) == nil, "only a failed line sends again")
+        outbox.discard(id)
+        #expect(outbox.items.isEmpty)
+    }
+
+    @Test func twoSameLinesNeedTwoFromTheServer() {
+        var outbox = Outbox()
+        let a = outbox.add("ok", at: 100)
+        let b = outbox.add("ok", at: 101)
+        outbox.sent(a)
+        outbox.sent(b)
+        outbox.settle(with: [ChatMessage(id: 1, at: 100, from: "me", text: "ok", outgoing: true)])
+        #expect(outbox.items.map(\.id) == [b])
+        #expect(a != b)
+    }
+
+    @Test func outgoingLinesLayOutAsOurs() {
+        var outbox = Outbox()
+        _ = outbox.add("hi", at: 10)
+        let lines = ChatLayout.lines([ChatMessage(id: 1, at: 0, from: "lowtide", text: "yo", outgoing: false)]
+            + outbox.messages(from: "moonlit"), me: "moonlit")
+        #expect(lines.last?.mine == true)
+    }
+}
+
+// MARK: - Linked accounts
+
+@MainActor @Suite struct UnlinkTests {
+    @Test func unlinkingNeedsTheConfirmation() async {
+        let flow = UnlinkFlow()
+        var calls = 0
+        let unlinked = await flow.confirm { calls += 1 }
+        #expect(!unlinked)
+        #expect(calls == 0, "nothing unlinks without asking first")
+        flow.ask()
+        #expect(flow.confirming)
+        #expect(await flow.confirm { calls += 1 })
+        #expect(calls == 1)
+        #expect(!flow.confirming)
+        #expect(await flow.confirm { calls += 1 } == false, "one confirmation, one unlink")
+        #expect(calls == 1)
+    }
+
+    @Test func aFailedUnlinkSaysWhy() async {
+        let flow = UnlinkFlow()
+        flow.ask()
+        let unlinked = await flow.confirm { throw APIError.offline }
+        #expect(!unlinked)
+        #expect(flow.problem == "Can't reach your server.")
+        flow.ask()
+        #expect(flow.problem == nil, "asking again clears it")
+    }
+
+    @Test func bandcampSignInHandsOverOnlyASignedInSession() throws {
+        func cookie(_ name: String, _ value: String) throws -> HTTPCookie {
+            try #require(HTTPCookie(properties: [.name: name, .value: value, .domain: ".bandcamp.com", .path: "/"]))
+        }
+        let identity = try cookie("identity", "7%09abc")
+        let loginPage = URL(string: "https://bandcamp.com/login")
+        let fanPage = URL(string: "https://bandcamp.com/sam")
+        #expect(!BandcampCookieWatch.signedIn([identity], at: loginPage), "still on the sign-in page")
+        #expect(BandcampCookieWatch.signedIn([identity], at: fanPage))
+        #expect(BandcampCookieWatch.signedIn([identity, try cookie("js_logged_in", "1")], at: loginPage))
+        #expect(BandcampCookieWatch.identity(in: [identity], signedIn: false) == nil)
+        #expect(BandcampCookieWatch.identity(in: [identity], signedIn: true) == "7%09abc")
+        #expect(BandcampCookieWatch.identity(in: [try cookie("client_id", "x")], signedIn: true) == nil)
+    }
+}
