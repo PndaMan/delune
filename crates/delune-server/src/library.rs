@@ -21,7 +21,7 @@ use delune_navidrome::{AlbumWithSongs, Song};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::artwork::{clean_names, normalize, without_edition};
+use crate::artwork::{album_forms, clean_names, normalize, without_edition};
 
 const CACHE_FOR: Duration = Duration::from_secs(60);
 
@@ -155,26 +155,29 @@ pub async fn album(State(app): State<AppState>, Query(params): Query<AlbumParams
 /// Whether the library has an album, from a folder's artist and title as shared.
 pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: Option<&str>) -> LibraryMatch {
     let Some(navidrome) = &app.navidrome else { return unknown() };
+    let written = album;
     let (artist, album) = clean_names(artist, album);
     if album.is_empty() {
         return unknown();
     }
+    let forms = album_forms(written, &album);
     let key = cache_key(artist.as_deref(), &album, context);
     if let Some(hit) = app.library_cache.get(&key) {
         return hit;
     }
 
     // The library listing first: one lookup in memory instead of a Navidrome search per row.
-    let listed = crate::explore::shelves::library_now(app)
-        .and_then(|index| index.matching(artist.as_deref(), &album, context).map(|a| a.id.clone()));
+    let listed = crate::explore::shelves::library_now(app).and_then(|index| {
+        forms.iter().find_map(|album| index.matching(artist.as_deref(), album, context)).map(|a| a.id.clone())
+    });
     let matched = match listed {
         Some(id) => Some(id),
         // Not listed, or no listing yet: Navidrome's search also knows albums imported since.
-        None => match navidrome.search(&without_edition(&album), 20, 0).await {
+        None => match navidrome.search(&without_edition(&forms[0]), 20, 0).await {
             Ok(found) => found
                 .album
                 .into_iter()
-                .find(|candidate| same_album(artist.as_deref(), &album, context, candidate))
+                .find(|candidate| forms.iter().any(|album| same_album(artist.as_deref(), album, context, candidate)))
                 .map(|candidate| candidate.id),
             Err(error) => {
                 tracing::debug!(%error, "library check failed");

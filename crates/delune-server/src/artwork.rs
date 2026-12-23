@@ -158,6 +158,7 @@ impl ArtworkService {
         album: &str,
         context: Option<&str>,
     ) -> Result<Option<Artwork>, Unavailable> {
+        let written = album;
         let (artist, album) = clean_names(artist, album);
         if album.is_empty() {
             return Ok(None);
@@ -177,7 +178,7 @@ impl ArtworkService {
         // page. When Deezer knows the artist and none of their releases is this one, no
         // search will find it either.
         let listed = match artist.as_deref() {
-            Some(artist) => self.in_discography(artist, &album).await,
+            Some(artist) => self.in_discography(artist, &album_forms(written, &album)).await,
             None => Ok(None),
         };
         let result = match listed {
@@ -495,11 +496,13 @@ enum Listed {
 impl ArtworkService {
     /// `album` among everything the artist has released, listed once per artist.
     /// `Ok(None)`: Deezer doesn't know the artist.
-    async fn in_discography(&self, artist: &str, album: &str) -> Result<Option<Listed>, Unavailable> {
+    async fn in_discography(&self, artist: &str, forms: &[String]) -> Result<Option<Listed>, Unavailable> {
         let Some(listing) = self.discography(artist).await? else { return Ok(None) };
-        let wanted = normalize(album);
-        let exact = listing.releases.iter().find(|r| normalize(&r.title) == wanted);
-        let found = exact.or_else(|| listing.releases.iter().find(|r| titles_match(album, &r.title)));
+        let found = forms.iter().find_map(|album| {
+            let wanted = normalize(album);
+            let exact = listing.releases.iter().find(|r| normalize(&r.title) == wanted);
+            exact.or_else(|| listing.releases.iter().find(|r| titles_match(album, &r.title)))
+        });
         Ok(Some(
             match found.and_then(|r| {
                 Some(Artwork {
@@ -812,7 +815,7 @@ pub(crate) async fn resolve(
     if clean_album.is_empty() {
         return Ok(None);
     }
-    if let Some(found) = from_library(app, clean_artist.as_deref(), &clean_album, context) {
+    if let Some(found) = from_library(app, clean_artist.as_deref(), &album_forms(album, &clean_album), context) {
         return Ok(Some(found));
     }
     let deezer = app.artwork.find_checked(artist, album, context).await?;
@@ -824,9 +827,9 @@ pub(crate) async fn resolve(
 }
 
 /// The cover of the library's copy, when the library listing has the album.
-fn from_library(app: &AppState, artist: Option<&str>, album: &str, context: Option<&str>) -> Option<Artwork> {
+fn from_library(app: &AppState, artist: Option<&str>, forms: &[String], context: Option<&str>) -> Option<Artwork> {
     let index = crate::explore::shelves::library_now(app)?;
-    let found = index.matching(artist, album, context)?;
+    let found = forms.iter().find_map(|album| index.matching(artist, album, context))?;
     let art: String = url::form_urlencoded::byte_serialize(found.cover.as_deref()?.as_bytes()).collect();
     let address = format!("/api/v1/library/cover/{art}");
     Some(Artwork { artist: found.artist.clone(), album: found.name.clone(), thumb: address.clone(), cover: address })
@@ -978,6 +981,21 @@ pub(crate) fn is_allowed_image(src: &str) -> bool {
             && url.username().is_empty()
             && url.host_str().is_some_and(|host| ALLOWED_IMAGE_HOSTS.contains(&host))
     })
+}
+
+/// The album as [`clean_names`] read it, and, when that took a leading number for a
+/// release year ("2000 Followers"), first the title as written with it.
+pub(crate) fn album_forms(written: &str, cleaned: &str) -> Vec<String> {
+    let mut forms = Vec::with_capacity(2);
+    let as_written = strip_brackets(written).split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(head) = as_written.strip_suffix(cleaned).map(str::trim)
+        && head.len() == 4
+        && head.chars().all(|c| c.is_ascii_digit())
+    {
+        forms.push(format!("{head} {cleaned}"));
+    }
+    forms.push(cleaned.to_owned());
+    forms
 }
 
 /// Turn a Soulseek folder title and parent into a plausible artist and album.
@@ -1357,6 +1375,17 @@ mod tests {
         assert!(!ok("https://archive.org.example.com/x.jpg"));
         assert!(!ok("https://notarchive.org/x.jpg"));
         assert!(!ok("https://127.0.0.1/x.jpg"));
+    }
+
+    #[test]
+    fn a_title_that_starts_with_a_number_keeps_it_as_well() {
+        let (_, cleaned) = clean_names(Some("eVOID"), "2000 Followers EP");
+        assert_eq!(album_forms("2000 Followers EP", &cleaned), ["2000 Followers EP", "Followers EP"]);
+        let (_, cleaned) = clean_names(Some("Boards of Canada"), "(1998) Music Has the Right to Children [FLAC]");
+        assert_eq!(
+            album_forms("(1998) Music Has the Right to Children [FLAC]", &cleaned),
+            ["Music Has the Right to Children"]
+        );
     }
 
     #[test]
