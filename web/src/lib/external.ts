@@ -41,7 +41,8 @@ export type ExternalSourceUpdate = {
 
 export type ExternalTest = { ok: boolean; line: string }
 
-export type FetchRequest = { url: string; title: string; artist: string | null }
+/** `deezer_track_id`: one song, whose own link the server makes (never its album's). */
+export type FetchRequest = { url: string; title: string; artist: string | null; deezer_track_id?: number | null }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {

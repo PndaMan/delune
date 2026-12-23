@@ -62,7 +62,7 @@ use crate::store::Database;
 /// How long a fetch may run before it's given up on. A webhook's callback address
 /// lapses then too.
 const TIMEOUT: Duration = Duration::from_secs(60 * 60);
-/// Lines of the program's output kept to show when it fails.
+/// Lines of the program's output kept while it runs; the last is shown when it fails.
 const KEEP_OUTPUT: usize = 20;
 /// How long the Test button and the webhook's first answer may take.
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -88,7 +88,7 @@ pub const MAX_CALLBACK_ERROR: usize = 300;
 
 /// What the command's arguments may hold; anything else in braces is left as written.
 pub const PLACEHOLDERS: &[&str] =
-    &["url", "output", "artist", "album", "deezer_url", "deezer_id", "upc", "isrcs", "track_count"];
+    &["url", "output", "kind", "artist", "album", "track", "deezer_url", "deezer_id", "upc", "isrcs", "track_count"];
 
 /// What's saved: the settings, with the webhook secret sealed.
 #[derive(Clone, Serialize, Deserialize)]
@@ -145,28 +145,48 @@ struct Used {
     count: u32,
 }
 
-/// What delune knows about the album being fetched. Every field may be missing.
+/// What delune knows about the album, or the one song, being fetched. Every field
+/// may be missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// The album's id on Deezer.
     pub deezer_id: Option<u64>,
     pub upc: Option<String>,
     pub isrcs: Vec<String>,
     pub track_count: Option<usize>,
+    /// One song, not the whole album: its title.
+    pub track: Option<String>,
+    /// That song's id on Deezer.
+    pub deezer_track_id: Option<u64>,
 }
 
 impl Metadata {
+    /// Whether it's one song rather than an album.
+    #[must_use]
+    pub const fn is_track(&self) -> bool {
+        self.deezer_track_id.is_some()
+    }
+
+    /// The link to hand over: the song's on Deezer when it's one song, never its
+    /// album's (a downloader given the album's link fetches every track, or looks for
+    /// an album that isn't the song), otherwise the album's.
     #[must_use]
     pub fn deezer_url(&self) -> Option<String> {
-        self.deezer_id.map(|id| format!("https://www.deezer.com/album/{id}"))
+        match self.deezer_track_id {
+            Some(id) => Some(format!("https://www.deezer.com/track/{id}")),
+            None => self.deezer_id.map(|id| format!("https://www.deezer.com/album/{id}")),
+        }
     }
 
     /// A placeholder's value; empty when unknown.
     fn value(&self, key: &str) -> String {
         match key {
+            "kind" => if self.is_track() { "track" } else { "album" }.to_owned(),
             "artist" => self.artist.clone().unwrap_or_default(),
             "album" => self.album.clone().unwrap_or_default(),
+            "track" => self.track.clone().unwrap_or_default(),
             "deezer_url" => self.deezer_url().unwrap_or_default(),
             "deezer_id" => self.deezer_id.map(|id| id.to_string()).unwrap_or_default(),
             "upc" => self.upc.clone().unwrap_or_default(),
@@ -179,8 +199,10 @@ impl Metadata {
     /// The fields a webhook gets.
     fn json(&self) -> serde_json::Value {
         serde_json::json!({
+            "kind": self.value("kind"),
             "artist": self.artist,
             "album": self.album,
+            "track": self.track,
             "deezer_url": self.deezer_url(),
             "deezer_id": self.deezer_id,
             "upc": self.upc,
@@ -229,6 +251,8 @@ pub struct External {
     saved: Mutex<Saved>,
     used: Mutex<Used>,
     waiting: Mutex<HashMap<String, Waiting>>,
+    /// Hunts being handed over right now, so two taps never start two fetches.
+    handing: Mutex<std::collections::HashSet<String>>,
 }
 
 impl std::fmt::Debug for External {
@@ -267,7 +291,14 @@ impl External {
         let saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let used = store.as_ref().and_then(|db| db.load(FALLBACK_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("32 bytes is an AES-256 key"));
-        Self { store, cipher, saved: Mutex::new(saved), used: Mutex::new(used), waiting: Mutex::default() }
+        Self {
+            store,
+            cipher,
+            saved: Mutex::new(saved),
+            used: Mutex::new(used),
+            waiting: Mutex::default(),
+            handing: Mutex::default(),
+        }
     }
 
     /// The settings as the apps see them: the secret only as `secret_set`.
@@ -387,6 +418,27 @@ struct Forget {
 impl Drop for Forget {
     fn drop(&mut self) {
         lock(&self.external.waiting).remove(&self.id);
+    }
+}
+
+/// Hunt `hunt` is being handed to the downloader, until this is dropped ([`External::claim`]).
+#[derive(Debug)]
+pub struct Claim {
+    external: Arc<External>,
+    hunt: String,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        lock(&self.external.handing).remove(&self.hunt);
+    }
+}
+
+impl External {
+    /// Hand hunt `hunt` over: `None` while it's being handed over already.
+    #[must_use]
+    pub fn claim(self: &Arc<Self>, hunt: &str) -> Option<Claim> {
+        lock(&self.handing).insert(hunt.to_owned()).then(|| Claim { external: self.clone(), hunt: hunt.to_owned() })
     }
 }
 
@@ -552,10 +604,16 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 /// What to fetch, and what it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct FetchRequest {
+    /// The link. Left empty with `deezer_track_id`, which makes it.
+    #[serde(default)]
     pub url: String,
     pub title: String,
     #[serde(default)]
     pub artist: Option<String>,
+    /// One song on Deezer: delune hands over that song's link (never its album's),
+    /// with its album, artist and ISRC. Takes the place of `url`.
+    #[serde(default)]
+    pub deezer_track_id: Option<u64>,
 }
 
 /// `GET /api/v1/external`
@@ -740,7 +798,18 @@ pub async fn fetch(
             "No downloader is set up. Add one under Settings if you have one you trust.",
         );
     }
-    let url = request.url.trim();
+    let meta = match request.deezer_track_id {
+        Some(id) => track_metadata(&app, id, &request).await,
+        None => Metadata {
+            artist: request.artist.as_deref().map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned),
+            album: Some(request.title.trim().to_owned()),
+            ..Metadata::default()
+        },
+    };
+    let url = match meta.deezer_url().filter(|_| meta.is_track()) {
+        Some(link) => link,
+        None => request.url.trim().to_owned(),
+    };
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(char::is_whitespace) {
         return error(StatusCode::BAD_REQUEST, "bad-url", "That doesn't look like a web address.");
     }
@@ -767,14 +836,39 @@ pub async fn fetch(
 
     let (job, cancelled) =
         crate::downloads::begin_external(&app, &settings.name, title, request.artist.as_deref(), &user.username);
-    tracing::info!(id = %job.id, by = %user.username, downloader = %settings.name, mode = ?settings.mode, "fetching with an outside downloader");
-    let meta = Metadata {
-        artist: request.artist.as_deref().map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned),
-        album: Some(title.to_owned()),
-        ..Metadata::default()
-    };
-    spawn(&app, settings, &job, cancelled, url.to_owned(), meta, callback_base);
+    tracing::info!(id = %job.id, by = %user.username, downloader = %settings.name, mode = ?settings.mode, track = meta.is_track(), "fetching with an outside downloader");
+    spawn(&app, settings, &job, cancelled, url, meta, callback_base);
     (StatusCode::CREATED, Json(job)).into_response()
+}
+
+/// What's known about Deezer's song `id`: what the request says, and what Deezer
+/// adds when it answers (its album, the album's id and the song's ISRC).
+async fn track_metadata(app: &AppState, id: u64, request: &FetchRequest) -> Metadata {
+    let found = crate::music::deezer(app, &format!("/track/{id}"), &[]).await;
+    track_metadata_from(id, request, found.as_ref())
+}
+
+/// [`track_metadata`], from Deezer's answer `found`, if any.
+fn track_metadata_from(id: u64, request: &FetchRequest, found: Option<&serde_json::Value>) -> Metadata {
+    let text = |pointer: &str| {
+        found
+            .and_then(|f| f.pointer(pointer))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    };
+    let asked = |value: Option<&str>| value.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+    let isrc = text("/isrc").filter(|i| i.len() == 12 && i.bytes().all(|b| b.is_ascii_alphanumeric()));
+    Metadata {
+        artist: asked(request.artist.as_deref()).or_else(|| text("/artist/name").map(str::to_owned)),
+        album: text("/album/title").map(str::to_owned),
+        deezer_id: found.and_then(|f| f.pointer("/album/id")).and_then(serde_json::Value::as_u64),
+        upc: None,
+        isrcs: isrc.map(|i| vec![i.to_owned()]).unwrap_or_default(),
+        track_count: Some(1),
+        track: asked(Some(&request.title)).or_else(|| text("/title").map(str::to_owned)),
+        deezer_track_id: Some(id),
+    }
 }
 
 /// Run the fetch for `job` in the background; what it leaves goes on to review.
@@ -819,13 +913,15 @@ pub enum NotStarted {
 }
 
 /// Whether hunt `hunt` should fall back to the outside downloader by itself now: it's
-/// switched on as a fallback, a fetch may start ([`fetch_refusal`]), and the hunt found
-/// nothing usable. Copies on offer that someone may pick (`pickable`) are left to them:
-/// they can still choose "Fetch with" by hand.
+/// switched on as a fallback, it hasn't been tried for this hunt yet (by itself or by
+/// hand), a fetch may start ([`fetch_refusal`]), and the hunt found nothing usable.
+/// Copies on offer that someone may pick (`pickable`) are left to them: they can still
+/// choose "Fetch with" by hand.
 #[must_use]
 pub fn fallback_wanted(settings: &ExternalSource, open_mode: bool, hunt: &Hunt, pickable: bool) -> bool {
     use delune_core::api::HuntStatus;
     settings.fallback
+        && !hunt.fallback_tried
         && fetch_refusal(settings, open_mode, hunt).is_none()
         && match hunt.status {
             HuntStatus::Watching => true,
@@ -835,8 +931,10 @@ pub fn fallback_wanted(settings: &ExternalSource, open_mode: bool, hunt: &Hunt, 
 }
 
 /// Why hunt `hunt` can't be handed to the outside downloader now, with the status
-/// and code to answer with: none set up, open mode, already tried once, a copy on its
-/// way or found, or no album on Deezer to hand over. `None` when it can.
+/// and code to answer with: none set up, open mode, a copy on its way or found, or no
+/// album on Deezer to hand over. `None` when it can. A fetch that missed may be tried
+/// again by hand (within the daily limit); the fallback only ever goes once
+/// ([`fallback_wanted`]).
 #[must_use]
 pub fn fetch_refusal(
     settings: &ExternalSource,
@@ -846,9 +944,6 @@ pub fn fetch_refusal(
     use delune_core::api::HuntStatus;
     if !ready(settings) || open_mode {
         return Some((StatusCode::CONFLICT, "no-command", "No downloader is set up.".to_owned()));
-    }
-    if hunt.fallback_tried {
-        return Some((StatusCode::CONFLICT, "tried", format!("Already tried with {}.", settings.name)));
     }
     let waiting = matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick)
         || (hunt.status == HuntStatus::Searching && !hunt.looking_up);
@@ -1267,15 +1362,51 @@ pub struct Ending {
     pub last_line: Option<String>,
 }
 
+/// What a hunt says when `name`'s fetch didn't get it, from its job's `error`: the
+/// downloader's own last line when it printed one ("spotty: No results for this
+/// track"), what went wrong when that's known (not installed, timed out, its webhook's
+/// error), and "Not found with `name`" only when it said nothing.
+#[must_use]
+pub fn missed_line(name: &str, error: Option<&str>) -> String {
+    let error = error.map(str::trim).filter(|e| !e.is_empty());
+    let Some(error) = error else { return format!("Not found with {name}") };
+    if let Some((_, said)) = error.split_once(LAST_LINE) {
+        return format!("{name}: {said}");
+    }
+    if error.ends_with(LEFT_NOTHING) || error == NO_MUSIC {
+        return format!("Not found with {name}");
+    }
+    error.to_owned()
+}
+
+/// How [`left_nothing`] and [`stopped`] bring in the program's last line.
+const LAST_LINE: &str = " Last line: ";
+/// How [`left_nothing`] ends when the program printed nothing.
+const LEFT_NOTHING: &str = "but left no files.";
+/// A fetch that said nothing about how it ended and left nothing.
+pub const NO_MUSIC: &str = "The command didn't leave any music behind.";
+
 /// What to say when `name` finished but left no files.
 #[must_use]
 pub fn left_nothing(name: &str, ending: &Ending) -> String {
-    let mut note = match &ending.exit {
-        Some(exit) => format!("{name} finished ({exit}) but left no files."),
-        None => format!("{name} finished but left no files."),
+    let note = match &ending.exit {
+        Some(exit) => format!("{name} finished ({exit}) {LEFT_NOTHING}"),
+        None => format!("{name} finished {LEFT_NOTHING}"),
     };
-    if let Some(line) = &ending.last_line {
-        note.push_str(" Last line: ");
+    with_last_line(note, ending.last_line.as_deref())
+}
+
+/// What to say when `name` failed (`status`, such as `exit 1`): its own last line
+/// says why, more often than not ("No results", "Track not available").
+#[must_use]
+pub fn stopped(name: &str, status: &str, last_line: Option<&str>) -> String {
+    with_last_line(format!("{name} stopped ({status})."), last_line)
+}
+
+/// `note`, then the program's last line, kept to [`NOTE_LIMIT`].
+fn with_last_line(mut note: String, last_line: Option<&str>) -> String {
+    if let Some(line) = last_line {
+        note.push_str(LAST_LINE);
         note.push_str(line);
     }
     if note.chars().count() > NOTE_LIMIT {
@@ -1298,10 +1429,6 @@ impl Tail {
             self.0.pop_front();
         }
         self.0.push_back(line.chars().take(LINE_LIMIT).collect());
-    }
-
-    fn joined(&self) -> String {
-        self.0.iter().map(String::as_str).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -1391,7 +1518,7 @@ async fn run(settings: &ExternalSource, url: &str, staging: &Path, meta: &Metada
     );
     match waited {
         Ok(Ok(exit)) if exit.success() => Ok(Some(Ending { exit: Some(status), last_line: tail.0.back().cloned() })),
-        Ok(Ok(_)) => Err(format!("{name} stopped ({status}). {}", tail.joined())),
+        Ok(Ok(_)) => Err(stopped(&name, &status, tail.0.back().map(String::as_str))),
         Ok(Err(e)) => Err(format!("Couldn't wait for {name}: {e}")),
         Err(_) => Err(format!("{name} took longer than an hour; gave up.")),
     }
@@ -1480,6 +1607,7 @@ mod tests {
             upc: Some("724384960650".into()),
             isrcs: vec!["GBAYE0000351".into(), "GBAYE0000352".into()],
             track_count: Some(12),
+            ..Metadata::default()
         };
         run(&settings, "https://example.com/a", &dir, &meta).await.unwrap();
         let got = std::fs::read_to_string(dir.join("args.txt")).unwrap();
@@ -1619,7 +1747,8 @@ mod tests {
         let code = |h: &Hunt, open: bool, s: &ExternalSource| fetch_refusal(s, open, h).map(|(_, code, _)| code);
         assert_eq!(code(&hunt, true, &set_up), Some("no-command"), "never in open mode");
         assert_eq!(code(&hunt, false, &ExternalSource { enabled: false, ..set_up.clone() }), Some("no-command"));
-        assert_eq!(code(&Hunt { fallback_tried: true, ..hunt.clone() }, false, &set_up), Some("tried"));
+        // A fetch that missed may go again by hand; only the fallback is once per hunt.
+        assert_eq!(code(&Hunt { fallback_tried: true, ..hunt.clone() }, false, &set_up), None);
         assert_eq!(code(&Hunt { download_id: Some("j".into()), ..hunt.clone() }, false, &set_up), Some("busy"));
         assert_eq!(code(&Hunt { status: HuntStatus::Review, ..hunt.clone() }, false, &set_up), Some("busy"));
         assert_eq!(
@@ -1627,6 +1756,83 @@ mod tests {
             Some("busy")
         );
         assert_eq!(code(&Hunt { deezer_id: None, ..hunt }, false, &set_up), Some("not-on-deezer"));
+    }
+
+    /// One song is handed over as the song's link, never its album's, and an album as
+    /// the album's; the arguments say which it is.
+    #[test]
+    fn a_song_gets_the_songs_link_and_an_album_the_albums() {
+        let settings = command("tool", &["--kind={kind}", "{url}", "{output}", "{deezer_url}", "{track}", "{isrcs}"]);
+        let staging = Path::new("/staging/j1");
+        let album = Metadata {
+            artist: Some("Daft Punk".into()),
+            album: Some("Discovery".into()),
+            deezer_id: Some(302_127),
+            track_count: Some(14),
+            ..Metadata::default()
+        };
+        let link = album.deezer_url().unwrap();
+        assert_eq!(link, "https://www.deezer.com/album/302127");
+        assert_eq!(
+            arguments_for(&settings, &link, staging, &album),
+            ["--kind=album", link.as_str(), "/staging/j1", link.as_str(), "", ""]
+        );
+
+        let request = FetchRequest {
+            url: String::new(),
+            title: "One More Time".into(),
+            artist: Some("Daft Punk".into()),
+            deezer_track_id: Some(3_135_553),
+        };
+        let deezer = serde_json::json!({
+            "id": 3_135_553, "title": "One More Time", "isrc": "GBDUW0000053",
+            "artist": { "name": "Daft Punk" }, "album": { "id": 302_127, "title": "Discovery" }
+        });
+        let song = track_metadata_from(3_135_553, &request, Some(&deezer));
+        assert!(song.is_track());
+        assert_eq!((song.album.as_deref(), song.deezer_id), (Some("Discovery"), Some(302_127)));
+        let link = song.deezer_url().unwrap();
+        assert_eq!(link, "https://www.deezer.com/track/3135553", "the song's link, not its album's");
+        assert_eq!(
+            arguments_for(&settings, &link, staging, &song),
+            ["--kind=track", link.as_str(), "/staging/j1", link.as_str(), "One More Time", "GBDUW0000053"]
+        );
+        assert_eq!(song.json()["kind"], "track");
+
+        // Deezer didn't answer: still the song's link, with what the request said.
+        let offline = track_metadata_from(3_135_553, &request, None);
+        assert_eq!(offline.deezer_url().as_deref(), Some("https://www.deezer.com/track/3135553"));
+        assert_eq!((offline.track.as_deref(), offline.artist.as_deref()), (Some("One More Time"), Some("Daft Punk")));
+        assert!(offline.isrcs.is_empty() && offline.album.is_none());
+    }
+
+    /// A fetch that missed says what the downloader said, and "Not found" only when it
+    /// said nothing.
+    #[tokio::test]
+    async fn a_missed_fetch_says_what_the_downloader_said() {
+        let dir = scratch("missed");
+        let said = ExternalSource {
+            name: "tool".into(),
+            ..command("sh", &["-c", "echo searching >&2; echo 'Track not found on any service' >&2; exit 1"])
+        };
+        let error = run(&said, "https://www.deezer.com/track/1", &dir, &Metadata::default()).await.unwrap_err();
+        assert_eq!(error, "tool stopped (exit 1). Last line: Track not found on any service");
+        assert_eq!(missed_line("tool", Some(&error)), "tool: Track not found on any service");
+
+        let ending = Ending { exit: Some("exit 0".into()), last_line: Some("No results".into()) };
+        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &ending))), "tool: No results");
+
+        let silent = Ending { exit: Some("exit 0".into()), last_line: None };
+        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &silent))), "Not found with tool");
+        assert_eq!(missed_line("tool", Some(NO_MUSIC)), "Not found with tool");
+        assert_eq!(missed_line("tool", None), "Not found with tool");
+        assert_eq!(missed_line("tool", Some("  ")), "Not found with tool");
+        assert_eq!(missed_line("tool", Some("tool stopped (exit 2).")), "tool stopped (exit 2).");
+        assert_eq!(
+            missed_line("tool", Some("tool isn't installed where delune can see it.")),
+            "tool isn't installed where delune can see it."
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

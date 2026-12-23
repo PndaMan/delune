@@ -50,13 +50,15 @@ hidden), the exit status and the folder.
 | --------------- | --------------------------------------------- |
 | `{url}`         | The link                                      |
 | `{output}`      | The folder to write into                      |
+| `{kind}`        | `album`, or `track` for one song              |
 | `{artist}`      | The album's artist                            |
 | `{album}`       | The album's title                             |
-| `{deezer_url}`  | `https://www.deezer.com/album/<id>`           |
+| `{track}`       | The song's title, for one song                |
+| `{deezer_url}`  | `https://www.deezer.com/album/<id>`, or `https://www.deezer.com/track/<id>` for one song |
 | `{deezer_id}`   | The album's Deezer id                         |
 | `{upc}`         | Its barcode                                   |
-| `{isrcs}`       | Its tracks' ISRCs, comma-separated            |
-| `{track_count}` | How many tracks it has                        |
+| `{isrcs}`       | Its tracks' ISRCs, comma-separated (the song's own for one song) |
+| `{track_count}` | How many tracks it has (1 for one song)       |
 
 Anything delune doesn't know is empty. Other text in braces is left as written. For a
 link pasted into Search only `{url}`, `{output}`, `{album}` and `{artist}` are known;
@@ -122,6 +124,15 @@ and at most 300 characters. Any other key, a key twice, or anything else gets `4
 long it took, such as `200 in 84 ms`.
 
 Once it's set up, pasting a link delune can't search for offers **Fetch with …**.
+So does a song on an album's page (hold it) and on the song's own page: the downloader
+gets the song's link, `https://www.deezer.com/track/<id>`, with `{kind}` set to `track`,
+never the album's.
+
+When a fetch doesn't get anything, the hunt says what the downloader printed last
+(`tool: No results for this track`), or how it failed (`tool stopped (exit 1).`, not
+installed, timed out); **Not found with …** only when it said nothing. A hunt whose
+fetch missed can be fetched again by hand (**Fetch with …**, on the album, the hunt or
+the playlist's Missing screen), within the daily limit.
 
 ## Use as fallback
 
@@ -131,9 +142,10 @@ set to the album's Deezer link and the other details filled in. The hunt and the
 release show **Fetching with …**, then the result.
 
 - Off by default; only people who manage settings can switch it on or change it.
-- At most once per hunt, and **A day** times a day across everyone (5 unless set, at
-  most 50). A refused fetch is noted on the hunt and not tried again; the hunt keeps
-  watching Soulseek. The requester's own download limit applies too.
+- On its own at most once per hunt (never again after a fetch by hand either), and
+  **A day** times a day across everyone, by hand or not (5 unless set, at most 50). A
+  refused fetch is noted on the hunt and not tried again; the hunt keeps watching
+  Soulseek. The requester's own download limit applies too.
 - Only for albums delune found on Deezer, and not in open mode.
 - What it fetches always waits in Review, never imports itself, and is checked like
   any other copy. When it doesn't hold exactly the album's tracks (`Got 9 of 12

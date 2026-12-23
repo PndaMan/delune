@@ -362,7 +362,13 @@ mod tests {
                 artist: Some("Boards of Canada".into()),
                 year: Some(1995),
                 cover: None,
-                tracks: vec![AlbumTrack { position: 1, title: "Sixtyniner".into(), artist: None, duration_secs: None }],
+                tracks: vec![AlbumTrack {
+                    position: 1,
+                    title: "Sixtyniner".into(),
+                    artist: None,
+                    duration_secs: None,
+                    deezer_id: None,
+                }],
                 in_library: LibraryMatch {
                     state: LibraryState::NotInLibrary,
                     album: None,

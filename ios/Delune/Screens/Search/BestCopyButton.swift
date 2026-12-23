@@ -405,3 +405,89 @@ extension Hunt {
         status == .needsPick && !Hunt.mayPickCopies(me) ? .ink : labelColor
     }
 }
+
+/// One song handed to the server's outside downloader: the song's own link (the server makes it from
+/// the Deezer id), never its album's, so a song isn't searched for as an album. What it gets waits in
+/// Review; a refusal or a miss says why in the server's words.
+@MainActor
+enum SongFetch {
+    /// Starts it; the job, or nil with the reason shown as a toast.
+    @discardableResult
+    static func start(_ app: AppModel, deezerId: Int64, title: String, artist: String?) async -> DownloadJob? {
+        do {
+            let job = try await app.api { try await $0.fetchTrack(deezerId: deezerId, title: title, artist: artist) }
+            Haptics.success()
+            await app.downloads.refresh()
+            return job
+        } catch {
+            Haptics.error()
+            Toasts.shared.error(APIError.message(error))
+            return nil
+        }
+    }
+}
+
+/// "Fetch with <downloader>" for the song on its page: only for people who may use the downloader,
+/// and only when the song is known on Deezer. Says where its fetch is, and why it missed.
+struct FetchSongButton: View {
+    let deezerId: Int64
+    let title: String
+    let artist: String?
+
+    @Environment(AppModel.self) private var app
+    @State private var working = false
+    @State private var jobID: String?
+
+    private var job: DownloadJob? { jobID.flatMap { app.downloads.job(id: $0) } }
+    private var going: Bool { jobID != nil && (job.map { [.queued, .downloading].contains($0.status) } ?? true) }
+
+    var body: some View {
+        if let name = app.getting.fetchWith {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                if going {
+                    Label("Fetching with \(name)", systemImage: "checkmark")
+                        .font(.plex(.bodyMedium))
+                        .foregroundStyle(.ink)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Spacing.xs)
+                        .glassEffect(.regular, in: .capsule)
+                } else if job?.status == .ready {
+                    Button { Router.shared.openReview(jobID ?? "") } label: {
+                        Label("In Review", systemImage: "tray")
+                            .font(.plex(.bodyMedium))
+                            .foregroundStyle(.ink)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                } else {
+                    Button(action: fetch) {
+                        HStack(spacing: Spacing.xs) {
+                            if working { InlineSpinner(.small) } else { Image(systemName: "square.and.arrow.down") }
+                            Text("Fetch with \(name)").lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .font(.plex(.bodyMedium))
+                        .foregroundStyle(.ink)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(working)
+                }
+                // A miss, in the downloader's own words.
+                if let job, job.status == .failed, let error = job.error {
+                    ReasonLine(reason: error)
+                }
+            }
+            .animation(.smooth, value: going)
+        }
+    }
+
+    private func fetch() {
+        working = true
+        Task {
+            defer { working = false }
+            if let job = await SongFetch.start(app, deezerId: deezerId, title: title, artist: artist) {
+                withAnimation(.smooth) { jobID = job.id }
+            }
+        }
+    }
+}

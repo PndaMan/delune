@@ -698,6 +698,8 @@ pub(crate) async fn fall_back(app: &AppState, id: &str) {
     if !claimed {
         return;
     }
+    // Someone handing it over by hand right now goes instead.
+    let Some(_claim) = app.external.claim(id) else { return };
     if let Err(NoFetch::Refused(_, _, reason)) = hand_over(app, id, false).await {
         tracing::info!(%id, %reason, "fallback fetch refused");
         app.hunts.update(id, |h| {
@@ -719,9 +721,12 @@ pub(crate) enum NoFetch {
 }
 
 /// `POST /api/v1/hunts/{id}/external`, and a new hunt `via: external`: fetch the album
-/// with the outside downloader now, the hunt's one go at it. A refusal before it starts
-/// leaves that go unused.
+/// with the outside downloader now. By hand it may go again after a fetch that missed
+/// (within the daily limit); either way the fallback won't go by itself afterwards.
 pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoFetch> {
+    let Some(_claim) = app.external.claim(id) else {
+        return Err(NoFetch::Refused(StatusCode::CONFLICT, "busy", "It's already being handed over.".to_owned()));
+    };
     let Some(mut hunt) = app.hunts.get(id) else { return Err(NoFetch::Off) };
     if hunt.deezer_id.is_none() {
         hunt = fill_tracklist(app, &hunt).await;
@@ -735,6 +740,7 @@ pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoF
         return Err(NoFetch::Quota(Box::new(refused)));
     }
     let mut refusal = None;
+    let tried_before = hunt.fallback_tried;
     app.hunts.update(id, |h| {
         refusal = crate::external::fetch_refusal(&settings, open_mode, h);
         if refusal.is_none() {
@@ -746,7 +752,8 @@ pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoF
     }
     let result = hand_over(app, id, true).await;
     if result.is_err() {
-        app.hunts.update(id, |h| h.fallback_tried = false);
+        // Not started: as it was, so a fallback that already went never goes again.
+        app.hunts.update(id, |h| h.fallback_tried = tried_before);
     }
     result
 }
@@ -778,6 +785,7 @@ async fn hand_over(app: &AppState, id: &str, manual: bool) -> Result<Hunt, NoFet
         upc,
         isrcs,
         track_count: Some(hunt.tracks.len()).filter(|n| *n > 0 && !hunt.tracks_guessed),
+        ..crate::external::Metadata::default()
     };
     // Someone may have picked a copy or stopped it meanwhile.
     if !app.hunts.get(id).is_some_and(|h| h.download_id.is_none() && active(h.status)) {
@@ -806,13 +814,15 @@ async fn hand_over(app: &AppState, id: &str, manual: bool) -> Result<Hunt, NoFet
     }
 }
 
-/// Hunt `hunt`'s fetch with the outside downloader `name` didn't work out: the copies
-/// kept aside are back on offer, and the reason is a line, not its status.
-fn fetch_missed(hunt: &mut Hunt, name: &str) {
+/// Hunt `hunt`'s fetch with the outside downloader `name` didn't work out (its job's
+/// `error`): the copies kept aside are back on offer, and the reason is a line, not
+/// its status, in the downloader's own words when it said why
+/// ([`crate::external::missed_line`]).
+fn fetch_missed(hunt: &mut Hunt, name: &str, error: Option<&str>) {
     hunt.download_id = None;
     hunt.options = std::mem::take(&mut hunt.kept_options);
     hunt.status = if hunt.options.is_empty() { HuntStatus::Watching } else { HuntStatus::NeedsPick };
-    hunt.message = Some(format!("Not found with {name}"));
+    hunt.message = Some(crate::external::missed_line(name, error));
 }
 
 fn external_attempt(name: &str, job_id: String, outcome: AttemptOutcome, reason: Option<String>) -> HuntAttempt {
@@ -1241,7 +1251,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         app.hunts.update(&hunt.id, |h| {
             finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
             if let Some(name) = &external {
-                fetch_missed(h, name);
+                fetch_missed(h, name, job.error.as_deref());
             } else {
                 h.download_id = None;
                 h.status = HuntStatus::Watching;
@@ -1710,8 +1720,8 @@ pub async fn pick(
 }
 
 /// `POST /api/v1/hunts/{id}/external`: fetch the album with the outside downloader
-/// now, instead of waiting on Soulseek. Once per hunt; the copies on offer are kept and
-/// come back if it fails. What it gets always waits in Review.
+/// now, instead of waiting on Soulseek, or again after a fetch that missed. The copies
+/// on offer are kept and come back if it fails. What it gets always waits in Review.
 #[utoipa::path(
     post,
     operation_id = "hunts_fetch_external",
@@ -1722,7 +1732,7 @@ pub async fn pick(
         (status = 200, description = "Fetching it", body = delune_core::api::Hunt),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
-        (status = 409, description = "No downloader, already tried, busy, or not on Deezer", body = delune_core::api::ApiError),
+        (status = 409, description = "No downloader, busy, or not on Deezer", body = delune_core::api::ApiError),
         (status = 429, description = "Over today's limit", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
@@ -3035,6 +3045,14 @@ mod tests {
         assert_eq!(after.message.as_deref(), Some("Not found with tool"));
         assert_eq!(after.attempts[0].outcome, AttemptOutcome::Failed);
 
+        // When the downloader said why, that's the line.
+        app.hunts.lock().clear();
+        app.hunts.lock().push(h.clone());
+        let mut said = job(JobStatus::Failed, &[], 0);
+        said.error = Some("tool stopped (exit 1). Last line: No match for this album".into());
+        job_changed(&app, &said);
+        assert_eq!(app.hunts.get("h1").unwrap().message.as_deref(), Some("tool: No match for this album"));
+
         // With nothing on offer before, it goes back to waiting for Soulseek.
         app.hunts.lock().clear();
         app.hunts.lock().push(Hunt { kept_options: Vec::new(), ..h });
@@ -3106,7 +3124,7 @@ mod tests {
         assert!(started.options.is_empty() && started.kept_options.len() == 1, "kept aside, not thrown away");
         assert!(started.fallback_tried);
         let (status, body) = call("POST", fetch, &adas, "").await;
-        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("tried")), "once per hunt");
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("busy")), "one fetch at a time");
 
         // The program leaves nothing: once its job fails, the picks are back.
         let id = started.download_id.clone().expect("a job");
@@ -3122,7 +3140,14 @@ mod tests {
         let after = app.hunts.get("h1").unwrap();
         assert_eq!(after.status, HuntStatus::NeedsPick);
         assert_eq!(after.options.len(), 1);
-        assert_eq!(after.message.as_deref(), Some("Not found with tool"));
+        // How it ended, not a made-up "Not found".
+        assert_eq!(after.message.as_deref(), Some("tool stopped (exit 1)."));
+
+        // It missed: it may be tried again by hand, still only with the settings permission.
+        assert_eq!(call("POST", fetch, &sams, "").await.0, StatusCode::FORBIDDEN);
+        let (status, body) = call("POST", fetch, &adas, "").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "downloading");
     }
 
     /// A new hunt `via: external` needs the settings permission and a downloader.

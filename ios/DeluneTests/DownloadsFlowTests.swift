@@ -161,4 +161,18 @@ private func request(_ id: String, album: String, _ status: RequestStatus, by: S
         other.message = "3 close copies"
         #expect(other.missedLine == nil)
     }
+
+    @Test func theDownloadersOwnWordsBeatNotFound() {
+        var missed = hunt("h", album: "Untrue", .watching)
+        missed.attempts = [HuntAttempt(username: "spotty", folder: "", qualityLabel: nil, jobId: "j1", outcome: .failed,
+                                       reason: "spotty stopped (exit 1). Last line: No results", picked: false,
+                                       startedAt: 0, external: "spotty")]
+        missed.message = "spotty: No results"
+        #expect(missed.label == "spotty: No results")
+        missed.message = nil
+        #expect(missed.label == "Not found with spotty", "nothing said, so not found")
+        missed.status = .needsPick
+        missed.message = "spotty: No results"
+        #expect(missed.missedLine == "spotty: No results")
+    }
 }

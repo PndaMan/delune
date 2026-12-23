@@ -69,6 +69,49 @@ final class MissingActions {
             Router.shared.go(.review)
         }
     }
+
+    // MARK: Looking again
+
+    /// The album's hunt, when this phone has it.
+    func hunt(_ album: SavedAlbum) -> Hunt? { album.huntId.flatMap { app.hunts.hunt(id: $0) } }
+
+    /// "Fetch with <downloader>" can go for it: the settings permission, a downloader that's ready,
+    /// and a hunt waiting with nothing on its way (again after a miss: the server allows that by hand).
+    func canFetch(_ album: SavedAlbum) -> Bool {
+        app.getting.fetchWith != nil && hunt(album).map { GetAbilities.canFetch($0) } == true
+    }
+
+    /// Search Soulseek again: search and download, and a hunt with nothing under way.
+    func canSearchAgain(_ album: SavedAlbum) -> Bool {
+        Hunt.mayPickCopies(app.me) && hunt(album)?.canRetry == true
+    }
+
+    /// The server's downloader gets the album now, through its hunt: the row says where it is.
+    func fetchWith(_ album: SavedAlbum) {
+        guard canFetch(album), let hunt = hunt(album) else { return }
+        problem = nil
+        app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+    }
+
+    func searchAgain(_ album: SavedAlbum) {
+        guard canSearchAgain(album), let hunt = hunt(album) else { return }
+        problem = nil
+        Task { try? await app.hunts.retry(hunt) }
+    }
+
+    /// Search Soulseek by hand, to pick a copy yourself.
+    func find(_ album: SavedAlbum) {
+        Router.shared.search("\(album.artist) \(album.album)")
+    }
+
+    /// Every album here the downloader can still go for; each refusal (today's limit) stays on its row.
+    func fetchAll(_ albums: [SavedAlbum]) {
+        for album in albums { fetchWith(album) }
+    }
+
+    func searchAllAgain(_ albums: [SavedAlbum]) {
+        for album in albums { searchAgain(album) }
+    }
 }
 
 /// A missing album: what's happening about it, and the one thing to do, if any.
@@ -78,6 +121,8 @@ struct MissingAlbumRow: View {
     let album: SavedAlbum
     let actions: MissingActions
     var readOnly = false
+
+    @Environment(AppModel.self) private var app
 
     private var state: MissingState { album.state ?? .notStarted }
 
@@ -108,6 +153,10 @@ struct MissingAlbumRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
+                // Why the last look missed, in the server's (or the downloader's) words.
+                if let reason {
+                    ReasonLine(reason: reason)
+                }
             }
             Spacer(minLength: Spacing.xs)
             if chevron {
@@ -116,10 +165,48 @@ struct MissingAlbumRow: View {
                     .foregroundStyle(.inkTertiary)
             } else if !readOnly {
                 action
+                if lookAgain {
+                    RowMoreMenu(subject: album.album) { lookAgainItems }
+                }
             }
         }
         .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
+        .contextMenu {
+            if !readOnly, lookAgain { lookAgainItems }
+        }
+    }
+
+    private var unavailable: Bool { state.group == .unavailable }
+
+    /// The hunt's own reason, for an album nobody has a copy of yet.
+    private var reason: String? {
+        guard unavailable, let hunt = actions.hunt(album) else { return nil }
+        return hunt.reason ?? hunt.missedReason
+    }
+
+    /// Look again: with the downloader, on Soulseek, or by hand. Only what this person may do.
+    private var lookAgain: Bool {
+        unavailable && (actions.canFetch(album) || actions.canSearchAgain(album) || app.canSearch)
+    }
+
+    @ViewBuilder
+    private var lookAgainItems: some View {
+        if actions.canFetch(album), let name = app.getting.fetchWith {
+            Button { actions.fetchWith(album) } label: {
+                Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+            }
+        }
+        if actions.canSearchAgain(album) {
+            Button { actions.searchAgain(album) } label: {
+                Label("Search again", systemImage: "arrow.clockwise")
+            }
+        }
+        if app.canSearch {
+            Button { actions.find(album) } label: {
+                Label("Find on Soulseek", systemImage: "magnifyingglass")
+            }
+        }
     }
 
     private var detailLine: Text {
@@ -242,8 +329,9 @@ struct MissingRows: View {
 }
 
 /// A saved playlist's missing songs, by album, grouped by what can be done: Available (Get, or
-/// open on Bandcamp), On the way, and Unavailable (pick a copy, or nothing found). Nothing
-/// downloads without a tap.
+/// open on Bandcamp), On the way, and Unavailable (pick a copy, look again, or find by hand). Apple
+/// Music's playlist page: the title, one line of counts, then the two actions side by side (Get all,
+/// and Search again for everything unavailable), then flat rows. Nothing downloads without a tap.
 struct MissingView: View {
     let id: String
 
@@ -270,6 +358,14 @@ struct MissingView: View {
                 }
             }
             .titleRow()
+            if let playlist, playlist.missing > 0 {
+                Text(counts(playlist))
+                    .font(.plex(.body))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .titleRow()
+                if !readOnly { actionRow(playlist).titleRow() }
+            }
             if let reason = app.playlists.reason(id) {
                 ReasonLine(reason: reason).titleRow()
             } else if let problem = actions.problem {
@@ -284,7 +380,7 @@ struct MissingView: View {
                     Section {
                         MissingRows(playlist: playlist, items: section.items, actions: actions, readOnly: !getsMissing)
                     } header: {
-                        header(section.group, playlist)
+                        header(section.group)
                     }
                 }
             } else if let error = app.loadFailure(app.playlists.errors[id]) {
@@ -298,8 +394,8 @@ struct MissingView: View {
         .listSectionSeparator(.hidden)
         .nightSky()
         .detailPage("Missing")
-        .refreshable { await app.playlists.refresh(id) }
-        .task { await app.playlists.refresh(id) }
+        .refreshable { await refresh() }
+        .task { await refresh() }
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }
         .navigationDestination(item: $album) { SearchDestination(route: .album($0)) }
@@ -308,27 +404,81 @@ struct MissingView: View {
         }
     }
 
-    private func header(_ group: MissingGroup, _ playlist: SavedPlaylist) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(group.title)
-                .plexStyle(.section)
-                .foregroundStyle(.ink)
-                .textCase(nil)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if group == .available, getsMissing, !playlist.getAllAlbums.isEmpty {
-                Button { actions.getAll(playlist) } label: {
-                    Text("Get all")
-                        .font(.plex(.body, weight: .semibold))
+    /// The playlist and the hunts its rows look again through, at once.
+    private func refresh() async {
+        let hunts = Task { await app.hunts.refresh() }
+        await app.playlists.refresh(id)
+        await hunts.value
+    }
+
+    /// "8 songs on 6 albums": the one fact the rows don't add up to at a glance.
+    private func counts(_ playlist: SavedPlaylist) -> String {
+        let albums = playlist.albums.filter { $0.missing > 0 }.count
+        let songs = Format.plural(playlist.missing, "song")
+        return albums > 0 ? "\(songs) on \(Format.plural(albums, "album"))" : songs
+    }
+
+    /// The unavailable albums, for Search again.
+    private func unavailable(_ playlist: SavedPlaylist) -> [SavedAlbum] {
+        playlist.albums.filter { $0.missing > 0 && ($0.state ?? .notStarted).group == .unavailable }
+    }
+
+    /// Get all and Search again side by side, as Apple Music puts Play and Shuffle; either can be
+    /// missing, and the other then takes the whole width.
+    @ViewBuilder
+    private func actionRow(_ playlist: SavedPlaylist) -> some View {
+        let getAll = getsMissing && !playlist.getAllAlbums.isEmpty
+        let again = unavailable(playlist)
+        let fetchable = again.filter { actions.canFetch($0) }
+        let searchable = again.filter { actions.canSearchAgain($0) }
+        if getAll || !fetchable.isEmpty || !searchable.isEmpty {
+            HStack(spacing: Spacing.xs) {
+                if getAll {
+                    Button { actions.getAll(playlist) } label: {
+                        Label("Get all", systemImage: "arrow.down.to.line")
+                            .font(.plex(.rowTitle, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.brand)
+                    .controlSize(.large)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(.brand)
-                .controlSize(.small)
+                if !fetchable.isEmpty || !searchable.isEmpty {
+                    Menu {
+                        if !fetchable.isEmpty, let name = app.getting.fetchWith {
+                            Button { actions.fetchAll(fetchable) } label: {
+                                Label("With \(name)", systemImage: "square.and.arrow.down")
+                            }
+                        }
+                        if !searchable.isEmpty {
+                            Button { actions.searchAllAgain(searchable) } label: {
+                                Label("On Soulseek", systemImage: "magnifyingglass")
+                            }
+                        }
+                    } label: {
+                        Label("Search again", systemImage: "arrow.clockwise")
+                            .font(.plex(.rowTitle, weight: .semibold))
+                            .foregroundStyle(.ink)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                }
             }
+            .padding(.top, Spacing.s)
         }
-        .padding(.top, Spacing.xl)
-        .padding(.bottom, Spacing.xxs)
-        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
+    }
+
+    private func header(_ group: MissingGroup) -> some View {
+        Text(group.title)
+            .plexStyle(.section)
+            .foregroundStyle(.ink)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Spacing.xl)
+            .padding(.bottom, Spacing.xxs)
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.page, bottom: 0, trailing: Spacing.page))
     }
 }
 

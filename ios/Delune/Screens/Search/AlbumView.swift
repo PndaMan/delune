@@ -215,6 +215,20 @@ struct AlbumView: View {
                                 Label("Find this song", systemImage: "magnifyingglass")
                             }
                         }
+                        // The song's own link, not the album's: a song searched as an album isn't found.
+                        if let name = app.getting.fetchWith, let deezerId = track.deezerId {
+                            Button {
+                                let (title, by) = (track.title, track.artist ?? (artist.isEmpty ? nil : artist))
+                                Task {
+                                    if await SongFetch.start(app, deezerId: deezerId, title: title, artist: by) != nil {
+                                        Toasts.shared.show("Fetching with \(name)",
+                                                           action: ("See", { Router.shared.go(.tab(.downloads)) }))
+                                    }
+                                }
+                            } label: {
+                                Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+                            }
+                        }
                     }
                 }
             } else {
@@ -227,7 +241,8 @@ struct AlbumView: View {
 
     private func song(_ track: AlbumTrack) -> SongRef {
         SongRef(title: track.title, artist: track.artist ?? (artist.isEmpty ? nil : artist), album: title,
-                year: info?.year ?? album.year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs)
+                year: info?.year ?? album.year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs,
+                deezerId: track.deezerId)
     }
 
     // MARK: Actions

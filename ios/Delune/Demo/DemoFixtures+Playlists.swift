@@ -63,7 +63,7 @@ extension DemoFixtures {
             (DemoCatalogue.punisher, 1, .review, nil, nil, nil),
             (DemoCatalogue.musicHasTheRight, 1, .noFlac, "hunt-boc", nil, nil),
             (DemoCatalogue.desire, 1, .noFullCopy, "hunt-desire", nil, nil),
-            (DemoCatalogue.sable, 1, .notFound, nil, nil, nil),
+            (DemoCatalogue.sable, 1, .notFound, "hunt-sable", nil, nil),
             (DemoCatalogue.inRainbows, 0, nil, nil, nil, nil),
         ]
         let albums = entries.map { entry in

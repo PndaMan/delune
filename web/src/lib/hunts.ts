@@ -68,7 +68,8 @@ export function fetchWithName(me: {
 /** Fetch with can still go: no hunt yet, or one waiting on Soulseek that hasn't tried the downloader. */
 export function canFetch(hunt: Hunt | undefined): boolean {
   if (!hunt) return true
-  if (hunt.id.startsWith("starting:") || hunt.fallback_tried || hunt.download_id) return false
+  // A fetch that missed may go again by hand; only the fallback goes once.
+  if (hunt.id.startsWith("starting:") || hunt.download_id) return false
   return hunt.status === "watching" || hunt.status === "needs-pick"
 }
 
@@ -103,6 +104,11 @@ export function fetchingWith(hunt: Hunt): string | null {
 export function fallbackMissed(hunt: Hunt): string | null {
   const last = hunt.attempts.at(-1)
   return last?.external && last.outcome !== "running" && last.outcome !== "ready" ? last.external : null
+}
+
+/** Why the outside downloader's fetch missed, as the server put it: its own words when it said why. */
+export function missedReason(hunt: Hunt): string | null {
+  return fallbackMissed(hunt) ? hunt.message?.trim() || null : null
 }
 
 /** What someone may do on a hunt row. Picking, getting anyway and searching again need search and
@@ -147,7 +153,7 @@ export function huntLabel(hunt: Hunt, viewer?: HuntViewer): string {
     case "needs-pick":
       return "Pick a copy"
     case "watching":
-      if (fallbackMissed(hunt)) return `Not found with ${fallbackMissed(hunt)}`
+      if (fallbackMissed(hunt)) return missedReason(hunt) ?? `Not found with ${fallbackMissed(hunt)}`
       return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":
       return "In your library"

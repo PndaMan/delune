@@ -27,6 +27,9 @@ describe("a hunt that fell back to the outside downloader", () => {
     )
     const missed = attempt({ outcome: "failed", reason: "Over today's limit of 5", job_id: "" })
     expect(huntLabel({ ...base, status: "watching", attempts: [missed] })).toBe("Not found with Getter")
+    expect(huntLabel({ ...base, status: "watching", attempts: [missed], message: "Getter: No results" })).toBe(
+      "Getter: No results",
+    )
   })
 
   test("a Soulseek copy reads as before", () => {
@@ -46,10 +49,10 @@ describe("Fetch with the outside downloader", () => {
     expect(fetchWithName({ permissions: { settings: true }, external: null })).toBeNull()
   })
 
-  test("once per hunt, while it waits, and leads only when Soulseek has nothing", () => {
+  test("again after a miss, while it waits, and leads only when Soulseek has nothing", () => {
     expect(canFetch(undefined)).toBe(true)
     expect(canFetch({ ...base, status: "watching" })).toBe(true)
-    expect(canFetch({ ...base, status: "watching", fallback_tried: true })).toBe(false)
+    expect(canFetch({ ...base, status: "watching", fallback_tried: true })).toBe(true)
     expect(canFetch({ ...base, status: "downloading", download_id: "j1" })).toBe(false)
     expect(canFetch({ ...base, id: "starting:A\u0000B", status: "watching" })).toBe(false)
     expect(fetchLeads(undefined, true)).toBe(true)

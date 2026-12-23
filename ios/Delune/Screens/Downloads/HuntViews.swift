@@ -15,11 +15,11 @@ extension Hunt {
     /// Copies that were tried and didn't work out.
     var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
 
-    /// "Not found with <downloader>": its fetch failed and the picks are back on offer. The status
-    /// line says Pick a copy, so this is the line under it.
+    /// Why the downloader's fetch missed ("spotty: No results", or "Not found with <downloader>"):
+    /// the picks are back on offer. The status line says Pick a copy, so this is the line under it.
     var missedLine: String? {
-        guard status == .needsPick, let message, message.hasPrefix("Not found with") else { return nil }
-        return message
+        guard status == .needsPick, let message else { return nil }
+        return missedReason ?? (message.hasPrefix("Not found with") ? message : nil)
     }
 }
 

@@ -87,6 +87,8 @@ private struct FetchLinkRequest: Encodable, Sendable {
     var url: String
     var title: String
     var artist: String?
+    /// One song on Deezer: the server makes the song's link (never its album's).
+    var deezerTrackId: Int64? = nil
 }
 
 private struct BandcampDownloadRequest: Encodable, Sendable {
@@ -142,6 +144,12 @@ extension DeluneAPI {
     /// Runs the server's program for a link; what it fetches waits in review.
     func fetchWithCommand(url: String, title: String, artist: String?) async throws -> DownloadJob {
         try await send("POST", "/external/fetch", body: FetchLinkRequest(url: url, title: title, artist: artist))
+    }
+
+    /// The server's program fetches one song, by its Deezer id; what it gets waits in review.
+    func fetchTrack(deezerId: Int64, title: String, artist: String?) async throws -> DownloadJob {
+        try await send("POST", "/external/fetch",
+                       body: FetchLinkRequest(url: "", title: title, artist: artist, deezerTrackId: deezerId))
     }
 
     /// A 404 is an answer ("not there"), not a failure.

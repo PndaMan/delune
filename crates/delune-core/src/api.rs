@@ -3712,6 +3712,9 @@ pub struct AlbumTrack {
     pub title: String,
     pub artist: Option<String>,
     pub duration_secs: Option<u32>,
+    /// The song on Deezer, so one song can be fetched on its own.
+    #[serde(default)]
+    pub deezer_id: Option<u64>,
 }
 
 /// `GET /api/v1/library/album`: whether an album is already in Navidrome.

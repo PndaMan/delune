@@ -6,6 +6,16 @@ import Testing
 // MARK: - Search model logic
 
 @Suite struct SearchLogicTests {
+    @Test func aSongSearchNeverTargetsSomeoneElsesAlbum() {
+        let albums = [AlbumHit(title: "Money", artist: "Someone Else"),
+                      AlbumHit(title: "The Dark Side of the Moon", artist: "Pink Floyd")]
+        #expect(SearchModel.namedAlbum(albums, words: "Pink Floyd Money", artist: "Pink Floyd") == nil)
+        #expect(SearchModel.namedAlbum(albums, words: "pink floyd the dark side of the moon", artist: "Pink Floyd")?.title
+            == "The Dark Side of the Moon")
+        #expect(SearchModel.namedAlbum(albums, words: "money", artist: nil)?.artist == "Someone Else",
+                "no artist named: any album the words name")
+    }
+
     @Test func recentSearchesAreNewestFirstWithoutRepeats() {
         var list: [String] = []
         for q in ["burial", "four tet", "Burial", "a", "b", "c", "d", "e"] {
