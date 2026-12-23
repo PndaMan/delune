@@ -93,11 +93,12 @@ struct ExternalSourceRows: View {
     private var savedDraft: ExternalDraft? { saved.map { ExternalDraft($0) } }
 
     var body: some View {
+        // The header always shows: a list never runs `.task` for a group with no rows.
         Group {
+            SettingsHeader("Your own downloader")
             if saved != nil {
                 rows
             } else if let loadError {
-                SettingsHeader("Your own downloader")
                 ReasonLine(error: loadError) { Task { await load() } }
                     .padding(.vertical, Spacing.s)
                     .titleRow()
@@ -111,7 +112,6 @@ struct ExternalSourceRows: View {
     }
 
     @ViewBuilder private var rows: some View {
-        SettingsHeader("Your own downloader")
         SettingsToggle(title: "Use my own downloader", isOn: edit(\.enabled)).flatListRow()
         if draft.enabled {
             field("Name", \.name, placeholder: saved?.displayName ?? "yt-dlp")
