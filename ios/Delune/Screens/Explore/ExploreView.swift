@@ -342,7 +342,7 @@ struct PickButton: View {
             Group {
                 if let hunt {
                     status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel(for: app.me) : hunt.label(for: app.me),
-                           color: hunt.labelColor(for: app.me)) { router.go(hunt.status == .review ? .review : .tab(.downloads)) }
+                           color: hunt.labelColor(for: app.me)) { HuntSheets.shared.show(hunt) }
                 } else if app.coverState(artist: pick.artist, album: pick.album) == .inLibrary {
                     // Got since Explore was built: say so, not Get again.
                     status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),

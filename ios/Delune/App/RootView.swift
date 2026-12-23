@@ -69,6 +69,7 @@ struct MainTabs: View {
             case .profile: SettingsView()
             }
         }
+        .huntSheetHost()
         // Off while a sheet is up; sheets that delete things show their own.
         .removalFailureAlert(enabled: router.sheet == nil)
         .onChange(of: app.canExplore, initial: true) { _, canExplore in

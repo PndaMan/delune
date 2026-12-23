@@ -17,7 +17,11 @@ struct SongView: View {
     @Environment(AppModel.self) private var app
     @State private var lines: [String] = []
     @State private var loading = true
+    /// The words couldn't be looked up (offline, the server broke): not the same as none.
+    @State private var loadError: APIError?
     @State private var copied = false
+    /// Find on Soulseek: the results push over this page.
+    @State private var finding: String?
 
     var body: some View {
         ScrollView {
@@ -43,16 +47,39 @@ struct SongView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions.bottomScrim() }
+        .findDestination($finding)
         .task(id: song) { await load() }
     }
 
     private func load() async {
         let (artist, title, duration) = (song.artist, song.title, song.durationSecs)
-        let found = try? await app.api { try await $0.lyrics(artist: artist, title: title, durationSecs: duration) }
-        withAnimation(.smooth) {
-            lines = found.map(LyricsText.lines) ?? []
-            loading = false
+        do {
+            let found = try await app.api { try await $0.lyrics(artist: artist, title: title, durationSecs: duration) }
+            withAnimation(.smooth) {
+                lines = found.map(LyricsText.lines) ?? []
+                loadError = nil
+                loading = false
+            }
+        } catch {
+            let failure = APIError.from(error)
+            if failure.isCancelled { return }
+            withAnimation(.smooth) {
+                loadError = failure
+                loading = false
+            }
         }
+    }
+
+    /// Try again, only when asking again could help.
+    private var retryLoad: (() -> Void)? {
+        guard let loadError, loadError.isTransient else { return nil }
+        return { reload() }
+    }
+
+    private func reload() {
+        loading = true
+        loadError = nil
+        Task { await load() }
     }
 
     private func copy() {
@@ -121,6 +148,8 @@ struct SongView: View {
                             .frame(width: CGFloat(150 + (i * 37) % 140), height: 15)
                     }
                 }
+            } else if let loadError {
+                ErrorState(loadError, retry: retryLoad)
             } else if lines.isEmpty {
                 EmptyLine("No words for this one yet")
             } else {
@@ -147,10 +176,11 @@ struct SongView: View {
     /// Get the album it's on, or look for the song itself on Soulseek.
     private var actions: some View {
         VStack(spacing: Spacing.xs) {
-            if app.canHunt, let artist = song.artist, !artist.isEmpty, let album = song.album, !album.isEmpty {
+            // Get best copy, or Ask for it for people who may only ask.
+            if let artist = song.artist, !artist.isEmpty, let album = song.album, !album.isEmpty {
                 BestCopyButton(artist: artist, album: album, year: song.year, cover: song.cover)
             }
-            if app.permissions?.search ?? true {
+            if app.canSearch {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
                         .font(.plex(.bodyMedium))
@@ -168,6 +198,6 @@ struct SongView: View {
     private func find() {
         let artist = song.artist ?? ""
         let words = song.title.lowercased().contains(artist.lowercased()) || artist.isEmpty ? song.title : "\(artist) \(song.title)"
-        Router.shared.search(words)
+        finding = words
     }
 }

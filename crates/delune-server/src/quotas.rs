@@ -192,6 +192,7 @@ pub(crate) mod tests {
             free_declined: Vec::new(),
             looking_up: false,
             fallback_tried: false,
+            kept_options: Vec::new(),
         }
     }
 

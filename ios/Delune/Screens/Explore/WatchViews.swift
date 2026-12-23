@@ -248,6 +248,8 @@ struct UpgradesView: View {
     @State private var upgrades: Upgrades?
     @State private var error: String?
     @State private var filter = Filter.all
+    /// A row's hunt, in its sheet over this page (Upgrades sits in the Profile sheet).
+    @State private var openHunt: Hunt?
 
     enum Filter: String, CaseIterable, Identifiable {
         case all = "All", lossy = "Lossy", cd = "16-bit"
@@ -303,7 +305,7 @@ struct UpgradesView: View {
                     .padding(.top, Spacing.s)
                     .titleRow()
                     if let reason = Starts.shared.reason(HuntsModel.upgradeAllID) {
-                        ReasonLine(reason: reason, retry: upgradeAll).titleRow()
+                        ReasonLine(reason: reason, retry: retryUpgradeAll).titleRow()
                     }
                     ForEach(shown) { album in
                         row(album).flatListRow()
@@ -312,8 +314,15 @@ struct UpgradesView: View {
             }
         }
         .animation(.smooth, value: filter)
+        .huntSheet($openHunt)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// Upgrade all again, only when asking again could help.
+    private var retryUpgradeAll: (() -> Void)? {
+        guard Starts.shared.isTransient(HuntsModel.upgradeAllID) else { return nil }
+        return { upgradeAll() }
     }
 
     private func row(_ album: UpgradeAlbum) -> some View {
@@ -360,7 +369,11 @@ struct UpgradesView: View {
         if let hunt = app.hunts.hunt(artist: album.artist, album: album.title), !hunt.didntStart,
            hunt.status != .done, hunt.status != .cancelled {
             Button {
-                Router.shared.go(hunt.status == .review ? .review : .tab(.downloads))
+                if hunt.status == .review, app.me?.canImport ?? true, let job = hunt.downloadId {
+                    Router.shared.openReview(job)
+                } else {
+                    openHunt = hunt
+                }
             } label: {
                 HStack(spacing: Spacing.xs) {
                     HuntStatusIcon(hunt: hunt).frame(width: 16, height: 16)

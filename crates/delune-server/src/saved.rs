@@ -407,6 +407,7 @@ pub async fn get_missing(
                 min_quality: MinQuality::Lossless,
                 playlist: Some(mirror.title.clone()),
                 again: false,
+                via: delune_core::api::HuntVia::Soulseek,
             };
             // Started now, looked up in the background (`crate::hunts::prep`).
             crate::hunts::prep::insert(&app, &user.username, &request).map(|(new, hunt)| {

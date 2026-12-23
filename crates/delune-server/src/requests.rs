@@ -139,6 +139,7 @@ fn hunt_for(request: &MusicRequest) -> Option<HuntRequest> {
         min_quality: MinQuality::Lossless,
         playlist: None,
         again: false,
+        via: delune_core::api::HuntVia::Soulseek,
     })
 }
 

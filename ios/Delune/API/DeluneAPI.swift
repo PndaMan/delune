@@ -279,6 +279,13 @@ extension DeluneAPI {
         try await send("POST", "/hunts/\(id.pathEscaped)/retry")
     }
 
+    /// Fetch it with the server's outside downloader now; once per hunt, the picks on offer kept.
+    /// 403 without the settings permission; 409 `no-command`, `tried`, `busy` or `not-on-deezer`;
+    /// 429 `over-limit` for today.
+    func fetchExternal(_ id: String) async throws -> Hunt {
+        try await send("POST", "/hunts/\(id.pathEscaped)/external")
+    }
+
     /// A playlist as the albums its songs are on. Slow: the server looks each song up, so this
     /// waits up to two minutes.
     func playlistAlbums(url: String) async throws -> PlaylistAlbums {

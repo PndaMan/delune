@@ -55,11 +55,12 @@ struct BandcampOfferButton: View {
             if let offer {
                 if offer.owned, let purchase = offer.purchase {
                     if fetching {
-                        Button { Router.shared.go(.tab(.downloads)) } label: {
-                            Label("Downloading", systemImage: "checkmark")
-                                .foregroundStyle(.ink)
-                        }
-                        .buttonStyle(.glass)
+                        // It went: a status where the button was, here, not another tab.
+                        Label("Downloading", systemImage: "checkmark")
+                            .foregroundStyle(.ink)
+                            .padding(.horizontal, Spacing.m)
+                            .padding(.vertical, Spacing.xs)
+                            .glassEffect(.regular, in: .capsule)
                     } else if app.canDownload {
                         Button { get(purchase) } label: {
                             HStack(spacing: Spacing.xs) {
@@ -203,7 +204,9 @@ struct SoundcloudTrackActions: View {
     }
 }
 
-/// Nobody on Soulseek has it: fetch the link with the program the server runs for links.
+/// Nobody on Soulseek has it and there's no album to hunt for (an album's Fetch with goes through
+/// its hunt, `FetchWithButton`): fetch the link with the program the server runs for links. Whether
+/// it's fetching comes from the download itself, so coming back never offers it twice.
 struct FetchWithCommandButton: View {
     let url: String
     let title: String
@@ -212,18 +215,27 @@ struct FetchWithCommandButton: View {
     @Environment(AppModel.self) private var app
     @State private var source: ExternalSource?
     @State private var working = false
-    @State private var fetching = false
+    @State private var startedID: String?
     @State private var error: String?
+
+    /// The downloader's job for this link, while it's on its way or waiting in Review.
+    private var fetching: Bool {
+        guard let source else { return false }
+        return app.downloads.jobs.contains { job in
+            (job.id == startedID || (job.username == source.displayName && job.title == title))
+                && [.queued, .downloading, .ready].contains(job.status)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             if let source, source.ready {
-                if fetching {
-                    Button { Router.shared.go(.tab(.downloads)) } label: {
-                        Label("Fetching with \(source.displayName)", systemImage: "checkmark")
-                            .foregroundStyle(.ink)
-                    }
-                    .buttonStyle(.glass)
+                if fetching || startedID != nil && app.downloads.job(id: startedID ?? "") == nil {
+                    Label("Fetching with \(source.displayName)", systemImage: "checkmark")
+                        .foregroundStyle(.ink)
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, Spacing.xs)
+                        .glassEffect(.regular, in: .capsule)
                 } else {
                     Button(action: fetch) {
                         HStack(spacing: Spacing.xs) {
@@ -256,9 +268,10 @@ struct FetchWithCommandButton: View {
         Task {
             defer { working = false }
             do {
-                _ = try await app.api { try await $0.fetchWithCommand(url: url, title: title, artist: artist) }
-                withAnimation(.smooth) { fetching = true }
+                let job = try await app.api { try await $0.fetchWithCommand(url: url, title: title, artist: artist) }
+                withAnimation(.smooth) { startedID = job.id }
                 Haptics.success()
+                await app.downloads.refresh()
             } catch {
                 self.error = error.localizedDescription
                 Haptics.error()

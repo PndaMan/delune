@@ -7,7 +7,8 @@ struct ReleaseView: View {
     let context: String?
 
     @Environment(AppModel.self) private var app
-    @Environment(SearchModel.self) private var model
+    /// The search it came from, for hiding someone's results; none when pushed from elsewhere.
+    @Environment(SearchModel.self) private var model: SearchModel?
     @State private var artwork: Artwork?
     @State private var holding: LibraryHolding?
     /// Audio paths ticked to download.
@@ -16,6 +17,9 @@ struct ReleaseView: View {
     @State private var problem: String?
     @State private var repeatDownload: RepeatDownload?
     @State private var wished = false
+    /// A note for the request, written from ⋯ by someone who may only ask.
+    @State private var note = ""
+    @State private var writingNote = false
 
     private var job: DownloadJob? { app.downloads.job(for: candidate) }
     private var audio: [CandidateFile] { candidate.audio }
@@ -43,6 +47,10 @@ struct ReleaseView: View {
         .toolbar { toolbar }
         .task { await FollowsModel.shared.refreshIfStale() }
         .repeatDownloadConfirm($repeatDownload)
+        .alert("Add a note", isPresented: $writingNote) {
+            TextField("Note", text: $note)
+            Button("Done") {}
+        }
         .task(id: candidate.id) { await load() }
     }
 
@@ -217,6 +225,14 @@ struct ReleaseView: View {
                     }
                     Divider()
                 }
+                if job == nil, !app.canDownload, app.canRequest {
+                    Button {
+                        writingNote = true
+                    } label: {
+                        Label(note.isEmpty ? "Add a note" : "Edit the note", systemImage: "text.bubble")
+                    }
+                    Divider()
+                }
                 if app.canHunt, let artistName {
                     Button {
                         wish(artist: artistName)
@@ -233,18 +249,20 @@ struct ReleaseView: View {
                     Label(candidate.username, systemImage: "person")
                     if let speed = SearchFormat.speed(candidate.avgSpeed) { Text(speed) }
                 }
-                if model.hidden.contains(candidate.username) {
-                    Button {
-                        model.setHidden(candidate.username, false)
-                    } label: {
-                        Label("Show \(candidate.username)'s results again", systemImage: "eye")
-                    }
-                } else {
-                    Button {
-                        model.setHidden(candidate.username, true)
-                        Haptics.impact()
-                    } label: {
-                        Label("Hide results from \(candidate.username)", systemImage: "eye.slash")
+                if let model {
+                    if model.hidden.contains(candidate.username) {
+                        Button {
+                            model.setHidden(candidate.username, false)
+                        } label: {
+                            Label("Show \(candidate.username)'s results again", systemImage: "eye")
+                        }
+                    } else {
+                        Button {
+                            model.setHidden(candidate.username, true)
+                            Haptics.impact()
+                        } label: {
+                            Label("Hide results from \(candidate.username)", systemImage: "eye.slash")
+                        }
                     }
                 }
                 if !others.isEmpty {
@@ -274,8 +292,9 @@ struct ReleaseView: View {
                 try await app.wishlist.add(query: query, cover: cover)
                 wished = true
                 Haptics.success()
+                Toasts.shared.show("On your wishlist", action: ("See", { Router.shared.go(.wishlist) }))
             } catch {
-                Haptics.error()
+                Toasts.shared.error(APIError.message(error))
             }
         }
     }
@@ -286,7 +305,7 @@ struct ReleaseView: View {
     private var actionBar: some View {
         VStack(spacing: Spacing.xs) {
             if let job {
-                JobProgressCard(job: job)
+                JobProgressCard(job: job, album: AlbumHit(title: albumTitle, artist: artistName ?? ""))
             } else if app.canDownload {
                 StickyActionButton(
                     title: downloadTitle, systemImage: "arrow.down.to.line", isEnabled: !selected.isEmpty,
@@ -300,8 +319,17 @@ struct ReleaseView: View {
                         .foregroundStyle(.danger)
                         .multilineTextAlignment(.center)
                 }
+            } else if app.canRequest {
+                // The one Ask for it, with this copy and the note from ⋯.
+                AskForItButton(artist: artistName ?? "", album: albumTitle, cover: artwork?.cover,
+                               download: DownloadJobRequest(candidate: candidate), qualityLabel: candidate.qualityLabel,
+                               note: note)
             } else {
-                RequestAction(candidate: candidate, cover: artwork?.cover)
+                Text("Downloading isn't turned on for your account.")
+                    .font(.plex(.detail))
+                    .foregroundStyle(.inkSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s)
             }
         }
         .padding(.horizontal, Spacing.page)
@@ -363,73 +391,15 @@ private struct ReleaseGlow: View {
     }
 }
 
-/// Without download permission: ask someone who manages delune for it, with an optional note.
-private struct RequestAction: View {
-    let candidate: Candidate
-    /// The album's cover, once the lookup found it.
-    var cover: String? = nil
-    @Environment(AppModel.self) private var app
-    @State private var note = ""
-    @State private var sending = false
-    @State private var sent = false
-    @State private var problem: String?
-
-    var body: some View {
-        if !(app.me?.permissions.request ?? false) {
-            Text("Downloading isn't turned on for your account.")
-                .font(.plex(.detail))
-                .foregroundStyle(.inkSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.s)
-        } else if sent {
-            Label("Requested", systemImage: "checkmark")
-                .font(.plex(.bodyMedium))
-                .foregroundStyle(.qualityLossless)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.s)
-        } else {
-            VStack(spacing: Spacing.xs) {
-                TextField("Add a note", text: $note)
-                    .font(.plex(.body))
-                    .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, Spacing.s)
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Radius.xl))
-                    // Glass alone is under 3:1 against the page; the field edge says it's a field.
-                    .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(.fieldBorder))
-                StickyActionButton(title: "Request this album", systemImage: "text.bubble", isWorking: sending, action: ask)
-                if let problem {
-                    Text(problem).font(.plex(.footnote)).foregroundStyle(.danger)
-                }
-            }
-        }
-    }
-
-    private func ask() {
-        sending = true
-        problem = nil
-        let request = NewRequest(
-            title: Format.albumName(candidate.title), artist: candidate.parent,
-            query: [candidate.parent, Format.albumName(candidate.title)].compactMap { $0 }.joined(separator: " "),
-            link: nil, download: DownloadJobRequest(candidate: candidate),
-            qualityLabel: candidate.qualityLabel, note: note.isEmpty ? nil : String(note.prefix(500)),
-            cover: cover)
-        Task {
-            defer { sending = false }
-            do {
-                try await app.api { try await $0.createRequest(request) }
-                withAnimation(.smooth) { sent = true }
-                Haptics.success()
-            } catch {
-                problem = APIError.message(error)
-                Haptics.error()
-            }
-        }
-    }
-}
-
-/// A download in flight, where the Download button was: a flat row with a ring for progress.
+/// A download in flight, where the Download button was: a flat row with a ring for progress. Its
+/// button opens the download's sheet over this page while it's on its way, its review once it's
+/// ready, and the album once it's in the library (Apple Music turns Get into Play).
 struct JobProgressCard: View {
     let job: DownloadJob
+    /// The album it's of, for Open album once it's imported.
+    var album: AlbumHit? = nil
+
+    @State private var showing: DownloadJob?
 
     var body: some View {
         HStack(spacing: Spacing.s) {
@@ -450,17 +420,28 @@ struct JobProgressCard: View {
                 .foregroundStyle(.ink)
                 .lineLimit(2)
             Spacer(minLength: Spacing.xs)
-            Button(job.status == .ready ? "Review" : (job.status == .imported ? "Done" : "Progress")) {
-                if job.status == .ready { Router.shared.openReview(job.id) } else if job.status == .imported {
-                    Router.shared.go(.review)
-                } else {
-                    Router.shared.go(.tab(.downloads))
-                }
-            }
-            .font(.plex(.bodyMedium))
-            .buttonStyle(.borderless)
-            .foregroundStyle(.brand)
+            action
+                .font(.plex(.bodyMedium))
+                .buttonStyle(.borderless)
+                .foregroundStyle(.brand)
         }
         .padding(.vertical, Spacing.xs)
+        .glassSheet(item: $showing, detents: [.medium, .large]) { shown in
+            JobSheet(jobID: shown.id, fallback: shown)
+        }
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        switch job.status {
+        case .ready:
+            Button("Review") { Router.shared.openReview(job.id) }
+        case .imported:
+            if let album, !album.title.isEmpty {
+                NavigationLink("Open album", value: SearchRoute.album(album))
+            }
+        default:
+            Button("Progress") { showing = job }
+        }
     }
 }

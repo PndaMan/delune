@@ -71,6 +71,9 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case huntFree = "hunt-free"
     // A listener's own hunts: no pick or retry, an admin picks for them.
     case downloadsListener = "downloads-listener", huntListener = "hunt-listener"
+    // Getting a copy: a listener's search (catalogue and Ask for it), Fetch with when Soulseek has
+    // nothing, and a hunt's sheet over its album page.
+    case searchListener = "search-listener", searchFetchWith = "search-fetch-with", albumHuntSheet = "album-hunt-sheet"
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
          libraryTags = "library-tags",

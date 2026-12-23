@@ -200,6 +200,8 @@ extension DemoFixtures {
     static let demoSlowQuery = "boards of canada geogaddi"
     /// The search the nothing-found screenshot runs (`-demo-screen search-nothing`).
     static let demoNothingQuery = "the moonlit basement tapes"
+    /// A catalogue album nobody on Soulseek shares: Fetch with leads (`-demo-screen search-fetch-with`).
+    static let demoFetchQuery = "big thief dragon new mountain i believe in you"
     /// An album the demo library has whole, in CD quality.
     static let demoOwnedQuery = "radiohead kid a"
 
@@ -231,6 +233,12 @@ extension DemoFixtures {
             if exact { return typed + [(.milliseconds(600), #"{"type":"finished","peers":0,"candidates":0}"#)] }
             return typed + [(.milliseconds(300), #"{"type":"started","query":\#(json(demoTypoFix)),"timeout_secs":20,"corrected_from":\#(json(q))}"#)]
                 + Array(searchEvents(for: demoTypoFix).dropFirst())
+        }
+        if q.lowercased() == demoFetchQuery {
+            return [
+                (.milliseconds(150), #"{"type":"started","query":\#(json(q)),"timeout_secs":20}"#),
+                (.milliseconds(400), #"{"type":"finished","peers":31,"candidates":0}"#),
+            ]
         }
         if q.lowercased() == demoSlowQuery {
             let album = DemoCatalogue.musicHasTheRight

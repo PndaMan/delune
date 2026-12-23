@@ -125,6 +125,14 @@ struct SearchView: View {
             let album = DemoMode.screen == .albumOwned ? DemoCatalogue.kidA : DemoCatalogue.okComputer
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
+        case .albumHuntSheet:
+            // Its hunt waits with nothing to pick: the status opens the sheet over the album.
+            try? await Task.sleep(for: .milliseconds(300))
+            let album = DemoCatalogue.musicHasTheRight
+            path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
+                                    trackCount: album.tracks.count))]
+            try? await Task.sleep(for: .seconds(1.5))
+            HuntSheets.shared.open = app.hunts.hunt(id: "hunt-boc")
         case .artist:
             try? await Task.sleep(for: .milliseconds(300))
             path = [.artist("Radiohead")]

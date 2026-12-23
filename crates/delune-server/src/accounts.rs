@@ -853,6 +853,7 @@ fn me(app: &AppState, user: &CurrentUser, token: Option<String>) -> Me {
         preferences: profile.preferences,
         avatar: profile.avatar.map(|(_, version)| version),
         token,
+        external: crate::external::shown_to(app, user),
     }
 }
 

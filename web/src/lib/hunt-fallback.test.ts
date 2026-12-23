@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Hunt, HuntAttempt } from "@/lib/api.generated"
-import { huntLabel, huntRequest } from "@/lib/hunts"
+import { canFetch, fetchLeads, fetchWithName, huntLabel, huntRequest } from "@/lib/hunts"
 import { placeholderHunt } from "@/lib/hunt-starts"
 
 const attempt = (patch: Partial<HuntAttempt>): HuntAttempt => ({
@@ -32,5 +32,33 @@ describe("a hunt that fell back to the outside downloader", () => {
   test("a Soulseek copy reads as before", () => {
     const soulseek = attempt({ username: "moon", external: null })
     expect(huntLabel({ ...base, status: "downloading", download_id: "j1", attempts: [soulseek] })).toBe("Downloading")
+  })
+})
+
+describe("Fetch with the outside downloader", () => {
+  const base: Hunt = { ...placeholderHunt(huntRequest({ artist: "A", album: "B" }), "sam"), id: "h", looking_up: false }
+
+  test("only for the settings permission and a downloader that's ready", () => {
+    const external = { name: "yt-dlp", ready: true }
+    expect(fetchWithName({ permissions: { settings: true }, external })).toBe("yt-dlp")
+    expect(fetchWithName({ permissions: { settings: false }, external })).toBeNull()
+    expect(fetchWithName({ permissions: { settings: true }, external: { ...external, ready: false } })).toBeNull()
+    expect(fetchWithName({ permissions: { settings: true }, external: null })).toBeNull()
+  })
+
+  test("once per hunt, while it waits, and leads only when Soulseek has nothing", () => {
+    expect(canFetch(undefined)).toBe(true)
+    expect(canFetch({ ...base, status: "watching" })).toBe(true)
+    expect(canFetch({ ...base, status: "watching", fallback_tried: true })).toBe(false)
+    expect(canFetch({ ...base, status: "downloading", download_id: "j1" })).toBe(false)
+    expect(canFetch({ ...base, id: "starting:A\u0000B", status: "watching" })).toBe(false)
+    expect(fetchLeads(undefined, true)).toBe(true)
+    expect(fetchLeads(undefined, false)).toBe(false)
+    expect(fetchLeads({ ...base, status: "watching" }, false)).toBe(true)
+  })
+
+  test("a new hunt can go straight to the downloader", () => {
+    expect(huntRequest({ artist: "A", album: "B" }).via).toBe("soulseek")
+    expect(huntRequest({ artist: "A", album: "B", via: "external" }).via).toBe("external")
   })
 })
