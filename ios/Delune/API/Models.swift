@@ -780,6 +780,12 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         return message
     }
 
+    /// Why the outside downloader missed, in plain words ("SpotiFLAC couldn't find it").
+    var plainMissed: String? {
+        guard let fallbackMissed else { return nil }
+        return PlainReason.line(missedReason, downloader: fallbackMissed) ?? "\(fallbackMissed) couldn't find it"
+    }
+
     /// Where it is, in a few words (web: hunts.ts huntLabel).
     var label: String {
         if isPlaceholder { return status == .cancelled ? "Didn't start" : "Starting" }
@@ -793,8 +799,8 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
         case .review: return "Ready to review"
         case .needsPick: return "Pick a copy"
         case .watching:
-            // The downloader's own words when it said why (the server's line), else "Not found".
-            if let fallbackMissed { return missedReason ?? "Not found with \(fallbackMissed)" }
+            // From the state alone: why it missed is the reason line under it (`reasonLine`).
+            if fallbackMissed != nil { return "Not found" }
             return noFlac == true ? "No FLAC" : "Waiting for a better copy"
         case .done: return "In your library"
         case .cancelled: return "Stopped"

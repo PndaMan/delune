@@ -15,6 +15,8 @@ struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier 
     func body(content: Content) -> some View {
         content.sheet(item: $item) { item in
             sheet(item)
+                // A hunt opened in here pushes instead of stacking a second sheet (`huntSheet`).
+                .environment(\.inSheet, true)
                 .toastHost()
                 .presentationDetents(detents(item))
                 .presentationDragIndicator(.visible)
@@ -49,6 +51,7 @@ extension View {
     ) -> some View {
         sheet(isPresented: isPresented) {
             content()
+                .environment(\.inSheet, true)
                 .toastHost()
                 .presentationDetents(detents)
                 .presentationDragIndicator(.visible)

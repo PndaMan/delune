@@ -153,7 +153,7 @@ struct MissingAlbumRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                // Why the last look missed, in the server's (or the downloader's) words.
+                // Why the last look missed, in plain words.
                 if let reason {
                     ReasonLine(reason: reason)
                 }
@@ -179,10 +179,14 @@ struct MissingAlbumRow: View {
 
     private var unavailable: Bool { state.group == .unavailable }
 
-    /// The hunt's own reason, for an album nobody has a copy of yet.
+    /// The hunt's own reason in plain words, for an album nobody has a copy of yet. Only when it
+    /// differs from the page's: a reason every row shares is said once, at the top.
     private var reason: String? {
         guard unavailable, let hunt = actions.hunt(album) else { return nil }
-        return hunt.reason ?? hunt.missedReason
+        let line = hunt.reason.flatMap { PlainReason.line($0, downloader: hunt.fallbackMissed) } ?? hunt.plainMissed
+        guard let line else { return nil }
+        let shared = [app.playlists.reason(playlistID), actions.problem].compactMap { $0 }.compactMap { PlainReason.line($0) ?? $0 }
+        return shared.contains { $0.caseInsensitiveCompare(line) == .orderedSame } ? nil : line
     }
 
     /// Look again: with the downloader, on Soulseek, or by hand. Only what this person may do.
@@ -369,7 +373,7 @@ struct MissingView: View {
             if let reason = app.playlists.reason(id) {
                 ReasonLine(reason: reason).titleRow()
             } else if let problem = actions.problem {
-                Text(problem).font(.plex(.detail)).foregroundStyle(.danger).titleRow()
+                ReasonLine(reason: problem).titleRow()
             }
             if let playlist {
                 let groups = playlist.missingGroups()
@@ -399,9 +403,8 @@ struct MissingView: View {
         .onAppear { app.playlists.appeared(id) }
         .onDisappear { app.playlists.disappeared(id) }
         .navigationDestination(item: $album) { SearchDestination(route: .album($0)) }
-        .glassSheet(item: $actions.openHunt, detents: [.medium, .large]) { hunt in
-            HuntDetailView(huntID: hunt.id, fallback: hunt) { album = $0 }
-        }
+        // Pushes here inside Profile's sheet, the one hunt sheet elsewhere.
+        .huntSheet($actions.openHunt) { album = $0 }
     }
 
     /// The playlist and the hunts its rows look again through, at once.

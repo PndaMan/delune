@@ -154,25 +154,29 @@ private func request(_ id: String, album: String, _ status: RequestStatus, by: S
     @Test func aNeedsPickHuntSaysTheDownloaderMissed() {
         var missed = hunt("h", album: "Untrue", .needsPick)
         missed.message = "Not found with Lidarr"
-        #expect(missed.missedLine == "Not found with Lidarr")
+        #expect(missed.missedLine == "Lidarr couldn't find it")
         missed.status = .watching
-        #expect(missed.missedLine == nil, "the status line says it then")
+        #expect(missed.missedLine == nil, "the reason line under the status says it then")
         var other = hunt("h2", album: "Untrue", .needsPick)
         other.message = "3 close copies"
         #expect(other.missedLine == nil)
     }
 
-    @Test func theDownloadersOwnWordsBeatNotFound() {
+    @Test func theStatusSaysNotFoundAndTheReasonSaysWhyInPlainWords() {
         var missed = hunt("h", album: "Untrue", .watching)
         missed.attempts = [HuntAttempt(username: "spotty", folder: "", qualityLabel: nil, jobId: "j1", outcome: .failed,
                                        reason: "spotty stopped (exit 1). Last line: No results", picked: false,
                                        startedAt: 0, external: "spotty")]
         missed.message = "spotty: No results"
-        #expect(missed.label == "spotty: No results")
+        #expect(missed.label == "Not found", "the status comes from the state alone")
+        #expect(missed.plainMissed == "spotty couldn't find it")
         missed.message = nil
-        #expect(missed.label == "Not found with spotty", "nothing said, so not found")
+        #expect(missed.label == "Not found")
+        #expect(missed.plainMissed == "spotty couldn't find it", "nothing said, so it found nothing")
+        missed.message = "spotty: login expired"
+        #expect(missed.plainMissed == "spotty failed: login expired")
         missed.status = .needsPick
         missed.message = "spotty: No results"
-        #expect(missed.missedLine == "spotty: No results")
+        #expect(missed.missedLine == "spotty couldn't find it")
     }
 }

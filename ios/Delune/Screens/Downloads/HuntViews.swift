@@ -15,16 +15,30 @@ extension Hunt {
     /// Copies that were tried and didn't work out.
     var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
 
-    /// Why the downloader's fetch missed ("spotty: No results", or "Not found with <downloader>"):
-    /// the picks are back on offer. The status line says Pick a copy, so this is the line under it.
+    /// Why the downloader's fetch missed, in plain words ("spotty couldn't find it"): the picks are
+    /// back on offer. The status line says Pick a copy, so this is the line under it.
     var missedLine: String? {
         guard status == .needsPick, let message else { return nil }
-        return missedReason ?? (message.hasPrefix("Not found with") ? message : nil)
+        if fallbackMissed != nil { return plainMissed }
+        return message.hasPrefix("Not found with") ? PlainReason.line(message) : nil
+    }
+
+    /// The status line's mark, from the state alone (a spinner while it's busy).
+    var statusSymbol: String? {
+        if freeOffer != nil { return "gift" }
+        if didntStart { return "exclamationmark.circle" }
+        switch status {
+        case .review, .done: return "checkmark.circle.fill"
+        case .needsPick: return "hand.point.up.left"
+        case .watching: return fallbackMissed != nil ? "nosign" : "clock"
+        case .cancelled: return "stop.circle"
+        default: return nil
+        }
     }
 }
 
 /// One album delune is getting the best copy of, in the Downloads list: the album, then its artist and
-/// where the hunt is in its colour, like a download. The server's note is on the hunt's sheet.
+/// where the hunt is in its colour, like a download. Why it missed is on the hunt's sheet.
 struct HuntRow: View {
     let hunt: Hunt
     @Environment(AppModel.self) private var app
@@ -43,7 +57,7 @@ struct HuntRow: View {
                     .font(.plex(.detail))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                if let reason = hunt.reason ?? hunt.missedLine {
+                if let reason = hunt.reason.flatMap({ PlainReason.line($0, downloader: hunt.fallbackMissed) }) ?? hunt.missedLine {
                     ReasonLine(reason: reason)
                 }
             }
@@ -140,247 +154,115 @@ struct JobArtwork: View {
     }
 }
 
-/// Everything about one hunt: where it is, the closest copies to pick from when there's no
-/// perfect one, and the copies that didn't work out.
+/// Everything about one hunt, the App Store way: the album, one status line and at most one reason
+/// line, one big button chosen by its state (`HuntSheetPlan`), everything else under ⋯ in the bar,
+/// the copies to pick from when that's the next step, and the copies it tried, folded away.
 struct HuntDetailView: View {
     let huntID: String
     let fallback: Hunt
     /// Pushes the album in the stack behind the sheet (Downloads, or Profile for a playlist's).
     var openAlbum: ((AlbumHit) -> Void)? = nil
+    /// Find on Soulseek: the sheet closes and the page behind pushes the results. Without it the
+    /// Search tab looks.
+    var find: ((String) -> Void)? = nil
+    /// Pushed in a sheet's own stack (`huntSheet` inside a sheet) instead of a sheet of its own.
+    var asPage = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var showingTried: Bool?
-    @State private var gettingAnyway = false
-    /// Find on Soulseek: the results push in this sheet's stack, over the hunt (as pages do since #176).
+    /// "Get a lossy copy": the copies, in place.
+    @State private var showingLossy = false
+    @State private var showingTried = false
+    /// The last thing tapped here: Try again repeats it when it failed for a reason trying again fixes.
+    @State private var lastTap: (() -> Void)?
+    /// Find on Soulseek on a pushed page: the results push in the same stack.
     @State private var finding: String?
 
     private var hunt: Hunt { app.hunts.hunt(id: huntID) ?? fallback }
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
     /// Only what the server would take from this person: someone who may only ask sees where it is.
     private var controls: HuntControls { hunt.controls(for: app.me) }
+    private var plan: HuntSheetPlan {
+        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, canOpenAlbum: openAlbum != nil)
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                header.titleRow()
-
-                if let offer = hunt.freeOffer, hunt.mayGetFree(app.me) {
-                    freeActions(offer).titleRow()
-                }
-
-                if hunt.status == .review, controls.review {
-                    Button {
-                        dismiss()
-                        if let id = hunt.downloadId { Router.shared.openReview(id) } else { Router.shared.go(.review) }
-                    } label: {
-                        Label("Review", systemImage: "tray")
-                            .font(.plex(.bodyMedium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                    .controlSize(.large)
-                    .titleRow()
-                }
-
-                if controls.pick {
-                    Section {
-                        ForEach(hunt.options) { option in
-                            optionRow(option).flatListRow()
-                        }
-                    } header: {
-                        SectionHeader("Pick a copy", inList: true)
-                    }
-                }
-
-                if fetchLeads {
-                    // Soulseek has nothing: the downloader is the sheet's one main button.
-                    FetchWithButton(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
-                        .titleRow()
-                }
-
-                if controls.findByHand || (fetchWith != nil && !fetchLeads) {
-                    // Nothing to pick yet: look by hand, have the outside downloader fetch it, or
-                    // leave it to keep looking.
-                    GlassEffectContainer(spacing: Spacing.s) {
-                        HStack(spacing: Spacing.s) {
-                            if controls.findByHand {
-                                Button(action: findByHand) {
-                                    Label("Find on Soulseek", systemImage: "magnifyingglass")
-                                        .font(.plex(.bodyMedium))
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.glass)
-                            }
-                            if let fetchWith, !fetchLeads {
-                                Button(action: fetch) {
-                                    Label("Fetch with \(fetchWith)", systemImage: "square.and.arrow.down")
-                                        .font(.plex(.bodyMedium))
-                                        .lineLimit(1)
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.glass)
-                            }
-                        }
-                        .controlSize(.large)
-                    }
-                    .titleRow()
-                    // A hand-over the server refused: the hunt went back, and this says why.
-                    if fetchWith != nil, !fetchLeads { StartStatus(id: hunt.id).titleRow() }
-                }
-
-                if controls.anyway {
-                    if gettingAnyway {
-                        Section {
-                            ForEach(hunt.options) { option in
-                                optionRow(option).flatListRow()
-                            }
-                        } header: {
-                            SectionHeader("Get anyway", inList: true)
-                        }
-                    } else {
-                        Button {
-                            withAnimation(.smooth(duration: 0.25)) { gettingAnyway = true }
-                        } label: {
-                            Label("Get anyway", systemImage: "arrow.down.to.line")
-                                .font(.plex(.bodyMedium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.large)
-                        .titleRow()
-                    }
-                }
-
-                let tried = Hunt.mayPickCopies(app.me) ? hunt.failedAttempts : []
-                if !tried.isEmpty {
-                    Section {
-                        Button {
-                            withAnimation(.smooth) { showingTried = !(showingTried ?? defaultOpen) }
-                        } label: {
-                            HStack {
-                                Text("\(Format.plural(tried.count, "copy", "copies")) didn't work out")
-                                Spacer()
-                                Image(systemName: "chevron.down")
-                                    .rotationEffect(.degrees(triedOpen ? 180 : 0))
-                            }
-                            .font(.plex(.body))
-                            .foregroundStyle(.inkSecondary)
-                            .padding(.vertical, Spacing.s)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .flatListRow()
-                        if triedOpen {
-                            ForEach(Array(tried.enumerated()), id: \.offset) { _, attempt in
-                                AttemptRow(attempt: attempt).flatListRow()
-                            }
-                        }
-                    }
-                }
-
-                Color.clear.frame(height: 80).titleRow()
+        if asPage {
+            content
+                .detailPage(hunt.album)
+                .findDestination($finding)
+        } else {
+            NavigationStack {
+                content.sheetCloseButton()
             }
-            .listStyle(.plain)
-            .listSectionSeparator(.hidden)
-            .nightSky()
-            .sheetCloseButton()
-            .findDestination($finding)
-            .searchDestinations()
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-            .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
-                // Stopped somewhere else: nothing left to show.
-                if gone, app.hunts.loaded { dismiss() }
-            }
-            // Fresh when it opens; live updates keep it so.
-            .task { await app.hunts.refresh() }
         }
     }
 
-    /// A free copy to get or an album to review: that's the sheet's main button.
-    private var hasPrimary: Bool {
-        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || (hunt.status == .review && controls.review) || fetchLeads
-    }
+    private var content: some View {
+        let plan = plan
+        return List {
+            header(plan).titleRow()
 
-    /// "Fetch with <name>" for people who may, while the hunt waits on Soulseek and the downloader
-    /// hasn't had its one try.
-    private var fetchWith: String? {
-        GetAbilities.canFetch(hunt) ? app.getting.fetchWith : nil
-    }
+            primaryButton(plan)
 
-    /// Fetch with leads when the hunt waits with nothing to pick (`GetAbilities.fetchLeads`).
-    private var fetchLeads: Bool {
-        fetchWith != nil && GetAbilities.fetchLeads(hunt, soulseekEmpty: false)
-    }
-
-    /// The downloader gets it now, through the hunt: it shows as downloading at once, its picks kept.
-    private func fetch() {
-        Haptics.impact()
-        let hunt = hunt
-        app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
-    }
-
-    /// Open by default when you need to pick, like the web.
-    private var defaultOpen: Bool { controls.waitsOnYou }
-    private var triedOpen: Bool { showingTried ?? defaultOpen }
-
-    @ViewBuilder
-    private var bottomBar: some View {
-        // Search again shows for stopped hunts too (the old sheet hid it with the bar).
-        if hunt.isActive || controls.retry {
-            GlassEffectContainer(spacing: Spacing.s) {
-                HStack(spacing: Spacing.s) {
-                    if hunt.isActive {
-                        Button(role: .destructive, action: stop) {
-                            Label("Stop", systemImage: "xmark")
-                                .font(.plex(.bodyMedium))
-                                .padding(.horizontal, Spacing.xs)
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.large)
-                    }
-                    if controls.retry {
-                        let retryButton = Button(action: retry) {
-                            Label("Search again", systemImage: "arrow.clockwise")
-                                .font(.plex(.bodyMedium))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .controlSize(.large)
-                        // One primary per sheet: Get or Review wins when it's there.
-                        if hasPrimary {
-                            retryButton.buttonStyle(.glass)
-                        } else {
-                            retryButton.buttonStyle(.glassProminent).tint(.brand)
-                        }
-                    }
+            if controls.pick || (controls.anyway && showingLossy) {
+                // The copies are the list: each has its own small Get.
+                ForEach(hunt.options) { option in
+                    optionRow(option).flatListRow()
                 }
             }
-            .padding(.horizontal, Spacing.page)
-            .padding(.bottom, Spacing.xs)
+
+            if plan.triedCount > 0 {
+                DisclosureGroup(isExpanded: $showingTried) {
+                    ForEach(Array(plan.tried.enumerated()), id: \.offset) { _, group in
+                        triedRow(group).flatListRow()
+                    }
+                } label: {
+                    Text("Tried \(Format.plural(plan.triedCount, "copy", "copies"))")
+                        .font(.plex(.body))
+                        .foregroundStyle(.inkSecondary)
+                        .padding(.vertical, Spacing.xs)
+                }
+                .flatListRow()
+            }
+
+            Color.clear.frame(height: Spacing.end).titleRow()
         }
+        .listStyle(.plain)
+        .listSectionSeparator(.hidden)
+        .nightSky()
+        .toolbar {
+            if !plan.menu.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenu { menu(plan.menu) }
+                }
+            }
+        }
+        .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
+            // Stopped somewhere else: nothing left to show.
+            if gone, app.hunts.loaded { dismiss() }
+        }
+        // Fresh when it opens; live updates keep it so.
+        .task { await app.hunts.refresh() }
     }
 
-    /// The cover and title open the album, pushed in Downloads behind the sheet (every album row
-    /// opens the album).
+    // MARK: Header
+
+    /// The cover and title open the album, pushed behind the sheet (every album row opens the album).
     @ViewBuilder
-    private var header: some View {
-        if let openAlbum {
-            Button {
-                let album = AlbumHit(title: hunt.album, artist: hunt.artist, year: hunt.year)
-                dismiss()
-                openAlbum(album)
-            } label: {
-                headerContent.contentShape(Rectangle())
+    private func header(_ plan: HuntSheetPlan) -> some View {
+        if openAlbum != nil {
+            Button(action: openTheAlbum) {
+                headerContent(plan).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the album")
         } else {
-            headerContent
+            headerContent(plan)
         }
     }
 
-    private var headerContent: some View {
+    private func headerContent(_ plan: HuntSheetPlan) -> some View {
         HStack(alignment: .center, spacing: Spacing.m) {
             HuntArtwork(hunt: hunt, size: 112, progress: job?.isRunning == true ? job?.progress : nil)
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
@@ -394,63 +276,109 @@ struct HuntDetailView: View {
                     .font(.plex(.body))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(1)
-                StatusLine(text: hunt.freeOffer?.label ?? hunt.label(for: app.me), color: hunt.tone(for: app.me),
+                StatusLine(text: plan.status, systemImage: hunt.statusSymbol, color: hunt.tone(for: app.me),
                            spinning: hunt.isBusy, role: .body)
                 if hunt.status == .downloading, let job, job.isRunning {
                     Text(JobDescription.describe(job))
                         .font(.plex(.footnote))
                         .monospacedDigit()
                         .foregroundStyle(.inkSecondary)
-                        .lineLimit(2)
-                }
-                if let reason = hunt.reason, controls.retry {
-                    ReasonLine(reason: reason) { retry() }
-                } else if let reason = hunt.reason ?? hunt.missedLine {
-                    ReasonLine(reason: reason)
-                } else if let message = hunt.message, hunt.freeOffer == nil {
-                    Text(message)
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkSecondary)
-                        .lineLimit(3)
+                        .lineLimit(1)
+                } else if let reason = plan.reason {
+                    if reason.failed {
+                        ReasonLine(reason: reason.text, retry: tryAgain)
+                    } else {
+                        Text(reason.text)
+                            .font(.plex(.footnote))
+                            .foregroundStyle(.inkSecondary)
+                            .lineLimit(2)
+                    }
                 }
             }
         }
         .padding(.top, Spacing.l)
     }
 
-    /// Get (or open in Bandcamp) and Not now, for a free copy.
-    private func freeActions(_ offer: FreeOffer) -> some View {
-        GlassEffectContainer(spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                if offer.fetchable {
-                    Button {
-                        act { try await app.hunts.getFree($0) }
-                    } label: {
-                        Label("Get", systemImage: "arrow.down.to.line")
-                            .font(.plex(.bodyMedium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                } else if let url = URL(string: offer.url) {
-                    Link(destination: url) {
-                        Label("Open in Bandcamp", systemImage: "arrow.up.right")
-                            .font(.plex(.bodyMedium))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.brand)
-                }
-                Button {
-                    act { try await app.hunts.declineFree($0) }
-                } label: {
-                    Text("Not now")
-                        .font(.plex(.bodyMedium))
-                        .padding(.horizontal, Spacing.xs)
-                }
-                .buttonStyle(.glass)
+    /// Try again repeats what failed, only when trying again could help.
+    private var tryAgain: (() -> Void)? {
+        guard Starts.shared.isTransient(hunt.id) else { return nil }
+        return lastTap ?? (controls.retry ? { retry() } : nil)
+    }
+
+    // MARK: Actions
+
+    @ViewBuilder
+    private func primaryButton(_ plan: HuntSheetPlan) -> some View {
+        switch plan.primary {
+        case .none:
+            EmptyView()
+        case .review:
+            primary("Review", "tray") {
+                dismiss()
+                if let id = hunt.downloadId { Router.shared.openReview(id) } else { Router.shared.go(.review) }
             }
-            .controlSize(.large)
+        case .getFree:
+            primary("Get", "arrow.down.to.line") { getFree() }
+        case .openBandcamp:
+            if let url = hunt.freeOffer.flatMap({ URL(string: $0.url) }) {
+                Link(destination: url) {
+                    Label("Open in Bandcamp", systemImage: "arrow.up.right")
+                        .font(.plex(.bodyMedium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.large)
+                .titleRow()
+            }
+        case .fetch(let name):
+            primary("Fetch with \(name)", "square.and.arrow.down") { fetch() }
+        case .searchAgain:
+            primary("Search again", "arrow.clockwise") { retry() }
+        case .getLossy:
+            if !showingLossy {
+                primary("Get a lossy copy", "arrow.down.to.line") { showLossy() }
+            }
+        }
+    }
+
+    /// The sheet's one big button.
+    private func primary(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.plex(.bodyMedium))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(.brand)
+        .controlSize(.large)
+        .titleRow()
+    }
+
+    /// ⋯: only what applies, Stop last.
+    @ViewBuilder
+    private func menu(_ items: [HuntSheetPlan.MenuItem]) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            switch item {
+            case .searchAgain:
+                Button(action: retry) { Label("Search again", systemImage: "arrow.clockwise") }
+            case .fetch(let name):
+                Button(action: fetch) { Label("Fetch with \(name)", systemImage: "square.and.arrow.down") }
+            case .fetchAgain(let name):
+                Button(action: fetch) { Label("Try \(name) again", systemImage: "square.and.arrow.down") }
+            case .findOnSoulseek:
+                Button(action: findByHand) { Label("Find on Soulseek", systemImage: "magnifyingglass") }
+            case .getLossy:
+                Button(action: showLossy) { Label("Get a lossy copy", systemImage: "arrow.down.to.line") }
+            case .openAlbum:
+                Button(action: openTheAlbum) { Label("Open album", systemImage: "square.stack") }
+            case .notNow:
+                Button(action: declineFree) { Label("Not now", systemImage: "hand.raised.slash") }
+            case .stop:
+                if items.count > 1 { Divider() }
+                Button(role: .destructive, action: stop) { Label("Stop", systemImage: "xmark") }
+            }
         }
     }
 
@@ -459,6 +387,63 @@ struct HuntDetailView: View {
         let hunt = hunt
         Task { try? await work(hunt) }
     }
+
+    private func getFree() {
+        lastTap = { getFree() }
+        act { try await app.hunts.getFree($0) }
+    }
+
+    private func declineFree() {
+        lastTap = { declineFree() }
+        act { try await app.hunts.declineFree($0) }
+    }
+
+    /// The downloader gets it now, through the hunt: it shows as downloading at once, its picks kept.
+    private func fetch() {
+        Haptics.impact()
+        lastTap = { fetch() }
+        let hunt = hunt
+        app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+    }
+
+    /// Looking again at once; a refusal puts it back with the reason.
+    private func retry() {
+        lastTap = { retry() }
+        act { try await app.hunts.retry($0) }
+    }
+
+    private func showLossy() {
+        withAnimation(.smooth(duration: 0.25)) { showingLossy = true }
+    }
+
+    /// Search Soulseek by hand: the sheet closes and the results push on the page behind it, so
+    /// a search never runs inside a half-height sheet. A pushed page pushes them in its own stack.
+    private func findByHand() {
+        let words = "\(hunt.artist) \(hunt.album)"
+        if asPage {
+            finding = words
+            return
+        }
+        dismiss()
+        if let find { find(words) } else { Router.shared.search(words) }
+    }
+
+    private func openTheAlbum() {
+        guard let openAlbum else { return }
+        let album = AlbumHit(title: hunt.album, artist: hunt.artist, year: hunt.year)
+        dismiss()
+        openAlbum(album)
+    }
+
+    /// The sheet closes and the row goes at once, with Undo on the list behind it; the copy
+    /// downloading for it goes only when the toast does.
+    private func stop() {
+        let hunt = hunt
+        dismiss()
+        app.hunts.stopWithUndo(hunt)
+    }
+
+    // MARK: Rows
 
     private func optionRow(_ option: HuntOption) -> some View {
         let candidate = option.candidate
@@ -483,13 +468,14 @@ struct HuntDetailView: View {
             Button {
                 pick(option)
             } label: {
-                Text("Get this one")
+                Text("Get")
                     .font(.plex(.detail, weight: .semibold))
             }
             .buttonStyle(.glass)
             .tint(.brand)
             .controlSize(.small)
             .disabled(Starts.shared.isStarting(hunt.id))
+            .accessibilityLabel("Get \(candidate.username)'s copy")
         }
         .padding(.vertical, Spacing.s)
     }
@@ -502,42 +488,19 @@ struct HuntDetailView: View {
         dismiss()
     }
 
-    /// Search by hand for it, pushed here; the Search tab keeps its own search.
-    private func findByHand() {
-        finding = "\(hunt.artist) \(hunt.album)"
-    }
-
-    /// Looking again at once; a refusal puts it back with the reason.
-    private func retry() {
-        act { try await app.hunts.retry($0) }
-    }
-
-    /// The sheet closes and the row goes at once, with Undo on the list behind it; the copy
-    /// downloading for it goes only when the toast does.
-    private func stop() {
-        let hunt = hunt
-        dismiss()
-        app.hunts.stopWithUndo(hunt)
-    }
-}
-
-/// One copy a hunt tried: whose, what quality, and why it didn't work out.
-private struct AttemptRow: View {
-    let attempt: HuntAttempt
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s) {
-            SharerDot(username: attempt.username.isEmpty ? "?" : attempt.username, size: 20)
-                .padding(.top, Spacing.hair)
-            VStack(alignment: .leading, spacing: Spacing.hair) {
-                (Text(attempt.username.isEmpty ? "Nobody" : attempt.username).fontWeight(.medium).foregroundStyle(.ink)
-                    + Text(attempt.qualityLabel.map { ", \($0)" } ?? "").foregroundStyle(.inkSecondary))
-                    .font(.plex(.body))
-                Text(attempt.reason ?? attempt.outcome.label)
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(3)
-            }
+    /// Who, then the one reason they share ("anna, bob, carl", "offline").
+    private func triedRow(_ group: HuntSheetPlan.Tried) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Text(group.names.joined(separator: ", "))
+                .font(.plex(.body))
+                .foregroundStyle(.ink)
+                .lineLimit(2)
+            Spacer(minLength: Spacing.s)
+            Text(group.why)
+                .font(.plex(.footnote))
+                .foregroundStyle(.inkSecondary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
         }
         .padding(.vertical, Spacing.xs)
     }

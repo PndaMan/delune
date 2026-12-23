@@ -24,6 +24,14 @@ struct SongView: View {
     @State private var copied = false
     /// Find on Soulseek: the results push over this page.
     @State private var finding: String?
+    /// The song's own fetch with the downloader, once asked for.
+    @State private var songJobID: String?
+    @State private var fetchingSong = false
+
+    private var songJob: DownloadJob? { songJobID.flatMap { app.downloads.job(id: $0) } }
+    private var hasAlbum: Bool { !(song.artist ?? "").isEmpty && !(song.album ?? "").isEmpty }
+    /// The downloader may fetch this one song: it's known on Deezer.
+    private var songFetchWith: String? { song.deezerId == nil ? nil : app.getting.fetchWith }
 
     var body: some View {
         ScrollView {
@@ -39,16 +47,12 @@ struct SongView: View {
         .detailPage(song.title)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            if !lines.isEmpty {
+            if hasMenu {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: copy) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    }
-                    .accessibilityLabel(copied ? "Copied" : "Copy the words")
+                    MoreMenu { menu }
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions.bottomScrim() }
         .findDestination($finding)
         .task(id: song) { await load() }
     }
@@ -127,6 +131,8 @@ struct SongView: View {
                     .foregroundStyle(.inkSecondary)
                     .padding(.top, Spacing.xs)
             }
+            actions
+                .padding(.top, Spacing.l)
         }
         .padding(.horizontal, Spacing.page)
     }
@@ -175,34 +181,82 @@ struct SongView: View {
 
     // MARK: Actions
 
-    /// Get the album it's on, or look for the song itself: on Soulseek, or with the server's
-    /// downloader, which gets the song's own link (not the album's).
+    /// One button, then one status line (App Store): the album's Get best copy (or its status, or
+    /// Ask for it), or this song's fetch when it has no album. The rest is under ⋯.
     private var actions: some View {
-        VStack(spacing: Spacing.xs) {
-            // Get best copy, or Ask for it for people who may only ask.
-            if let artist = song.artist, !artist.isEmpty, let album = song.album, !album.isEmpty {
-                BestCopyButton(artist: artist, album: album, year: song.year, cover: song.cover)
-            }
-            HStack(alignment: .top, spacing: Spacing.xs) {
-                if app.canSearch {
-                    Button(action: find) {
-                        Label("Find on Soulseek", systemImage: "magnifyingglass")
-                            .font(.plex(.bodyMedium))
-                            .foregroundStyle(.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if hasAlbum, let artist = song.artist, let album = song.album {
+                BestCopyButton(artist: artist, album: album, year: song.year, cover: song.cover,
+                               fetchInline: false, showsReason: songJobID == nil)
+            } else if let name = songFetchWith, songJobID == nil {
+                Button(action: fetchSong) {
+                    HStack(spacing: Spacing.xs) {
+                        if fetchingSong { InlineSpinner(.small) } else { Image(systemName: "square.and.arrow.down") }
+                        Text("Fetch with \(name)").lineLimit(1)
                     }
-                    .buttonStyle(.glass)
+                    .font(.plex(.rowTitle, weight: .semibold))
+                    .frame(maxWidth: .infinity)
                 }
-                if let deezerId = song.deezerId {
-                    FetchSongButton(deezerId: deezerId, title: song.title, artist: song.artist)
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .disabled(fetchingSong)
+            }
+            songStatus
+        }
+        .animation(.smooth, value: songJob?.status)
+    }
+
+    /// Where this song's own fetch is: going, in Review, or why it missed.
+    @ViewBuilder
+    private var songStatus: some View {
+        if songJobID != nil, let name = app.getting.fetchWith {
+            if let job = songJob, job.status == .ready {
+                Button { Router.shared.openReview(job.id) } label: {
+                    StatusLine(text: "In Review", systemImage: "tray", color: .statusGood, role: .body)
                 }
+                .buttonStyle(.plain)
+            } else if let job = songJob, job.status == .failed {
+                ReasonLine(reason: PlainReason.line(job.error, downloader: name) ?? "\(name) couldn't find it")
+            } else {
+                StatusLine(text: "Fetching with \(name)", spinning: true, role: .body)
             }
         }
-        .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.s)
-        .padding(.bottom, Spacing.xs)
+    }
+
+    private var hasMenu: Bool {
+        app.canSearch || !lines.isEmpty || app.getting.fetchWith != nil
+    }
+
+    /// ⋯: the fetches that aren't the button, Find on Soulseek, and the words.
+    @ViewBuilder
+    private var menu: some View {
+        if hasAlbum, let name = songFetchWith, songJobID == nil {
+            Button(action: fetchSong) {
+                Label("Fetch this song with \(name)", systemImage: "square.and.arrow.down")
+            }
+        }
+        if hasAlbum, let artist = song.artist, let album = song.album {
+            FetchWithMenuItem(artist: artist, album: album, year: song.year, cover: song.cover, namesAlbum: true)
+        }
+        if app.canSearch {
+            Button(action: find) { Label("Find on Soulseek", systemImage: "magnifyingglass") }
+        }
+        if !lines.isEmpty {
+            Button(action: copy) { Label(copied ? "Copied" : "Copy words", systemImage: "doc.on.doc") }
+        }
+    }
+
+    /// The downloader gets this song's own link (not its album's); the line under the button says
+    /// where it is.
+    private func fetchSong() {
+        guard let deezerId = song.deezerId else { return }
+        fetchingSong = true
+        Task {
+            defer { fetchingSong = false }
+            if let job = await SongFetch.start(app, deezerId: deezerId, title: song.title, artist: song.artist) {
+                withAnimation(.smooth) { songJobID = job.id }
+            }
+        }
     }
 
     private func find() {
