@@ -3,13 +3,12 @@ import { Link } from "@tanstack/react-router"
 import { Bookmark } from "lucide-react"
 import { useState } from "react"
 
-import { AlbumTile, TileGrid, TileRow } from "@/components/album-tile"
+import { AlbumTile, TileGrid } from "@/components/album-tile"
 import { SectionHeader } from "@/components/section-header"
 import { EmptyState, ErrorState, LoadingState } from "@/components/empty-state"
 import { FailedLine } from "@/components/starting"
 import { Button } from "@/components/ui/button"
 import { type RadarRelease, useRadar } from "@/lib/alerts"
-import { useMe } from "@/lib/session"
 import { useStartOf } from "@/lib/optimistic"
 import { useAddToWishlist } from "@/lib/wishlist"
 import { cn } from "@/lib/utils"
@@ -79,25 +78,8 @@ export function RadarPage() {
   )
 }
 
-/** A few releases for the home screen. */
-export function RadarStrip() {
-  const radar = useRadar()
-  const me = useMe()
-  const releases = (radar.data ?? []).filter((r) => !r.in_library).slice(0, 12)
-  if (!me.permissions.search || !releases.length) return null
-  return (
-    <section>
-      <SectionHeader title="New releases" to="/radar" />
-      <TileRow>
-        {releases.map((release) => (
-          <ReleaseCard key={release.id} release={release} compact />
-        ))}
-      </TileRow>
-    </section>
-  )
-}
-
-function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: boolean }) {
+/** A followed artist's release: its tile, when it's out, and the wishlist mark. */
+export function ReleaseCard({ release, compact }: { release: RadarRelease; compact?: boolean }) {
   const add = useAddToWishlist()
   const client = useQueryClient()
   const query = `${release.artist} ${release.title}`

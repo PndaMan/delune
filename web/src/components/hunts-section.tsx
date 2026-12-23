@@ -1,5 +1,17 @@
-import { ArrowDownToLine, ChevronDown, ExternalLink, RotateCw, X } from "lucide-react"
-import { useState } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  CircleMinus,
+  Ellipsis,
+  ExternalLink,
+  Inbox,
+  PackageOpen,
+  RotateCw,
+  Search,
+  X,
+} from "lucide-react"
+import { Fragment, useState } from "react"
 
 import { AlbumRowLink } from "@/components/album-row-link"
 import { Cover } from "@/components/cover"
@@ -7,18 +19,25 @@ import { SectionHeader } from "@/components/section-header"
 import { SharerAvatar } from "@/components/source-marks"
 import { FailedLine, StartingRow } from "@/components/starting"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
+import { type MenuItem, type Primary, type Tried, huntPlan } from "@/lib/hunt-plan"
 import {
   type Hunt,
-  type HuntAttempt,
   type HuntOption,
-  freeLabel,
-  huntLabel,
-  isActive,
+  fetchWithName,
   huntControls,
-  mayGetFree,
+  isActive,
+  isBusy,
+  useFetchWith,
   useStopHunt,
 } from "@/lib/hunts"
 import { useDeclineFree, useGetFree, usePickCopy, useRetryHunt } from "@/lib/hunt-starts"
@@ -53,27 +72,18 @@ export function HuntsSection() {
 
 function HuntRow({ hunt }: { hunt: Hunt }) {
   const artwork = useArtwork(hunt.artist, hunt.album)
-  const stop = useStopHunt()
-  const retry = useRetryHunt()
   const me = useMe()
-  // Pick, Get anyway and Search again are refused without search and download: someone who may
-  // only ask sees where it is, and an admin picks for them.
+  // Only what the server would take from this person: someone who may only ask sees where it is.
   const controls = huntControls(me, hunt)
-  const [open, setOpen] = useState(controls.waitsOnYou)
-  const [anyway, setAnyway] = useState(false)
-  const lossy = controls.anyway
+  const [showingLossy, setShowingLossy] = useState(false)
+  const [showingTried, setShowingTried] = useState(false)
   const requester = requesterLabel(me, hunt.requested_by)
-  const tried = hunt.attempts.filter((a) => a.outcome !== "running" && a.outcome !== "ready")
-  const busy = hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
-  const canRetry = controls.retry
-  const getFree = useGetFree()
-  const declineFree = useDeclineFree()
-  const offer = hunt.free_offer
-  // Search again, Get and Not now show on the row at once; if one didn't go, why.
+  // Search again, Get and Not now show on the row at once; if one didn't go, its reason is the
+  // row's one reason line.
   const failure = useStartOf(["hunts"], startKey(hunt.id))
   const starting = isStarting(hunt)
-  // A hunt just asked for isn't on the server yet: nothing to stop or search again.
-  const placeholder = hunt.id.startsWith("starting:")
+  const plan = huntPlan(hunt, me, fetchWithName(me), failure.reason)
+  const menu = plan.menu.filter((item) => item.kind !== "stop" || canRemove(me, hunt.requested_by))
 
   return (
     <li className="border-b last:border-b-0">
@@ -81,89 +91,53 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         starting={starting}
         className="flex flex-wrap items-center gap-x-inline gap-y-2 py-2 sm:flex-nowrap"
       >
-        {/* Phones: cover and words on one line, the buttons under them. They open the album. */}
+        {/* Phones: cover and words on one line, the button under them. They open the album. */}
         <AlbumRowLink artist={hunt.artist} title={hunt.album}>
-        <Cover
-          src={hunt.cover ?? artwork.data?.thumb}
-          pending={!hunt.cover && artwork.isPending}
-          alt=""
-          className="cover-row"
-        />
-        <div className="min-w-0 flex-1">
-          <p className="truncate type-row-title font-medium">{hunt.album}</p>
-          {/* The artist, then where the hunt is, in its colour: one line, as on the wishlist. */}
-          <p className="truncate type-detail text-muted-foreground">
-            {hunt.artist}
-            {requester && `, for ${personName(requester)}`},{" "}
-            <span
-              className={cn(
-                hunt.status === "review" || offer
-                  ? "text-q-lossless"
-                  : controls.waitsOnYou
-                    ? "text-warning"
-                    : undefined,
-              )}
-            >
-              {busy && !offer && <Spinner className="mr-1 inline size-3.5 align-[-2px]" />}
-              {lowerFirst(offer ? freeLabel(offer) : huntLabel(hunt, me))}
-            </span>
-          </p>
-          {/* A sentence from the server (why it's waiting): yours to read, so it may take two lines. */}
-          {hunt.message && !offer && <p className="line-clamp-2 type-detail text-muted-foreground">{hunt.message}</p>}
-        </div>
+          <Cover
+            src={hunt.cover ?? artwork.data?.thumb}
+            pending={!hunt.cover && artwork.isPending}
+            alt=""
+            className="cover-row"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate type-row-title font-medium">{hunt.album}</p>
+            {/* The artist, then where the hunt is, in its colour: one line, as on the wishlist. */}
+            <p className="truncate type-detail text-muted-foreground">
+              {hunt.artist}
+              {requester && `, for ${personName(requester)}`},{" "}
+              <span
+                className={cn(
+                  hunt.status === "review" || hunt.free_offer
+                    ? "text-q-lossless"
+                    : controls.waitsOnYou
+                      ? "text-warning"
+                      : undefined,
+                )}
+              >
+                {isBusy(hunt) && !hunt.free_offer && <Spinner className="mr-1 inline size-3.5 align-[-2px]" />}
+                {lowerFirst(plan.status)}
+              </span>
+            </p>
+            {/* Why, once, in plain words. */}
+            {plan.reason && !plan.reason.failed && (
+              <p className="truncate type-detail text-muted-foreground">{plan.reason.text}</p>
+            )}
+          </div>
         </AlbumRowLink>
-        {!placeholder && canRemove(me, hunt.requested_by) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="sm:order-last"
-            aria-label={`Stop getting ${hunt.album}`}
-            onClick={() => stop(hunt.id)}
-          >
-            <X />
-          </Button>
+        {!starting && menu.length > 0 && (
+          <HuntMenu hunt={hunt} items={menu} onLossy={() => setShowingLossy(true)} />
         )}
-        {!starting && (lossy || canRetry) && (
-        <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-17">
-          {lossy && (
-            <Button variant="outline" size="sm" aria-expanded={anyway} onClick={() => setAnyway((a) => !a)}>
-              Get anyway
-            </Button>
-          )}
-          {canRetry && (
-            <Button variant="outline" size="sm" onClick={() => retry.mutate(hunt.id)}>
-              <RotateCw /> Search again
-            </Button>
-          )}
-        </div>
+        {!starting && plan.primary.kind !== "none" && !(plan.primary.kind === "get-lossy" && showingLossy) && (
+          <div className="flex shrink-0 max-sm:w-full max-sm:pl-17">
+            <PrimaryButton hunt={hunt} primary={plan.primary} onLossy={() => setShowingLossy(true)} />
+          </div>
         )}
       </StartingRow>
-      {offer && !starting && mayGetFree(me, hunt) && (
-        <div className="-mt-1 flex gap-2 pb-3 pl-17">
-          {offer.source === "internet-archive" ? (
-            <Button variant="outline" size="sm" onClick={() => getFree.mutate(hunt.id)}>
-              <ArrowDownToLine /> Get
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              nativeButton={false}
-              render={<a href={offer.url} target="_blank" rel="noreferrer" />}
-            >
-              <ExternalLink /> Open in Bandcamp
-            </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={() => declineFree.mutate(hunt.id)}>
-            Not now
-          </Button>
-        </div>
-      )}
-      {failure.reason && (
-        <FailedLine className="pb-3 pl-17" reason={failure.reason} onDismiss={failure.dismiss} />
+      {plan.reason?.failed && (
+        <FailedLine className="pb-3 pl-17" reason={plan.reason.text} onDismiss={failure.dismiss} />
       )}
 
-      {(controls.pick || (lossy && anyway)) && (
+      {(controls.pick || (controls.anyway && showingLossy)) && (
         <ul className="divide-y divide-border/60 pl-17">
           {hunt.options.map((option) => (
             <OptionRow key={option.candidate.id} hunt={hunt} option={option} />
@@ -171,21 +145,21 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
         </ul>
       )}
 
-      {controls.tried && tried.length > 0 && (
+      {plan.triedCount > 0 && (
         <div className="pl-17">
           <button
             type="button"
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
+            onClick={() => setShowingTried((o) => !o)}
+            aria-expanded={showingTried}
             className="flex w-full items-center gap-2 py-3 text-left type-detail text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {plural(tried.length, "copy", "copies")} didn't work out
-            <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />
+            Tried {plural(plan.triedCount, "copy", "copies")}
+            <ChevronDown className={cn("ml-auto size-4 transition-transform", showingTried && "rotate-180")} />
           </button>
-          {open && (
+          {showingTried && (
             <ul className="space-y-2 pb-4">
-              {tried.map((attempt) => (
-                <AttemptRow key={`${attempt.job_id}${attempt.started_at}`} attempt={attempt} />
+              {plan.tried.map((group) => (
+                <TriedRow key={group.why || group.names.join()} group={group} />
               ))}
             </ul>
           )}
@@ -195,21 +169,134 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   )
 }
 
-function AttemptRow({ attempt }: { attempt: HuntAttempt }) {
+const albumOf = (hunt: Hunt) => ({ artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover })
+
+/** The row's one button, chosen by the hunt's state (`huntPlan`). */
+function PrimaryButton({ hunt, primary, onLossy }: { hunt: Hunt; primary: Primary; onLossy: () => void }) {
+  const retry = useRetryHunt()
+  const getFree = useGetFree()
+  const fetch = useFetchWith()
+  switch (primary.kind) {
+    case "none":
+      return null
+    case "review":
+      return (
+        <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/review" />}>
+          <Inbox /> Review
+        </Button>
+      )
+    case "get-free":
+      return (
+        <Button variant="outline" size="sm" onClick={() => getFree.mutate(hunt.id)}>
+          <ArrowDownToLine /> Get
+        </Button>
+      )
+    case "open-bandcamp":
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<a href={hunt.free_offer?.url} target="_blank" rel="noreferrer" />}
+        >
+          <ExternalLink /> Open in Bandcamp
+        </Button>
+      )
+    case "fetch":
+      return (
+        <Button variant="outline" size="sm" disabled={fetch.isPending} onClick={() => fetch.mutate({ hunt, album: albumOf(hunt) })}>
+          {fetch.isPending ? <Spinner /> : <PackageOpen />} Fetch with {primary.name}
+        </Button>
+      )
+    case "search-again":
+      return (
+        <Button variant="outline" size="sm" onClick={() => retry.mutate(hunt.id)}>
+          <RotateCw /> Search again
+        </Button>
+      )
+    case "get-lossy":
+      return (
+        <Button variant="outline" size="sm" onClick={onLossy}>
+          <ArrowDownToLine /> Get a lossy copy
+        </Button>
+      )
+  }
+}
+
+/** ⋯: only what applies, Stop last. */
+function HuntMenu({ hunt, items, onLossy }: { hunt: Hunt; items: MenuItem[]; onLossy: () => void }) {
+  const retry = useRetryHunt()
+  const fetch = useFetchWith()
+  const declineFree = useDeclineFree()
+  const stop = useStopHunt()
+  const navigate = useNavigate()
   return (
-    <li className="flex items-start gap-3 type-detail">
-      <span className="relative mt-0.5 size-5 shrink-0">
-        {attempt.external ? (
-          <ArrowDownToLine className="size-4 text-muted-foreground" />
-        ) : (
-          <SharerAvatar username={attempt.username || "?"} className="inset-0 ring-0" />
-        )}
-      </span>
-      <span className="min-w-0">
-        <span className="font-medium">{attempt.username || "Nobody"}</span>
-        {attempt.quality_label && <span className="text-muted-foreground">, {attempt.quality_label}</span>}
-        {attempt.reason && <span className="block text-muted-foreground">{attempt.reason}</span>}
-      </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`More for ${hunt.album}`}
+        render={<Button variant="ghost" size="icon" className="text-muted-foreground sm:order-last" />}
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-48">
+        {items.map((item) => {
+          switch (item.kind) {
+            case "search-again":
+              return (
+                <DropdownMenuItem key={item.kind} onClick={() => retry.mutate(hunt.id)}>
+                  <RotateCw /> Search again
+                </DropdownMenuItem>
+              )
+            case "fetch":
+            case "fetch-again":
+              return (
+                <DropdownMenuItem key={item.kind} onClick={() => fetch.mutate({ hunt, album: albumOf(hunt) })}>
+                  <PackageOpen /> {item.kind === "fetch" ? `Fetch with ${item.name}` : `Try ${item.name} again`}
+                </DropdownMenuItem>
+              )
+            case "find-on-soulseek":
+              return (
+                <DropdownMenuItem
+                  key={item.kind}
+                  onClick={() => void navigate({ to: "/", search: { q: `${hunt.artist} ${hunt.album}` } })}
+                >
+                  <Search /> Find on Soulseek
+                </DropdownMenuItem>
+              )
+            case "get-lossy":
+              return (
+                <DropdownMenuItem key={item.kind} onClick={onLossy}>
+                  <ArrowDownToLine /> Get a lossy copy
+                </DropdownMenuItem>
+              )
+            case "not-now":
+              return (
+                <DropdownMenuItem key={item.kind} onClick={() => declineFree.mutate(hunt.id)}>
+                  <CircleMinus /> Not now
+                </DropdownMenuItem>
+              )
+            case "stop":
+              return (
+                <Fragment key={item.kind}>
+                  {items.length > 1 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem variant="destructive" onClick={() => stop(hunt.id)}>
+                    <X /> Stop
+                  </DropdownMenuItem>
+                </Fragment>
+              )
+          }
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** One reason, and everyone it was ("anna, bob, carl", offline). */
+function TriedRow({ group }: { group: Tried }) {
+  return (
+    <li className="flex min-w-0 items-baseline gap-2 type-detail">
+      <span className="min-w-0 truncate font-medium">{group.names.join(", ")}</span>
+      {group.why && <span className="shrink-0 text-muted-foreground">{group.why}</span>}
     </li>
   )
 }

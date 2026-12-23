@@ -87,9 +87,10 @@ export function useTestAlerts() {
   })
 }
 
-export function useRadar() {
+export function useRadar(enabled = true) {
   return useQuery({
     queryKey: ["radar"],
+    enabled,
     queryFn: () => call<RadarRelease[]>("GET", "/radar"),
     staleTime: 30 * 60_000,
     retry: false,

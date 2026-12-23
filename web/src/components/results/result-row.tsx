@@ -1,3 +1,5 @@
+import { ContextMenu } from "@base-ui/react/context-menu"
+import { Folder } from "lucide-react"
 import { memo } from "react"
 
 import { Cover } from "@/components/cover"
@@ -5,7 +7,7 @@ import { SharerAvatar } from "@/components/source-marks"
 import type { Candidate, DownloadJob } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import { jobForAlbum, jobForCandidate, useDownloads } from "@/lib/downloads"
-import { coverStatus, type Ownership, ownership, useLibraryAlbum } from "@/lib/library"
+import { coverStatus, holdsAlbum, libraryAlbumOf, type Ownership, ownership, useLibraryAlbum } from "@/lib/library"
 import { formatBytes, formatRuntime, formatSpeed, plural } from "@/lib/format"
 import { describeQuality, TIER_BG, TIER_TEXT, tierOf } from "@/lib/quality"
 import { isSceneName } from "@/lib/track-name"
@@ -16,13 +18,15 @@ type Props = {
   candidate: Candidate
   selected: boolean
   onOpen: () => void
+  /** The copy itself, when a tap opens the library's album instead. */
+  onOpenCopy: () => void
   onHover: () => void
 }
 
 /** Row height used by the virtualised list, per layout. */
 export const ROW_HEIGHT = { desktop: 76, mobile: 96 }
 
-export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpen, onHover }: Props) {
+export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpen, onOpenCopy, onHover }: Props) {
   const tier = tierOf(c.quality)
   const speed = formatSpeed(c.avg_speed)
   const artwork = useArtwork(c.parent, c.title)
@@ -42,8 +46,11 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
   const job = exact ?? sameAlbum
   const badge =
     job && !(owned && job.status === "imported") ? <JobBadge exact={exact} sameAlbum={sameAlbum} /> : <LibraryBadge owned={owned} />
+  // A copy of what the library has opens the library's album; the copy is a right-click or a
+  // long press away (iOS: See this copy).
+  const repeats = !job && libraryAlbumOf(c, library.data) !== null
 
-  return (
+  const row = (
     <button
       type="button"
       onClick={onOpen}
@@ -131,6 +138,24 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
       </span>
     </button>
   )
+  if (!repeats) return row
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger render={row} />
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="isolate z-50 outline-none">
+          <ContextMenu.Popup className="z-50 min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none">
+            <ContextMenu.Item
+              onClick={onOpenCopy}
+              className="flex cursor-default items-center gap-2 rounded-md px-2 py-1 type-detail outline-hidden select-none focus:bg-accent focus:text-accent-foreground [&_svg]:size-4"
+            >
+              <Folder /> See this copy
+            </ContextMenu.Item>
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  )
 })
 
 /** Tracks, or for a pasted link, how well this folder matches it. */
@@ -149,18 +174,20 @@ function MatchSummary({ match, fallback }: { match: LinkMatch | null; fallback: 
 
 function LibraryBadge({ owned }: { owned: Ownership | null }) {
   if (!owned) return null
-  const title = owned.complete
-    ? "Every track here is already in your library"
+  const whole = holdsAlbum(owned)
+  const title = whole
+    ? "Already in your library"
     : `Your library has ${owned.owned} of these tracks. Missing: ${[...owned.missing].slice(0, 6).join(", ")}${owned.missing.size > 6 ? "…" : ""}`
   return (
     <span
       title={title}
       className={cn(
         "shrink-0 type-footnote font-medium whitespace-nowrap",
-        owned.complete ? "text-q-lossless" : "text-warning",
+        // Quiet, as Apple Music's "Added": whether it could start doesn't matter, the library has it.
+        whole ? "text-muted-foreground" : "text-warning",
       )}
     >
-      {owned.complete ? "In library" : `${owned.missing.size} missing`}
+      {whole ? "In library" : `${owned.missing.size} missing`}
     </span>
   )
 }

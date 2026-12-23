@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { toApiError } from "@/lib/api"
+import { ApiError, errorText, toApiError } from "@/lib/api"
 import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type {
@@ -12,7 +12,9 @@ import type {
   NavidromePlaylist,
   PlaylistAlbums,
 } from "@/lib/api.generated"
+import { plainLine } from "@/lib/plain-reason"
 import { useUndoableRemoval, withoutId } from "@/lib/removal"
+import { toast } from "@/lib/toast"
 
 export type {
   AttemptOutcome,
@@ -111,9 +113,19 @@ export function missedReason(hunt: Hunt): string | null {
   return fallbackMissed(hunt) ? hunt.message?.trim() || null : null
 }
 
+/** Why the outside downloader missed, in plain words ("SpotiFLAC couldn't find it"). */
+export function plainMissed(hunt: Hunt): string | null {
+  const name = fallbackMissed(hunt)
+  if (!name) return null
+  return plainLine(missedReason(hunt), { downloader: name }) ?? `${name} couldn't find it`
+}
+
 /** What someone may do on a hunt row. Picking, getting anyway and searching again need search and
  * download (the server refuses the rest with 403); Review's import needs `can_import`. */
 export type HuntViewer = { permissions: { search: boolean; download: boolean }; can_import: boolean }
+
+/** No FLAC anywhere, but lossy copies to get anyway. */
+export const offersLossy = (hunt: Hunt) => hunt.no_flac && hunt.status === "watching" && hunt.options.length > 0
 
 /** Pick a copy, Get anyway and Search again: the server takes them only with search and download. */
 export const mayPickCopies = (me: HuntViewer) => me.permissions.search && me.permissions.download
@@ -121,12 +133,16 @@ export const mayPickCopies = (me: HuntViewer) => me.permissions.search && me.per
 /** The controls a hunt row shows this person: none they'd be refused. */
 export function huntControls(viewer: HuntViewer, hunt: Hunt) {
   const picks = mayPickCopies(viewer)
-  const anyway = picks && !!hunt.no_flac && hunt.status === "watching" && hunt.options.length > 0
+  const anyway = picks && offersLossy(hunt)
   return {
     /** The copies to pick from, open when the hunt waits on a pick. */
     pick: picks && hunt.status === "needs-pick" && hunt.options.length > 0,
     anyway,
     retry: picks && (hunt.status === "needs-pick" || hunt.status === "watching"),
+    /** Find on Soulseek by hand: a search away while it waits with nothing better on offer. */
+    findByHand: viewer.permissions.search && hunt.status === "watching" && !hunt.free_offer && !offersLossy(hunt),
+    /** Review's import. */
+    review: viewer.can_import,
     /** The copies that didn't work out: only for whoever can pick another. */
     tried: picks,
     /** Orange when the pick is theirs to make. */
@@ -153,7 +169,8 @@ export function huntLabel(hunt: Hunt, viewer?: HuntViewer): string {
     case "needs-pick":
       return "Pick a copy"
     case "watching":
-      if (fallbackMissed(hunt)) return missedReason(hunt) ?? `Not found with ${fallbackMissed(hunt)}`
+      // From the state alone: why it missed is the reason line under it (hunt-plan.ts).
+      if (fallbackMissed(hunt)) return "Not found"
       return hunt.no_flac ? "No FLAC" : "Waiting for a better copy"
     case "done":
       return "In your library"
@@ -161,6 +178,9 @@ export function huntLabel(hunt: Hunt, viewer?: HuntViewer): string {
       return "Stopped"
   }
 }
+
+/** Searching, downloading or checking: something is happening right now. */
+export const isBusy = (hunt: Hunt) => hunt.status === "searching" || hunt.status === "downloading" || hunt.status === "checking"
 
 /** Hunts still going: everything except finished and stopped ones. */
 export const isActive = (hunt: Hunt) => hunt.status !== "done" && hunt.status !== "cancelled"
@@ -187,11 +207,32 @@ export function useHuntFor(artist: string | null | undefined, album: string | nu
   return hunts.data?.find((h) => isActive(h) && h.artist.toLowerCase() === a && h.album.toLowerCase() === t)
 }
 
+/** What a repeat download says instead of asking first (iOS LibraryCopy.fact). */
+export const repeatMessage = (qualityLabel?: string | null) =>
+  qualityLabel ? `In your library as ${qualityLabel}` : "In your library"
+
+/**
+ * Get best copy. An album the library has already asks nothing: a toast says so, with "Get
+ * again" to go ahead (Apple Music and Spotify don't ask before a download). Any other failure is
+ * an error toast.
+ */
 export function useStartHunt() {
   const client = useQueryClient()
+  const refresh = () => void client.invalidateQueries({ queryKey: ["hunts"] })
   return useMutation({
+    meta: { quiet: true },
     mutationFn: (request: HuntRequest) => call<Hunt>("POST", "/hunts", request),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["hunts"] }),
+    onSuccess: refresh,
+    onError: (error, request) => {
+      if (error instanceof ApiError && error.code === "in-library") {
+        const again = () =>
+          void call<Hunt>("POST", "/hunts", { ...request, again: true })
+            .then(refresh)
+            .catch((e: unknown) => toast(errorText(e), "error"))
+        return toast(repeatMessage(), "info", { label: "Get again", run: again })
+      }
+      toast(errorText(error), "error")
+    },
   })
 }
 

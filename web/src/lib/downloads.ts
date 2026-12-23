@@ -15,6 +15,7 @@ import { useStreamLive } from "@/lib/live"
 import { fallback } from "@/lib/live-topics"
 import type { BulkResult, ClearDownloads } from "@/lib/api.generated"
 import { isStarting, markStarting, type OptimisticStart, useOptimisticStart, useWithStarts } from "@/lib/optimistic"
+import { plainLine } from "@/lib/plain-reason"
 import { useUndoableRemoval, withoutId } from "@/lib/removal"
 import { useMe } from "@/lib/session"
 
@@ -241,9 +242,11 @@ export function describeJob(job: DownloadJob): string {
     case "imported":
       return "In your library"
     case "failed": {
-      if (job.error) return job.error
+      // Once, in plain words ("anna is offline"); the files only add a reason that differs.
+      if (job.error) return plainError(job, job.error)
       const failed = job.files.filter((f) => f.status === "failed")
-      return failed[0]?.error ?? `${plural(failed.length, "file")} failed`
+      const first = failed.find((f) => f.error)?.error
+      return first ? plainError(job, first) : `${plural(failed.length, "file")} failed`
     }
     case "downloading":
       return `Track ${Math.min(done + 1, Math.max(tracks.length, 1))} of ${Math.max(tracks.length, 1)} from ${job.username}`
@@ -253,6 +256,15 @@ export function describeJob(job: DownloadJob): string {
       }
       return describeWaiting(job.username, active)
   }
+}
+
+const plainError = (job: DownloadJob, error: string) => plainLine(error, { who: job.username }) ?? error.trim()
+
+/** A file's own reason, in plain words, only when the job's line doesn't say it already. */
+export function fileReason(file: JobFile, job: DownloadJob): string | null {
+  if (!file.error?.trim()) return null
+  const plain = plainError(job, file.error)
+  return plain === describeJob(job) ? null : plain
 }
 
 function describeWaiting(username: string, file: JobFile | undefined): string {

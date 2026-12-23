@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowUpToLine,
   Bookmark,
@@ -36,6 +36,7 @@ import { type DownloadJob, errorText, type JobFile } from "@/lib/api"
 import { useArtwork } from "@/lib/artwork"
 import {
   describeJob,
+  fileReason,
   useAnotherSource,
   useBulkDownloads,
   useDownloads,
@@ -65,7 +66,10 @@ function stateText(job: DownloadJob): string {
   return text.charAt(0).toLowerCase() + text.slice(1)
 }
 
+const downloadsRoute = getRouteApi("/downloads")
+
 export function DownloadsPage() {
+  const focusRequests = !!downloadsRoute.useSearch().requests
   const downloads = useDownloads()
   // Imported albums are done; they're listed under Review's "Recently imported".
   const all = downloads.data ?? []
@@ -103,7 +107,7 @@ export function DownloadsPage() {
           </ul>
         </section>
       )}
-      <RequestsSection />
+      <RequestsSection focus={focusRequests} />
       <HuntsSection />
       {downloads.isPending ? (
         <SkeletonRows art="large" count={4} className="mt-group" />
@@ -332,7 +336,7 @@ export function JobCard({ job }: { job: DownloadJob }) {
       {open && (
         <ol className="px-3 py-3 sm:px-5">
           {job.files.map((file) => (
-            <FileRow key={file.path} file={file} />
+            <FileRow key={file.path} file={file} job={job} />
           ))}
         </ol>
       )}
@@ -351,15 +355,16 @@ const FILE_STATUS: Record<JobFile["status"], string> = {
   cancelled: "Cancelled",
 }
 
-function FileRow({ file }: { file: JobFile }) {
+function FileRow({ file, job }: { file: JobFile; job: DownloadJob }) {
   const { title, position } = parseTrackName(file.name)
   const pct = file.size ? Math.round((file.bytes / file.size) * 100) : 0
+  const reason = fileReason(file, job)
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-4 rounded-lg px-2 py-2 type-detail sm:grid-cols-[28px_minmax(0,1fr)_110px_80px]">
       <span className="text-right text-tertiary-foreground">{position ?? ""}</span>
       <span className="min-w-0">
         <span className="block truncate">{title}</span>
-        {file.error && <span className="block truncate text-destructive">{file.error}</span>}
+        {reason && <span className="block truncate text-destructive">{reason}</span>}
       </span>
       <span
         className={cn(

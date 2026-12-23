@@ -47,6 +47,9 @@ const searchRoute = createRoute({
 const downloadsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/downloads",
+  // `?requests` (a request's notification) scrolls to Requests and focuses it.
+  validateSearch: (search: Record<string, unknown>): { requests?: boolean } =>
+    search.requests === true || search.requests === "true" ? { requests: true } : {},
   component: lazyRouteComponent(() => import("@/pages/downloads-page"), "DownloadsPage"),
 })
 const reviewRoute = createRoute({

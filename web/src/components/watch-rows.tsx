@@ -12,11 +12,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { errorText } from "@/lib/api"
 import { plural } from "@/lib/format"
+import { useRadar } from "@/lib/alerts"
 import { huntLabel } from "@/lib/hunts"
+import { newReleases } from "@/lib/new-releases"
 import { useShownHuntFor } from "@/lib/hunt-view"
 import { startKey, useStartOf } from "@/lib/optimistic"
 import { useMe } from "@/lib/session"
 import { upgradeTo } from "@/lib/upgrades"
+import { ReleaseCard } from "@/pages/radar-page"
 import { Spinner } from "@/components/ui/spinner"
 import { SkeletonRows } from "@/components/ui/skeleton"
 import {
@@ -31,21 +34,29 @@ import {
   useUpgrades,
 } from "@/lib/watch"
 
-/** New albums from artists you follow or play: covers, each opening its album. */
-export function OutNow() {
+/**
+ * One "New releases" row: Explore's out-now picks, then followed artists' releases from the radar
+ * that Explore didn't have, never one twice. Each opens its album.
+ */
+export function NewReleasesRow() {
   const me = useMe()
   const explore = useExplore(me.permissions.search || me.permissions.request)
-  const releases = explore.data?.new_releases ?? []
+  const radar = useRadar(me.permissions.search)
+  const releases = newReleases(explore.data?.new_releases ?? [], radar.data ?? [])
   if (!releases.length) return null
   return (
     <section>
-      <SectionHeader title="Out now" />
+      <SectionHeader title="New releases" to={me.permissions.search ? "/radar" : undefined} />
       <TileRow>
-        {releases.map((release) => (
-          <TileRowItem key={release.id}>
-            <AlbumTile artist={release.artist} title={release.album} cover={release.cover} />
-          </TileRowItem>
-        ))}
+        {releases.map((item) =>
+          item.kind === "pick" ? (
+            <TileRowItem key={item.id}>
+              <AlbumTile artist={item.pick.artist} title={item.pick.album} cover={item.pick.cover} />
+            </TileRowItem>
+          ) : (
+            <ReleaseCard key={item.id} release={item.release} compact />
+          ),
+        )}
       </TileRow>
     </section>
   )
