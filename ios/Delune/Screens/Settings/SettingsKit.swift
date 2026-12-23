@@ -181,7 +181,7 @@ struct SettingsLoad<Value, Content: View>: View {
                 }
                 content(value)
             } else if let failure {
-                ErrorState(error: failure, retrying: SettingsLoad.retrying(failure, retry)).titleRow()
+                ErrorState(failure, retry: Self.retrying(failure, retry)).titleRow()
             } else if let error {
                 ErrorState(error, retry: retry).titleRow()
             } else {
@@ -192,8 +192,9 @@ struct SettingsLoad<Value, Content: View>: View {
     }
 
     /// Try again only for a failure that could go the next time (`APIError.isTransient`).
-    static func retrying(_ failure: APIError, _ retry: @escaping () -> Void) -> (@MainActor () async -> Void)? {
-        failure.isTransient ? { retry() } : nil
+    static func retrying(_ failure: APIError, _ retry: @escaping () -> Void) -> (() -> Void)? {
+        guard failure.isTransient else { return nil }
+        return retry
     }
 }
 

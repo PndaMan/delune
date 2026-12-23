@@ -588,7 +588,8 @@ struct KeepLookingButton: View {
 
     /// Try again only when it could go now; a refusal says why and stops there.
     private var retry: (() -> Void)? {
-        Starts.shared.isTransient(id) ? add : nil
+        guard Starts.shared.isTransient(id) else { return nil }
+        return { add() }
     }
 
     /// On the wishlist at once; a refusal shows its reason here.
