@@ -152,6 +152,8 @@ struct HuntDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingTried: Bool?
     @State private var gettingAnyway = false
+    /// Find on Soulseek: the results push in this sheet's stack, over the hunt (as pages do since #176).
+    @State private var finding: String?
 
     private var hunt: Hunt { app.hunts.hunt(id: huntID) ?? fallback }
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
@@ -192,7 +194,13 @@ struct HuntDetailView: View {
                     }
                 }
 
-                if controls.findByHand || fetchWith != nil {
+                if fetchLeads {
+                    // Soulseek has nothing: the downloader is the sheet's one main button.
+                    FetchWithButton(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+                        .titleRow()
+                }
+
+                if controls.findByHand || (fetchWith != nil && !fetchLeads) {
                     // Nothing to pick yet: look by hand, have the outside downloader fetch it, or
                     // leave it to keep looking.
                     GlassEffectContainer(spacing: Spacing.s) {
@@ -205,9 +213,9 @@ struct HuntDetailView: View {
                                 }
                                 .buttonStyle(.glass)
                             }
-                            if let fetchWith {
+                            if let fetchWith, !fetchLeads {
                                 Button(action: fetch) {
-                                    Label("Fetch with \(fetchWith)", systemImage: "arrow.down.circle")
+                                    Label("Fetch with \(fetchWith)", systemImage: "square.and.arrow.down")
                                         .font(.plex(.bodyMedium))
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity)
@@ -218,6 +226,8 @@ struct HuntDetailView: View {
                         .controlSize(.large)
                     }
                     .titleRow()
+                    // A hand-over the server refused: the hunt went back, and this says why.
+                    if fetchWith != nil, !fetchLeads { StartStatus(id: hunt.id).titleRow() }
                 }
 
                 if controls.anyway {
@@ -276,6 +286,8 @@ struct HuntDetailView: View {
             .listSectionSeparator(.hidden)
             .nightSky()
             .sheetCloseButton()
+            .findDestination($finding)
+            .searchDestinations()
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .onChange(of: app.hunts.hunt(id: huntID) == nil) { _, gone in
                 // Stopped somewhere else: nothing left to show.
@@ -288,13 +300,18 @@ struct HuntDetailView: View {
 
     /// A free copy to get or an album to review: that's the sheet's main button.
     private var hasPrimary: Bool {
-        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || (hunt.status == .review && controls.review)
+        (hunt.freeOffer != nil && hunt.mayGetFree(app.me)) || (hunt.status == .review && controls.review) || fetchLeads
     }
 
     /// "Fetch with <name>" for people who may, while the hunt waits on Soulseek and the downloader
     /// hasn't had its one try.
     private var fetchWith: String? {
         GetAbilities.canFetch(hunt) ? app.getting.fetchWith : nil
+    }
+
+    /// Fetch with leads when the hunt waits with nothing to pick (`GetAbilities.fetchLeads`).
+    private var fetchLeads: Bool {
+        fetchWith != nil && GetAbilities.fetchLeads(hunt, soulseekEmpty: false)
     }
 
     /// The downloader gets it now, through the hunt: it shows as downloading at once, its picks kept.
@@ -485,11 +502,9 @@ struct HuntDetailView: View {
         dismiss()
     }
 
-    /// Search by hand for it, from Search.
+    /// Search by hand for it, pushed here; the Search tab keeps its own search.
     private func findByHand() {
-        let query = "\(hunt.artist) \(hunt.album)"
-        dismiss()
-        Router.shared.search(query)
+        finding = "\(hunt.artist) \(hunt.album)"
     }
 
     /// Looking again at once; a refusal puts it back with the reason.
