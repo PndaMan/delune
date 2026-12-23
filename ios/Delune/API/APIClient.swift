@@ -47,6 +47,12 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
     /// The server doesn't have this route: it's an older build.
     static let outdatedServer = "outdated-server"
     var needsNewerServer: Bool { code == Self.outdatedServer }
+    /// What an older server's missing route says; it links to About › Server, which has the version.
+    static let outdatedLine = "Needs a newer delune server."
+    static func isOutdatedLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed == outdatedLine || trimmed == String(outdatedLine.dropLast())
+    }
 
     /// Whether `error` is worth trying again as it is (`isTransient`).
     static func isTransient(_ error: any Error) -> Bool { from(error).isTransient }
@@ -63,7 +69,7 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
         case "soulseek-unavailable", "soulseek-offline": return "Soulseek isn't connected."
         case "soulseek-not-configured": return "Soulseek isn't set up."
         // A route this server doesn't have yet: an older build. Only updating it helps.
-        case outdatedServer: return "Needs a newer delune server."
+        case outdatedServer: return outdatedLine
         case "http": break
         default:
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -191,6 +197,10 @@ struct APIClient: Sendable {
     static func failure(status: Int, data: Data) -> APIError {
         if let body = try? decoder.decode(ServerError.self, from: data) {
             return .server(status: status, code: body.code, message: body.message)
+        }
+        // `PUT /setup` refuses with its checks, one of which failed: its reason is the message.
+        if status == 422, let checks = try? decoder.decode(SetupCheck.self, from: data), let why = checks.refusal {
+            return .server(status: status, code: "check-failed", message: why)
         }
         // A bare 404 or 405 is a route this server doesn't have yet.
         if status == 404 || status == 405 { return .server(status: status, code: APIError.outdatedServer, message: "") }

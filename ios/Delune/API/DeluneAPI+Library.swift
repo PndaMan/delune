@@ -281,6 +281,53 @@ struct ServerSetup: Decodable, Sendable, Equatable {
     var navidromeUrl: String?
     var navidromeUsername: String?
     var configPath: String?
+    /// Parts set by a flag or environment variable: shown, not edited.
+    var locked: SetupLocked?
+    /// Whether the server can restart itself to apply a change.
+    var canRestart: Bool?
+}
+
+struct SetupLocked: Decodable, Sendable, Equatable {
+    var library: Bool?
+    var soulseek: Bool?
+    var navidrome: Bool?
+}
+
+/// `PUT /setup`: one connection at a time. A blank password keeps the saved one for the same account.
+struct SetupRequest: Encodable, Sendable, Equatable {
+    var libraryDir: String?
+    var soulseek: SoulseekAccount?
+    var navidrome: NavidromeAccount?
+}
+
+struct SoulseekAccount: Encodable, Sendable, Equatable {
+    var username: String
+    var password: String
+    var port: Int?
+}
+
+struct NavidromeAccount: Encodable, Sendable, Equatable {
+    var url: String
+    var username: String
+    var password: String
+}
+
+/// What the server's checks found, for each part sent; all empty when only the port changed
+/// (applied live, no restart).
+struct SetupCheck: Decodable, Sendable, Equatable {
+    struct Result: Decodable, Sendable, Equatable {
+        var ok: Bool
+        var message: String
+    }
+
+    var library: Result?
+    var soulseek: Result?
+    var navidrome: Result?
+
+    /// The server restarts to apply what was saved.
+    var restarts: Bool { library != nil || soulseek != nil || navidrome != nil }
+    /// The first check that failed, in the server's words.
+    var refusal: String? { [library, soulseek, navidrome].compactMap { $0 }.first { !$0.ok }?.message }
 }
 
 /// Port forwarding on the router, from `GET /soulseek`.
@@ -510,6 +557,15 @@ extension DeluneAPI {
     func sources() async throws -> [SourceInfo] { try await get("/sources") }
 
     func serverSetup() async throws -> ServerSetup { try await get("/setup") }
+
+    /// Checks, saves and (unless only the port changed) restarts. A Soulseek sign-in check can take
+    /// 20 s, so this is a slow call. A failed check throws with its reason (422).
+    func saveSetup(_ request: SetupRequest) async throws -> SetupCheck {
+        let body = try APIClient.encoder.encode(request)
+        let (_, data) = try await exchange("PUT", "/setup", query: [], body: body, slow: true)
+        if data.isEmpty { return SetupCheck() }
+        do { return try APIClient.decoder.decode(SetupCheck.self, from: data) } catch { throw APIError.from(error) }
+    }
 
     func portMapping() async throws -> PortMappingInfo? {
         try await get("/soulseek", as: SoulseekPortMapping.self).portMapping

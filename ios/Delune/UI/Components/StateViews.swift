@@ -137,7 +137,10 @@ struct ErrorState: View {
 
     var body: some View {
         StateLayout(title: message, illumination: 0, glow: false) {
-            if let retry {
+            if APIError.isOutdatedLine(message) {
+                // Asking again gets the same answer; the server's version is what to look at.
+                ServerVersionLink().buttonStyle(.glass)
+            } else if let retry {
                 Button {
                     guard !retrying else { return }
                     retrying = true
@@ -156,6 +159,14 @@ struct ErrorState: View {
                 .accessibilityLabel(retrying ? "Trying again" : "Try again")
             }
         }
+    }
+}
+
+/// "Needs a newer delune server": opens About › Server (Profile › Settings › About), which shows
+/// the server's version.
+struct ServerVersionLink: View {
+    var body: some View {
+        Button("Server version") { Router.shared.go(.settingsSection(.server)) }
     }
 }
 
