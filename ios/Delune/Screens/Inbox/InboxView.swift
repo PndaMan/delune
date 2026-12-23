@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The bell's sheet, like Notification Centre or an activity feed: flat rows by when, the cover
 /// or the person first, a line and a time. Tap to go there; swipe to delete or mark read. One
-/// Clear empties it, at once, with Undo in a toast (Mail).
+/// ⋯ marks it all read, or Clear empties it, at once, with Undo in a toast (Mail).
 struct InboxView: View {
     @Environment(AppModel.self) private var app
 
@@ -100,15 +100,24 @@ struct InboxView: View {
         .accessibilityAction(named: "Delete") { Task { await model.delete(item) } }
     }
 
-    /// One button: Clear, no question asked; the toast's Undo takes it back.
+    /// ⋯ as in Mail: Mark all read, and Clear, no question asked; the toast's Undo takes it back.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Clear") {
-                    Task { await model.clear() }
+                MoreMenu {
+                    Button {
+                        Task { await model.markAllRead() }
+                    } label: {
+                        Label("Mark all read", systemImage: "envelope.open")
+                    }
+                    .disabled(model.unread == 0)
+                    Button(role: .destructive) {
+                        Task { await model.clear() }
+                    } label: {
+                        Label("Clear", systemImage: "trash")
+                    }
                 }
-                .font(.plex(.bodyMedium))
             }
         }
     }

@@ -3,10 +3,13 @@ import SwiftUI
 
 /// Screens pushed inside Explore. Artist and album pages from Search push here too (`SearchRoute`).
 enum ExploreRoute: Hashable, Sendable {
-    /// One pick's album page, by pick id.
-    case pick(String)
-    /// A whole row of picks, by its place in the feed.
-    case row(Int)
+    /// One pick's album page: the album page, with Not for me and what it's like. Carries the
+    /// pick, so it opens whatever the server still remembers.
+    case pick(Pick)
+    /// A pick from a link, by id: found in Explore or asked of the server, then its album page.
+    case pickLink(String)
+    /// A whole row of picks, by its seed or kind (`ExploreRow.routeKey`).
+    case row(String)
     /// A shelf's page that keeps going, by its id, with its title.
     case shelf(String, String)
 }
@@ -19,7 +22,7 @@ final class ExploreNavigation {
     var path = NavigationPath()
 }
 
-/// Explore: one big pick, then Out now, then a row for each album you play most ("Because you
+/// Explore: one big pick, then New releases, then a row for each album you play most ("Because you
 /// play Untrue"), then more from artists you play. Every card has one button. Pull down for a fresh set.
 struct ExploreView: View {
     @Environment(AppModel.self) private var app
@@ -46,8 +49,9 @@ struct ExploreView: View {
             .deluneTopBar("Explore")
             .navigationDestination(for: ExploreRoute.self) { route in
                 switch route {
-                case .pick(let id): PickView(pickID: id)
-                case .row(let index): PickRowView(index: index)
+                case .pick(let pick): AlbumView(album: pick.albumHit, pick: pick)
+                case .pickLink(let id): PickLinkView(pickID: id)
+                case .row(let key): PickRowView(key: key)
                 case .shelf(let id, let title): ShelfView(id: id, title: title)
                 }
             }
@@ -101,22 +105,21 @@ struct ExploreView: View {
                     .padding(.top, Spacing.xs)
                     .padding(.bottom, Spacing.s)
             }
-            // The big pick leads; Out now and concerts come after it.
+            // The big pick leads; New releases and concerts come after it.
             if let hero = model.hero {
                 HeroPick(pick: hero)
                     .padding(.horizontal, Spacing.page)
                     .padding(.top, Spacing.xs)
             }
-            if !model.newReleases.isEmpty {
-                OutNowSection(picks: model.newReleases)
-            }
+            // One row of new releases: Explore's out-now picks and the followed artists' radar.
+            NewReleasesSection(picks: model.newReleases)
             if let city = model.concertCity, !model.concerts.isEmpty {
                 ConcertsSection(city: city, concerts: model.concerts)
             }
             // The picks' rows and the shelves, taking turns, strongest first.
             ForEach(feed, id: \.id) { entry in
                 switch entry {
-                case .row(let index, let row): pickRow(index, row)
+                case .row(let row): pickRow(row)
                 case .shelf(let shelf): ExploreShelfSection(shelf: shelf)
                 }
             }
@@ -124,19 +127,19 @@ struct ExploreView: View {
     }
 
     private enum FeedEntry {
-        case row(Int, ExploreRow)
+        case row(ExploreRow)
         case shelf(ExploreShelf)
 
         var id: String {
             switch self {
-            case .row(let index, _): "row-\(index)"
+            case .row(let row): "row-\(row.routeKey)"
             case .shelf(let shelf): shelf.id
             }
         }
     }
 
     private var feed: [FeedEntry] {
-        let rows = Array(model.rows.enumerated()).map { FeedEntry.row($0.offset, $0.element) }
+        let rows = model.rows.map(FeedEntry.row)
         let shelves = model.shelves.map(FeedEntry.shelf)
         var out: [FeedEntry] = []
         for i in 0..<max(rows.count, shelves.count) {
@@ -147,14 +150,14 @@ struct ExploreView: View {
     }
 
     @ViewBuilder
-    private func pickRow(_ index: Int, _ row: ExploreRow) -> some View {
+    private func pickRow(_ row: ExploreRow) -> some View {
         let title = row.title(fromLibrary: model.fromLibrary)
         SectionHeader(title) {
             // A "because" row keeps going on its own page; more from artists you play is one page.
             if row.kind == .because, let seed = row.seed {
                 navigation.path.append(ExploreRoute.shelf("because:\(seed.key)", title))
             } else {
-                navigation.path.append(ExploreRoute.row(index))
+                navigation.path.append(ExploreRoute.row(row.routeKey))
             }
         }
         .padding(.horizontal, Spacing.page)
@@ -178,7 +181,7 @@ struct ExploreView: View {
         if screen == .exploreShelf {
             if let shelf = model.shelves.first { navigation.path.append(ExploreRoute.shelf(shelf.id, shelf.title)) }
         } else if let hero = model.hero {
-            navigation.path.append(ExploreRoute.pick(hero.id))
+            navigation.path.append(ExploreRoute.pick(hero))
         }
     }
 }
@@ -188,6 +191,7 @@ struct ExploreView: View {
 struct SignInAgainLine: View {
     var text = "Explore can't see your plays"
     @Environment(AppModel.self) private var app
+    @State private var confirming = false
 
     var body: some View {
         HStack(spacing: Spacing.s) {
@@ -196,12 +200,16 @@ struct SignInAgainLine: View {
                 .foregroundStyle(.inkSecondary)
                 .lineLimit(2)
             Spacer(minLength: Spacing.xs)
-            Button("Sign in again") {
+            Button("Sign in again") { confirming = true }
+                .font(.plex(.detail, weight: .semibold))
+                .buttonStyle(.glass)
+                .fixedSize()
+        }
+        // It signs you out of the whole app, so it asks first (Settings' Sign Out does).
+        .confirmationDialog("Sign out to sign in again?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Sign Out", role: .destructive) {
                 Task { await app.signOut() }
             }
-            .font(.plex(.detail, weight: .semibold))
-            .buttonStyle(.glass)
-            .fixedSize()
         }
     }
 }
@@ -225,7 +233,7 @@ private struct HeroPick: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NavigationLink(value: ExploreRoute.pick(pick.id)) {
+            NavigationLink(value: ExploreRoute.pick(pick)) {
                 CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, cornerRadius: Radius.xxl,
                                state: app.coverState(artist: pick.artist, album: pick.album))
                     .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
@@ -296,7 +304,7 @@ struct PickCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NavigationLink(value: ExploreRoute.pick(pick.id)) {
+            NavigationLink(value: ExploreRoute.pick(pick)) {
                 VStack(alignment: .leading, spacing: 0) {
                     CoverArt.album(pick.cover, artist: pick.artist, album: pick.album, size: width, cornerRadius: Radius.xl,
                                    state: app.coverState(artist: pick.artist, album: pick.album))
@@ -323,7 +331,7 @@ struct PickCard: View {
 }
 
 /// Get best copy, or Ask for it for people who can't download. Once tapped it says where the
-/// album has got to, and opens Downloads.
+/// album has got to, and opens that where you are: the hunt's sheet, or Requests.
 struct PickButton: View {
     let pick: Pick
     /// Card size: fills the card's width, short words.
@@ -332,36 +340,49 @@ struct PickButton: View {
     var short = false
 
     @Environment(AppModel.self) private var app
-    @Environment(Router.self) private var router
 
     private var model: ExploreModel { ExploreModel.shared }
     private var hunt: Hunt? { app.hunts.hunt(artist: pick.artist, album: pick.album) }
+    private var size: CardButtonSize { compact ? .compact : .regular }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Group {
                 if let hunt {
-                    status(icon: AnyView(HuntStatusIcon(hunt: hunt)), text: compact || short ? hunt.shortLabel(for: app.me) : hunt.label(for: app.me),
-                           color: hunt.labelColor(for: app.me)) { HuntSheets.shared.show(hunt) }
+                    CardStatusButton(size: size, text: compact || short ? hunt.shortLabel(for: app.me) : hunt.label(for: app.me),
+                                     color: hunt.labelColor(for: app.me)) {
+                        HuntStatusIcon(hunt: hunt)
+                    } action: {
+                        HuntSheets.shared.show(hunt)
+                    }
                 } else if app.coverState(artist: pick.artist, album: pick.album) == .inLibrary {
                     // Got since Explore was built: say so, not Get again.
-                    status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
-                           text: compact || short ? "In library" : "In your library", color: .qualityLossless) {
+                    CardStatusButton(size: size, text: compact || short ? "In library" : "In your library",
+                                     color: .qualityLossless) {
+                        Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))
+                    } action: {
                         // In Explore's own stack: only links switch tabs.
-                        ExploreNavigation.shared.path.append(
-                            SearchRoute.album(AlbumHit(title: pick.album, artist: pick.artist, year: pick.year, cover: pick.cover)))
+                        ExploreNavigation.shared.path.append(SearchRoute.album(pick.albumHit))
                     }
                 } else if model.state(of: pick) == .getting {
-                    status(icon: AnyView(InlineSpinner(.small, tint: .statusBusy)), text: "Getting", color: .ink) {
-                        router.go(.tab(.downloads))
+                    // Asked for here; the hunt's sheet opens once delune has it.
+                    CardStatusButton(size: size, text: "Getting", color: .ink) {
+                        InlineSpinner(.small, tint: .statusBusy)
+                    } action: {
+                        Task {
+                            await app.hunts.refresh()
+                            if let hunt { HuntSheets.shared.show(hunt) }
+                        }
                     }
-                } else if model.state(of: pick) == .requested {
-                    status(icon: AnyView(Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold))),
-                           text: "Asked", color: .inkSecondary) { router.go(.tab(.downloads)) }
                 } else if app.canHunt {
-                    start("Get best copy", systemImage: "arrow.down.to.line")
+                    CardStartButton(size: size, title: "Get best copy", systemImage: "arrow.down.to.line",
+                                    starting: model.isStarting(pick)) {
+                        _ = model.begin(pick)
+                    }
                 } else if app.canRequest {
-                    start("Ask for it", systemImage: "hand.raised")
+                    // The one way to ask, as on every album page.
+                    AskForItButton(artist: pick.artist, album: pick.album, cover: pick.cover, size: size,
+                                   alreadyAsked: model.state(of: pick) == .requested)
                 }
             }
             .animation(.smooth, value: hunt?.status)
@@ -373,49 +394,6 @@ struct PickButton: View {
                     .frame(maxWidth: compact ? .infinity : 220, alignment: .leading)
             }
         }
-    }
-
-    private var font: Font {
-        compact ? .plex(.detail, weight: .semibold)
-            : .plex(.rowTitle, weight: .semibold)
-    }
-
-    private func start(_ title: String, systemImage: String) -> some View {
-        let starting = model.isStarting(pick)
-        return Button {
-            _ = model.begin(pick)
-        } label: {
-            HStack(spacing: Spacing.xs) {
-                if starting {
-                    StartingMark(size: compact ? 13 : 16)
-                } else {
-                    Image(systemName: systemImage).font(.glyph(compact ? .caption : .body, weight: .bold))
-                }
-                Text(starting ? "Looking" : title).lineLimit(1)
-            }
-            .font(font)
-            .frame(maxWidth: compact ? .infinity : nil)
-            .padding(.horizontal, compact ? 0 : Spacing.xs)
-            .padding(.vertical, compact ? 0 : Spacing.xxs)
-        }
-        .buttonStyle(.glassProminent)
-        .controlSize(compact ? .regular : .large)
-        .disabled(starting)
-    }
-
-    private func status(icon: AnyView, text: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.xs) {
-                icon.frame(width: 18, height: 18)
-                Text(text).foregroundStyle(color).lineLimit(1)
-            }
-            .font(font)
-            .frame(maxWidth: compact ? .infinity : nil)
-            .padding(.horizontal, compact ? 0 : Spacing.xs)
-            .padding(.vertical, compact ? 0 : Spacing.xxs)
-        }
-        .buttonStyle(.glass)
-        .controlSize(compact ? .regular : .large)
     }
 }
 
@@ -443,14 +421,14 @@ extension Hunt {
 
 /// A whole row of picks, two across.
 private struct PickRowView: View {
-    let index: Int
+    let key: String
 
     private var model: ExploreModel { ExploreModel.shared }
     private let columns = [GridItem(.flexible(), spacing: Spacing.m, alignment: .top),
                            GridItem(.flexible(), spacing: Spacing.m, alignment: .top)]
 
     var body: some View {
-        let row = model.rows.indices.contains(index) ? model.rows[index] : nil
+        let row = model.row(key)
         let title = row?.title(fromLibrary: model.fromLibrary)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {

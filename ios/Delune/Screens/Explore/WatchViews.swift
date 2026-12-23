@@ -5,16 +5,73 @@ import SwiftUI
 
 // MARK: - Explore rows
 
-/// Out now: new albums from artists you follow or play, each with Get best copy.
-struct OutNowSection: View {
+/// New releases, one row (Apple Music's one New Releases shelf): Explore's out-now picks, then the
+/// followed artists' releases it didn't have, upcoming last. Out now gets Get best copy, upcoming
+/// "Get it when it's out"; See all is the Radar. A failed radar keeps what showed, with Try again.
+struct NewReleasesSection: View {
     let picks: [Pick]
 
+    @Environment(AppModel.self) private var app
+    @State private var navigation = ExploreNavigation.shared
+    @State private var radar: [RadarRelease] = []
+    @State private var failure: APIError?
+
+    private var canSearch: Bool { app.permissions?.search ?? true }
+
     var body: some View {
-        SectionHeader("Out now").padding(.horizontal, Spacing.page)
-        Shelf {
-            ForEach(picks) { pick in
-                PickCard(pick: pick, width: 150)
+        let items = ExploreModel.newReleases(picks: picks, radar: radar)
+        // A stack, not a Group: the task must run while it's still empty.
+        VStack(alignment: .leading, spacing: 0) {
+            if !items.isEmpty || failure != nil {
+                if canSearch {
+                    SectionHeader("New releases") { navigation.path.append(SearchRoute.radar) }
+                        .padding(.horizontal, Spacing.page)
+                } else {
+                    SectionHeader("New releases").padding(.horizontal, Spacing.page)
+                }
             }
+            if !items.isEmpty {
+                Shelf {
+                    ForEach(items) { item in
+                        switch item {
+                        case .pick(let pick): PickCard(pick: pick, width: 150)
+                        case .radar(let release): RadarCard(release: release, width: 150)
+                        }
+                    }
+                }
+            }
+            if let failure {
+                ReasonLine(error: failure, retry: retry)
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.bottom, Spacing.s)
+            }
+        }
+        .task { await load() }
+        // Follows change the radar; an import takes a release off it.
+        .onTopic(["follows", "downloads"]) { await load() }
+    }
+
+    /// Try again, only when asking again could help. (A computed closure: a ternary inside the
+    /// view builder trips the type checker.)
+    private var retry: (() -> Void)? {
+        guard let failure, failure.isTransient else { return nil }
+        return { Task { await load() } }
+    }
+
+    private func load() async {
+        guard canSearch else { return }
+        do {
+            let fresh = try await app.api { try await $0.radar() }
+            withAnimation(.smooth) {
+                radar = fresh
+                failure = nil
+            }
+        } catch {
+            let failed = APIError.from(error)
+            if failed.isCancelled { return }
+            // An older server without the radar: the picks alone, no complaint.
+            if case .server(404, _, _) = failed { return }
+            withAnimation(.smooth) { failure = failed }
         }
     }
 }

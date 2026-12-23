@@ -1,29 +1,18 @@
 import SwiftUI
 
-/// Explore's last two rows: new releases from artists you follow, and what the library took in
-/// lately. Each hides when empty.
+/// Explore's last row: what the library took in lately, under the same name as on Search's home.
+/// Hides when empty; a failed load keeps what showed and says so, with Try again.
 struct ExploreShelves: View {
     @Environment(AppModel.self) private var app
-    @State private var navigation = ExploreNavigation.shared
-    @State private var radar: [RadarRelease] = []
     @State private var recent: [RecentAlbum] = []
-
-    private var canSearch: Bool { app.permissions?.search ?? true }
+    @State private var failure: APIError?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let releases = Array(radar.filter { !$0.inLibrary }.prefix(12))
-            if canSearch, !releases.isEmpty {
-                SectionHeader("New releases") { navigation.path.append(SearchRoute.radar) }
-                    .padding(.horizontal, Spacing.page)
-                Shelf {
-                    ForEach(releases) { release in
-                        RadarCard(release: release, width: 150)
-                    }
-                }
+            if !recent.isEmpty || failure != nil {
+                SectionHeader(RecentAlbum.shelfTitle).padding(.horizontal, Spacing.page)
             }
             if !recent.isEmpty {
-                SectionHeader("Recently imported").padding(.horizontal, Spacing.page)
                 Shelf {
                     ForEach(recent) { album in
                         let hit = AlbumHit(title: album.title, artist: album.artist ?? "", year: album.year, cover: album.cover)
@@ -37,18 +26,41 @@ struct ExploreShelves: View {
                     }
                 }
             }
+            if let failure {
+                ReasonLine(error: failure, retry: retry)
+                    .padding(.horizontal, Spacing.page)
+            }
         }
         .task { await load() }
-        // Imports change what's recent; follows change new releases.
-        .onTopic(["downloads", "follows"]) { await load() }
+        // Imports change what's recent.
+        .onTopic(["downloads"]) { await load() }
+    }
+
+    /// Try again, only when asking again could help. (A computed closure: a ternary inside the
+    /// view builder trips the type checker.)
+    private var retry: (() -> Void)? {
+        guard let failure, failure.isTransient else { return nil }
+        return { Task { await load() } }
     }
 
     private func load() async {
-        let d: [RadarRelease]? = canSearch ? (try? await app.api { try await $0.radar() }) : nil
-        let r = try? await app.api { try await $0.recentlyAdded() }
-        withAnimation(.smooth) {
-            radar = d ?? []
-            recent = r ?? []
+        do {
+            let fresh = try await app.api { try await $0.recentlyAdded() }
+            withAnimation(.smooth) {
+                recent = fresh
+                failure = nil
+            }
+        } catch {
+            let failed = APIError.from(error)
+            if failed.isCancelled { return }
+            // Someone who may not see the library, or an older server: nothing to show.
+            if case .server(let status, _, _) = failed, status == 403 || status == 404 { return }
+            withAnimation(.smooth) { failure = failed }
         }
     }
+}
+
+extension RecentAlbum {
+    /// One name for what the library took in lately, on Explore and Search alike.
+    static let shelfTitle = "Recently added"
 }

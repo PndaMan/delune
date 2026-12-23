@@ -228,8 +228,17 @@ final class SoulseekModel {
     // MARK: Navigation
 
     /// What Soulseek opens is pushed onto its tab's stack.
+    /// A page outside the tab (a copy's sharer, from Search or Explore) pushes in its own stack:
+    /// `open` sets `pushedHere` for it instead of switching to the Soulseek tab.
+    var pushesHere = false
+    var pushedHere: SoulseekRoute?
+
     func open(_ route: SoulseekRoute) {
-        SoulseekNavigation.shared.path.append(route)
+        if pushesHere {
+            pushedHere = route
+        } else {
+            SoulseekNavigation.shared.path.append(route)
+        }
     }
 
     /// A deep link: that part, and the thread, room or person on top of it.

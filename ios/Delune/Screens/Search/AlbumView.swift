@@ -2,9 +2,12 @@ import SwiftUI
 
 /// An album from Deezer's catalogue: what exists, not a file anyone shares yet. "Get best copy"
 /// has delune find, download and check the best complete copy; "Find on Soulseek" searches to
-/// pick one by hand (spec C1).
+/// pick one by hand (spec C1). The one album page wherever it's opened from (Apple Music): from an
+/// Explore pick it also says what it's like and offers Not for me under ⋯.
 struct AlbumView: View {
     let album: AlbumHit
+    /// The Explore pick it was opened from, if any.
+    var pick: Pick? = nil
 
     @Environment(AppModel.self) private var app
     @State private var info: AlbumInfo?
@@ -22,6 +25,13 @@ struct AlbumView: View {
     /// The library has it: the server said so, or a hunt for it finished since the page loaded.
     private var owned: Bool { info?.inLibrary?.inLibrary == true || app.hunts.finished(artist: artist, album: title) }
 
+    /// A pick that can be said no to: new releases aren't suggestions.
+    private var dismissible: Pick? {
+        guard let pick, !pick.id.hasPrefix("release:"), !owned else { return nil }
+        return pick
+    }
+    private var notForMe: Bool { pick.map { ExploreModel.shared.dismissed.contains($0.id) } ?? false }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -36,11 +46,15 @@ struct AlbumView: View {
                 tracks
             }
             .padding(.bottom, Spacing.end)
+            .opacity(notForMe ? 0.25 : 1)
+            .scaleEffect(notForMe ? 0.98 : 1, anchor: .top)
+            .animation(.smooth(duration: 0.35), value: notForMe)
         }
         .scrollIndicators(.hidden)
         .background { AlbumGlow(cover: info?.cover ?? album.cover) }
         .nightSky()
         .detailPage(title)
+        .notForMe(pick)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -62,6 +76,14 @@ struct AlbumView: View {
                         Divider()
                         Button(action: find) {
                             Label("Find on Soulseek", systemImage: "magnifyingglass")
+                        }
+                    }
+                    if let dismissible, !notForMe {
+                        Divider()
+                        Button {
+                            Task { await ExploreModel.shared.dismiss(dismissible) }
+                        } label: {
+                            Label("Not for me", systemImage: "hand.thumbsdown")
                         }
                     }
                 }
@@ -133,6 +155,10 @@ struct AlbumView: View {
             if owned {
                 // Your stars and the diary, for an album you can play.
                 LibraryDiaryRow(artist: artist, album: title)
+                    .padding(.top, Spacing.s)
+            } else if let pick, !pick.because.isEmpty {
+                // Why Explore picked it: "Like OK Computer and Kid A", with their covers.
+                SimilarTo(titles: pick.because, seeds: ExploreModel.shared.seeds(for: pick))
                     .padding(.top, Spacing.s)
             }
         }

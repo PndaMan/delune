@@ -47,7 +47,10 @@ extension DemoFixtures {
                 return .ok(PickDetail(pick: found, songs: songs(for: found)))
             },
             exploreRoute("POST", "/explore/picks/:id/get") { request in
-                guard let found = explorePick(request.segments[2]) else { return .failure(404, "no-such-pick") }
+                // As the server: a Deezer pick it no longer remembers still answers by name.
+                guard let found = explorePick(request.segments[2]) ?? hintedPick(request) else {
+                    return .failure(404, "no-such-pick")
+                }
                 let hunt = Hunt(
                     id: "hunt-\(found.id)", artist: found.artist, album: found.album, year: found.year, cover: found.cover,
                     tracks: [], requestedBy: "aidan", createdAt: now, status: .searching, minQuality: .lossless,
@@ -131,6 +134,16 @@ extension DemoFixtures {
         }
         return library
     }()
+
+    /// A `deezer:` pick named by `artist` and `album`, as newer servers take it.
+    static func hintedPick(_ request: DemoRequest) -> Pick? {
+        let id = request.segments[2]
+        guard let deezer = id.split(separator: ":").last.flatMap({ Int64($0) }), id.hasPrefix("deezer:"),
+              let artist = request.value("artist"), let album = request.value("album"), !artist.isEmpty, !album.isEmpty
+        else { return nil }
+        return Pick(id: id, artist: artist, album: album, year: request.value("year").flatMap(Int.init), cover: nil,
+                    deezerAlbum: deezer, because: [], tracks: nil, durationSecs: nil, state: nil)
+    }
 
     static func explorePick(_ id: String) -> Pick? {
         if explore.hero?.id == id { return explore.hero }

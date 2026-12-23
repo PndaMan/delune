@@ -189,6 +189,10 @@ struct AskForItButton: View {
     var download: DownloadJobRequest? = nil
     var qualityLabel: String? = nil
     var note: String? = nil
+    /// On a card: the card's size of button (Explore, New releases). Nil for a page's full width.
+    var size: CardButtonSize? = nil
+    /// The server already says it's asked for (an Explore pick's state).
+    var alreadyAsked = false
 
     @Environment(AppModel.self) private var app
     @State private var sending = false
@@ -197,7 +201,7 @@ struct AskForItButton: View {
 
     /// Asked already, here or anywhere else, and not turned down.
     private var asked: Bool {
-        sent || RequestsModel.shared.requests.contains {
+        sent || alreadyAsked || RequestsModel.shared.requests.contains {
             $0.requestedBy == app.me?.username && $0.status != .declined
                 && $0.title.caseInsensitiveCompare(album) == .orderedSame
                 && ($0.artist ?? "").caseInsensitiveCompare(artist) == .orderedSame
@@ -205,6 +209,43 @@ struct AskForItButton: View {
     }
 
     var body: some View {
+        if let size {
+            card(size)
+        } else {
+            page
+        }
+    }
+
+    /// A card's button: Ask for it, then Asked, which pushes Requests where you are.
+    private func card(_ size: CardButtonSize) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            if asked {
+                NavigationLink {
+                    RequestsView()
+                } label: {
+                    HStack(spacing: Spacing.xs) {
+                        Image(systemName: "checkmark").font(.glyph(.footnote, weight: .bold)).frame(width: 18, height: 18)
+                        Text("Asked").foregroundStyle(.inkSecondary).lineLimit(1)
+                    }
+                    .font(size.font)
+                    .frame(maxWidth: size.fills ? .infinity : nil)
+                    .padding(.horizontal, size.fills ? 0 : Spacing.xs)
+                    .padding(.vertical, size.fills ? 0 : Spacing.xxs)
+                }
+                .buttonStyle(.glass)
+                .controlSize(size.control)
+            } else {
+                CardStartButton(size: size, title: "Ask for it", systemImage: "hand.raised", starting: sending,
+                                startingTitle: "Ask for it", action: ask)
+            }
+            if let problem {
+                ReasonLine(error: problem) { ask() }
+            }
+        }
+        .animation(.smooth, value: asked)
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if asked {
                 NavigationLink {

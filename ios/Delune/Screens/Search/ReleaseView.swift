@@ -10,6 +10,8 @@ struct ReleaseView: View {
     /// The search it came from, for hiding someone's results; none when pushed from elsewhere.
     @Environment(SearchModel.self) private var model: SearchModel?
     @State private var artwork: Artwork?
+    /// The sharer's page, pushed from ⋯.
+    @State private var sharer: String?
     @State private var holding: LibraryHolding?
     /// Audio paths ticked to download.
     @State private var selected: Set<String> = []
@@ -51,6 +53,7 @@ struct ReleaseView: View {
             TextField("Note", text: $note)
             Button("Done") {}
         }
+        .navigationDestination(item: $sharer) { SharerPage(username: $0) }
         .task(id: candidate.id) { await load() }
     }
 
@@ -244,7 +247,8 @@ struct ReleaseView: View {
                     Divider()
                 }
                 Button {
-                    Router.shared.go(.soulseek(.user(candidate.username)))
+                    // Their shares push here, in this stack (Apple Music's artist link does).
+                    sharer = candidate.username
                 } label: {
                     Label(candidate.username, systemImage: "person")
                     if let speed = SearchFormat.speed(candidate.avgSpeed) { Text(speed) }
@@ -443,5 +447,35 @@ struct JobProgressCard: View {
         default:
             Button("Progress") { showing = job }
         }
+    }
+}
+
+/// Someone's shares pushed in the stack that asked (a copy's ⋯), not the Soulseek tab: what it
+/// opens from there pushes here too.
+private struct SharerPage: View {
+    let username: String
+
+    @State private var model: SoulseekModel = {
+        let model = SoulseekModel()
+        model.pushesHere = true
+        return model
+    }()
+    @Namespace private var zoom
+
+    var body: some View {
+        SoulseekUserView(username: username, zoom: zoom)
+            .environment(model)
+            .navigationDestination(item: $model.pushedHere) { route in
+                Group {
+                    switch route {
+                    case .user(let name): SharerPage(username: name)
+                    case .conversation(let name): ConversationView(username: name)
+                    case .room(let name): RoomChatView(name: name)
+                    case .release(let candidate, let context): ReleaseView(candidate: candidate, context: context)
+                    case .sharedCopy(let name, let folder): SharedCopyView(username: name, folder: folder, zoom: zoom)
+                    }
+                }
+                .environment(model)
+            }
     }
 }

@@ -80,6 +80,17 @@ struct Pick: Codable, Sendable, Equatable, Hashable, Identifiable {
     var state: PickState?
 }
 
+extension Pick {
+    /// The album by name, so the pick routes find it even once the server has forgotten its id.
+    var hint: [URLQueryItem] {
+        [URLQueryItem(name: "artist", value: artist), URLQueryItem(name: "album", value: album)]
+            + (year.map { [URLQueryItem(name: "year", value: String($0))] } ?? [])
+    }
+
+    /// The album page's hit for it.
+    var albumHit: AlbumHit { AlbumHit(title: album, artist: artist, year: year, cover: cover) }
+}
+
 struct ExploreRow: Codable, Sendable, Equatable {
     var kind: ExploreRowKind
     /// The album a `because` row is about.
@@ -206,14 +217,16 @@ extension DeluneAPI {
 
     /// Get best copy (or, without download, ask for it). 403 over quota, 409 already in the library.
     /// `again`: get it even though the library already has it (409 `in-library` otherwise).
-    func getPick(_ id: String, again: Bool = false) async throws -> PickGot {
-        let query = again ? [URLQueryItem(name: "again", value: "true")] : []
+    func getPick(_ id: String, again: Bool = false, hint: Pick? = nil) async throws -> PickGot {
+        let query = (again ? [URLQueryItem(name: "again", value: "true")] : []) + (hint?.hint ?? [])
         let (_, data) = try await exchange("POST", "/explore/picks/\(id.pathEscaped)/get", query: query, body: nil, slow: false)
         do { return try APIClient.decoder.decode(PickGot.self, from: data) } catch { throw APIError.from(error) }
     }
 
     /// Not for me: never again, and fewer like it.
-    func dismissPick(_ id: String) async throws { try await call("POST", "/explore/picks/\(id.pathEscaped)/dismiss") }
+    func dismissPick(_ id: String, hint: Pick? = nil) async throws {
+        _ = try await exchange("POST", "/explore/picks/\(id.pathEscaped)/dismiss", query: hint?.hint ?? [], body: nil, slow: false)
+    }
 
     func undismissPick(_ id: String) async throws { try await call("POST", "/explore/picks/\(id.pathEscaped)/undismiss") }
 
