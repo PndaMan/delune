@@ -186,10 +186,12 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(calls == 0, "nothing unlinks without asking first")
         flow.ask()
         #expect(flow.confirming)
-        #expect(await flow.confirm { calls += 1 })
+        let first = await flow.confirm { calls += 1 }
+        #expect(first)
         #expect(calls == 1)
         #expect(!flow.confirming)
-        #expect(await flow.confirm { calls += 1 } == false, "one confirmation, one unlink")
+        let again = await flow.confirm { calls += 1 }
+        #expect(!again, "one confirmation, one unlink")
         #expect(calls == 1)
     }
 
