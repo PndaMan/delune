@@ -204,13 +204,15 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
             try #require(HTTPCookie(properties: [.name: name, .value: value, .domain: ".bandcamp.com", .path: "/"]))
         }
         let identity = try cookie("identity", "7%09abc")
+        let loggedIn = try cookie("js_logged_in", "1")
+        let visitor = try cookie("client_id", "x")
         let loginPage = URL(string: "https://bandcamp.com/login")
         let fanPage = URL(string: "https://bandcamp.com/sam")
         #expect(!BandcampCookieWatch.signedIn([identity], at: loginPage), "still on the sign-in page")
         #expect(BandcampCookieWatch.signedIn([identity], at: fanPage))
-        #expect(BandcampCookieWatch.signedIn([identity, try cookie("js_logged_in", "1")], at: loginPage))
+        #expect(BandcampCookieWatch.signedIn([identity, loggedIn], at: loginPage))
         #expect(BandcampCookieWatch.identity(in: [identity], signedIn: false) == nil)
         #expect(BandcampCookieWatch.identity(in: [identity], signedIn: true) == "7%09abc")
-        #expect(BandcampCookieWatch.identity(in: [try cookie("client_id", "x")], signedIn: true) == nil)
+        #expect(BandcampCookieWatch.identity(in: [visitor], signedIn: true) == nil)
     }
 }
