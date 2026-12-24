@@ -248,6 +248,7 @@ async fn finish_run(app: &AppState, item: WishlistItem, mut search: delune_souls
                     })
                     .map(|f| RequestedFile { path: f.path.clone(), size: f.size })
                     .collect(),
+                target_album: None,
             };
             // Over their quota: leave it on the wishlist and try again next time round.
             if let Some(message) = crate::quotas::refusal(app, &item.added_by, true) {

@@ -56,6 +56,7 @@ export function placeholderHunt(request: HuntRequest, requestedBy: string): Hunt
     looking_up: true,
     fallback_tried: false,
     kept_options: [],
+    target_album: request.target_album,
   })
 }
 

@@ -50,13 +50,15 @@ struct IdentifyView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
         case .noMatch:
             IdentifyStopped(symbol: "waveform", title: "No match", action: "Try again") { model.listen() }
-        case .failed(let problem):
+        case .failed(let problem, let code):
             if problem == .microphone {
                 IdentifyStopped(symbol: "mic.slash", title: problem.message, action: "Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             } else {
-                IdentifyStopped(symbol: "exclamationmark.circle", title: problem.message, action: "Try again") { model.listen() }
+                IdentifyStopped(symbol: "exclamationmark.circle", title: problem.message, code: code, action: "Try again") {
+                    model.listen()
+                }
             }
         }
     }
@@ -278,6 +280,8 @@ private struct IdentifiedScreen: View {
 private struct IdentifyStopped: View {
     let symbol: String
     let title: String
+    /// The error behind it, small, for a bug report: "SHError 202".
+    var code: String? = nil
     let action: String
     let perform: () -> Void
 
@@ -298,6 +302,15 @@ private struct IdentifyStopped: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, Spacing.section)
                 .padding(.horizontal, Spacing.page)
+            if let code {
+                Text(code)
+                    .plexStyle(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.inkTertiary)
+                    .textSelection(.enabled)
+                    .padding(.top, Spacing.xs)
+                    .padding(.horizontal, Spacing.page)
+            }
             Spacer()
             Spacer()
             StickyActionButton(title: action, action: perform)

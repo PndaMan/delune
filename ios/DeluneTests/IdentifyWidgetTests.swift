@@ -1,4 +1,5 @@
 import Foundation
+import ShazamKit
 import Testing
 import WidgetKit
 
@@ -180,15 +181,65 @@ import WidgetKit
         #expect(AlbumLookup.clean("Hounds of Love") == "Hounds of Love")
     }
 
-    @Test func refusedMatchesMeanShazamIsntOn() {
-        let refused = NSError(domain: "com.apple.ShazamKit", code: 202, userInfo: [
-            NSUnderlyingErrorKey: NSError(domain: "SHServerErrorDomain", code: 401, userInfo: nil),
+    private func shazam(_ code: SHError.Code, under: NSError? = nil) -> NSError {
+        var userInfo: [String: Any] = [:]
+        if let under { userInfo[NSUnderlyingErrorKey] = under }
+        return NSError(domain: SHErrorDomain, code: code.rawValue, userInfo: userInfo)
+    }
+
+    private func url(_ code: Int, _ userInfo: [String: Any] = [:]) -> NSError {
+        NSError(domain: NSURLErrorDomain, code: code, userInfo: userInfo)
+    }
+
+    @Test func onlyARealRefusalMeansShazamIsntOn() {
+        #expect(ShazamListener.problem(shazam(.matchAttemptFailed, under: url(NSURLErrorUserAuthenticationRequired))) == .notSetUp)
+        #expect(ShazamListener.problem(shazam(.matchAttemptFailed, under: url(NSURLErrorUserCancelledAuthentication))) == .notSetUp)
+        let forbidden = NSError(domain: "SHServerErrorDomain", code: 7, userInfo: ["statusCode": 403])
+        #expect(ShazamListener.problem(shazam(.matchAttemptFailed, under: forbidden)) == .notSetUp)
+        let entitlement = NSError(domain: NSOSStatusErrorDomain, code: -34018)
+        #expect(ShazamListener.problem(shazam(.internalError, under: entitlement)) == .notSetUp)
+    }
+
+    @Test func wordsInTheTextDontMeanRefused() {
+        // The old check read "token", "developer" and "401" out of the description.
+        let wordy = NSError(domain: SHErrorDomain, code: SHError.Code.matchAttemptFailed.rawValue, userInfo: [
+            NSLocalizedDescriptionKey: "developer token 401 not permitted",
+            NSUnderlyingErrorKey: url(NSURLErrorTimedOut, [NSURLErrorFailingURLStringErrorKey: "https://x/401?token=1"]),
         ])
-        #expect(ShazamListener.problem(refused) == .notSetUp)
-        let offline = NSError(domain: "com.apple.ShazamKit", code: 202, userInfo: [
-            NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet, userInfo: nil),
-        ])
-        #expect(ShazamListener.problem(offline) == .unreachable)
+        #expect(ShazamListener.problem(wordy) == .unreachable)
+        #expect(ShazamListener.problem(shazam(.internalError)) == .shazamFailed)
+    }
+
+    @Test func shazamCodesMapToWhatHappened() {
+        #expect(ShazamListener.problem(shazam(.matchAttemptFailed)) == .unreachable)
+        #expect(ShazamListener.problem(shazam(.mediaItemFetchFailed)) == .unreachable)
+        for code in [SHError.Code.invalidAudioFormat, .audioDiscontinuity, .signatureInvalid, .signatureDurationInvalid] {
+            #expect(ShazamListener.problem(shazam(code)) == .couldntHear)
+        }
+        #expect(ShazamListener.problem(shazam(.internalError)) == .shazamFailed)
+        #expect(ShazamListener.problem(NSError(domain: "Other", code: 1)) == .shazamFailed)
+    }
+
+    @Test func noConnectionIsOffline() {
+        for code in [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed] {
+            #expect(ShazamListener.problem(shazam(.matchAttemptFailed, under: url(code))) == .offline)
+        }
+        #expect(ShazamListener.problem(shazam(.matchAttemptFailed, under: url(NSURLErrorCannotFindHost))) == .unreachable)
+    }
+
+    @Test func theCodeNamesTheOuterAndInnermostError() {
+        let deep = shazam(.matchAttemptFailed, under: NSError(domain: "Middle", code: 5, userInfo: [
+            NSUnderlyingErrorKey: url(NSURLErrorNotConnectedToInternet),
+        ]))
+        let chain = ShazamListener.chain(deep)
+        #expect(chain.map(\.domain) == [SHErrorDomain, "Middle", NSURLErrorDomain])
+        #expect(ShazamListener.code(chain) == "SHError 202 (NSURLErrorDomain -1009)")
+        #expect(ShazamListener.code(ShazamListener.chain(shazam(.signatureDurationInvalid))) == "SHError 201")
+    }
+
+    @Test func eachProblemHasItsOwnMessage() {
+        let all: [IdentifyProblem] = [.microphone, .notSetUp, .offline, .unreachable, .couldntHear, .shazamFailed]
+        #expect(Set(all.map(\.message)).count == all.count)
     }
 
     @MainActor @Test func historyKeepsTheNewestOfEachSong() throws {

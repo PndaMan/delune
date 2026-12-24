@@ -661,6 +661,10 @@ pub struct FetchRequest {
     /// with its album, artist and ISRC. Takes the place of `url`.
     #[serde(default)]
     pub deezer_track_id: Option<u64>,
+    /// The library album the song fills in. A song from Deezer whose album the library
+    /// has fills that one in without it.
+    #[serde(default)]
+    pub target_album: Option<delune_core::api::TargetAlbum>,
 }
 
 /// `GET /api/v1/external`
@@ -880,9 +884,22 @@ pub async fn fetch(
     if let Some(refused) = crate::quotas::refuse(&app, &user.username, true) {
         return refused;
     }
+    // A song goes into its album, when the library has that album.
+    let album_of_song = match (&meta.artist, &meta.album) {
+        (Some(artist), Some(album)) if meta.is_track() && user.permissions.download => {
+            let asked = delune_core::api::TargetAlbum { artist: artist.clone(), album: album.clone() };
+            crate::library::in_library(&app, &asked).await
+        }
+        _ => None,
+    };
+    let target = match crate::library::check_target(&app, &user, request.target_album.clone()).await {
+        Ok(target) => target.or(album_of_song),
+        Err(refused) => return *refused,
+    };
 
     let (job, cancelled) =
         crate::downloads::begin_external(&app, &settings.name, title, request.artist.as_deref(), &user.username);
+    let job = crate::downloads::aim(&app, &job.id, target).unwrap_or(job);
     tracing::info!(id = %job.id, by = %user.username, downloader = %settings.name, mode = ?settings.mode, track = meta.is_track(), "fetching with an outside downloader");
     spawn(&app, settings, &job, cancelled, url, meta, callback_base);
     (StatusCode::CREATED, Json(job)).into_response()
@@ -1982,6 +1999,7 @@ mod tests {
             title: "One More Time".into(),
             artist: Some("Daft Punk".into()),
             deezer_track_id: Some(3_135_553),
+            target_album: None,
         };
         let deezer = serde_json::json!({
             "id": 3_135_553, "title": "One More Time", "isrc": "GBDUW0000053",

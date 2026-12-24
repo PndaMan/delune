@@ -394,7 +394,17 @@ function DownloadAction({
     : track
       ? [track, ...extras.filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name))]
       : undefined
+  // Songs the library's album is missing go into that album, whatever edition they name.
+  const fillingIn = (files: CandidateFile[] | undefined) => {
+    const adding = (files ?? candidate.files).filter((f) => f.audio)
+    const fills =
+      owned !== null && !owned.complete && owned.owned > 0 && adding.every((f) => owned.missing.has(f.name))
+    return fills && adding.length > 0 && library?.artist && library.album
+      ? { artist: library.artist, album: library.album }
+      : null
+  }
   const begin = (files: CandidateFile[] | undefined) => {
+    const target = fillingIn(files)
     const alreadyOwned = picked
       ? owned !== null && picked.every((f) => !owned.missing.has(f.name))
       : files
@@ -405,10 +415,10 @@ function DownloadAction({
     if (alreadyOwned && isRepeat(library?.quality, candidate.quality)) {
       return toast(repeatMessage(library?.quality_label), "info", {
         label: "Get again",
-        run: () => start.mutate({ candidate, files }),
+        run: () => start.mutate({ candidate, files, target }),
       })
     }
-    start.mutate({ candidate, files })
+    start.mutate({ candidate, files, target })
   }
   const downloads = useDownloads()
   const job = jobForCandidate(downloads.data ?? [], candidate)
@@ -561,6 +571,8 @@ function RequestAction({
             title: candidate.title,
             parent: candidate.parent,
             files: (files ?? candidate.files).map((f) => ({ path: f.path, size: f.size })),
+            // A request never aims at a library album; the server drops it anyway.
+            target_album: null,
           },
           quality_label: candidate.quality_label,
           note: note.trim() || null,

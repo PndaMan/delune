@@ -177,7 +177,12 @@ export type DownloadJob = {
   /** Looking for another copy in the background; if none turns up, `error` says why. */
   finding_another: boolean  /** The outside downloader's last line, as it printed it, when its fetch got nothing. */
   last_line: string | null
+  /** The library album its tracks join, when it was started to fill one in. */
+  target_album: TargetAlbum | null
 }
+
+/** A library album a download fills in: its tracks join it whatever edition they name. */
+export type TargetAlbum = { artist: string; album: string }
 
 export type DownloadJobRequest = {
   username: string
@@ -185,6 +190,7 @@ export type DownloadJobRequest = {
   title: string
   parent: string | null
   files: { path: string; size: number }[]
+  target_album: TargetAlbum | null
 }
 
 export type ApiErrorBody = { code: string; message: string }

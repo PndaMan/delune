@@ -82,6 +82,7 @@
     "album-hunt-sheet": ["@search", "ios/Delune/Screens/Downloads/HuntViews.swift"],
     "artist": ["@search"],
     "artist-failed": ["@search"],
+    "artist-following": ["@search"],
     "song": ["@search"],
     "radar": ["@search", "ios/Delune/Screens/Explore/CardActions.swift"],
     "radar-empty": ["@search"],

@@ -19,8 +19,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use delune_core::api::{
-    ApiError, DownloadJob, Hunt, HuntRequest, HuntStatus, JobStatus, MinQuality, MusicRequest, NewRequest,
-    NotificationKind, RequestDecision, RequestStatus, WishlistRequest,
+    ApiError, DownloadJob, DownloadJobRequest, Hunt, HuntRequest, HuntStatus, JobStatus, MinQuality, MusicRequest,
+    NewRequest, NotificationKind, RequestDecision, RequestStatus, WishlistRequest,
 };
 
 use crate::AppState;
@@ -140,6 +140,8 @@ fn hunt_for(request: &MusicRequest) -> Option<HuntRequest> {
         playlist: None,
         again: false,
         via: delune_core::api::HuntVia::Soulseek,
+        // Asked for, not started by someone who may download: it never aims at an album.
+        target_album: None,
     })
 }
 
@@ -325,7 +327,9 @@ pub(crate) fn file(app: &AppState, user: &CurrentUser, new: NewRequest) -> Resul
             artist: new.artist.map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()),
             query,
             link: new.link,
-            download: new.download,
+            // A request never aims a download at a library album: whoever approves it
+            // didn't choose that, and the asker may not change the library's albums.
+            download: new.download.map(|d| DownloadJobRequest { target_album: None, ..d }),
             quality_label: new.quality_label,
             note,
             status: RequestStatus::Pending,
@@ -622,6 +626,7 @@ mod tests {
             faults_accepted: false,
             finding_another: false,
             last_line: None,
+            target_album: None,
         }
     }
 
@@ -759,5 +764,29 @@ mod tests {
         assert!(w.app.hunts.snapshot().is_empty());
         assert!(w.app.wishlist.snapshot().is_empty());
         assert_eq!(w.request().status, RequestStatus::Pending);
+    }
+
+    /// A listener's request never aims its copy at a library album: approving it adds
+    /// an album, it doesn't let the asker retag one.
+    #[tokio::test]
+    async fn a_request_never_aims_at_a_library_album() {
+        let w = world();
+        let ask = json!({
+            "title": "Untrue",
+            "artist": "Burial",
+            "query": "Burial Untrue",
+            "download": {
+                "username": "peer",
+                "folder": "Music\\Untrue",
+                "title": "Untrue",
+                "parent": "Burial",
+                "files": [{ "path": "Music\\Untrue\\01 Archangel.flac", "size": 1 }],
+                "target_album": { "artist": "Burial", "album": "Untrue" },
+            },
+        });
+        let (status, _) = w.call("POST", "/api/v1/requests", &w.sam, ask).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let kept = w.request().download.unwrap();
+        assert_eq!(kept.target_album, None);
     }
 }

@@ -108,7 +108,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
     setError(null)
     uploadFiles(
       files,
-      { title: title.trim() || null, artist: artist.trim() || null, follow },
+      { title: title.trim() || null, artist: artist.trim() || null, follow, target_album: null },
       setProgress,
       controller.signal,
     )
