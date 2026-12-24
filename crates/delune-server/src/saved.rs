@@ -397,6 +397,9 @@ pub async fn get_missing(
             crate::hunts::take_free(&app, &user, hunt).map(|_| ())
         } else {
             let kept = &mirror.albums[index];
+            // Songs missing from an album the library has go into that album.
+            let asked = delune_core::api::TargetAlbum { artist: kept.artist.clone(), album: kept.album.clone() };
+            let target_album = crate::library::in_library(&app, &asked).await;
             let request = HuntRequest {
                 artist: kept.artist.clone(),
                 album: kept.album.clone(),
@@ -408,6 +411,7 @@ pub async fn get_missing(
                 playlist: Some(mirror.title.clone()),
                 again: false,
                 via: delune_core::api::HuntVia::Soulseek,
+                target_album,
             };
             // Started now, looked up in the background (`crate::hunts::prep`).
             crate::hunts::prep::insert(&app, &user.username, &request).map(|(new, hunt)| {

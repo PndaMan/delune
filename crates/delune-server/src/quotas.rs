@@ -165,6 +165,7 @@ pub(crate) mod tests {
             faults_accepted: false,
             finding_another: false,
             last_line: None,
+            target_album: None,
         }
     }
 
@@ -194,6 +195,7 @@ pub(crate) mod tests {
             looking_up: false,
             fallback_tried: false,
             kept_options: Vec::new(),
+            target_album: None,
         }
     }
 

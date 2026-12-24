@@ -204,6 +204,8 @@ fn hunt_for(album: &UpgradeAlbum) -> HuntRequest {
         // The library has it: that's the point.
         again: true,
         via: delune_core::api::HuntVia::Soulseek,
+        // The better copy takes the library album's place, not a second one beside it.
+        target_album: Some(delune_core::api::TargetAlbum { artist: album.artist.clone(), album: album.title.clone() }),
     }
 }
 

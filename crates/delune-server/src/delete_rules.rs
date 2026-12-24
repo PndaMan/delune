@@ -80,6 +80,7 @@ fn job(id: &str, owner: &str) -> DownloadJob {
         faults_accepted: false,
         finding_another: false,
         last_line: None,
+        target_album: None,
     }
 }
 

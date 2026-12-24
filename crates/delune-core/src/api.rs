@@ -360,6 +360,23 @@ pub struct DownloadJobRequest {
     pub title: String,
     pub parent: Option<String>,
     pub files: Vec<RequestedFile>,
+    /// The library album these files fill in (see [`TargetAlbum`]).
+    #[serde(default)]
+    pub target_album: Option<TargetAlbum>,
+}
+
+/// A library album a download adds songs to. Its new tracks join that album (its folder,
+/// its album tags, its numbering) whatever edition their own tags name. Without one, a
+/// download only joins an album that is the very same edition.
+///
+/// The server checks it when the download starts: the album must be in the library, and
+/// only people who may download can aim at one. It then holds the library's own names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TargetAlbum {
+    pub artist: String,
+    pub album: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -532,6 +549,9 @@ pub struct DownloadJob {
     /// got nothing; `error` says what that means in plain words.
     #[serde(default)]
     pub last_line: Option<String>,
+    /// The library album its tracks join, when it was started to fill one in.
+    #[serde(default)]
+    pub target_album: Option<TargetAlbum>,
 }
 
 impl DownloadJob {
@@ -2531,6 +2551,9 @@ pub struct Hunt {
     /// back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
     #[serde(default)]
     pub kept_options: Vec<HuntOption>,
+    /// The library album the copy joins, when the hunt was started from one.
+    #[serde(default)]
+    pub target_album: Option<TargetAlbum>,
 }
 
 /// Where a free, legal lossless copy of an album was found.
@@ -2586,6 +2609,9 @@ pub struct HuntRequest {
     /// needs the settings permission and a downloader that's ready).
     #[serde(default)]
     pub via: HuntVia,
+    /// The library album to fill in, when started from one (see [`TargetAlbum`]).
+    #[serde(default)]
+    pub target_album: Option<TargetAlbum>,
 }
 
 /// Where a new hunt gets its copy.
@@ -3510,6 +3536,9 @@ pub struct FinishUpload {
     /// Keep the album complete from now on.
     #[serde(default)]
     pub follow: bool,
+    /// The library album these tracks fill in (see [`TargetAlbum`]).
+    #[serde(default)]
+    pub target_album: Option<TargetAlbum>,
 }
 
 /// A release from an artist someone follows, for the radar.
@@ -4506,6 +4535,7 @@ mod tests {
             faults_accepted: false,
             finding_another: false,
             last_line: None,
+            target_album: None,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));
