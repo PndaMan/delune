@@ -116,6 +116,10 @@ extension DemoFixtures {
                 .ok(AutomationSettings(qualityUpgrades: true, upgradeTo: .lossless, autoDownload: true, preferredQuality: .highest))
             },
             libraryRoute("GET", "/import-options") { _ in .ok(ImportOptions(lyrics: .sidecar, embedCover: true)) },
+            libraryRoute("GET", "/library/options") { _ in .ok(LibraryOptions(autoFix: false)) },
+            libraryRoute("PUT", "/library/options") { request in
+                .json(String(data: request.body ?? Data(), encoding: .utf8) ?? "{}")
+            },
             libraryRoute("GET", "/sharing") { _ in .json(sharingJSON) },
             libraryRoute("PUT", "/sharing") { _ in .json(sharingJSON) },
             libraryRoute("PUT", "/sharing/port") { _ in .json(sharingJSON) },

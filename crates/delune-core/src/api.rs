@@ -2372,6 +2372,17 @@ impl Default for AutomationSettings {
     }
 }
 
+/// `GET/PUT /api/v1/library/options`: how the library looks after itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryOptions {
+    /// Split albums delune's imports made join, and blank tags fill in, without asking.
+    /// Off (the default, also when nothing was ever saved): they're only flagged.
+    #[serde(default)]
+    pub auto_fix: bool,
+}
+
 /// Which complete copy album hunts take first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

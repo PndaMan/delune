@@ -1167,6 +1167,14 @@ export type LibraryMatch = {
   navidrome_link: string | null
 }
 
+export type LibraryOptions = {
+  /**
+   * Split albums delune's imports made join, and blank tags fill in, without asking.
+   * Off (the default, also when nothing was ever saved): they're only flagged.
+   */
+  auto_fix: boolean
+}
+
 export type LibrarySplits = {
   /**
    * Albums as Navidrome counts them.

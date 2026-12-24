@@ -12,6 +12,9 @@ struct LibraryHubSettings: View {
     @State private var health: LibraryHealthReport?
     @State private var storage: LibraryStorage?
     @State private var confirmingTidy = false
+    @State private var options: LibraryOptions?
+    @State private var optionsError: String?
+    @State private var failedOptions: LibraryOptions?
     private var splits: SplitAlbumsModel { .shared }
     private var jobs: LibraryJobs { .shared }
     /// The one Tidy all job, while it runs.
@@ -21,6 +24,19 @@ struct LibraryHubSettings: View {
         SettingsPage("Library") {
             if app.canDelete, !tidyIDs.isEmpty || jobs.isFixing(Self.tidyID) {
                 tidyButton.titleRow()
+            }
+            if app.canSettings, let options {
+                SettingsToggle(
+                    title: "Fix on its own",
+                    isOn: Binding(get: { self.options?.autoFix ?? options.autoFix }, set: { on in
+                        save(LibraryOptions(autoFix: on))
+                    })
+                )
+                .flatListRow()
+                if let optionsError {
+                    SaveErrorRow(message: optionsError, retry: failedOptions.map { next -> () -> Void in { save(next) } })
+                        .titleRow()
+                }
             }
             if app.canDelete {
                 link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
@@ -36,6 +52,11 @@ struct LibraryHubSettings: View {
                 RecentChanges(batches: health.trash, ignored: health.ignored ?? 0) { await load() }
             }
         }
+        .task {
+            if app.canSettings {
+                options = try? await app.api { try await $0.libraryOptions() }
+            }
+        }
         // Each on its own: a slow measure doesn't hold up the counts.
         .task {
             if app.canPeople || app.canSettings {
@@ -48,6 +69,24 @@ struct LibraryHubSettings: View {
         .confirmationDialog("Tidy \(Format.plural(tidyIDs.count, "album"))?", isPresented: $confirmingTidy,
                             titleVisibility: .visible) {
             Button("Tidy all") { tidy() }
+        }
+    }
+
+    /// Live save: the switch moves now, and snaps back with the reason under it if it didn't go.
+    private func save(_ next: LibraryOptions) {
+        let before = options
+        options = next
+        optionsError = nil
+        Task {
+            do {
+                options = try await app.api { try await $0.setLibraryOptions(next) }
+                failedOptions = nil
+            } catch {
+                Haptics.error()
+                options = before
+                optionsError = APIError.message(error)
+                failedOptions = next
+            }
         }
     }
 
