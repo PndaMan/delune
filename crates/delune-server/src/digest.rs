@@ -155,7 +155,7 @@ fn compose(items: &[Notification], since: u64) -> Option<(String, String)> {
 }
 
 fn sunday_evening() -> bool {
-    let local = jiff::Zoned::now();
+    let local = jiff::ZonedDateTime::now();
     local.weekday() == jiff::civil::Weekday::Sunday && local.hour() >= HOUR
 }
 

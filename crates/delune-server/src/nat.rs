@@ -91,9 +91,15 @@ pub fn start(app: &AppState) {
     });
 }
 
+/// How to look for the router: give up after five seconds.
+fn search_options() -> SearchOptions {
+    let mut options = SearchOptions::default();
+    options.timeout = Some(Duration::from_secs(5));
+    options
+}
+
 async fn map(port: u16) -> Result<IpAddr, String> {
-    let options = SearchOptions { timeout: Some(Duration::from_secs(5)), ..SearchOptions::default() };
-    let gateway = igd_next::aio::tokio::search_gateway(options)
+    let gateway = igd_next::aio::tokio::search_gateway(search_options())
         .await
         .map_err(|_| "No router answered. UPnP may be turned off on it.".to_owned())?;
     let local = local_address_towards(gateway.addr).ok_or("Couldn't tell which address the router sees delune at.")?;
@@ -106,8 +112,7 @@ async fn map(port: u16) -> Result<IpAddr, String> {
 }
 
 async fn unmap(port: u16) {
-    let options = SearchOptions { timeout: Some(Duration::from_secs(5)), ..SearchOptions::default() };
-    if let Ok(gateway) = igd_next::aio::tokio::search_gateway(options).await {
+    if let Ok(gateway) = igd_next::aio::tokio::search_gateway(search_options()).await {
         match gateway.remove_port(PortMappingProtocol::TCP, port).await {
             Ok(()) => tracing::info!(port, "Soulseek port closed on the router"),
             Err(error) => tracing::warn!(port, %error, "couldn't remove the router's port mapping"),
@@ -131,8 +136,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a UPnP router on the network"]
     async fn finds_the_router() {
-        let options = SearchOptions { timeout: Some(Duration::from_secs(5)), ..SearchOptions::default() };
-        let gateway = igd_next::aio::tokio::search_gateway(options).await.unwrap();
+        let gateway = igd_next::aio::tokio::search_gateway(search_options()).await.unwrap();
         println!("router at {}, delune at {:?}", gateway.addr, local_address_towards(gateway.addr));
         println!("public address {:?}", gateway.get_external_ip().await);
     }

@@ -212,8 +212,11 @@ fn write_vorbis_version(path: &Path, values: &[String]) -> Result<(), String> {
     use lofty::ogg::tag::VorbisComments;
     use lofty::ogg::{OpusFile, VorbisFile};
     fn set(tag: &mut VorbisComments, values: &[String]) {
-        for key in VERSION_KEYS {
-            let _ = tag.remove(key).count();
+        // Field names match in any case, which `VorbisComments::remove` doesn't.
+        let is_version = |key: &str| VERSION_KEYS.iter().any(|k| k.eq_ignore_ascii_case(key));
+        let others: Vec<(String, String)> = tag.take_items().filter(|(key, _)| !is_version(key)).collect();
+        for (key, value) in others {
+            tag.push(key, value);
         }
         for value in values {
             tag.push("ALBUMVERSION".to_owned(), value.clone());

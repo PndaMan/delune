@@ -25,27 +25,27 @@ serde_json = "1.0.151"
 thiserror = "2.0.20"
 tokio = { version = "1.53.1", features = ["full"] }
 aws-lc-rs = "1.18.1"
-base64 = "0.22.1"
+base64 = "0.23.1"
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["trace", "cors", "fs"] }
 tracing = "0.1.44"
 delune-library = { version = "0.3.0", path = "../delune-library", features = ["openapi"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query", "http2"] }
 url = "2.5.8"
-getrandom = "0.3.4"
+getrandom = "0.4.3"
 hex = "0.4.3"
 md-5 = "0.11.0"
-sha2 = "0.10.9"
+sha2 = "0.11.0"
 delune-navidrome = { version = "0.3.0", path = "../delune-navidrome" }
-jiff = { version = "0.2.37", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
-toml = "0.9"
-igd-next = { version = "0.17", features = ["aio_tokio"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
-utoipa = "5"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+toml = "1.2"
+igd-next = { version = "0.18", features = ["aio_tokio"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+utoipa = "6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 delune-bandcamp = { version = "0.3.0", path = "../delune-bandcamp" }
 delune-soundcloud = { version = "0.3.0", path = "../delune-soundcloud" }
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }
@@ -54,7 +54,7 @@ rustix = { version = "1.1.4", features = ["fs"] }
 bytes = "1.12.1"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 http-body-util = "0.1.5"
-lofty = "0.25.2"
+lofty = "0.26.0"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 tokio = { version = "1.53.1", features = ["full", "test-util"] }

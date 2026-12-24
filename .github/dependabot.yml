@@ -1,15 +1,32 @@
+# One batch per ecosystem every Monday, majors apart so they can't hold up the rest.
+# New versions wait a few days first (security updates don't).
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Africa/Johannesburg }
+    open-pull-requests-limit: 2
+    cooldown: { default-days: 5, semver-major-days: 14 }
     groups:
-      rust: { patterns: ["*"] }
+      rust: { patterns: ["*"], update-types: [minor, patch] }
+      rust-major: { patterns: ["*"], update-types: [major] }
+  # Changing bun.lock also needs the new webDeps hash in nix/package.nix; CI doesn't check it.
   - package-ecosystem: bun
     directory: /web
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Africa/Johannesburg }
+    open-pull-requests-limit: 2
+    cooldown: { default-days: 5, semver-major-days: 14 }
+    ignore:
+      # Follows the Node version in use, not the newest one.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
     groups:
-      web: { patterns: ["*"] }
+      web: { patterns: ["*"], update-types: [minor, patch] }
+      web-major: { patterns: ["*"], update-types: [major] }
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: monthly }
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Africa/Johannesburg }
+    open-pull-requests-limit: 2
+    cooldown: { default-days: 5 }
+    groups:
+      actions: { patterns: ["*"], update-types: [minor, patch] }
+      actions-major: { patterns: ["*"], update-types: [major] }
