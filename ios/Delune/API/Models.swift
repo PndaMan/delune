@@ -468,14 +468,35 @@ struct DownloadJobRequest: Codable, Sendable, Equatable {
     var title: String
     var parent: String?
     var files: [RequestedFile]
+    /// The library album these files fill in: they join it, whatever edition they name.
+    var targetAlbum: TargetAlbum? = nil
 
-    init(candidate: Candidate, files: [CandidateFile]? = nil) {
+    init(candidate: Candidate, files: [CandidateFile]? = nil, target: TargetAlbum? = nil) {
         username = candidate.username
         folder = candidate.folder
         title = candidate.title
         parent = candidate.parent
         // Audio plus artwork, cue sheets and logs: everything a review might need.
         self.files = (files ?? candidate.files).map { RequestedFile(path: $0.path, size: $0.size) }
+        targetAlbum = target
+    }
+}
+
+/// A library album a download adds songs to, by the library's own names.
+struct TargetAlbum: Codable, Sendable, Equatable, Hashable {
+    var artist: String
+    var album: String
+
+    /// The album `holding` says the library has, when it has one.
+    init?(_ holding: LibraryHolding?) {
+        guard let holding, holding.owned, let artist = holding.artist, let album = holding.album else { return nil }
+        self.artist = artist
+        self.album = album
+    }
+
+    init(artist: String, album: String) {
+        self.artist = artist
+        self.album = album
     }
 }
 
@@ -836,9 +857,11 @@ struct HuntRequest: Encodable, Sendable, Equatable {
     var again = false
     /// Straight to the outside downloader instead of Soulseek (`via: external`).
     var external = false
+    /// The library album the copy joins, when started from one.
+    var targetAlbum: TargetAlbum? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case artist, album, year, cover, deezerId, tracks, minQuality, playlist, again, via
+        case artist, album, year, cover, deezerId, tracks, minQuality, playlist, again, via, targetAlbum
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -853,6 +876,7 @@ struct HuntRequest: Encodable, Sendable, Equatable {
         if let playlist { try c.encode(playlist, forKey: .playlist) } else { try c.encodeNil(forKey: .playlist) }
         if again { try c.encode(again, forKey: .again) }
         if external { try c.encode("external", forKey: .via) }
+        if let targetAlbum { try c.encode(targetAlbum, forKey: .targetAlbum) }
     }
 }
 

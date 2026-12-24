@@ -38,6 +38,9 @@ pub struct ReleaseContext {
     pub existing: Option<ExistingAlbum>,
     /// The album's current tracklist, which numbers tracks added to an existing album.
     pub tracklist: Vec<ListedTrack>,
+    /// `existing` is the album the download was started to fill in: the tracks join it
+    /// and take its album tags whatever edition their own tags name.
+    pub target: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +79,10 @@ pub struct Plan {
     /// Write the planned album tags into the files, so they join the existing album.
     #[serde(default)]
     pub retag: bool,
+    /// The existing album is the one the download was started for: the tracks take its
+    /// album tags (release ids included) even when theirs name another edition.
+    #[serde(default)]
+    pub joins_target: bool,
 }
 
 /// Decide where every file goes.
@@ -219,7 +226,8 @@ pub fn plan(
         ));
     }
 
-    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some() }
+    let joins_target = context.target && existing.is_some();
+    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some(), joins_target }
 }
 
 /// For each staged track, the existing track it duplicates, if any. Each existing
@@ -480,7 +488,10 @@ fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), St
     let mut target = if plan.retag && !old_reads.is_empty() {
         let album = album_tags::reference(&old_reads);
         let arriving = album_tags::reference(&new_reads);
-        if let (Some(a), Some(b)) = (album.get(&Field::ReleaseId), arriving.get(&Field::ReleaseId))
+        // The album someone asked to fill in takes them whatever they say; any other
+        // album only takes its own edition.
+        if !plan.joins_target
+            && let (Some(a), Some(b)) = (album.get(&Field::ReleaseId), arriving.get(&Field::ReleaseId))
             && !a.iter().zip(b).all(|(a, b)| a.eq_ignore_ascii_case(b))
         {
             return Err(format!("These tracks are another edition of the album in {folder_name}"));
@@ -824,6 +835,7 @@ mod tests {
             source: "Soulseek".into(),
             existing: Some(existing),
             tracklist,
+            target: false,
         };
         let t = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
         let plan = plan(&tracks, &[], &context, &t, &NamingOptions::default());
@@ -867,6 +879,7 @@ mod tests {
             warnings: vec![],
             renumber: vec![swap("01 - One.flac", "02 - One.flac", 2), swap("02 - Two.flac", "01 - Two.flac", 1)],
             retag: true,
+            joins_target: false,
         };
         assert!(conflicts(&plan, root.path()).unwrap().is_empty(), "swaps don't conflict with themselves");
         execute(&plan, root.path()).unwrap();
@@ -979,6 +992,7 @@ mod tests {
             warnings: vec![],
             renumber: vec![],
             retag: false,
+            joins_target: false,
         };
         assert!(matches!(execute(&plan, library.path()), Err(ImportError::Io { .. })));
         assert_eq!(fs::read_to_string(&first).unwrap(), "one", "the first track is back in staging");
@@ -1000,6 +1014,7 @@ mod tests {
             warnings: vec![],
             renumber: vec![],
             retag: false,
+            joins_target: false,
         };
         assert!(matches!(execute(&evil, library.path()), Err(ImportError::UnsafeDestination(_))));
         let absolute =
@@ -1152,6 +1167,7 @@ mod tests {
             source: "Soulseek".into(),
             existing: Some(existing),
             tracklist: Vec::new(),
+            target: false,
         };
         let plan = plan(&tracks, &[], &context, &template, &NamingOptions::default());
         assert_eq!(plan.tracks[0].replaces.as_ref().map(|r| r.file.as_str()), Some("Fred again../USB/01 - Kyle.mp3"));
@@ -1172,5 +1188,238 @@ mod tests {
         kept.sort();
         assert_eq!(kept, ["Fred again../USB/01 - Kyle.lrc", "Fred again../USB/01 - Kyle.mp3"]);
         assert!(tracks[1].path.exists(), "a skipped file stays in staging");
+    }
+
+    /// The library's "Dizzy Up the Girl": six tracks, one set of album tags.
+    fn dizzy_in_library(root: &Path) -> PathBuf {
+        let dir = root.join("Goo Goo Dolls/Dizzy Up the Girl");
+        for (n, title) in
+            ["Dizzy", "Slide", "Broadway", "January Friend", "Black Balloon", "Bullet Proof"].iter().enumerate()
+        {
+            crate::album_tags::tests::flac(
+                &dir.join(format!("0{} - {title}.flac", n + 1)),
+                &[
+                    ("ALBUM", "Dizzy Up the Girl"),
+                    ("ALBUMARTIST", "Goo Goo Dolls"),
+                    ("ARTIST", "Goo Goo Dolls"),
+                    ("TITLE", title),
+                    ("TRACKNUMBER", &(n + 1).to_string()),
+                    ("DATE", "1998"),
+                    ("YEAR", "1998"),
+                    ("MUSICBRAINZ_ALBUMID", "11111111-aaaa-4aaa-8aaa-111111111111"),
+                ],
+            );
+        }
+        dir
+    }
+
+    /// The release's tracklist, which numbers the songs that fill it in.
+    fn dizzy_tracklist() -> Vec<ListedTrack> {
+        [
+            "Dizzy",
+            "Slide",
+            "Broadway",
+            "January Friend",
+            "Black Balloon",
+            "Bullet Proof",
+            "Amigone",
+            "All Eyes on Me",
+            "Full Forever",
+            "Acoustic #3",
+            "Iris",
+            "Extra Pale",
+            "Hate This Place",
+        ]
+        .iter()
+        .zip(1..)
+        .map(|(title, position)| ListedTrack { position, title: (*title).into() })
+        .collect()
+    }
+
+    /// The songs that were missing, as another copy tags them: `(album, album artist,
+    /// date, release id)` differ from the library's in the way the case says.
+    fn dizzy_missing(staging: &Path, album: Copy) -> Vec<StagedTrack> {
+        let (name, album_artist, date, release) = album;
+        [("Amigone", 7), ("Iris", 11)]
+            .iter()
+            .map(|(title, number)| {
+                let mut tags = vec![
+                    ("ALBUM", name),
+                    ("ALBUMARTIST", album_artist),
+                    ("ARTIST", "The Goo Goo Dolls"),
+                    ("TITLE", *title),
+                    ("DATE", date),
+                    ("YEAR", &date[..4]),
+                ];
+                let number = number.to_string();
+                // Their own numbers are off: the tracklist's win.
+                tags.push(("TRACKNUMBER", if *title == "Iris" { "3" } else { &number }));
+                if let Some(release) = release {
+                    tags.push(("MUSICBRAINZ_ALBUMID", release));
+                }
+                staged_flac(staging, &format!("{title}.flac"), &tags)
+            })
+            .collect()
+    }
+
+    /// The edition the staged tracks name, as the server reads it.
+    fn staged_edition(tracks: &[StagedTrack]) -> merge::Edition {
+        let reads: Vec<crate::album_tags::Read> =
+            tracks.iter().map(|t| crate::album_tags::read(&t.path).unwrap()).collect();
+        merge::Edition::of(&crate::album_tags::reference(&reads), None).unwrap()
+    }
+
+    /// A copy's album, album artist, date and release id.
+    type Copy = (&'static str, &'static str, &'static str, Option<&'static str>);
+
+    /// Each way another copy of the album differs from the library's.
+    const DIZZY_COPIES: [(&str, Copy); 4] = [
+        ("another year", ("Dizzy Up the Girl", "Goo Goo Dolls", "2008-04-01", None)),
+        (
+            "another release id",
+            ("Dizzy Up the Girl", "Goo Goo Dolls", "1998-09-22", Some("22222222-bbbb-4bbb-8bbb-222222222222")),
+        ),
+        ("other punctuation", ("Dizzy Up The Girl!", "Goo Goo Dolls", "1998", None)),
+        ("\"The\" in the artist", ("Dizzy Up the Girl", "The Goo Goo Dolls", "1998", None)),
+    ];
+
+    /// What Aidan saw: songs added to "Dizzy Up the Girl" from a copy that names
+    /// another edition didn't find the library's album, so they'd start a second one.
+    #[test]
+    fn missing_songs_from_another_edition_dont_find_the_album_by_their_own_tags() {
+        for (case, copy) in DIZZY_COPIES {
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            dizzy_in_library(root.path());
+            let tracks = dizzy_missing(staging.path(), copy);
+            let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+            let found = merge::find_existing(
+                root.path(),
+                &template,
+                &NamingOptions::default(),
+                "Goo Goo Dolls",
+                "Dizzy Up the Girl",
+                Some(1998),
+                Some(&staged_edition(&tracks)),
+            );
+            // Punctuation and "The" alone make no new edition; another year or release
+            // id does, so only a target joins those.
+            let edition = case.starts_with("another");
+            assert_eq!(found.is_none(), edition, "{case}");
+        }
+    }
+
+    /// Aimed at the library's album, the missing songs join it: one folder, one set of
+    /// album tags, so one album in Navidrome, numbered by the tracklist. Each keeps its
+    /// own title and track artist.
+    #[test]
+    fn missing_songs_aimed_at_an_album_join_it_whatever_edition_they_name() {
+        use crate::album_tags::Field;
+        for (case, copy) in DIZZY_COPIES {
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let dir = dizzy_in_library(root.path());
+            let tracks = dizzy_missing(staging.path(), copy);
+            let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+            // The target: found by the library's own names, no edition asked for.
+            let existing = merge::find_existing(
+                root.path(),
+                &template,
+                &NamingOptions::default(),
+                "Goo Goo Dolls",
+                "Dizzy Up the Girl",
+                Some(1998),
+                None,
+            )
+            .unwrap();
+            let context = ReleaseContext {
+                artist: Some("The Goo Goo Dolls".into()),
+                album: "Dizzy Up the Girl".into(),
+                source: "Soulseek".into(),
+                existing: Some(existing),
+                tracklist: dizzy_tracklist(),
+                target: true,
+            };
+            let plan = plan(&tracks, &[], &context, &template, &NamingOptions::default());
+            assert!(plan.joins_target, "{case}");
+            let imported = execute(&plan, root.path()).unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert_eq!(
+                imported,
+                [dir.join("07 - Amigone.flac"), dir.join("11 - Iris.flac")],
+                "{case}: into the album's folder, numbered by the tracklist"
+            );
+            assert_eq!(crate::album_tags::albums_in(&dir).len(), 1, "{case}: one album in Navidrome");
+            assert_eq!(crate::album_tags::audio_in(&dir).len(), 8, "{case}");
+            let old = crate::album_tags::read(&dir.join("01 - Dizzy.flac")).unwrap();
+            for file in &imported {
+                let new = crate::album_tags::read(file).unwrap();
+                for field in [Field::Album, Field::AlbumArtist, Field::Date, Field::Year, Field::ReleaseId] {
+                    assert_eq!(new.values.get(&field), old.values.get(&field), "{case}: {field:?}");
+                }
+                let info = crate::inspect::inspect(file).unwrap();
+                assert_eq!(info.tags.artist.as_deref(), Some("The Goo Goo Dolls"), "{case}: its own track artist");
+                let title = file.file_stem().unwrap().to_str().unwrap().split_once(" - ").unwrap().1.to_owned();
+                assert_eq!(info.tags.title.as_deref(), Some(title.as_str()), "{case}: its own title");
+            }
+        }
+    }
+
+    /// A remaster nobody aimed at the library's album stays an album of its own.
+    #[test]
+    fn an_untargeted_remaster_stays_separate() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let dir = dizzy_in_library(root.path());
+        let remaster = (
+            "Dizzy Up the Girl (20th Anniversary Edition)",
+            "Goo Goo Dolls",
+            "2018",
+            Some("33333333-cccc-4ccc-8ccc-3"),
+        );
+        let tracks = dizzy_missing(staging.path(), remaster);
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let found = merge::find_existing(
+            root.path(),
+            &template,
+            &NamingOptions::default(),
+            "Goo Goo Dolls",
+            "Dizzy Up the Girl",
+            Some(1998),
+            Some(&staged_edition(&tracks)),
+        );
+        assert!(found.is_none(), "another edition doesn't join");
+        let plan = plan(&tracks, &[], &ReleaseContext::default(), &template, &NamingOptions::default());
+        assert!(!plan.joins_target);
+        let imported = execute(&plan, root.path()).unwrap();
+        let other = imported[0].parent().unwrap();
+        assert_ne!(other, dir, "a folder of its own");
+        assert_eq!(crate::album_tags::audio_in(&dir).len(), 6, "the library's album is untouched");
+        let read = crate::album_tags::read(&imported[0]).unwrap();
+        assert_eq!(read.values[&crate::album_tags::Field::ReleaseId], ["33333333-cccc-4ccc-8ccc-3"]);
+    }
+
+    /// Joining an album nobody aimed at still refuses tracks of another release.
+    #[test]
+    fn an_untargeted_join_still_refuses_another_release() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        dizzy_in_library(root.path());
+        let copy = ("Dizzy Up the Girl", "Goo Goo Dolls", "1998", Some("22222222-bbbb-4bbb-8bbb-222222222222"));
+        let tracks = dizzy_missing(staging.path(), copy);
+        let template = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
+        let existing = merge::find_existing(
+            root.path(),
+            &template,
+            &NamingOptions::default(),
+            "Goo Goo Dolls",
+            "Dizzy Up the Girl",
+            None,
+            None,
+        );
+        let context = ReleaseContext { existing, tracklist: dizzy_tracklist(), ..ReleaseContext::default() };
+        let plan = plan(&tracks, &[], &context, &template, &NamingOptions::default());
+        assert!(plan.retag && !plan.joins_target);
+        let error = execute(&plan, root.path()).unwrap_err();
+        assert!(matches!(&error, ImportError::Album(reason) if reason.contains("another edition")), "{error}");
     }
 }

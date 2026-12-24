@@ -408,6 +408,8 @@ pub async fn get_missing(
                 playlist: Some(mirror.title.clone()),
                 again: false,
                 via: delune_core::api::HuntVia::Soulseek,
+                // Set in the background (see `aim_at_library`): this answers at once.
+                target_album: None,
             };
             // Started now, looked up in the background (`crate::hunts::prep`).
             crate::hunts::prep::insert(&app, &user.username, &request).map(|(new, hunt)| {
@@ -424,12 +426,34 @@ pub async fn get_missing(
             Err(_) => break,
         }
     }
+    aim_at_library(&app, &fresh);
     crate::hunts::prep::look_up(&app, &user.username, fresh, Some(mirror.id.clone()));
     tracing::info!(%id, started, by = %user.username, "getting a saved playlist's missing albums");
     crate::hunts::changed(&app);
     changed(&app, Topic::Playlists);
     let mirror = app.mirrors.by_id(&id).unwrap_or(mirror);
     Json(view(&app, &mirror)).into_response()
+}
+
+/// Songs missing from an album the library has go into that album: each new hunt
+/// whose album the library has is aimed at it, in the background. It's only read
+/// once a copy arrives, long after.
+fn aim_at_library(app: &AppState, hunts: &[(String, HuntRequest)]) {
+    let hunts: Vec<(String, delune_core::api::TargetAlbum)> = hunts
+        .iter()
+        .map(|(id, r)| (id.clone(), delune_core::api::TargetAlbum { artist: r.artist.clone(), album: r.album.clone() }))
+        .collect();
+    if hunts.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        for (id, asked) in hunts {
+            if let Some(target) = crate::library::in_library(&app, &asked).await {
+                app.hunts.update(&id, |h| h.target_album = Some(target));
+            }
+        }
+    });
 }
 
 #[cfg(test)]

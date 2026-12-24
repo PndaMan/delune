@@ -262,11 +262,71 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
             }
         }
     }
+    // Pieces of one album that name other editions still make one release when they
+    // fill each other in: songs added later from another copy ("Dizzy Up the Girl", 1 to
+    // 6 from one release, 7 to 13 from another). Two whole editions share songs, so
+    // they stay two.
+    for members in by_name.values() {
+        let mut pieces: Vec<(usize, Option<Piece>)> = Vec::new();
+        for &i in members {
+            let root = groups.find(i);
+            if !pieces.iter().any(|(r, _)| *r == root) {
+                let piece = Piece::of(tracks, (0..tracks.len()).filter(|&j| groups.find(j) == root));
+                pieces.push((root, piece));
+            }
+        }
+        for a in 0..pieces.len() {
+            for b in a + 1..pieces.len() {
+                let fills = match (&pieces[a].1, &pieces[b].1) {
+                    (Some(x), Some(y)) => x.fills_in(y),
+                    _ => false,
+                };
+                if fills && groups.find(pieces[a].0) != groups.find(pieces[b].0) {
+                    groups.join(pieces[a].0, pieces[b].0);
+                    let joined = pieces[b].1.take().zip(pieces[a].1.take()).map(|(y, x)| x.with(y));
+                    pieces[a].1 = joined;
+                }
+            }
+        }
+    }
     let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..tracks.len() {
         out.entry(groups.find(i)).or_default().push(i);
     }
     out.into_values().collect()
+}
+
+/// What songs a piece of an album holds: their titles and places. `None` when a track
+/// has no title or number, so it can't be told whether two pieces overlap.
+struct Piece {
+    titles: BTreeSet<String>,
+    places: BTreeSet<(u32, u32)>,
+}
+
+impl Piece {
+    fn of(tracks: &[(PathBuf, Read)], members: impl Iterator<Item = usize>) -> Option<Self> {
+        let mut piece = Self { titles: BTreeSet::new(), places: BTreeSet::new() };
+        for i in members {
+            let read = &tracks[i].1;
+            let title = read.title.as_deref().map(title_key).filter(|t| !t.is_empty())?;
+            let place = (read.disc.unwrap_or(1).max(1), read.track?);
+            if !piece.titles.insert(title) || !piece.places.insert(place) {
+                return None;
+            }
+        }
+        Some(piece)
+    }
+
+    /// Whether the two hold no song in common, by title or by place.
+    fn fills_in(&self, other: &Self) -> bool {
+        self.titles.is_disjoint(&other.titles) && self.places.is_disjoint(&other.places)
+    }
+
+    fn with(mut self, other: Self) -> Self {
+        self.titles.extend(other.titles);
+        self.places.extend(other.places);
+        self
+    }
 }
 
 /// Look the whole library over. Only reads.
@@ -515,5 +575,71 @@ mod tests {
         let found = scan(root).findings.remove(0);
         assert_eq!(found.blocked, Some(Blocked::OtherAlbum));
         assert!(matches!(apply(root, &found), Err(ApplyError::Blocked)));
+    }
+
+    /// One track of an album, as its own copy tags it.
+    fn song(dir: &Path, n: u32, title: &str, album_artist: &str, date: &str, release: Option<&str>) {
+        let n = n.to_string();
+        let mut pairs = vec![
+            ("ALBUM", "Dizzy Up the Girl"),
+            ("ALBUMARTIST", album_artist),
+            ("ARTIST", album_artist),
+            ("TITLE", title),
+            ("TRACKNUMBER", n.as_str()),
+            ("DATE", date),
+        ];
+        if let Some(release) = release {
+            pairs.push(("MUSICBRAINZ_ALBUMID", release));
+        }
+        flac(&dir.join(format!("{n:0>2} - {title}.flac")), &pairs);
+    }
+
+    /// Songs added later from another copy, in a folder of their own: "The" in the
+    /// artist, another year and another release id. They fill the album in, so it's a
+    /// split, and the fix makes them one album.
+    #[test]
+    fn songs_added_from_another_copy_are_found_as_a_split() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let first = root.join("Goo Goo Dolls/Dizzy Up the Girl");
+        for (n, title) in [(1, "Dizzy"), (2, "Slide"), (3, "Broadway"), (4, "January Friend")] {
+            song(&first, n, title, "Goo Goo Dolls", "1998", Some("aaaa"));
+        }
+        let added = root.join("The Goo Goo Dolls/Dizzy Up the Girl");
+        for (n, title) in [(7, "Amigone"), (11, "Iris")] {
+            song(&added, n, title, "The Goo Goo Dolls", "2008", Some("bbbb"));
+        }
+        let scan = scan(root);
+        assert_eq!(scan.findings.len(), 1, "{:?}", scan.findings);
+        let found = &scan.findings[0];
+        assert_eq!(found.pieces, 2);
+        assert_eq!(found.folders.len(), 2);
+        assert_eq!(found.blocked, None);
+        assert_eq!(found.files.len(), 6);
+        assert_eq!(found.changes.len(), 2, "the fewer tracks take the album's tags");
+        assert!(found.changes.iter().all(|c| c.file.starts_with("The Goo Goo Dolls/")));
+
+        apply(root, found).unwrap();
+        let mut keys: BTreeSet<String> = BTreeSet::new();
+        for dir in [&first, &added] {
+            keys.extend(album_tags::albums_in(dir).into_keys());
+        }
+        assert_eq!(keys.len(), 1, "one album in Navidrome");
+        assert!(super::scan(root).findings.is_empty());
+    }
+
+    /// Two whole editions of one album share their songs: they stay two albums.
+    #[test]
+    fn two_whole_editions_are_no_split() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for (folder, date, release) in [("Dizzy Up the Girl (1998)", "1998", "aaaa"), ("Dizzy (2018)", "2018", "cccc")]
+        {
+            let dir = root.join("Goo Goo Dolls").join(folder);
+            for (n, title) in [(1, "Dizzy"), (2, "Slide"), (11, "Iris")] {
+                song(&dir, n, title, "Goo Goo Dolls", date, Some(release));
+            }
+        }
+        assert!(scan(root).findings.is_empty());
     }
 }

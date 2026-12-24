@@ -924,6 +924,8 @@ fn start_attempt(app: &AppState, id: &str, candidate: &Candidate, picked: bool) 
         title: hunt.album.clone(),
         parent: Some(hunt.artist.clone()),
         files: candidate.files.iter().map(|f| RequestedFile { path: f.path.clone(), size: f.size }).collect(),
+        // The hunt holds its album, if it has one.
+        target_album: None,
     };
     let attempt = |job_id: String, outcome, reason| HuntAttempt {
         username: candidate.username.clone(),
@@ -1503,6 +1505,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         looking_up: false,
         fallback_tried: false,
         kept_options: Vec::new(),
+        target_album: request.target_album,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1587,6 +1590,11 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, Json(request
     if let Some(denied) = user.refuse_unless(|p| p.search && p.download, "download") {
         return denied;
     }
+    let mut request = request;
+    request.target_album = match crate::library::check_target(&app, &user, request.target_album).await {
+        Ok(target) => target,
+        Err(refused) => return *refused,
+    };
     if request.via == HuntVia::External {
         if let Some(denied) = user.refuse_unless(|p| p.settings, "fetch with the outside downloader") {
             return denied;
@@ -1647,7 +1655,12 @@ pub async fn create_many(
     // Every album goes in now; each is looked up in the background, then searched for.
     let mut result = HuntBatch { started: 0, already: 0, in_library: 0 };
     let mut fresh = Vec::new();
-    for request in requests {
+    for mut request in requests {
+        request.target_album = match crate::library::check_target(&app, &user, request.target_album).await {
+            Ok(target) => target,
+            Err(refused) if fresh.is_empty() && result.already == 0 => return *refused,
+            Err(_) => break,
+        };
         match prep::insert(&app, &user.username, &request) {
             Ok((true, hunt)) => {
                 result.started += 1;
@@ -2003,6 +2016,7 @@ mod tests {
             looking_up: false,
             fallback_tried: false,
             kept_options: Vec::new(),
+            target_album: None,
         }
     }
 
@@ -2407,6 +2421,7 @@ mod tests {
             faults_accepted: false,
             finding_another: false,
             last_line: None,
+            target_album: None,
         }
     }
 
