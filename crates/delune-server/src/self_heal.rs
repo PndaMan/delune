@@ -115,9 +115,11 @@ struct Saved {
 /// How a pass ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ran {
-    /// What it fixed: each fix's trash batch, which undoes it.
+    /// What it fixed: each fix's trash batch, which undoes it. `left`: why each fix it
+    /// tried didn't go in.
     Done {
         batches: Vec<String>,
+        left: Vec<String>,
     },
     Failed(String),
 }
