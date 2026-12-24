@@ -298,14 +298,19 @@ pub fn job_changed(app: &AppState, job: &DownloadJob, before: JobStatus) {
             "/review",
             about(),
         ),
-        (JobStatus::Queued | JobStatus::Downloading, JobStatus::Failed) => app.notifications.notify_about(
-            owner,
-            NotificationKind::DownloadFailed,
-            name,
-            Some("Download failed".to_owned()),
-            "/downloads",
-            about(),
-        ),
+        // Failing again after resuming by itself isn't news: they heard the first time.
+        (JobStatus::Queued | JobStatus::Downloading, JobStatus::Failed)
+            if !app.self_heal.resumed_before(app, &job.id) =>
+        {
+            app.notifications.notify_about(
+                owner,
+                NotificationKind::DownloadFailed,
+                name,
+                Some("Download failed".to_owned()),
+                "/downloads",
+                about(),
+            );
+        }
         _ => {}
     }
 }

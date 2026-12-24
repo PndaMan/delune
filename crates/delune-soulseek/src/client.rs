@@ -376,6 +376,16 @@ impl Client {
         connection::presence(&self.inner.shared, username).await
     }
 
+    /// Wait up to `within` for `username` to be online, watching their status: `true`
+    /// once they are (at once if they already are), `false` when the time ran out.
+    ///
+    /// # Errors
+    ///
+    /// When we're offline, the server doesn't answer, or there's no such user.
+    pub async fn until_online(&self, username: &str, within: Duration) -> Result<bool, PeerError> {
+        connection::until_online(&self.inner.shared, username, within).await
+    }
+
     /// Cap download speed across all downloads, in bytes per second.
     pub fn set_download_limit(&self, bytes_per_second: Option<u64>) {
         self.inner.shared.download_cap.set(bytes_per_second);
@@ -950,6 +960,7 @@ fn on_server_event(event: ServerEvent, shared: &Arc<Shared>) -> Option<SessionEn
         ServerEvent::FileSearch { username, token, query } => upload::answer_search(shared, username, token, &query),
         ServerEvent::WatchedUser(presence) => {
             let username = presence.username.clone();
+            connection::status_seen(shared, &username, presence.status);
             shared.presences.deliver(&username, presence);
         }
         ServerEvent::UserStats { username, avg_speed, .. } if username == shared.own_username => {
@@ -989,7 +1000,10 @@ fn on_server_event(event: ServerEvent, shared: &Arc<Shared>) -> Option<SessionEn
             tracing::info!(count = phrases.len(), "the server says which search phrases it excludes");
             shared.set_excluded_phrases(phrases);
         }
-        ServerEvent::UserStatus { username, status, .. } => chat(ChatEvent::UserStatus { username, status }),
+        ServerEvent::UserStatus { username, status, .. } => {
+            connection::status_seen(shared, &username, status);
+            chat(ChatEvent::UserStatus { username, status });
+        }
         other => tracing::trace!(?other, "server message"),
     }
     None

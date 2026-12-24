@@ -203,6 +203,21 @@ where
     F: FnOnce(Progress) -> Fut + Send + 'static,
     Fut: Future<Output = Outcome> + Send + 'static,
 {
+    begin_watched(app, user, plan, work).0
+}
+
+/// [`begin`], also giving back how the job ends (it always does: done or failed).
+pub fn begin_watched<F, Fut>(
+    app: &AppState,
+    user: &CurrentUser,
+    plan: Plan,
+    work: F,
+) -> (LibraryJob, tokio::sync::oneshot::Receiver<Outcome>)
+where
+    F: FnOnce(Progress) -> Fut + Send + 'static,
+    Fut: Future<Output = Outcome> + Send + 'static,
+{
+    let (ended, ending) = tokio::sync::oneshot::channel();
     let job = LibraryJob {
         id: new_id(),
         kind: plan.kind,
@@ -240,6 +255,7 @@ where
                 }
             }
         };
+        let _ = ended.send(outcome.clone());
         jobs.update(&id, |job| {
             job.finished_at = Some(now());
             job.progress = None;
@@ -261,7 +277,7 @@ where
         });
         changed(&app, Topic::Library);
     });
-    job
+    (job, ending)
 }
 
 /// `GET /api/v1/library/jobs`: your library jobs from the last hour, newest first.
@@ -393,7 +409,12 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<(), ItemError> {
 /// Fix `items` into one trash batch, telling `progress` as each is done. A finding that
 /// changed since the check is skipped; a write that fails undoes the whole batch, so a
 /// job changes everything it says or nothing.
-fn fix_items(root: &Path, items: &[Item], progress: &dyn Fn(usize, usize)) -> Result<Fixes, Failed> {
+fn fix_items(
+    root: &Path,
+    items: &[Item],
+    label: Option<&str>,
+    progress: &dyn Fn(usize, usize),
+) -> Result<Fixes, Failed> {
     let batch = trash::batch_name();
     let mut fixes = Fixes::default();
     let mut last_skip = None;
@@ -429,9 +450,10 @@ fn fix_items(root: &Path, items: &[Item], progress: &dyn Fn(usize, usize)) -> Re
         }
         return Ok(fixes);
     }
-    let label = match (items.len(), fixes.done.fixed) {
-        (1, _) => items[0].label(),
-        (_, n) => format!("Tidied {n} albums"),
+    let label = match (label, items.len(), fixes.done.fixed) {
+        (Some(label), ..) => label.to_owned(),
+        (None, 1, _) => items[0].label(),
+        (None, _, n) => format!("Tidied {n} albums"),
     };
     trash::describe(root, &batch, &label);
     fixes.done.batch = Some(batch);
@@ -455,30 +477,42 @@ pub fn fix(app: &AppState, user: &CurrentUser, kind: LibraryJobKind, need: Need,
     };
     let plan = Plan { kind, need, label, items: items.iter().map(|i| i.id().to_owned()).collect() };
     let by = user.username.clone();
-    start(app, user, plan, move |progress| async move {
-        let app = progress.app_state();
-        let fixes = {
-            let (root, progress) = (root.clone(), progress.clone());
-            tokio::task::spawn_blocking(move || fix_items(&root, &items, &|done, total| progress.set(done, total)))
-                .await
-                .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))?
-        };
-        let gone: std::collections::HashSet<&String> = fixes.ids.iter().collect();
-        // What the library check said about a folder a fix changed is checked again.
-        let touched: std::collections::HashSet<&String> = fixes.folders.iter().collect();
-        app.library_health.health.update(|scan| {
-            scan.findings.retain(|f| !gone.contains(&f.id) && !f.folders.iter().any(|d| touched.contains(d)));
-        });
-        app.library_health.splits.update(|scan| scan.findings.retain(|f| !gone.contains(&f.id)));
-        tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
-        if fixes.done.fixed > 0 {
-            crate::library_health::after_change_in(&app, &fixes.folders);
-            for kept in &fixes.kept {
-                crate::finishing::cover_folder(&app, &root.join(kept)).await;
-            }
+    start(app, user, plan, move |progress| async move { fix_now(&progress, root, items, None, &by).await })
+}
+
+/// What a fix job does: fix `items` into one trash batch (called `label` in Recent
+/// changes, when given), then let the checks and artwork catch up.
+pub(crate) async fn fix_now(
+    progress: &Progress,
+    root: std::path::PathBuf,
+    items: Vec<Item>,
+    label: Option<String>,
+    by: &str,
+) -> Outcome {
+    let app = progress.app_state();
+    let fixes = {
+        let (root, progress) = (root.clone(), progress.clone());
+        tokio::task::spawn_blocking(move || {
+            fix_items(&root, &items, label.as_deref(), &|done, total| progress.set(done, total))
+        })
+        .await
+        .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))?
+    };
+    let gone: std::collections::HashSet<&String> = fixes.ids.iter().collect();
+    // What the library check said about a folder a fix changed is checked again.
+    let touched: std::collections::HashSet<&String> = fixes.folders.iter().collect();
+    app.library_health.health.update(|scan| {
+        scan.findings.retain(|f| !gone.contains(&f.id) && !f.folders.iter().any(|d| touched.contains(d)));
+    });
+    app.library_health.splits.update(|scan| scan.findings.retain(|f| !gone.contains(&f.id)));
+    tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
+    if fixes.done.fixed > 0 {
+        crate::library_health::after_change_in(&app, &fixes.folders);
+        for kept in &fixes.kept {
+            crate::finishing::cover_folder(&app, &root.join(kept)).await;
         }
-        Ok(fixes.done)
-    })
+    }
+    Ok(fixes.done)
 }
 
 #[cfg(test)]
