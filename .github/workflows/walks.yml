@@ -103,10 +103,7 @@ jobs:
         with:
           path: |
             ~/walks-bin
-            ~/.cargo/registry
-            target
           key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
-          restore-keys: walks-server-
       - name: Navidrome
         run: |
           mkdir -p "$RUNNER_TEMP/navidrome"
@@ -159,8 +156,6 @@ jobs:
           SH
           nohup bash "$RUNNER_TEMP/serve.sh" > "$RUNNER_TEMP/serve.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/serve.pid"
-      - name: App icon
-        run: bash ios/scripts/make-icon.sh
       - name: XcodeGen
         run: |
           if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
@@ -212,6 +207,9 @@ jobs:
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/walks.xcresult" "${only[@]}" > out/xcodebuild.log 2>&1 || status=$?
           grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
+          echo "::group::Where the time went"
+          grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
+          echo "::endgroup::"
           exit $status
       - name: Collect
         if: always()
@@ -237,6 +235,4 @@ jobs:
         with:
           path: |
             ~/walks-bin
-            ~/.cargo/registry
-            target
           key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}

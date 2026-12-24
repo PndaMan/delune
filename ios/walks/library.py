@@ -36,10 +36,10 @@ EDITIONS = ["Deluxe Edition", "2011 Remaster", "20th Anniversary Edition", "Expa
 FILL = "Harbour Lights Revisited"
 FILL_ARTIST = "Marrowby Lanterns"
 FILL_HAVE = 6
+SONG = "Unsent Postcards"
+SONG_ARTIST = "Nadir Inkpen"
 FETCH = "Glass Meridian"
 FETCH_ARTIST = "Orla Vanterpool"
-SPLIT = "Two Winters"
-SPLIT_ARTIST = "Thistle Railway"
 
 
 def title(rng, n):
@@ -114,12 +114,11 @@ def build(root, albums, songs):
     wanted = ["Lantern Row", "Slate and Salt", "The Long Quay", "Ferry Weather", "Copper Tide", "Northern Moorings",
               "Signal Buoy", "Last Boat Out", "Harbour Lights"]
     m.write(m.listing(FILL_ARTIST, FILL, wanted, 1998, seconds=20), only=range(1, FILL_HAVE + 1))
+    m.write(m.listing(SONG_ARTIST, SONG, ["Return to Sender", "Second Class", "Stamp Duty", "Wish You Weren't"], 2009,
+                      seconds=20), only=[1, 2, 3])
     m.listing(FETCH_ARTIST, FETCH, ["Meridian", "Prism Weather", "Clear Until Noon", "Refraction"], 2021, seconds=20)
     if not albums:
         return m
-    two = m.listing(SPLIT_ARTIST, SPLIT, [title(rng, 2) for _ in range(10)], 2004)
-    m.write(two, DATE=lambda n: "2004" if n <= 6 else "2009")
-
     artists = [f"{a} {b}" for a in FIRST for b in SECOND] + [f"{a} {b}" for a in PEOPLE for b in FAMILY]
     rng.shuffle(artists)
     # Like a real library: most artists have a few albums, a few have many.

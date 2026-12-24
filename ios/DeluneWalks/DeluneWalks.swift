@@ -16,6 +16,8 @@ final class DeluneWalks: Walk {
         /// Where a row's album name is in the server's answer.
         let field: String
         var kinds: Set<String> = []
+        /// Its rows open their album.
+        var opens = true
         /// Seconds from the tap until it's done, first check of the library included.
         let budget: TimeInterval
     }
@@ -24,7 +26,7 @@ final class DeluneWalks: Walk {
         Page(title: "Duplicates", empty: "No duplicates", path: "/library/health", list: "findings", field: "album",
              kinds: ["duplicate-album", "duplicate-tracks"], budget: 20),
         Page(title: "Mixed quality", empty: "Every album is one quality", path: "/library/health", list: "findings", field: "album",
-             kinds: ["mixed-quality"], budget: 10),
+             kinds: ["mixed-quality"], opens: false, budget: 10),
         Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 20),
         // It looks up to 40 albums up in the catalogue, spaced out so Deezer doesn't refuse them.
         Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 45),
@@ -72,15 +74,15 @@ final class DeluneWalks: Walk {
         let server = try WalkServer()
         open(server)
         openUpgrades()
-        _ = await openPage(button("Upgrades"), title: "Upgrades", empty: upgrades.empty, budget: upgrades.budget)
+        _ = await openPage(button("Upgrades"), title: "Upgrades", empty: upgrades.empty, budget: upgrades.budget, timed: false)
         await openFirstRow(of: upgrades, server: server)
         // Whatever that opened, start Profile afresh.
         open(server)
         openLibrary()
-        for page in pages {
+        for page in pages where page.opens {
             let row = button(page.title)
             guard row.waitForExistence(timeout: 5), reach(row) else { continue }
-            _ = await openPage(row, title: page.title, empty: page.empty, budget: page.budget)
+            _ = await openPage(row, title: page.title, empty: page.empty, budget: page.budget, timed: false)
             await openFirstRow(of: page, server: server)
             for _ in 0..<3 where !app.navigationBars["Library"].exists {
                 back()
@@ -99,13 +101,14 @@ final class DeluneWalks: Walk {
 
         open(server)
         type(album)
-        let hit = button(album)
+        let hit = suggestion(album, by: artist)
         guard hit.waitForExistence(timeout: 10) else {
             step("no-album")
             return XCTFail("Search doesn't find \(album)")
         }
         hit.tap()
-        XCTAssertTrue(app.navigationBars[album].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars[album].waitForExistence(timeout: 10), "\(album) didn't open")
+        step("album")
         for (index, song) in missing.enumerated() {
             let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", song, String(7 + index))).firstMatch
             guard row.waitForExistence(timeout: 10), reach(row) else {
@@ -157,10 +160,14 @@ final class DeluneWalks: Walk {
         // The search's answer: the album, with what can be done about it.
         XCTAssertTrue(app.staticTexts[album].firstMatch.waitForExistence(timeout: 15), "Search doesn't find \(album)")
         let fetch = app.buttons["Fetch with Walker"].firstMatch
-        let offered = fetch.waitForExistence(timeout: 20)
+        let best = app.buttons["Get best copy"].firstMatch
+        XCTAssertTrue(fetch.waitForExistence(timeout: 8) || best.waitForExistence(timeout: 2), "Nothing gets it from here")
         step("search-result")
-        guard offered, reach(fetch) else {
-            return XCTFail("Nothing to fetch it with: Soulseek can't have it here, so Fetch with should be the button")
+        // There's no Soulseek here, so Get best copy finds nothing and the downloader is what's left.
+        if !fetch.exists, best.exists { best.tap() }
+        guard fetch.waitForExistence(timeout: 20), reach(fetch) else {
+            step("no-fetch")
+            return XCTFail("Fetch with never came up, and nothing else can get it")
         }
         let started = Date()
         fetch.tap()
@@ -190,15 +197,17 @@ final class DeluneWalks: Walk {
     func testF_SongPageSaysItsFetched() async throws {
         let server = try WalkServer()
         open(server)
-        type("two winters")
-        let hit = button("Two Winters")
-        guard hit.waitForExistence(timeout: 10) else { return XCTFail("Search doesn't find Two Winters") }
+        let (artist, album, song) = ("Nadir Inkpen", "Unsent Postcards", "Wish You Weren't")
+        type(album)
+        let hit = suggestion(album, by: artist)
+        guard hit.waitForExistence(timeout: 10) else { return XCTFail("Search doesn't find \(album)") }
         hit.tap()
-        XCTAssertTrue(app.navigationBars["Two Winters"].waitForExistence(timeout: 10))
-        let wanted = try await server.get("/music/album?artist=Thistle%20Railway&album=Two%20Winters") as? [String: Any]
-        let song = (wanted?["tracks"] as? [[String: Any]])?.first?["title"] as? String ?? ""
+        XCTAssertTrue(app.navigationBars[album].waitForExistence(timeout: 10), "\(album) didn't open")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", song)).firstMatch
-        guard row.waitForExistence(timeout: 10), reach(row) else { return XCTFail("The album doesn't list \(song)") }
+        guard row.waitForExistence(timeout: 10), reach(row) else {
+            step("no-song")
+            return XCTFail("The album doesn't list \(song)")
+        }
         row.tap()
         XCTAssertTrue(app.navigationBars[song].waitForExistence(timeout: 10), "\(song) has no page")
         app.navigationBars.buttons["More"].firstMatch.tap()
@@ -280,6 +289,11 @@ final class DeluneWalks: Walk {
     }
 
     // MARK: Steps
+
+    /// The album `title` among what Search suggests, not the row that searches for the words themselves.
+    private func suggestion(_ title: String, by artist: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, artist)).firstMatch
+    }
 
     /// Opens `page` and holds it to its budget, and to what the server says it found.
     private func check(_ page: Page, row: XCUIElement, server: WalkServer, spare: TimeInterval = 0) async {

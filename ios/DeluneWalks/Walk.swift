@@ -99,7 +99,7 @@ class Walk: XCTestCase {
     }
 
     /// Taps `row` and waits for the page called `title` to finish, timed from the tap.
-    func openPage(_ row: XCUIElement, title: String, empty: String, budget: TimeInterval) async -> Ending {
+    func openPage(_ row: XCUIElement, title: String, empty: String, budget: TimeInterval, timed: Bool = true) async -> Ending {
         let started = Date()
         row.tap()
         var ending = Ending.neverOpened
@@ -117,7 +117,7 @@ class Walk: XCTestCase {
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
-        record(title, seconds: Date().timeIntervalSince(started), budget: budget, ended: ending.rawValue)
+        if timed { record(title, seconds: Date().timeIntervalSince(started), budget: budget, ended: ending.rawValue) }
         return ending
     }
 

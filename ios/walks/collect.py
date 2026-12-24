@@ -47,6 +47,27 @@ def attachments(bundle, out):
     return timings
 
 
+def compact(tree):
+    """The UI tree's elements that say something, one a line."""
+    out = []
+    for line in tree.splitlines():
+        found = re.match(r"\s*(?:→)?\s*(\w+), 0x\w+, (.*)", line)
+        said = found and re.findall(r"(?:identifier|label|value|title): .*", found[2])
+        if said and (not out or out[-1] != f"{found[1]} {said[0]}"):
+            out.append(f"{found[1]} {said[0]}")
+    return "\n".join(out[:90])
+
+
+def show_failures(out, failures):
+    """Prints what was on screen at the end of each failed walk, so the run's log is enough to see why."""
+    for walk in sorted({re.sub(r"\W+", "", f.get("testName", "")) for f in failures}):
+        trees = sorted((out / walk).glob("*-tree*"))
+        for tree in trees[-2:]:
+            print(f"::group::{walk}, {tree.stem}")
+            print(compact(tree.read_text(errors="replace")))
+            print("::endgroup::")
+
+
 def redact(out, data):
     """Nothing here matters once the runner is gone, but no key belongs in a public artifact."""
     env = data / "walk.env"
@@ -64,7 +85,7 @@ def main():
     bundle, data, out = map(Path, sys.argv[1:4])
     out.mkdir(parents=True, exist_ok=True)
     lines = ["## Walks", ""]
-    timings = []
+    timings, failures = [], []
     if bundle.exists():
         timings = attachments(bundle, out)
         summary = json.loads(xcresult("get", "test-results", "summary", "--path", bundle))
@@ -90,6 +111,7 @@ def main():
     if logs.exists():
         shutil.copytree(logs, out / "logs", dirs_exist_ok=True, ignore=shutil.ignore_patterns("pids"))
     redact(out, data)
+    show_failures(out, failures)
     if len(sys.argv) > 4:
         with open(sys.argv[4], "a") as page:
             page.write((out / "summary.md").read_text())
