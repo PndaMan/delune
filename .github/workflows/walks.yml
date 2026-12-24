@@ -106,11 +106,17 @@ jobs:
           # in it instead, and an unchanged file looks unchanged.
           git ls-files -z ios | python3 -c '
           import os, sys, zlib
+          def date(path, content):
+              when = 1_000_000_000 + zlib.crc32(content) % 400_000_000
+              os.utime(path, (when, when))
           for path in filter(None, sys.stdin.read().split("\0")):
               if os.path.isfile(path):
                   with open(path, "rb") as f:
-                      when = 1_000_000_000 + zlib.crc32(f.read()) % 400_000_000
-                  os.utime(path, (when, when))
+                      date(path, f.read())
+          # Folders too: the asset catalogue is built again when its own date changes, and that alone is 2 minutes.
+          for folder, _, _ in os.walk("ios", topdown=False):
+              if "/.dd" not in folder:
+                  date(folder, "/".join(sorted(os.listdir(folder))).encode())
           '
           defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - name: Restore the server
@@ -225,11 +231,15 @@ jobs:
           # The empty library is a server of its own.
           [[ "$STATE" == all ]] && only=("-skip-testing:DeluneWalks/DeluneWalks/testEmptyLibrary")
           mkdir -p out
+          # Who's using the runner's three cores, to tell a slow app from a busy machine.
+          while sleep 3; do date +%T; ps -Aro pcpu,comm | sed -n '2,6p' | sed 's#/.*/##'; done > out/load.log 2>/dev/null &
+          load=$!
           status=0
           xcodebuild test-without-building -project ios/Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/walks.xcresult" "${only[@]}" > out/xcodebuild.log 2>&1 || status=$?
           grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
+          kill "$load" || true
           echo "::group::Where the time went"
           grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
           echo "::endgroup::"
