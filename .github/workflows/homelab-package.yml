@@ -1,0 +1,118 @@
+# Builds the Nix package the owner's homelab deploys, with this repo's own flake.lock. CI builds the web UI
+# and the server without Nix, so it can't see that web/bun.lock no longer matches the hash in nix/package.nix.
+# That happened in #188: every check passed and the homelab stopped updating.
+#
+#   - Every run evaluates the package and the NixOS module, fetches the web dependencies and checks their
+#     hash, and builds the web UI. About 2 minutes.
+#   - The Rust release build adds about 8 minutes, and CI already compiles the same code. It runs only when
+#     what Nix builds it with changes: Cargo files, nix/, the flake or this file. Run workflow always does it.
+#   - A push that touches none of the package's inputs (iOS, docs) starts nothing.
+#
+# Don't add a Nix cache here. Nix looks the web dependencies up by their hash alone, so a store or cache that
+# still holds the old ones hides a changed web/bun.lock. A fresh runner always has to fetch them.
+name: Homelab package
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "nix/**"
+      - "Cargo.*"
+      - "flake.*"
+      - ".github/workflows/homelab-package.yml"
+  push:
+    branches: [main]
+    # crates/ too, so main stays red after a bad web/bun.lock instead of turning green on the next server change.
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "nix/**"
+      - "Cargo.*"
+      - "flake.*"
+      - ".github/workflows/homelab-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homelab-package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The installer checks the Nix it downloads against a hash of its own. For a new version, take the hash from
+  # https://releases.nixos.org/nix/nix-<version>/install.sha256
+  NIX_VERSION: "2.35.4"
+  NIX_INSTALLER_SHA256: 118c3dfa04bdc946b3f577365b9a295607142c9b920e2c07b184e266d62b1ee1
+
+defaults:
+  run:
+    # With pipefail.
+    shell: bash
+
+jobs:
+  package:
+    name: Homelab package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+
+      - name: What changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="" full=true
+          case "$EVENT" in
+            pull_request) base=$(git rev-parse HEAD^1) ;;
+            # A force push may leave nothing to compare with: build everything.
+            push) git fetch -q --depth=1 origin "$BEFORE" && base=$BEFORE ;;
+          esac
+          if [ -n "$base" ]; then
+            files=$(git diff --name-only "$base" HEAD)
+            grep -qE '^(Cargo\.|crates/[^/]+/Cargo\.toml$|nix/|flake\.|\.github/workflows/homelab-package\.yml$)' <<<"$files" || full=false
+          fi
+          printf '%s\n' "base=$base" "full=$full" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o install-nix "https://releases.nixos.org/nix/nix-$NIX_VERSION/install"
+          echo "$NIX_INSTALLER_SHA256  install-nix" | sha256sum -c
+          printf '%s\n' 'experimental-features = nix-command flakes' 'max-jobs = auto' > nix.conf
+          sh install-nix --daemon --yes --no-channel-add --nix-extra-conf-file "$PWD/nix.conf"
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      - name: The package and the NixOS module evaluate
+        run: nix eval .#checks.x86_64-linux.module.drvPath
+
+      - name: Web dependencies match their hash
+        env:
+          BASE: ${{ steps.changes.outputs.base }}
+        run: |
+          log=$RUNNER_TEMP/web-deps.log
+          nix build --no-link -L .#delune.webDeps 2>&1 | tee "$log" && exit 0
+          got=$(sed -n 's/^ *got: *\(sha256-[^ ]*\).*/\1/p' "$log" | tail -n 1)
+          # Not a hash mismatch: the log above says what went wrong.
+          [ -n "$got" ] || exit 1
+          if [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- web/package.json &&
+            ! git diff --quiet "$BASE" HEAD -- web/bun.lock; then
+            echo "::error file=web/bun.lock::web/bun.lock changed but web/package.json didn't, so it was probably rewritten by accident. Put it back with: git checkout $BASE -- web/bun.lock. If you meant to change it, set outputHash in nix/package.nix to \"$got\"."
+          else
+            echo "::error file=nix/package.nix::The web dependencies don't match outputHash in nix/package.nix. Set it to \"$got\", or put web/bun.lock back if nobody meant to change it."
+          fi
+          exit 1
+
+      - name: Web UI
+        run: nix build --no-link -L .#delune.web
+
+      - name: Whole package
+        if: steps.changes.outputs.full == 'true'
+        run: nix build --no-link -L .#delune
