@@ -71,8 +71,7 @@ final class StillsTests: XCTestCase {
             let took = started.duration(to: .now) / .seconds(1)
             let blank = Self.isBlank(still.image)
             XCTAssertFalse(blank, "\(name) drew nothing")
-            times.append(String(format: "%.1f s  ", took) + name + (still.settled ? "" : ", still moving") + (redrawn > 0 ? ", drawn again \(redrawn)×" : "") + (blank ? ", BLANK" : "")
-                + still.note)
+            times.append(String(format: "%.1f s  ", took) + name + (still.settled ? "" : ", still moving") + (redrawn > 0 ? ", drawn again \(redrawn)×" : "") + (blank ? ", BLANK" : ""))
             let file = folder.appending(path: "\(name).png")
             saves.append(Task.detached(priority: .utility) {
                 guard let png = still.image.pngData() else { throw CocoaError(.fileWriteUnknown) }
@@ -89,7 +88,6 @@ final class StillsTests: XCTestCase {
         let image: UIImage
         let settled: Bool
         var misplaced = false
-        var note = ""
     }
 
     /// What opening the app does before its window shows: these arguments, and every model afresh.
@@ -103,7 +101,6 @@ final class StillsTests: XCTestCase {
     }
 
     private static func draw(_ screen: String, light: Bool, in scene: UIWindowScene) async -> Still {
-        let t0 = ContinuousClock.now
         launch(["Delune", "-demo", "-demo-screen", screen] + (light ? ["-demo-appearance", "light"] : []))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
@@ -111,9 +108,7 @@ final class StillsTests: XCTestCase {
         window.makeKeyAndVisible()
         AppModel.shared.becameActive()
 
-        let t1 = ContinuousClock.now
         var still = await settled(window)
-        let t2 = ContinuousClock.now
 
         still.misplaced = searchFieldMissedTheTabBar(window)
 
@@ -124,7 +119,6 @@ final class StillsTests: XCTestCase {
         window.rootViewController = nil
         window.windowScene = nil
         try? await Task.sleep(for: .milliseconds(30))
-        still.note += String(format: " mount %.2f settle %.2f gone %.2f", t0.duration(to: t1) / .seconds(1), t1.duration(to: t2) / .seconds(1), t2.duration(to: .now) / .seconds(1))
         return still
     }
 
@@ -144,7 +138,6 @@ final class StillsTests: XCTestCase {
         let limit = 3.5
         var (spent, calm, tries) = (0.0, 0, 0)
         var last: Data?
-        var note = ""
         while true {
             let slept = ContinuousClock.now
             try? await Task.sleep(for: .milliseconds(40))
@@ -154,13 +147,11 @@ final class StillsTests: XCTestCase {
             calm = tick < 0.12 && DemoMode.waits.quiet(for: .milliseconds(200)) ? calm + 1 : 0
             guard calm >= 3 || spent > limit else { continue }
 
-            let t = ContinuousClock.now
             let image = picture(of: window)
             let data = image.cgImage?.dataProvider?.data as Data?
             tries += 1
-            note += String(format: " [%.2f %.2f]", spent, t.duration(to: .now) / .seconds(1))
-            if let data, let last, same(data, last) { return Still(image: image, settled: true, note: note) }
-            if tries >= 3 { return Still(image: image, settled: false, note: note) }
+            if let data, let last, same(data, last) { return Still(image: image, settled: true) }
+            if tries >= 3 { return Still(image: image, settled: false) }
             last = data
         }
     }

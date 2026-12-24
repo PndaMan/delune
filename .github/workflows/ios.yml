@@ -221,11 +221,12 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'test') ||
       startsWith(github.ref, 'refs/heads/feat/ios')
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 40
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
-      # Screens StillsTests draws, as the app opens them with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift). Each one
-      # needs an entry in ios/screens.json, the source files it's drawn from; the `changes` job checks.
+      # Screens StillsTests draws, as the app opens them with `-demo-screen` (DemoScreen in
+      # ios/Delune/Demo/DemoMode.swift). Each one needs an entry in ios/screens.json, the source files it's
+      # drawn from; the `changes` job checks.
       SCREENS: people person person-readonly people-defaults invite invite-done reset-password server-settings server-settings-locked server-settings-readonly account-sources services library-hub library-duplicates library-mixed-quality library-tags library-storage library-splits library-split library-unplayed library-duplicates-partial library-fixing explore explore-album explore-album-not-for-me explore-shelf explore-needs-plays explore-needs-sign-in explore-library explore-empty explore-outdated profile-explore profile search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox inbox-empty wishlist history components cover-states search-home search-typeahead search-running search-cleared release-sheet search-results-owned search-owned-all release-repeat album album-owned album-ask artist radar stats playlist-import downloads-empty review-empty requests sign-in pairing review-detail review-deleted download-sheet hunt-free hunt-found hunt-missed hunt-running hunt-tried downloads-listener hunt-listener appearance downloads-offline history-empty wishlist-failed search-nothing search-fixed search-failed soulseek-offline stats-forbidden radar-empty artist-failed upgrades concert-city artist-concerts diary diary-album add-music add-music-failed add-music-copy-failed sign-in-expired playlist-import-listener playlists playlist playlist-missing devices file-naming transfer-settings sharing-settings follows bandcamp ready-to-check imported-album review-playing review-spectrogram song hidden-people link-bandcamp link-soundcloud identify identify-match identify-owned identify-none identify-failed search-identified widgets widgets-new search-listener search-fetch-with album-hunt-sheet account-linked other-sources health-offline message-failed pair-phone listenbrainz-token diary-note artist-in-downloads artist-following
       # The same app in Blue hour (`-demo-appearance light`), saved as <screen>-light.png.
       LIGHT_SCREENS: explore explore-album profile soulseek search-home search-results downloads review settings appearance inbox album release-sheet sign-in identify-match
@@ -278,22 +279,6 @@ jobs:
                   date = 1_000_000_000 + int.from_bytes(digest[:4], "big") % 500_000_000
                   os.utime(path, (date, date))
           PY
-      - name: Build for the simulator
-        working-directory: ios
-        env:
-          NSUnbufferedIO: "YES"
-        run: |
-          # Not the simulator by its id: xcodebuild would wait for it to finish booting first.
-          set -o pipefail
-          xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 |
-            perl -MPOSIX -ne '$|=1; print strftime("%H:%M:%S ", localtime), $_' > "$RUNNER_TEMP/build.log" ||
-            { grep -E "error:" -A5 "$RUNNER_TEMP/build.log" | head -100; tail -n 40 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -E "^[0-9:]+ [A-Z][A-Za-z]+ " "$RUNNER_TEMP/build.log" | awk '{k=$2; if(k ~ /^Swift/) for(i=3;i<=NF;i++) if($i=="target") k=k" "$(i+1); n[k]++; if(!(k in a)) a[k]=$1; b[k]=$1} END{for(k in n) print a[k], b[k], n[k], k}' | sort
-          grep -E "SwiftCompile .*DeluneTests/|SwiftCompile .*Delune/" "$RUNNER_TEMP/build.log" | awk '{print $1, $2, $3, $4, $5, $6}' | sed -n '1,5p'
-          sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
-      # After the build, not beside it: booting keeps every core busy, and both take longer together.
       - name: Boot a simulator
         run: |
           # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
@@ -316,39 +301,44 @@ jobs:
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-          ios/scripts/boot-simulator.sh "$SIM"
-      # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
-      - name: TEMP restore every real shot
-        if: always()
-        id: base
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: base
-          key: temp-real-shots-2
+          # Beside the build: booting takes two to five minutes. Spotlight would index all it writes.
+          sudo mdutil -a -i off >/dev/null || true
+          nohup ios/scripts/boot-simulator.sh "$SIM" >"$RUNNER_TEMP/boot.log" 2>&1 &
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          # For any simulator, not ours by its id: xcodebuild would wait for that one to finish booting.
+          set -o pipefail
+          xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Wait for the simulator
+        run: |
+          for _ in $(seq 240); do
+            if grep -q " calm$" "$RUNNER_TEMP/boot.log"; then break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/boot.log"
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
       - name: Unit tests and stills
         working-directory: ios
         env:
           # The screens StillsTests draws: all of them, or on a pull request those whose files changed.
           # xcodebuild hands TEST_RUNNER_ variables to the app the tests run in.
-          TEST_RUNNER_STILLS_OUT: ${{ needs.changes.outputs.screens != '' && format('{0}/shots', github.workspace) || '' }}
-          NSUnbufferedIO: "YES"
           TEST_RUNNER_STILLS: ${{ needs.changes.outputs.screens }}
           TEST_RUNNER_STILLS_LIGHT: ${{ needs.changes.outputs.light }}
         run: |
-          set -o pipefail
-          if [[ -z "$TEST_RUNNER_STILLS_OUT" ]]; then unset TEST_RUNNER_STILLS_OUT; fi
+          stills="$GITHUB_WORKSPACE/shots"
+          want=$(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")
+          if ((want > 0)); then export TEST_RUNNER_STILLS_OUT="$stills"; fi
           echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
           xcrun simctl ui "$SIM" appearance dark
           status=0
-          xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO 2>&1 |
-            perl -MPOSIX -ne '$|=1; print strftime("%H:%M:%S ", localtime), $_' > "$RUNNER_TEMP/test.log" || status=$?
-          awk '$1!=p{print; p=$1}' "$RUNNER_TEMP/test.log" | cut -c1-220 | awk 'NR<40'
-          grep -E "✘|error:|failed|Test Suite|Test run|Testing started" "$RUNNER_TEMP/test.log" | awk 'NR<100' || true
-          if [[ -n "${TEST_RUNNER_STILLS_OUT:-}" ]]; then
-            cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
-            want=$(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")
-            got=$(find "$TEST_RUNNER_STILLS_OUT" -name '*.png' | wc -l)
+          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO || status=$?
+          if ((want > 0)); then
+            cat "$stills/times.txt" || true
+            got=$(find "$stills" -name '*.png' | wc -l)
             ((got == want)) || { echo "::error::Drew $((got)) of $((want)) screens"; exit 1; }
           fi
           exit "$status"
@@ -374,27 +364,6 @@ jobs:
           done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
           python3 ios/scripts/compare-stills.py shots
-      - name: TEMP shoot every screen
-        if: always() && steps.base.outputs.cache-hit != 'true'
-        run: |
-          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DD/Build/Products/Debug-iphonesimulator/Delune.app/Info.plist")
-          mkdir -p base
-          for name in $SCREENS $(printf '%s-light ' $LIGHT_SCREENS); do
-            args=(-demo -demo-screen "${name%-light}")
-            if [[ "$name" == *-light ]]; then args+=(-demo-appearance light); fi
-            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" "${args[@]}" >/dev/null
-            sleep 6
-            xcrun simctl io "$SIM" screenshot --type=png "base/$name-real.png" 2>/dev/null
-          done
-      - name: TEMP keep every real shot
-        if: always() && steps.base.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: base
-          key: temp-real-shots-2
-      - name: TEMP compare all
-        if: always()
-        run: mkdir all; cp base/*.png all/; for f in shots/*.png; do [[ $f == *-real.png ]] || cp $f all/; done; python3 ios/scripts/compare-stills.py all | grep -v " 0‰"
       - name: Crash reports
         if: failure()
         run: mkdir -p shots && cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
@@ -403,6 +372,8 @@ jobs:
         with:
           name: ios-screenshots
           path: shots/
+          # PNGs don't get smaller.
+          compression-level: 0
           if-no-files-found: warn
       - name: Save DerivedData
         if: always() && env.XCODE_VER != ''
