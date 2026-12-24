@@ -152,7 +152,7 @@ def find(text):
             if (label and label[1]) != RETHROWING[name]:
                 continue
             start, a = a, a + (label.end() if label else 0)
-            path = re.fullmatch(r"\\\s*(?:[A-Z]\w*\.?)*?(\.[^A-Z].*)", text[slice(*unwrap(code, a, b))], re.S)
+            path = re.fullmatch(r"\\\s*(?:[A-Z]\w*(?:\.[A-Z]\w*)*)?(\.[^A-Z].*)", text[slice(*unwrap(code, a, b))], re.S)
             if path and not re.search(r"\sas\s", path[1]):
                 steps = re.sub(r"^\.(self\b|(?=\[))", "", path[1])
                 yield m.start(), text[start:b], f"{label[0] if label else ''}{{ $0{steps} }}", name
