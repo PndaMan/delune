@@ -463,6 +463,7 @@ pub async fn diagnostics(State(app): State<AppState>, user: CurrentUser) -> Resp
     Json(Diagnostics {
         checked_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        commit: crate::build::commit(app.commit_file.as_deref()),
         checks: checks.into_iter().map(|c| c.0).collect(),
     })
     .into_response()
