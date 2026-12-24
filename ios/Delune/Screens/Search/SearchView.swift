@@ -106,7 +106,8 @@ struct SearchView: View {
         case .searchCleared:
             // Results, then the field's clear button: Search's home again.
             submit("radiohead ok computer")
-            try? await DemoMode.pause(.seconds(2))
+            await DemoMode.wait { !model.visible.isEmpty }
+            try? await DemoMode.pause(.seconds(1))
             model.text = ""
         case .playlistImport:
             submit(DemoFixtures.demoPlaylistLink)
@@ -120,17 +121,13 @@ struct SearchView: View {
             submit(DemoFixtures.demoOwnedQuery)
         case .releaseSheet:
             submit("radiohead ok computer")
-            for _ in 0..<40 where model.visible.isEmpty {
-                try? await DemoMode.pause(.milliseconds(100))
-            }
+            await DemoMode.wait { !model.visible.isEmpty }
             if let first = model.visible.first { path = [.release(first)] }
         case .releaseRepeat:
             // A CD-quality copy of an album the library has in CD quality: the confirm shows.
             submit(DemoFixtures.demoOwnedQuery)
             let wanted = { (c: Candidate) in c.tier == .lossless && c.audioFiles == DemoCatalogue.kidA.tracks.count }
-            for _ in 0..<40 where !model.visible.contains(where: wanted) {
-                try? await DemoMode.pause(.milliseconds(100))
-            }
+            await DemoMode.wait { model.visible.contains(where: wanted) }
             if let copy = model.visible.first(where: wanted) { path = [.release(copy)] }
         case .album, .albumOwned, .albumAsk:
             try? await DemoMode.pause(.milliseconds(300))
@@ -144,7 +141,8 @@ struct SearchView: View {
             let album = DemoCatalogue.musicHasTheRight
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
-            try? await DemoMode.pause(.seconds(1.5))
+            await DemoMode.wait { app.hunts.hunt(id: "hunt-boc") != nil }
+            try? await DemoMode.pause(.seconds(1))
             HuntSheets.shared.open = app.hunts.hunt(id: "hunt-boc")
         case .artist:
             try? await DemoMode.pause(.milliseconds(300))
@@ -165,9 +163,7 @@ struct SearchView: View {
                                   durationSecs: Double(album.lengths[4]), deezerId: 3_135_554))]
         case .hiddenPeople:
             submit("radiohead ok computer")
-            for _ in 0..<40 where model.visible.count < 3 {
-                try? await DemoMode.pause(.milliseconds(100))
-            }
+            await DemoMode.wait { model.visible.count >= 3 }
             for candidate in model.visible.prefix(2) { model.setHidden(candidate.username, true) }
         case .linkBandcamp:
             submit(DemoFixtures.demoBandcampLink)

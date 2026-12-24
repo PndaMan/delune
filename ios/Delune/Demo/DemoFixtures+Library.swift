@@ -337,15 +337,17 @@ extension Router {
             guard screen == .reviewDeleted else { return }
             // Delete it from its detail screen as if by hand: back to the list, then the row goes.
             Task {
-                try? await DemoMode.pause(.seconds(2))
+                await DemoMode.wait { AppModel.shared.downloads.job(id: "job-punisher") != nil }
+                try? await DemoMode.pause(.seconds(1.5))
                 guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
                 ReviewNavigation.discardFromDetail(job)
             }
         case .huntFree, .huntListener:
             go(.tab(.downloads))
             Task {
-                try? await DemoMode.pause(.seconds(1.5))
                 let id = screen == .huntFree ? DemoMode.huntSheet ?? "hunt-free" : "hunt-desire"
+                await DemoMode.wait { AppModel.shared.hunts.hunt(id: id) != nil }
+                try? await DemoMode.pause(.seconds(1))
                 DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: id)
             }
         case .downloadsListener:
@@ -362,7 +364,8 @@ extension Router {
         case .downloadSheet:
             go(.tab(.downloads))
             Task {
-                try? await DemoMode.pause(.seconds(1.5))
+                await DemoMode.wait { AppModel.shared.downloads.job(id: "job-cowboy") != nil }
+                try? await DemoMode.pause(.seconds(1))
                 DownloadsNavigation.shared.openJob = AppModel.shared.downloads.job(id: "job-cowboy")
             }
         default: break

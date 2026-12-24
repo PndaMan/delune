@@ -308,38 +308,35 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/build.log" 2>&1 ||
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 |
+            perl -MPOSIX -ne '$|=1; print strftime("%H:%M:%S ", localtime), $_' > "$RUNNER_TEMP/build.log" ||
             { grep -E "error:" -A5 "$RUNNER_TEMP/build.log" | head -100; tail -n 40 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -cE "^SwiftCompile " "$RUNNER_TEMP/build.log" || true
+          grep -E "^[0-9:]+ [A-Z][A-Za-z]+ " "$RUNNER_TEMP/build.log" | awk '{k=$2; if(k ~ /^Swift/) for(i=3;i<=NF;i++) if($i=="target") k=k" "$(i+1); n[k]++; if(!(k in a)) a[k]=$1; b[k]=$1} END{for(k in n) print a[k], b[k], n[k], k}' | sort
+          grep -E "SwiftCompile .*DeluneTests/|SwiftCompile .*Delune/" "$RUNNER_TEMP/build.log" | awk '{print $1, $2, $3, $4, $5, $6}' | sed -n '1,5p'
           sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
-      - name: Unit tests
-        working-directory: ios
-        run: |
-          set -o pipefail
-          time xcrun simctl bootstatus "$SIM" -b >/dev/null
-          xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
-      - name: Stills
-        if: needs.changes.outputs.screens != ''
+      - name: Unit tests and stills
         working-directory: ios
         env:
-          # The screens this run draws: all of them, or on a pull request those whose files changed.
+          # The screens StillsTests draws: all of them, or on a pull request those whose files changed.
           # xcodebuild hands TEST_RUNNER_ variables to the app the tests run in.
-          TEST_RUNNER_DELUNE_DEMO: "1"
-          TEST_RUNNER_STILLS_OUT: ${{ github.workspace }}/shots
+          TEST_RUNNER_STILLS_OUT: ${{ needs.changes.outputs.screens != '' && format('{0}/shots', github.workspace) || '' }}
           TEST_RUNNER_STILLS: ${{ needs.changes.outputs.screens }}
           TEST_RUNNER_STILLS_LIGHT: ${{ needs.changes.outputs.light }}
         run: |
+          if [[ -z "$TEST_RUNNER_STILLS_OUT" ]]; then unset TEST_RUNNER_STILLS_OUT; fi
           echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
+          time xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcrun simctl ui "$SIM" appearance dark
           status=0
           xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
-            -only-testing:DeluneTests/StillsTests || status=$?
-          cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
-          want=$(($(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")))
-          got=$(find "$TEST_RUNNER_STILLS_OUT" -name '*.png' | wc -l)
-          ((got == want)) || { echo "::error::Drew $got of $want screens"; exit 1; }
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO > "$RUNNER_TEMP/test.log" 2>&1 || status=$?
+          grep -E "✘|error:|failed|Test Suite|Test run|Testing started" "$RUNNER_TEMP/test.log" | head -100
+          if [[ -n "${TEST_RUNNER_STILLS_OUT:-}" ]]; then
+            cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
+            want=$(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")
+            got=$(find "$TEST_RUNNER_STILLS_OUT" -name '*.png' | wc -l)
+            ((got == want)) || { echo "::error::Drew $((got)) of $((want)) screens"; exit 1; }
+          fi
           exit "$status"
       # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
       - name: TEMP restore every real shot

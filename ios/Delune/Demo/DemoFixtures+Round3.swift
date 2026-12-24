@@ -201,9 +201,7 @@ extension Router {
         case .reviewPlaying, .reviewSpectrogram:
             openReview("job-punisher")
             Task {
-                for _ in 0..<50 where ReviewReports.shared.checks["job-punisher"] == nil {
-                    try? await DemoMode.pause(.milliseconds(100))
-                }
+                await DemoMode.wait { ReviewReports.shared.checks["job-punisher"] != nil }
                 guard let tracks = ReviewReports.shared.checks["job-punisher"]?.report.tracks, tracks.count > 6 else { return }
                 try? await DemoMode.pause(.milliseconds(600))
                 ReviewPlayer.shared.toggle(jobID: "job-punisher", file: tracks[1].file)

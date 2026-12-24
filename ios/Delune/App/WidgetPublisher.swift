@@ -9,7 +9,7 @@ import WidgetKit
 /// To feed a new widget: fill its part of the snapshot in `build()`.
 @MainActor
 final class WidgetPublisher {
-    static let shared = WidgetPublisher()
+    @OnePerLaunch static var shared = WidgetPublisher()
 
     private let store: SnapshotStore?
     private var pending: Task<Void, Never>?

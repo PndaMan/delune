@@ -4,20 +4,24 @@ import Foundation
 /// fixtures instead of a server, with no network and nothing saved. `-demo-screen <name>` opens a
 /// screen straight away, which is how CI takes its screenshots.
 enum DemoMode {
-    static let isOn: Bool = {
-        let info = ProcessInfo.processInfo
-        return info.arguments.contains("-demo") || info.environment["DELUNE_DEMO"] == "1"
-            // Xcode previews get the demo too, so components show real-looking covers.
-            || info.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
-    }()
-
-    /// The launch arguments. CI draws every screen in one process (`StillsTests`), so debug builds let
-    /// it hand over the next screen's; set only between screens.
     #if DEBUG
+    /// CI draws every screen in one process (`StillsTests`), so debug builds let it hand over the next
+    /// launch's arguments, and shorten the demo's waits. Set only between screens.
     nonisolated(unsafe) static var arguments = ProcessInfo.processInfo.arguments
+    nonisolated(unsafe) static var pace = 1.0
+    static var isOn: Bool { arguments.contains("-demo") || environmentSaysSo }
     #else
     static let arguments = ProcessInfo.processInfo.arguments
+    static let pace = 1.0
+    static let isOn = arguments.contains("-demo") || environmentSaysSo
     #endif
+
+    private static let environmentSaysSo: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["DELUNE_DEMO"] == "1"
+            // Xcode previews get the demo too, so components show real-looking covers.
+            || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    }()
 
     /// `-demo-appearance light` (or `dark`) forces Blue hour (or Night) so CI can photograph both;
     /// without it the demo follows the phone.
@@ -62,7 +66,13 @@ enum DemoMode {
     static func pause(_ time: Duration) async throws {
         waits.begin()
         defer { waits.end() }
-        try await Task.sleep(for: time)
+        try await Task.sleep(for: time * pace)
+    }
+
+    /// Waits for what a step needs (loaded data, mostly), four seconds at most.
+    @MainActor
+    static func wait(until ready: () -> Bool) async {
+        for _ in 0..<40 where !ready() { try? await pause(.milliseconds(100)) }
     }
 }
 

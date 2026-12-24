@@ -19,7 +19,14 @@ func words(_ image: CGImage) -> [String: Int] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
-    try? VNImageRequestHandler(cgImage: image).perform([request])
+    // Half size reads as well, in a fraction of the time.
+    let size = (image.width / 2, image.height / 2)
+    let context = CGContext(data: nil, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: size.0, height: size.1))
+    guard let small = context.makeImage() else { return [:] }
+    try? VNImageRequestHandler(cgImage: small).perform([request])
     var found: [String: Int] = [:]
     for line in request.results ?? [] {
         let top = 1 - line.boundingBox.maxY
@@ -33,7 +40,7 @@ func words(_ image: CGImage) -> [String: Int] {
 
 /// The picture as `columns` × `rows` cells of colour.
 let (columns, rows) = (20, 44)
-func cells(_ image: CGImage) -> [UInt8] {
+func cells(_ image: CGImage, _ columns: Int = columns, _ rows: Int = rows) -> [UInt8] {
     var data = [UInt8](repeating: 0, count: columns * rows * 4)
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let context = CGContext(data: &data, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
@@ -68,8 +75,14 @@ func cells(_ image: CGImage) -> [UInt8] {
                 }
                 let share = off.values.reduce(0, +) * 100 / (columns * (rows - 4))
                 let bands = off.sorted { $0.key < $1.key }.filter { $0.value >= 3 }.map { "\($0.key)%×\($0.value)" }.joined(separator: " ")
-                line = "\(name): \(b.count) words, \(missing.count) missing, \(extra.count) extra, \(share)% of the screen differs"
+                let (p, q) = (cells(still, 100, 218), cells(real, 100, 218))
+                let fine = stride(from: 100 * 17 * 4, to: p.count, by: 4).count { at in (0..<3).contains { abs(Int(p[at + $0]) - Int(q[at + $0])) > 16 } }
+                line = "\(name): fine \(fine * 1000 / (100 * 201))‰, \(b.count) words, \(missing.count) missing, \(extra.count) extra, \(share)% of the screen differs"
                 if !bands.isEmpty { line += " [\(bands)]" }
+                if share > 3 {
+                    line += "\n    display: " + b.sorted { $0.value < $1.value }.map { "\($0.key)@\($0.value)" }.joined(separator: " ")
+                    line += "\n    still: " + a.sorted { $0.value < $1.value }.map { "\($0.key)@\($0.value)" }.joined(separator: " ")
+                }
                 if !missing.isEmpty { line += "\n    only on the display: " + missing.prefix(25).joined(separator: " ") }
                 if !extra.isEmpty { line += "\n    only in the still: " + extra.prefix(25).joined(separator: " ") }
                 // Reading glass and small type isn't exact, so a few words either way say nothing.
