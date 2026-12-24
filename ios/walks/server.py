@@ -152,7 +152,7 @@ def main():
         "ND_ENABLEEXTERNALSERVICES": "false", "ND_ENABLEINSIGHTSCOLLECTOR": "false", "ND_AGENTS": "",
         "ND_SCANNER_SCHEDULE": "0", "ND_ENABLEARTWORKPRECACHE": "false",
     })
-    until("Navidrome is up", 60, lambda: ask(f"http://127.0.0.1:{NAVIDROME}/rest/ping?f=json"))
+    until("Navidrome is up", 240, lambda: ask(f"http://127.0.0.1:{NAVIDROME}/rest/ping?f=json"))
     who = sign_in(password)
 
     def scanned():
