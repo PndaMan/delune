@@ -8,33 +8,35 @@ permissions:
 jobs:
   lab:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
+      - name: first boot
+        timeout-minutes: 9
+        run: |
           set +e
+          sudo mdutil -a -i off >/dev/null
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)"
-          top5() { ps -Ao %cpu,comm -r | awk 'NR>1&&NR<8{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}'; }
-          look() { for i in $(seq $1); do echo "$(date +%T) $(sysctl -n vm.loadavg) $(top5)"; sleep 8; done; }
-          count() { xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | wc -l; }
           SIM=$(xcrun simctl list devices available | grep "iPhone 17 Pro (" | tail -1 | grep -oE "[0-9A-F-]{36}")
           D=~/Library/Developer/CoreSimulator/Devices/$SIM
-          sed 's/"launchctl", "bootout"/"launchctl", "disable"/' ios/scripts/boot-simulator.sh | sed 's/^date "+%T boot"$/xcrun simctl boot "$sim"; xcrun simctl bootstatus "$sim" -b >\/dev\/null; date "+%T disable"/' > /tmp/disable.sh
-          echo "=== first boot"; date "+%T start"
-          bash /tmp/disable.sh "$SIM"; count
-          xcrun simctl spawn "$SIM" launchctl print-disabled user/foreground | grep -c disabled
-          ios/scripts/boot-simulator.sh "$SIM" 2>/dev/null; count
-          du -sh $D; du -sh $D/data/* $D/data/private/* $D/data/Library/* 2>/dev/null | sort -rh | head -12
-          touch /tmp/mark; sleep 1
-          date "+%T shutdown"; xcrun simctl shutdown "$SIM"; date "+%T shut"
-          grep -rl "com.apple.chronod" $D --include='*.plist' 2>/dev/null | head
-          echo "=== second boot"; date "+%T boot"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null; date "+%T booted"; count; look 4; count
-          xcrun simctl spawn "$SIM" launchctl print-disabled user/foreground | grep -c disabled
-          xcrun simctl shutdown "$SIM"; sleep 5
-          echo "=== tar"; date "+%T tar"; tar --zstd -cf /tmp/dev.tzst -C $D . ; date "+%T done"; ls -lh /tmp/dev.tzst
-          xcrun simctl erase "$SIM"; rm -rf $D/data; date "+%T untar"; tar --zstd -xf /tmp/dev.tzst -C $D; date "+%T untarred"
-          echo "=== restored boot"; date "+%T boot"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" -b > /dev/null; date "+%T booted"; count; look 2
-          ios/scripts/boot-simulator.sh "$SIM" 2>/dev/null; count; look 2
+          echo "SIM=$SIM" >> $GITHUB_ENV; echo "D=$D" >> $GITHUB_ENV
+          ls $D
+          ios/scripts/boot-simulator.sh "$SIM"
+          date "+%T shutdown"; xcrun simctl shutdown "$SIM"; date "+%T shut"; sysctl -n vm.loadavg
+      - name: tar
+        timeout-minutes: 4
+        run: |
+          set +e
+          du -sh $D; ls $D; du -sh $D/data/* $D/data/private/* $D/data/Library/* 2>/dev/null | sort -rh | awk 'NR<14'
+          date "+%T tar"; tar --zstd -cf /tmp/dev.tzst -C $D data; date "+%T done"; ls -lh /tmp/dev.tzst
+          xcrun simctl erase "$SIM"; rm -rf $D/data; date "+%T untar"; tar --zstd -xf /tmp/dev.tzst -C $D; date "+%T untarred"; sysctl -n vm.loadavg
+      - name: restored boot
+        timeout-minutes: 6
+        run: |
+          set +e
+          ios/scripts/boot-simulator.sh "$SIM"
+          sysctl -n vm.loadavg
           date "+%T launch Settings"; xcrun simctl launch "$SIM" com.apple.Preferences; date "+%T launched"
+          sleep 5; sysctl -n vm.loadavg
