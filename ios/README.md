@@ -86,6 +86,10 @@ demo too.
   `ios-screenshots` artifact: `<screen>.png`, `<screen>-light.png`, and for the few in `REAL_SCREENS`
   `<screen>-real.png`, photographed from the display with the status bar and keyboard. A pull request
   draws only the screens its files touch (`ios/screens.json`).
+- The `pictures` job then puts before and after pictures of the screens that changed in one comment on the pull
+  request (`.github/scripts/pictures.py`). "Before" is main's newest picture of the screen, from the nightly run
+  or the last merged pull request that drew it, so no second Mac runs. A screen that never looks the same twice
+  goes in `TIMED` there.
 - `ios-signed.yml` (manual) signs with an App Store Connect API key through automatic signing. It needs
   these repository secrets:
 
