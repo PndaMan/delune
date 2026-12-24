@@ -380,7 +380,6 @@ struct SharingSettings: View {
             }
         }
         .task { await model.load(app) }
-        .loadsSharing()
         .onChange(of: live.document) { _, document in model.follow(document) }
     }
 }
