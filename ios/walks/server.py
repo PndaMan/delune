@@ -3,6 +3,8 @@
 
     DELUNE=<delune binary> NAVIDROME=<navidrome binary> python3 server.py <data folder> [--state huge]
 
+The delune binary may still be building: the library is made and read by Navidrome first, then this waits for it.
+
 Everything lives in the data folder, which is wiped first, and listens on 127.0.0.1 only. The admin password
 is made up for this run. What the walks need is written as TEST_RUNNER_ variables to <data folder>/walk.env.
 
@@ -160,6 +162,7 @@ def main():
     songs = until("Navidrome has read the library", 600, scanned)["count"]
     say(f"Navidrome has {songs} songs")
 
+    until("delune is built", 1200, Path(delune).exists)
     start("catalogue", [sys.executable, "-u", HERE / "catalogue.py", catalogue, cert, key, STUB], logs)
     start("delune", [delune, "serve"], logs, {
         "DELUNE_BIND": f"127.0.0.1:{DELUNE}", "DELUNE_DATA_DIR": str(data / "delune"), "DELUNE_LIBRARY_DIR": str(music),
