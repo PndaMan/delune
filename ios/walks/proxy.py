@@ -8,7 +8,6 @@ older    endpoints newer than the last release answer 404, as a server that wasn
 """
 
 import http.client
-import re
 import sys
 import threading
 import time
@@ -20,6 +19,11 @@ LIBRARY = ("/api/v1/library/", "/api/v1/music/")
 NEWER = ("/api/v1/library/jobs", "/api/v1/library/tidy", "/api/v1/library/health/fix-all",
          "/api/v1/library/splits/fix-all", "/api/v1/hunts/batch")
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
+
+
+def one_line(text):
+    """A line break in a header would start another one."""
+    return text.replace("\r", "").replace("\n", "")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(answer.status)
             for key, value in answer.getheaders():
                 if key.lower() not in HOP:
-                    self.send_header(key, re.sub(r"[\r\n]", "", value))
+                    self.send_header(one_line(key), one_line(value))
             # Streamed as it comes (events never end), so the end is the connection's.
             self.send_header("connection", "close")
             self.end_headers()
@@ -70,7 +74,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         sys.stderr.write(f"{time.strftime('%H:%M:%S')} {self.state} {format % args}\n")
-
 
 
 class Server(ThreadingHTTPServer):

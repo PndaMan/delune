@@ -95,7 +95,7 @@ extension DemoFixtures {
             libraryRoute("POST", "/session/devices/sign-out-others") { _ in .ok(devices.filter(\.current)) },
             libraryRoute("DELETE", "/session/devices/:id") { request in .ok(devices.filter { $0.id != request.segments[2] }) },
             libraryRoute("POST", "/session/pair-codes") { _ in
-                .ok(PairCode(code: "MOON-4821", server: "https://music.example.com", expiresAt: now + 287,
+                .ok(PairCode(code: "MOON-4821", server: "https://music.example.com", expiresAt: Int64(Date().timeIntervalSince1970) + 287,
                              link: "delune://pair?server=https%3A%2F%2Fmusic.example.com&code=MOON-4821"))
             },
 
@@ -327,6 +327,7 @@ extension DemoScreen {
     }
 }
 
+#if canImport(SwiftUI)
 extension Router {
     /// The library area's `-demo-screen` cases (see `openDemoScreen(_:)`).
     func openLibraryDemoScreen(_ screen: DemoScreen) {
@@ -341,15 +342,17 @@ extension Router {
             guard screen == .reviewDeleted else { return }
             // Delete it from its detail screen as if by hand: back to the list, then the row goes.
             Task {
-                try? await Task.sleep(for: .seconds(2))
+                await DemoMode.wait { AppModel.shared.downloads.job(id: "job-punisher") != nil }
+                try? await DemoMode.pause(.seconds(1.5))
                 guard let job = AppModel.shared.downloads.job(id: "job-punisher") else { return }
                 ReviewNavigation.discardFromDetail(job)
             }
         case .huntFree, .huntListener:
             go(.tab(.downloads))
             Task {
-                try? await Task.sleep(for: .seconds(1.5))
                 let id = screen == .huntFree ? DemoMode.huntSheet ?? "hunt-free" : "hunt-desire"
+                await DemoMode.wait { AppModel.shared.hunts.hunt(id: id) != nil }
+                try? await DemoMode.pause(.seconds(1))
                 DownloadsNavigation.shared.openHunt = AppModel.shared.hunts.hunt(id: id)
             }
         case .downloadsListener:
@@ -366,10 +369,12 @@ extension Router {
         case .downloadSheet:
             go(.tab(.downloads))
             Task {
-                try? await Task.sleep(for: .seconds(1.5))
+                await DemoMode.wait { AppModel.shared.downloads.job(id: "job-cowboy") != nil }
+                try? await DemoMode.pause(.seconds(1))
                 DownloadsNavigation.shared.openJob = AppModel.shared.downloads.job(id: "job-cowboy")
             }
         default: break
         }
     }
 }
+#endif

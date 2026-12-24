@@ -1,5 +1,7 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Demo answers for People, invites, password resets, the server's addresses and your own
 /// preferences. These routes come first, so they win over older ones for the same path.
@@ -95,6 +97,7 @@ extension DemoFixtures {
         ])
 }
 
+#if canImport(SwiftUI)
 extension Router {
     /// People, invites and the server's addresses (see `openDemoScreen(_:)`).
     func openPeopleDemoScreen(_ screen: DemoScreen) {
@@ -112,3 +115,4 @@ extension Router {
         SettingsNavigation.shared.path = NavigationPath(path)
     }
 }
+#endif

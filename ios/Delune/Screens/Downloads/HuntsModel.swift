@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Album hunts: delune finds the best complete copy of an album, downloads it, checks every
 /// track and moves on to another copy when one fails (web: lib/hunts.ts).

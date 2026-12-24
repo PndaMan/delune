@@ -1,22 +1,5 @@
 import SwiftUI
 
-/// Where a service is set up in this app (Apple Settings: the row is the way in). Nil for the
-/// ones there's nothing to set (MusicBrainz, Deezer) or that only the server's own setup sets.
-extension ServiceStatus {
-    var settingsRoute: SettingsRoute? {
-        switch id {
-        case "navidrome", "soulseek": .connections
-        case "lastfm", "listenbrainz": .linkedAccounts
-        case "bandcamp": .bandcamp
-        case "soundcloud": .follows
-        case "ntfy", "discord", "apns": .notifications
-        case "ticketmaster": .concerts
-        case "external": .sources
-        default: nil
-        }
-    }
-}
-
 /// Settings › Server › Services: a flat row per outside service, its state as a glyph, and a
 /// Test that checks it now. A reason shows only when something's failing; a test's result
 /// takes its place. A row opens where that service is set up.

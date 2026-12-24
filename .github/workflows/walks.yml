@@ -116,12 +116,31 @@ jobs:
           '
           defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - name: Restore the server
+        # The nightly run always builds it, so main's copy of the dependencies is never missing or for an older Rust.
+        if: github.event_name != 'schedule'
         id: server
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/walks-bin
           key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+      - name: Which Rust
+        if: steps.server.outputs.cache-hit != 'true'
+        run: echo "RUST_VER=$(rustc -V | tr ' ()' '-')" >> "$GITHUB_ENV"
+      - name: Restore the server's dependencies
+        # Our own crates changed, so the server is built again, but not the 400 crates it's made with: most of the
+        # time. GitHub keeps what a pull request saves to that pull request; only a run on main saves for everyone.
+        id: crates
+        if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: walks-crates-${{ env.RUST_VER }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          # When some of them changed, the rest still help. The nightly run starts clean, so main's never piles up old ones.
+          restore-keys: ${{ github.event_name != 'schedule' && format('walks-crates-{0}-', env.RUST_VER) || '' }}
       - name: Navidrome
         run: |
           mkdir -p "$RUNNER_TEMP/navidrome"
@@ -152,7 +171,10 @@ jobs:
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-          xcrun simctl boot "$SIM" || true
+          # Spotlight would index the library and everything the builds write.
+          sudo mdutil -a -i off >/dev/null || true
+          # Beside the builds, and without the parts of iOS the app never uses, which keep a Mac busy for ten minutes.
+          nohup ios/scripts/boot-simulator.sh "$SIM" >"$RUNNER_TEMP/boot.log" 2>&1 &
       - name: Build and start the server, in the background
         env:
           CACHED: ${{ steps.server.outputs.cache-hit }}
@@ -163,14 +185,18 @@ jobs:
           # The app builds at the same time, below; "Wait for the server" says how this went.
           cat > "$RUNNER_TEMP/serve.sh" <<'SH'
           set -euo pipefail
-          if [[ "$CACHED" != true || ! -x ~/walks-bin/delune ]]; then
-            # The app's build and the simulator go first.
-            nice -n 15 cargo build --locked -p delune
-            mkdir -p ~/walks-bin && cp target/debug/delune ~/walks-bin/
-          fi
           export DELUNE=~/walks-bin/delune
           state=huge; [[ "$STATE" == empty ]] && state=empty
-          python3 ios/walks/server.py "$WALKS" --state "$state"
+          # It makes the library and has Navidrome read it, a minute's work, while delune builds.
+          python3 ios/walks/server.py "$WALKS" --state "$state" &
+          server=$!
+          if [[ "$CACHED" != true || ! -x "$DELUNE" ]]; then
+            # The app's build and the simulator go first.
+            nice -n 15 cargo build --locked -p delune || { kill "$server"; exit 1; }
+            # Whole or not at all: server.py is waiting for it.
+            mkdir -p ~/walks-bin && cp target/debug/delune ~/walks-bin/part && mv ~/walks-bin/part "$DELUNE"
+          fi
+          wait "$server"
           SH
           nohup bash "$RUNNER_TEMP/serve.sh" > "$RUNNER_TEMP/serve.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/serve.pid"
@@ -194,6 +220,11 @@ jobs:
           grep -cE '^SwiftCompile' "$RUNNER_TEMP/build.log" || true
       - name: Wait for the server
         run: |
+          for _ in $(seq 240); do
+            if grep -q " calm$" "$RUNNER_TEMP/boot.log"; then break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/boot.log"
           # The first launch after install is slow (font registration, caches), so throw one away.
           xcrun simctl bootstatus "$SIM" -b >/dev/null
           # XCUITest waits for animations to end before each tap; the placeholder rows' shimmer never does.
@@ -237,6 +268,12 @@ jobs:
           grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
           kill "$load" || true
           echo "::group::Where the time went"
+          echo "Busiest in the first two minutes, then in all, in percent of one core:"
+          for part in 40 100000; do
+            awk -v part="$part" '/^[0-9:]+$/ { if (++n > part) exit; next } { cpu = $1; $1 = ""; sum[$0] += cpu }
+              END { for (name in sum) printf "%6.0f%s\n", sum[name] / n, name }' out/load.log | sort -rn | head -n 8 || true
+            echo
+          done
           grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
           echo "::endgroup::"
           exit $status
@@ -268,8 +305,27 @@ jobs:
           key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: Save the server
         if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
+        # The nightly run may find it already saved.
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/walks-bin
           key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+      - name: Keep only the dependencies
+        id: keep
+        if: always() && steps.crates.outcome == 'success' && steps.crates.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
+        run: |
+          # Our own crates are built every time, so they'd only be weight.
+          for crate in crates/*/; do set -- "$@" -p "$(basename "$crate")"; done
+          cargo clean "$@"
+          du -sh target
+      - name: Save the server's dependencies
+        if: always() && steps.keep.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: walks-crates-${{ env.RUST_VER }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}

@@ -12,7 +12,7 @@ struct DemoAPI: DeluneAPI {
     func exchange(
         _ method: String, _ path: String, query: [URLQueryItem], body: Data?, slow: Bool
     ) async throws -> (status: Int, data: Data) {
-        try await Task.sleep(for: latency)
+        try await DemoMode.pause(latency)
         let request = DemoRequest(method: method, path: Self.trim(path), query: query, body: body)
         if let failure = DemoMode.screen?.failure {
             if let error = failure.error(method: method, path: request.path) { throw error }
@@ -57,7 +57,7 @@ struct DemoAPI: DeluneAPI {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 for event in events {
-                    try? await Task.sleep(for: event.delay)
+                    try? await DemoMode.pause(event.delay)
                     if Task.isCancelled { break }
                     continuation.yield(event.data)
                 }
@@ -73,6 +73,8 @@ struct DemoAPI: DeluneAPI {
     }
 
     func imageData(_ url: URL) async throws -> Data {
+        DemoMode.waits.begin()
+        defer { DemoMode.waits.end() }
         guard let data = DemoCovers.png(for: url) else {
             throw APIError.server(status: 404, code: "not-found", message: "No such image.")
         }

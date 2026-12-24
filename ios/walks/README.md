@@ -8,6 +8,9 @@ Demo screenshots (`ios.yml`) can't catch those: their data is small, instant and
 them every night on main. For one state, or another branch: *Actions > Walks > Run workflow*, or push to
 `walks/<name>`.
 
+The server builds beside the app, while Navidrome reads the library. Its dependencies come from a cache that the nightly
+run on main saves, so a pull request compiles only delune's own crates; one that changes `Cargo.lock` keeps its own copy.
+
 ## The walks (`ios/DeluneWalks/DeluneWalks.swift`)
 
 | Walk | What it does |

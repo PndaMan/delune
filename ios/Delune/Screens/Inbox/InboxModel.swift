@@ -1,6 +1,8 @@
 import Foundation
 import Observation
-import UserNotifications
+#if canImport(UserNotifications)
+    import UserNotifications
+#endif
 
 @MainActor
 @Observable
@@ -162,6 +164,7 @@ final class InboxModel {
     /// inbox agree. Background-refresh alerts carry the notification's id; pushes don't, so
     /// they go once nothing is unread.
     private func withdrawDelivered() {
+        #if canImport(UserNotifications)
         guard !DemoMode.isOn else { return }
         let center = UNUserNotificationCenter.current()
         guard unread > 0 else {
@@ -176,6 +179,7 @@ final class InboxModel {
             }
             if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
         }
+        #endif
     }
 
     private func forgetLegacyDismissed() async {

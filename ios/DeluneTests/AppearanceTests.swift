@@ -1,7 +1,11 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 import Testing
-import UIKit
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 @testable import Delune
 
@@ -13,9 +17,11 @@ import UIKit
         #expect(ThemeChoice.midnight.colorScheme == .dark)
         #expect(ThemeChoice.forest.colorScheme == .dark)
 
+        #if canImport(UIKit)
         #expect(ThemeChoice.system.interfaceStyle == .unspecified)
         #expect(ThemeChoice.blueHour.interfaceStyle == .light)
         #expect(ThemeChoice.forest.interfaceStyle == .dark)
+        #endif
 
         #expect(ThemeChoice.system.sky == .night)
         #expect(ThemeChoice.midnight.sky == .midnight)
@@ -57,6 +63,7 @@ import UIKit
         #expect(demo.sky == .forest)
     }
 
+    #if canImport(UIKit)
     @Test func coloursFollowTheColourSchemeTheyreDrawnIn() {
         let palette = Palette(sky: .night, accent: .moon)
         let light = UITraitCollection(userInterfaceStyle: .light)
@@ -66,6 +73,7 @@ import UIKit
         #expect(hex(palette.ink.uiColor.resolvedColor(with: light)) == 0x1A1D38)
         #expect(hex(palette.ink.uiColor.resolvedColor(with: dark)) == 0xEDEBE1)
     }
+    #endif
 
     @Test func darkSkiesAndAccents() {
         #expect(Palette(sky: .midnight, accent: .moon).ground.dark == 0x000000)
@@ -115,11 +123,13 @@ import UIKit
         #expect(contrast(0xFFFFFF, Tone.swipeNeutral.dark) >= 4.5)
     }
 
+    #if canImport(UIKit)
     private func hex(_ color: UIColor) -> UInt32 {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         return UInt32((r * 255).rounded()) << 16 | UInt32((g * 255).rounded()) << 8 | UInt32((b * 255).rounded())
     }
+    #endif
 
     private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         func luminance(_ hex: UInt32) -> Double {

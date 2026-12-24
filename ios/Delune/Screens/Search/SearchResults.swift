@@ -914,22 +914,3 @@ extension Codec {
         }
     }
 }
-
-/// Music services by name (web: providerName).
-enum ProviderName {
-    static func of(_ provider: String) -> String {
-        switch provider.lowercased() {
-        case "soulseek": "Soulseek"
-        case "qobuz": "Qobuz"
-        case "tidal": "Tidal"
-        case "deezer": "Deezer"
-        case "youtube-music", "youtube": "YouTube Music"
-        case "soundcloud", "sound-cloud": "SoundCloud"
-        case "bandcamp": "Bandcamp"
-        case "spotify": "Spotify"
-        case "apple-music", "apple": "Apple Music"
-        case "musicbrainz": "MusicBrainz"
-        default: provider.capitalized
-        }
-    }
-}

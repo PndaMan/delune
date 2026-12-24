@@ -1,7 +1,11 @@
 import Foundation
-import ShazamKit
+#if canImport(ShazamKit)
+    import ShazamKit
+#endif
 import Testing
-import WidgetKit
+#if canImport(WidgetKit)
+    import WidgetKit
+#endif
 
 @testable import Delune
 
@@ -85,6 +89,7 @@ import WidgetKit
 
 // MARK: - Links into the app
 
+#if canImport(WidgetKit)
 @Suite struct WidgetFallbackTests {
     @Test func entriesAreLinkedUnlessTheBuildHasNoGroup() {
         #expect(SnapshotEntry.preview.linked)
@@ -93,6 +98,7 @@ import WidgetKit
         #expect(WidgetMessage.openApp(.systemSmall).text == "Open delune")
     }
 }
+#endif
 
 @Suite struct WidgetLinkTests {
     @Test func identifyOpensListening() {
@@ -181,6 +187,7 @@ import WidgetKit
         #expect(AlbumLookup.clean("Hounds of Love") == "Hounds of Love")
     }
 
+    #if canImport(ShazamKit)
     private func shazam(_ code: SHError.Code, under: NSError? = nil) -> NSError {
         var userInfo: [String: Any] = [:]
         if let under { userInfo[NSUnderlyingErrorKey] = under }
@@ -236,6 +243,7 @@ import WidgetKit
         #expect(ShazamListener.code(chain) == "SHError 202 (NSURLErrorDomain -1009)")
         #expect(ShazamListener.code(ShazamListener.chain(shazam(.signatureDurationInvalid))) == "SHError 201")
     }
+    #endif
 
     @Test func eachProblemHasItsOwnMessage() {
         let all: [IdentifyProblem] = [.microphone, .notSetUp, .offline, .unreachable, .couldntHear, .shazamFailed]
