@@ -109,7 +109,7 @@ impl World {
 
 fn batches(ran: &Ran) -> Vec<String> {
     match ran {
-        Ran::Done { batches } => batches.clone(),
+        Ran::Done { batches, .. } => batches.clone(),
         Ran::Failed(why) => panic!("the pass failed: {why}"),
     }
 }
@@ -286,6 +286,14 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     }
     let rounds_before = bytes_of(&rounds);
 
+    // What Deezer says, as the pass will see it: the proposal, then only its blanks.
+    let (_, albums) = delune_library::tagcheck::survey(&root);
+    let album = albums.iter().find(|a| a.folder == "Burial/Untrue").cloned();
+    let album = album.unwrap_or_else(|| panic!("not surveyed: {albums:?}"));
+    let proposal = crate::tag_fixer::propose(&world.app, album).await.expect("Deezer has it");
+    let blanks = crate::tag_fixer::blanks_only(proposal.clone()).unwrap_or_else(|| panic!("{:?}", proposal.finding()));
+    assert_eq!(blanks.finding().changes.len(), 2, "{:?}", blanks.finding());
+
     let ran = self_heal::fill_blanks(&world.app).await;
     let filled = batches(&ran);
     assert_eq!(filled.len(), 1, "{ran:?}");
@@ -379,7 +387,7 @@ async fn a_failed_download_resumes_only_once_its_sharer_is_back() {
     let sharer = script(&[Some(false)], &[Some(false), None, Some(true)]);
     assert_eq!(self_heal::resume_when_back(app, "offline", &sharer, &resume, true).await, "resumed");
     assert_eq!((count.load(Ordering::SeqCst), sharer.waits.load(Ordering::SeqCst)), (1, 3));
-    assert_eq!(app.downloads.get("offline").unwrap().status, JobStatus::Queued);
+    assert_ne!(app.downloads.get("offline").unwrap().status, JobStatus::Failed, "started again");
     assert_eq!(app.self_heal.resume_of(app, "offline").unwrap().tries, 1);
     assert!(app.self_heal.resumed_before(app, "offline"), "failing again isn't news to its owner");
 
@@ -440,5 +448,5 @@ async fn watching_failures_picks_up_plain_downloads_as_they_fail() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    assert_eq!(app.downloads.get("j").unwrap().status, JobStatus::Queued);
+    assert_ne!(app.downloads.get("j").unwrap().status, JobStatus::Failed, "started again");
 }

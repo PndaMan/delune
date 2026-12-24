@@ -351,11 +351,13 @@ pub async fn join_new_splits(app: &AppState) -> Ran {
 }
 
 async fn join_pass(app: &AppState) -> Ran {
-    let Some(root) = app.library.library_dir.clone() else { return Ran::Done { batches: Vec::new() } };
+    let Some(root) = app.library.library_dir.clone() else {
+        return Ran::Done { batches: Vec::new(), left: Vec::new() };
+    };
     let imported: Vec<String> = app.self_heal.marker(app, |m| (m.keys().cloned().collect(), false));
     let joined = app.self_heal.read(app, |s| s.joined.clone());
     if imported.is_empty() {
-        return Ran::Done { batches: Vec::new() };
+        return Ran::Done { batches: Vec::new(), left: Vec::new() };
     }
     let ignored = crate::library_health::ignored(app);
     let looked = tokio::task::spawn_blocking({
@@ -378,7 +380,7 @@ async fn join_pass(app: &AppState) -> Ran {
         Ok(Err(why)) => return Ran::Failed(why),
         Err(_) => return Ran::Failed("The check stopped unexpectedly.".to_owned()),
     };
-    let mut batches = Vec::new();
+    let (mut batches, mut left) = (Vec::new(), Vec::new());
     for join in joins {
         let key = join.finding.key.clone();
         let plan = Plan {
@@ -404,10 +406,11 @@ async fn join_pass(app: &AppState) -> Ran {
             Ok(_) => {}
             Err(failed) => {
                 tracing::info!(code = failed.code, "a split album didn't join by itself: {}", failed.message);
+                left.push(format!("{}: {}", failed.code, failed.message));
             }
         }
     }
-    Ran::Done { batches }
+    Ran::Done { batches, left }
 }
 
 /// One notice to each admin: what joined what. Undo is in Recent changes.
@@ -458,7 +461,9 @@ pub async fn fill_blanks(app: &AppState) -> Ran {
 }
 
 async fn fill_pass(app: &AppState) -> Ran {
-    let Some(root) = app.library.library_dir.clone() else { return Ran::Done { batches: Vec::new() } };
+    let Some(root) = app.library.library_dir.clone() else {
+        return Ran::Done { batches: Vec::new(), left: Vec::new() };
+    };
     let surveyed = tokio::task::spawn_blocking({
         let root = root.clone();
         move || -> Result<Vec<tagcheck::Album>, String> {
@@ -478,7 +483,7 @@ async fn fill_pass(app: &AppState) -> Ran {
         .filter(|a| has_blank(a) && trash::is_safe(&a.folder) && !filled.contains_key(&a.folder))
         .filter(|a| app.db.looked_up::<bool>(&asked_key(a), ASK_AGAIN_AFTER).is_none())
         .take(LOOKUPS_PER_NIGHT);
-    let mut batches = Vec::new();
+    let (mut batches, mut left) = (Vec::new(), Vec::new());
     for album in wanted.collect::<Vec<_>>() {
         let asked = asked_key(&album);
         let Some(proposal) = crate::tag_fixer::propose(app, album).await.and_then(crate::tag_fixer::blanks_only) else {
@@ -509,10 +514,11 @@ async fn fill_pass(app: &AppState) -> Ran {
                     app.db.remember_lookup(&asked, &true);
                 }
                 tracing::info!(code = failed.code, "an album's blanks didn't fill in: {}", failed.message);
+                left.push(format!("{}: {}", failed.code, failed.message));
             }
         }
     }
-    Ran::Done { batches }
+    Ran::Done { batches, left }
 }
 
 // MARK: Failed downloads
