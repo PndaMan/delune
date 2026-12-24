@@ -55,6 +55,9 @@ pub mod requests;
 pub mod review;
 pub mod saved;
 pub mod search;
+pub mod self_heal;
+#[cfg(test)]
+mod self_heal_tests;
 pub mod server_settings;
 pub mod services;
 #[cfg(test)]
@@ -209,6 +212,8 @@ pub struct AppState {
     pub lastfm: Arc<lastfm::Lastfm>,
     /// What the last check of each outside service found.
     pub service_status: Arc<services::ServiceStatuses>,
+    /// Split albums, blank tags and failed downloads that fix themselves.
+    pub self_heal: Arc<self_heal::SelfHeal>,
 }
 
 impl Default for AppState {
@@ -263,6 +268,7 @@ impl Default for AppState {
             diaries: Arc::default(),
             lastfm: Arc::default(),
             service_status: Arc::default(),
+            self_heal: Arc::default(),
         }
     }
 }
@@ -382,6 +388,7 @@ impl AppState {
         events::start(&state);
         alerts::start(&state);
         notifications::start(&state);
+        self_heal::start(&state);
         digest::start(&state);
         speed::start(&state);
         accounts::start(&state);

@@ -38,3 +38,19 @@ Navidrome library, where one person's mistake affects everyone.
 - Either way it's held to what delune would share on Soulseek: the whole album, its
   tracklist found, lossless only, plus the usual checks, naming, artwork and lyrics.
   Anything short of that waits in Review, where someone can accept what's wrong.
+
+## Amendment (2026-12-24): what already imports itself, and what heals itself
+
+- Since 6ee4b74c (2026-09-16), a clean lossless download imports itself when whoever
+  started it may approve imports (an admin, or anyone with the approve permission).
+  Clean means nothing blocks it, nothing conflicts with the library, no file has a
+  problem or looks like a transcode, and every file is lossless (`review.rs`,
+  `auto_import` and `imports_itself`). This covers automation an approver started too
+  (watchlist, followed artists, quality upgrades, album hunts). Everyone else's
+  downloads, and anything flagged or lossy, still wait in Review, so for them
+  automation still produces review items, not imports.
+- A download that resumes by itself after its sharer comes back ends the same way: in
+  Review, or importing itself only under the rule above.
+- Library maintenance that runs by itself (split albums joining, blank tags filling in)
+  isn't an import. It changes tags of files already in the library, keeps the old tags
+  in a trash batch first, and Undo in Recent changes puts them back.

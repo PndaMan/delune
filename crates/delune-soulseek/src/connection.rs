@@ -85,6 +85,17 @@ impl<K: std::hash::Hash + Eq, V: Clone> Waiters<K, V> {
         }
         any
     }
+
+    /// Drop the waiters on `key` that gave up, so a wait that timed out leaves nothing.
+    pub fn forget_gone(&self, key: &K) {
+        let mut waiting = lock(&self.0);
+        if let Some(list) = waiting.get_mut(key) {
+            list.retain(|tx| !tx.is_closed());
+            if list.is_empty() {
+                waiting.remove(key);
+            }
+        }
+    }
 }
 
 /// State shared by the session, every connection task and every transfer.
@@ -110,6 +121,8 @@ pub(crate) struct Shared {
     pub user_infos: Waiters<String, UserInfo>,
     pub folders: Waiters<u32, Arc<FolderContents>>,
     pub presences: Waiters<String, UserPresence>,
+    /// Callers waiting for a user to come online (see [`until_online`]).
+    pub online: Waiters<String, ()>,
     /// What we share, who's downloading it, and who's waiting.
     pub uploads: Uploads,
     pub upload_cap: Arc<crate::pacing::SpeedCap>,
@@ -191,6 +204,7 @@ impl Shared {
             user_infos: Waiters::default(),
             folders: Waiters::default(),
             presences: Waiters::default(),
+            online: Waiters::default(),
             uploads: Uploads::default(),
             upload_cap: Arc::default(),
             description: Mutex::new("Sharing with delune".into()),
@@ -422,6 +436,43 @@ pub(crate) async fn presence(shared: &Shared, username: &str) -> Result<UserPres
     Ok(presence)
 }
 
+/// The server says `username` is `status` now: wake whoever waits for them online.
+pub(crate) fn status_seen(shared: &Shared, username: &str, status: crate::server::Status) {
+    if status != crate::server::Status::Offline {
+        shared.online.deliver(&username.to_owned(), ());
+    }
+}
+
+/// Wait up to `within` for `username` to be online (or away, which still shares),
+/// watching their status meanwhile: `Ok(true)` once they are, at once if they already
+/// are, `Ok(false)` when the time ran out first. Stops watching them either way.
+pub(crate) async fn until_online(shared: &Shared, username: &str, within: Duration) -> Result<bool, PeerError> {
+    let server = shared.server().ok_or(PeerError::Offline)?;
+    let key = username.to_owned();
+    let online = shared.online.register(key.clone());
+    let answer = shared.presences.register(key.clone());
+    let watched = server.send(ServerRequest::WatchUser { username: key.clone() }).await.is_ok();
+    // The waiter is let go of by the end of this block, so it's forgotten below.
+    let result = if watched {
+        let online = online;
+        match timeout(Duration::from_secs(20).min(within), answer).await.ok().and_then(Result::ok) {
+            None => Err(PeerError::TimedOut("The Soulseek server".into())),
+            Some(presence) if !presence.exists => Err(PeerError::NoSuchUser(key.clone())),
+            Some(presence) => Ok(presence.status != crate::server::Status::Offline
+                || timeout(within, online).await.is_ok_and(|r| r.is_ok())),
+        }
+    } else {
+        drop((online, answer));
+        Err(PeerError::Offline)
+    };
+    if watched {
+        let _ = server.send(ServerRequest::UnwatchUser { username: key.clone() }).await;
+    }
+    shared.online.forget_gone(&key);
+    shared.presences.forget_gone(&key);
+    result
+}
+
 /// Ask the server where `username` listens. The answer arrives on the receiver.
 pub(crate) fn request_address(shared: &Shared, username: &str) -> oneshot::Receiver<SocketAddr> {
     let (tx, rx) = oneshot::channel();
@@ -612,6 +663,67 @@ mod tests {
         assert!(!shared.can_spare_peer_connection(), "the last quarter is kept for downloads and uploads");
         drop(held);
         assert!(shared.can_spare_peer_connection());
+    }
+
+    #[tokio::test]
+    async fn waiting_for_someone_online_ends_when_they_come_back_or_time_runs_out() {
+        use crate::server::Status;
+        let shared = Arc::new(Shared::new("me".into(), 8, 1));
+        let (outbox, mut sent) = mpsc::channel(16);
+        shared.set_server(Some(outbox));
+        let presence = |status| UserPresence {
+            username: "sam".into(),
+            exists: true,
+            status,
+            avg_speed: 0,
+            upload_count: 0,
+            files: 0,
+            folders: 0,
+            country: None,
+        };
+
+        // Offline when asked, then back online: the wait ends with them back.
+        let waiting = tokio::spawn({
+            let shared = shared.clone();
+            async move { until_online(&shared, "sam", Duration::from_secs(60)).await }
+        });
+        assert!(matches!(sent.recv().await, Some(ServerRequest::WatchUser { .. })));
+        while !shared.presences.deliver(&"sam".to_owned(), presence(Status::Offline)) {
+            tokio::task::yield_now().await;
+        }
+        status_seen(&shared, "sam", Status::Offline);
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiting.is_finished(), "still offline: still waiting");
+        // Away isn't offline: they still share.
+        status_seen(&shared, "sam", Status::Away);
+        assert!(waiting.await.unwrap().unwrap());
+        assert!(matches!(sent.recv().await, Some(ServerRequest::UnwatchUser { .. })), "stops watching them");
+
+        // Offline the whole time: the wait gives up and leaves no waiter behind.
+        let waiting = tokio::spawn({
+            let shared = shared.clone();
+            async move { until_online(&shared, "sam", Duration::from_millis(50)).await }
+        });
+        assert!(matches!(sent.recv().await, Some(ServerRequest::WatchUser { .. })));
+        while !shared.presences.deliver(&"sam".to_owned(), presence(Status::Offline)) {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiting.await.unwrap().unwrap());
+        assert!(lock(&shared.online.0).is_empty() && lock(&shared.presences.0).is_empty());
+
+        // Already online: at once.
+        let waiting = tokio::spawn({
+            let shared = shared.clone();
+            async move { until_online(&shared, "sam", Duration::from_secs(60)).await }
+        });
+        let _ = sent.recv().await;
+        while !shared.presences.deliver(&"sam".to_owned(), presence(Status::Online)) {
+            tokio::task::yield_now().await;
+        }
+        assert!(waiting.await.unwrap().unwrap());
+        assert!(lock(&shared.online.0).is_empty(), "nothing is left waiting");
     }
 
     #[test]
