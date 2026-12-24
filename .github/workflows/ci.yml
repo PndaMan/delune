@@ -166,6 +166,57 @@ jobs:
           shellcheck scripts/check-before-push.sh
           python3 scripts/test-push-target.py
 
+  nix:
+    name: Nix package
+    # nix/package.nix pins the web dependencies by hash. Change web/bun.lock without it and nothing here notices,
+    # but the homelab's next deploy can't build. Always starts from an empty Nix store, with no cache on purpose:
+    # Nix looks the dependencies up by that hash alone, so a stored copy would hide a stale one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+      - name: Did its inputs change?
+        id: inputs
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed() {
+            case "$EVENT" in
+              pull_request) git diff --name-only HEAD^1 HEAD ;;
+              push)
+                # New branches and force pushes we can't diff: build it.
+                [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]] &&
+                  git fetch -q --depth=1 origin "$BEFORE" && git diff --name-only "$BEFORE" HEAD ;;
+              *) return 1 ;;
+            esac
+          }
+          if files=$(changed) && ! grep -qE '^(web/(bun\.lock|package\.json)|nix/.*|flake\.(nix|lock)|\.github/workflows/ci\.yml)$' <<<"$files"; then
+            echo "Nothing the Nix package pins has changed."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: steps.inputs.outputs.build == 'true'
+      - name: Web dependencies match their hash
+        if: steps.inputs.outputs.build == 'true'
+        shell: bash # with pipefail, which the default shell leaves out
+        run: |
+          nix build .#delune.webDeps --no-link --print-build-logs 2>&1 | tee build.log || {
+            hash=$(sed -n 's/^ *got: *//p' build.log)
+            [ -z "$hash" ] || echo "::error file=nix/package.nix::web/bun.lock changed. Set webDeps' outputHash to $hash"
+            exit 1
+          }
+      - name: The package evaluates
+        if: steps.inputs.outputs.build == 'true'
+        run: nix eval --raw .#delune.drvPath
+
   macos:
     name: macOS
     runs-on: macos-15
