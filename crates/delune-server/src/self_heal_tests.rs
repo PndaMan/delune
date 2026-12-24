@@ -29,6 +29,8 @@ use crate::self_heal::{self, Ran, Resume, Resumer, Sharers};
 struct World {
     app: AppState,
     admin: String,
+    /// Sam: signed in, not an admin.
+    member: String,
     library: PathBuf,
 }
 
@@ -45,7 +47,7 @@ fn world(deezer: Option<String>) -> World {
     std::fs::create_dir_all(&library).unwrap();
     let accounts = Arc::new(Accounts::in_memory(Some("http://navidrome.invalid".into())));
     let (admin, _) = accounts.signed_in("alex", true);
-    let _ = accounts.signed_in("sam", false);
+    let (member, _) = accounts.signed_in("sam", false);
     let db = Arc::new(crate::store::Database::in_memory());
     let explore = deezer.map_or_else(Arc::default, |deezer| {
         let endpoints = crate::explore::Endpoints {
@@ -63,16 +65,21 @@ fn world(deezer: Option<String>) -> World {
         library: Arc::new(crate::review::LibrarySettings { library_dir: Some(library.clone()), ..Default::default() }),
         ..AppState::default()
     };
-    World { app, admin, library }
+    World { app, admin, member, library }
 }
 
 impl World {
     async fn call(&self, method: &str, uri: &str) -> (StatusCode, Value) {
+        self.send(&self.admin, method, uri, None).await
+    }
+
+    async fn send(&self, token: &str, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
             .uri(uri)
-            .header("authorization", format!("Bearer {}", self.admin))
-            .body(Body::empty())
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .unwrap();
         let response = crate::router(self.app.clone()).oneshot(request).await.unwrap();
         let status = response.status();
@@ -93,6 +100,14 @@ impl World {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("the undo never ended")
+    }
+
+    /// Turn Fix on its own on or off, as the admin does in Settings > Library.
+    async fn auto_fix(&self, on: bool) {
+        let (status, body) =
+            self.send(&self.admin, "PUT", "/api/v1/library/options", Some(json!({ "auto_fix": on }))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["auto_fix"], on);
     }
 
     /// delune just imported `files` (library-relative).
@@ -161,6 +176,7 @@ fn old_split(root: &Path) -> PathBuf {
 #[tokio::test]
 async fn only_splits_delunes_own_imports_made_join_by_themselves_and_undo_sticks() {
     let world = world(None);
+    world.auto_fix(true).await;
     let root = world.library.clone();
     let old = old_split(&root);
     let untouched = bytes_of(&old);
@@ -266,6 +282,7 @@ fn tags(path: &Path) -> delune_library::inspect::Tags {
 async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() {
     const GUEST: &str = "Burial feat. Kode9";
     let world = world(Some(deezer().await));
+    world.auto_fix(true).await;
     let root = world.library.clone();
     // No year, one placeholder title, one real title, and an album artist naming a guest
     // (a fix by hand would replace it with Deezer's; this never touches a value).
@@ -332,6 +349,80 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     }
     assert_eq!(batches(&self_heal::fill_blanks(&world.app).await), Vec::<String>::new());
     assert_eq!(tags(&untrue.join("01.flac")).title.as_deref(), Some("Track 1"), "the undo sticks");
+}
+
+// MARK: Fix on its own, off
+
+#[tokio::test]
+async fn fixing_on_its_own_is_off_by_default_and_only_an_admin_turns_it_on() {
+    let world = world(None);
+    let (status, body) = world.call("GET", "/api/v1/library/options").await;
+    assert_eq!((status, body), (StatusCode::OK, json!({ "auto_fix": false })), "off on a new server");
+
+    // An install from before this saved something without it: still off.
+    let older = crate::store::Database::in_memory();
+    older.save("library-options", &json!({}));
+    let older = AppState { db: Arc::new(older), ..AppState::default() };
+    assert!(!older.self_heal.options(&older).auto_fix);
+
+    // Someone who may not change settings can't turn it on.
+    let options = Some(json!({ "auto_fix": true }));
+    let (status, _) = world.send(&world.member, "PUT", "/api/v1/library/options", options).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = world.send(&world.member, "GET", "/api/v1/library/options", None).await;
+    assert_eq!(body["auto_fix"], false, "unchanged");
+
+    // An admin can, and it's kept.
+    world.auto_fix(true).await;
+    let reopened = AppState { db: world.app.db.clone(), ..AppState::default() };
+    assert!(reopened.self_heal.options(&reopened).auto_fix, "saved");
+    world.auto_fix(false).await;
+    assert!(!world.app.self_heal.options(&world.app).auto_fix);
+}
+
+#[tokio::test]
+async fn while_off_a_split_from_delunes_imports_stays_with_no_trash_batch_or_notice() {
+    let world = world(None);
+    let root = world.library.clone();
+    dizzy(&root, &[1, 2, 3], "1998-09-22", "");
+    dizzy(&root, &[4, 5], "1998", "other-release");
+    let dir = root.join("Goo Goo Dolls/Dizzy Up the Girl");
+    let before = bytes_of(&dir);
+    world.imported(&["Goo Goo Dolls/Dizzy Up the Girl/04.flac", "Goo Goo Dolls/Dizzy Up the Girl/05.flac"]);
+
+    assert_eq!(batches(&self_heal::join_new_splits(&world.app).await), Vec::<String>::new());
+    assert_eq!(album_tags::albums_in(&dir).len(), 2, "still split");
+    assert_eq!(bytes_of(&dir), before, "no file changed");
+    assert!(delune_library::trash::batches(&root).is_empty(), "no trash batch");
+    assert!(world.app.notifications.inbox("alex").items.is_empty(), "no notice");
+
+    // Library health still shows it, to fix by hand.
+    let found = delune_library::splits::scan(&root);
+    assert_eq!(found.findings.len(), 1, "{:?}", found.findings);
+
+    // Turned on, the same split joins.
+    world.auto_fix(true).await;
+    assert_eq!(batches(&self_heal::join_new_splits(&world.app).await).len(), 1);
+    assert_eq!(album_tags::albums_in(&dir).len(), 1);
+}
+
+#[tokio::test]
+async fn while_off_the_nightly_pass_fills_no_blanks() {
+    let world = world(Some(deezer().await));
+    let root = world.library.clone();
+    let untrue = root.join("Burial/Untrue");
+    for n in ["1", "2"] {
+        flac(
+            &untrue.join(format!("0{n}.flac")),
+            &[("ALBUM", "Untrue"), ("ARTIST", "Burial"), ("TRACKNUMBER", n), ("TITLE", "Track 1")],
+        );
+    }
+    let before = bytes_of(&untrue);
+
+    assert_eq!(batches(&self_heal::fill_blanks(&world.app).await), Vec::<String>::new());
+    assert_eq!(bytes_of(&untrue), before, "no file changed");
+    assert!(delune_library::trash::batches(&root).is_empty(), "no trash batch");
+    assert_eq!(tags(&untrue.join("01.flac")).year, None);
 }
 
 // MARK: Failed downloads

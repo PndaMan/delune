@@ -83,7 +83,7 @@ import {
 } from "@/lib/roles"
 import { quotaLabel, stepQuota, type QuotaKey } from "@/lib/quota"
 import { MIN_QUALITY_LABELS, type MinQuality } from "@/lib/wishlist"
-import type { ServerSettings, ServerSettingsUpdate } from "@/lib/api.generated"
+import type { LibraryOptions, ServerSettings, ServerSettingsUpdate } from "@/lib/api.generated"
 import { useMe, useSignOut } from "@/lib/session"
 import { useSetupStatus } from "@/lib/setup"
 import { PageFrame } from "@/pages/placeholder-pages"
@@ -295,6 +295,7 @@ function LibraryGroup() {
   const me = useMe()
   return (
     <div className="space-y-section">
+      {me.permissions.settings && <AutoFixRow />}
       {(me.permissions.people || me.permissions.settings) && (
         <Part title="Storage">
           <StoragePanel />
@@ -323,6 +324,27 @@ function LibraryGroup() {
           <UpgradesPanel />
         </Part>
       )}
+    </div>
+  )
+}
+
+/** Whether split albums and blank tags fix themselves, or wait in Library check. Admins only. */
+function AutoFixRow() {
+  const options = useQuery({ queryKey: ["settings", "library"], queryFn: ({ signal }) => api.libraryOptions(signal) })
+  const save = useAutosave({
+    queryKey: ["settings", "library"],
+    save: api.setLibraryOptions,
+    optimistic: (_before: LibraryOptions, next) => next,
+  })
+  if (options.isError) return <LoadFailed error={options.error} retry={() => void options.refetch()} />
+  if (!options.data) return <SkeletonRows count={1} art="none" className="border-y" />
+  return (
+    <div className="border-y">
+      <label className="flex min-h-hit cursor-pointer items-center gap-4 py-3">
+        <span className="min-w-0 flex-1 type-body">Fix on its own</span>
+        <Switch checked={options.data.auto_fix} onCheckedChange={(auto_fix) => save.save({ auto_fix })} />
+      </label>
+      <SaveError error={save.error} retry={save.retry} className="py-2" />
     </div>
   )
 }

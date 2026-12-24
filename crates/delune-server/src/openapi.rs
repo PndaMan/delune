@@ -160,6 +160,8 @@ use utoipa::OpenApi;
         crate::automation::unfollow_album,
         crate::finishing::get_options,
         crate::finishing::set_options,
+        crate::self_heal::get_options,
+        crate::self_heal::set_options,
         crate::chat::overview,
         crate::chat::events,
         crate::chat::conversation,

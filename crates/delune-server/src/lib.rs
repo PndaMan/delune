@@ -564,6 +564,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/jobs/{id}", get(library_jobs::read))
         .route("/api/v1/library/health/ignore", post(library_health::ignore).delete(library_health::unignore))
         .route("/api/v1/library/trash/{id}/restore", post(library_health::restore))
+        .route("/api/v1/library/options", get(self_heal::get_options).put(self_heal::set_options))
         .route("/api/v1/library/tags", get(tag_fixer::check))
         .route("/api/v1/library/tags/check", post(tag_fixer::recheck))
         .route("/api/v1/library/tags/fix", post(tag_fixer::fix))
