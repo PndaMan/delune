@@ -149,7 +149,8 @@ jobs:
           cat > "$RUNNER_TEMP/serve.sh" <<'SH'
           set -euo pipefail
           if [[ "$CACHED" != true || ! -x ~/walks-bin/delune ]]; then
-            cargo build --locked -p delune
+            # The app's build and the simulator go first.
+            nice -n 15 cargo build --locked -p delune
             mkdir -p ~/walks-bin && cp target/debug/delune ~/walks-bin/
           fi
           export DELUNE=~/walks-bin/delune
@@ -171,9 +172,10 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
+          # For any simulator, not the one picked: with the server compiling beside it, Xcode gives up looking for one.
           xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
       - name: Wait for the server
         run: |
           pid=$(cat "$RUNNER_TEMP/serve.pid")
