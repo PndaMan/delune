@@ -225,6 +225,7 @@ struct UploadStore: Sendable {
     }
 }
 
+#if canImport(UIKit)
 /// Sends the upload with a background URLSession, so it keeps going while the app is suspended or
 /// closed: the phone sends each piece and wakes the app to queue the next. One request at a time,
 /// each from a file.
@@ -432,3 +433,4 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate, @unchecked Send
         onEventsDone?()
     }
 }
+#endif

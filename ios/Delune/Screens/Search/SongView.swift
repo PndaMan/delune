@@ -1,17 +1,5 @@
 import SwiftUI
 
-/// A song to show on its own page.
-struct SongRef: Hashable, Sendable {
-    var title: String
-    var artist: String?
-    var album: String?
-    var year: Int?
-    var cover: String?
-    var durationSecs: Double?
-    /// The song on Deezer, so it can be fetched on its own.
-    var deezerId: Int64? = nil
-}
-
 /// One song: its cover, where it's from, and its words verse by verse (web: SongBody).
 struct SongView: View {
     let song: SongRef

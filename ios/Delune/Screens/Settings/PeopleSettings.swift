@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class PeopleCache {
-    static let shared = PeopleCache()
+    @OnePerLaunch static var shared = PeopleCache()
     var people: People?
     var addresses: ServerAddresses?
 

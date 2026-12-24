@@ -5,6 +5,7 @@
 .dd/
 .dd-release/
 .spm/
+.build/
 build/
 DerivedData/
 *.ipa

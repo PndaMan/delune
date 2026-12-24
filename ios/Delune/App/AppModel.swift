@@ -1,12 +1,14 @@
 import Foundation
 import Observation
-import UIKit
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The paired server, who is signed in, and the live data every screen shares.
 @MainActor
 @Observable
 final class AppModel {
-    static let shared = AppModel()
+    @OnePerLaunch static var shared = AppModel()
 
     enum Phase: Equatable {
         case pairing

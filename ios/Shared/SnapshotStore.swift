@@ -16,10 +16,14 @@ struct SnapshotStore: Sendable {
     /// The App Group named by `DeluneAppGroup` in the target's Info.plist, or nil when the build has
     /// no App Group (an unsigned sideload can't always have one).
     static let shared: SnapshotStore? = {
+        #if canImport(WidgetKit)
         guard let group = Bundle.main.object(forInfoDictionaryKey: "DeluneAppGroup") as? String, !group.isEmpty,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { return nil }
         return SnapshotStore(directory: container.appendingPathComponent("Widgets", isDirectory: true))
+        #else
+        return nil
+        #endif
     }()
 
     private var snapshotURL: URL { directory.appendingPathComponent("snapshot.json") }

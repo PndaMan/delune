@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReviewReports {
-    static let shared = ReviewReports()
+    @OnePerLaunch static var shared = ReviewReports()
 
     private(set) var checks: [String: ReviewCheck] = [:]
     private(set) var errors: [String: String] = [:]
@@ -190,7 +190,7 @@ extension EnvironmentValues {
 @MainActor
 @Observable
 final class ReviewActions {
-    static let shared = ReviewActions()
+    @OnePerLaunch static var shared = ReviewActions()
     private(set) var importing: Set<String> = []
 
     func importNow(_ job: DownloadJob) {

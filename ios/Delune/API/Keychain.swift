@@ -1,5 +1,6 @@
 import Foundation
-import Security
+#if canImport(Security)
+    import Security
 
 /// Generic-password items for this app only. Readable after the first unlock (so background
 /// refresh can poll), never synced or restored to another device.
@@ -36,6 +37,7 @@ enum Keychain {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }
+#endif
 
 /// What the app remembers. The server address is not a secret (UserDefaults); the token and the
 /// optional saved password are (Keychain).

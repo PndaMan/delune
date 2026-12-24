@@ -127,7 +127,9 @@ struct APIClient: Sendable {
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.timeoutIntervalForRequest = 20
+        #if !canImport(FoundationNetworking)
         config.waitsForConnectivity = false
+        #endif
         config.httpAdditionalHeaders = ["User-Agent": userAgent]
         config.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 128 << 20)
         return URLSession(configuration: config)
@@ -139,7 +141,9 @@ struct APIClient: Sendable {
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.timeoutIntervalForRequest = 120
+        #if !canImport(FoundationNetworking)
         config.waitsForConnectivity = false
+        #endif
         config.httpAdditionalHeaders = ["User-Agent": userAgent]
         config.urlCache = nil
         return URLSession(configuration: config)

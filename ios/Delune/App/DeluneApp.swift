@@ -18,12 +18,8 @@ struct DeluneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(app)
-                .environment(router)
+            AppRoot(app: app, router: router)
                 .onOpenURL { url in handle(url) }
-                // Toasts sit just above the tab bar; sheets host their own (`glassSheet`).
-                .toastHost(bottomInset: Spacing.clearance / 2)
         }
         .onChange(of: scenePhase) { _, phase in
             AddMusicModel.shared.setForeground(phase == .active)
