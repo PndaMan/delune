@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Observation
+import OSLog
 import ShazamKit
 
 // Song identify: Shazam's catalogue through ShazamKit, then the album it's on (Apple's catalogue),
@@ -53,16 +54,25 @@ struct IdentifiedSong: Codable, Sendable, Equatable, Hashable, Identifiable {
 enum IdentifyProblem: Equatable, Sendable {
     /// The microphone is off for delune.
     case microphone
-    /// The app's ID doesn't have ShazamKit switched on (Apple developer portal, App Services).
+    /// Shazam refused the app: its ID doesn't have ShazamKit switched on (developer portal, App Services).
     case notSetUp
-    /// Shazam didn't answer.
+    /// The phone has no connection.
+    case offline
+    /// Shazam's servers didn't answer, or answered with an error.
     case unreachable
+    /// The audio couldn't be turned into something Shazam can match (too short, broken up, odd format).
+    case couldntHear
+    /// ShazamKit itself failed.
+    case shazamFailed
 
     var message: String {
         switch self {
         case .microphone: "delune can't use the microphone"
         case .notSetUp: "Shazam isn't switched on for this app yet"
+        case .offline: "You're offline"
         case .unreachable: "Couldn't reach Shazam"
+        case .couldntHear: "Couldn't hear it clearly"
+        case .shazamFailed: "Shazam ran into a problem"
         }
     }
 }
@@ -71,7 +81,8 @@ enum IdentifyProblem: Equatable, Sendable {
 enum ListenOutcome: Sendable, Equatable {
     case match(IdentifiedSong)
     case noMatch
-    case failed(IdentifyProblem)
+    /// `code` names the error for a bug report, like "SHError 202".
+    case failed(IdentifyProblem, code: String? = nil)
 }
 
 /// Listens until it hears a song (or gives up). `cancel()` stops a listen under way.
@@ -84,6 +95,7 @@ protocol SongListener: Sendable {
 final class ShazamListener: SongListener, @unchecked Sendable {
     // Only touched through listen() and cancel(), which ShazamKit allows from any thread.
     private let session = SHManagedSession()
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "delune", category: "identify")
 
     func listen() async -> ListenOutcome {
         switch await session.result() {
@@ -95,23 +107,91 @@ final class ShazamListener: SongListener, @unchecked Sendable {
         case .noMatch:
             return .noMatch
         case .error(let error, _):
-            return .failed(Self.problem(error))
+            let chain = Self.chain(error)
+            let problem = Self.problem(error)
+            Self.report(chain, problem: problem)
+            return .failed(problem, code: Self.code(chain))
         }
     }
 
     func cancel() { session.cancel() }
 
-    /// A refused match is almost always the app's ID missing ShazamKit; anything else, Shazam not answering.
-    static func problem(_ error: any Error) -> IdentifyProblem {
-        let text = Self.describe(error as NSError).lowercased()
-        let refused = ["401", "403", "unauthor", "forbidden", "entitle", "token", "not permitted", "developer"]
-        return refused.contains { text.contains($0) } ? .notSetUp : .unreachable
+    /// The error and every error under it (NSUnderlyingErrorKey, then NSMultipleUnderlyingErrorsKey), outermost first.
+    static func chain(_ error: any Error) -> [NSError] {
+        var chain: [NSError] = []
+        var queue = [error as NSError]
+        while !queue.isEmpty, chain.count < 16 {
+            let next = queue.removeFirst()
+            chain.append(next)
+            if let underlying = next.userInfo[NSUnderlyingErrorKey] as? NSError { queue.append(underlying) }
+            if let many = next.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError] { queue.append(contentsOf: many) }
+        }
+        return chain
     }
 
-    private static func describe(_ error: NSError) -> String {
-        var text = "\(error.domain) \(error.code) \(error.localizedDescription) \(error.userInfo)"
-        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError { text += " " + describe(underlying) }
-        return text
+    /// What went wrong, by ShazamKit's own codes and the network errors under them. Only an
+    /// actual refusal (an authentication challenge, a 401 or 403, a missing entitlement) means
+    /// ShazamKit isn't switched on for the app.
+    static func problem(_ error: any Error) -> IdentifyProblem {
+        let chain = chain(error)
+        if chain.contains(where: isRefusal) { return .notSetUp }
+        if chain.contains(where: isOffline) { return .offline }
+        if chain.contains(where: { $0.domain == NSURLErrorDomain }) { return .unreachable }
+        guard let shazam = chain.first(where: { $0.domain == SHErrorDomain }) else { return .shazamFailed }
+        switch SHError.Code(rawValue: shazam.code) {
+        case .invalidAudioFormat, .audioDiscontinuity, .signatureInvalid, .signatureDurationInvalid:
+            return .couldntHear
+        case .matchAttemptFailed, .mediaItemFetchFailed:
+            return .unreachable
+        default:
+            // internalError, the custom catalogue and library codes (delune uses neither), and any new code.
+            return .shazamFailed
+        }
+    }
+
+    /// "SHError 202", then the innermost cause when it's another error: "SHError 202 (NSURLErrorDomain -1009)".
+    static func code(_ chain: [NSError]) -> String? {
+        guard let first = chain.first else { return nil }
+        let outer = label(first)
+        guard let last = chain.last, chain.count > 1 else { return outer }
+        return "\(outer) (\(label(last)))"
+    }
+
+    private static func label(_ error: NSError) -> String {
+        error.domain == SHErrorDomain ? "SHError \(error.code)" : "\(error.domain) \(error.code)"
+    }
+
+    private static func isRefusal(_ error: NSError) -> Bool {
+        switch (error.domain, error.code) {
+        case (NSURLErrorDomain, NSURLErrorUserAuthenticationRequired),
+             (NSURLErrorDomain, NSURLErrorUserCancelledAuthentication),
+             (NSOSStatusErrorDomain, -34018): // errSecMissingEntitlement
+            return true
+        default:
+            let status = ["statusCode", "HTTPStatusCode", "NSHTTPStatusCode"]
+                .lazy.compactMap { error.userInfo[$0] as? Int }.first
+                ?? (error.userInfo["NSErrorFailingURLResponseKey"] as? HTTPURLResponse)?.statusCode
+            return status == 401 || status == 403
+        }
+    }
+
+    private static func isOffline(_ error: NSError) -> Bool {
+        guard error.domain == NSURLErrorDomain else { return false }
+        return [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed,
+                NSURLErrorInternationalRoamingOff, NSURLErrorCallIsActive].contains(error.code)
+    }
+
+    /// The whole chain to the device log (Console, sysdiagnose). Domains and codes are public;
+    /// descriptions stay private, since they can carry addresses. No audio is ever logged.
+    private static func report(_ chain: [NSError], problem: IdentifyProblem) {
+        let bundle = Bundle.main.bundleIdentifier ?? "?"
+        log.error("Identify failed as \(String(describing: problem), privacy: .public) in \(bundle, privacy: .public)")
+        for (depth, error) in chain.enumerated() {
+            log.error("""
+            Identify error \(depth, privacy: .public): \(error.domain, privacy: .public) \(error.code, privacy: .public) \
+            \(error.localizedDescription, privacy: .private) \(error.userInfo.keys.sorted().joined(separator: ","), privacy: .public)
+            """)
+        }
     }
 }
 
@@ -235,7 +315,7 @@ final class IdentifyModel {
         case listening
         case found(IdentifiedSong)
         case noMatch
-        case failed(IdentifyProblem)
+        case failed(IdentifyProblem, code: String? = nil)
     }
 
     private(set) var phase: Phase
@@ -299,9 +379,9 @@ final class IdentifyModel {
             case .noMatch:
                 Haptics.error()
                 phase = .noMatch
-            case .failed(let problem):
+            case .failed(let problem, let code):
                 Haptics.error()
-                phase = .failed(problem)
+                phase = .failed(problem, code: code)
             }
         }
     }
