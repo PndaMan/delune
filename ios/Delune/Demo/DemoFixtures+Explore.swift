@@ -216,7 +216,8 @@ extension DemoFixtures {
     static func shelfPage(_ id: String, cursor: String?) -> ShelfPage? {
         guard let shelf = demoShelves.first(where: { $0.id == id }) else { return nil }
         let at = cursor.flatMap(Int.init) ?? 0
-        let pages = [shelf.items + shelfMore[0]] + shelfMore.dropFirst()
+        var pages = shelfMore
+        pages[0].insert(contentsOf: shelf.items, at: 0)
         guard pages.indices.contains(at) else { return nil }
         return ShelfPage(id: shelf.id, kind: shelf.kind, title: shelf.title, items: pages[at],
                          next: at + 1 < pages.count ? String(at + 1) : nil)

@@ -1,6 +1,8 @@
 # iOS app: an unsigned Release build on every change to ios/, for sideloading (AltStore, SideStore).
 #
 #   - A Linux preflight syntax-checks every Swift file and validates project.yml before a Mac starts.
+#   - The logic tests (ios/Package.swift: everything in DeluneTests that needs no iPhone framework) run on Linux
+#     in about two minutes. A broken one stops the run before a Mac starts; the Mac still runs every test.
 #   - The Mac builds Release for real devices with signing off, and packages Payload/Delune.app as
 #     Delune-unsigned.ipa (an artifact on every run).
 #   - Tags `ios-vX.Y.Z` also publish a GitHub release with the IPA and an AltStore source. The release is
@@ -120,8 +122,25 @@ jobs:
               assert bad not in s, f"possible secret in project.yml: {bad}"
           PY
 
+  ios-logic:
+    name: Logic tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The Swift in Xcode 26.6, the newest 26 on the Mac runners (6.3.3).
+    container: swift:6.3-noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A clean build is under two minutes and checkout's new file dates would rebuild a cached one anyway.
+      # One test at a time: some suites share the app's own singletons (Starts, AppModel).
+      - name: Build and test
+        run: swift test --package-path ios --no-parallel --quiet
+
   build:
-    needs: preflight
+    needs: [preflight, ios-logic]
     # Pull requests are built and tested by the simulator job; building for devices too only
     # takes a second macOS runner from the queue. Pushes, tags and manual runs still build it.
     if: github.event_name != 'pull_request' && github.event_name != 'schedule'
@@ -215,7 +234,7 @@ jobs:
 
   simulator:
     name: Simulator tests and screenshots
-    needs: [changes, preflight]
+    needs: [changes, preflight, ios-logic]
     if: >-
       github.event_name == 'pull_request' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'test') ||
@@ -335,7 +354,11 @@ jobs:
           xcrun simctl ui "$SIM" appearance dark
           status=0
           xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO || status=$?
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/unit.xcresult" || status=$?
+          # -quiet says nothing on success, so say how many ran.
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/unit.xcresult" --compact |
+            python3 -c 'import json, sys; s = json.load(sys.stdin); print(s["passedTests"], "of", s["totalTestCount"], "tests passed")' || true
           if ((want > 0)); then
             cat "$stills/times.txt" || true
             got=$(find "$stills" -name '*.png' | wc -l)

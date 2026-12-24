@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import SwiftUI
 import UIKit
 import XCTest
@@ -203,3 +204,4 @@ final class StillsTests: XCTestCase {
         return nil
     }
 }
+#endif

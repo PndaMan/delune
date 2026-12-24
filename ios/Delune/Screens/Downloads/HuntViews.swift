@@ -12,17 +12,6 @@ extension Hunt {
         }
     }
 
-    /// Copies that were tried and didn't work out.
-    var failedAttempts: [HuntAttempt] { attempts.filter { $0.outcome != .running && $0.outcome != .ready } }
-
-    /// Why the downloader's fetch missed, in plain words ("spotty couldn't find it"): the picks are
-    /// back on offer. The status line says Pick a copy, so this is the line under it.
-    var missedLine: String? {
-        guard status == .needsPick, let message else { return nil }
-        if fallbackMissed != nil { return plainMissed }
-        return message.hasPrefix("Not found with") ? PlainReason.line(message) : nil
-    }
-
     /// The status line's mark, from the state alone (a spinner while it's busy).
     var statusSymbol: String? {
         if freeOffer != nil { return "gift" }

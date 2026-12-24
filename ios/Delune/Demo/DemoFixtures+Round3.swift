@@ -1,6 +1,8 @@
 import Foundation
-import SwiftUI
-import UIKit
+#if canImport(SwiftUI)
+    import SwiftUI
+    import UIKit
+#endif
 
 /// Demo answers for the library check, file naming, Bandcamp and the schedule and profile in
 /// Sharing. These come first, so they win where an older route answers the same path.
@@ -139,6 +141,7 @@ enum DemoNaming {
     }
 }
 
+#if canImport(UIKit)
 /// A spectrogram drawn in code for the demo: bright lows fading up to a cutoff, dark above it.
 enum DemoSpectrogram {
     static func image(seed: String, cutoffHz: Int?) -> UIImage {
@@ -216,3 +219,4 @@ extension Router {
         }
     }
 }
+#endif

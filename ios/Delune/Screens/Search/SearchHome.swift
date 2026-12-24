@@ -156,21 +156,6 @@ struct SearchHome: View {
     }
 }
 
-/// The library in one number for Search's home.
-enum LibraryFacts {
-    /// "1,284 albums", or nil for an empty library.
-    static func headline(_ stats: LibraryStats) -> String? {
-        guard stats.songs > 0 else { return nil }
-        return "\(SearchFormat.count(stats.albums)) \(stats.albums == 1 ? "album" : "albums")"
-    }
-
-    /// "2026-12", the way the server names months.
-    static func month(_ date: Date) -> String {
-        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: date)
-        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
-    }
-}
-
 /// A plain row: a name, and its value on the right.
 struct ValueRow: View {
     let label: String

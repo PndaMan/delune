@@ -35,7 +35,9 @@ import Testing
         #expect(Destination.from(link: DeluneLink.identify.absoluteString) == .identify)
     }
 
+    #if canImport(AppIntents)
     @Test func itRunsInTheApp() {
         #expect(OpenIdentifyIntent.supportedModes == .foreground)
     }
+    #endif
 }

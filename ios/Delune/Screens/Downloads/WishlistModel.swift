@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 @MainActor
 @Observable

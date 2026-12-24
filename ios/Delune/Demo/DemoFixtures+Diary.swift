@@ -1,5 +1,7 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 // The demo's album diary: six albums over December and November, two with only a suggestion from
 // their song ratings, and two songs whose file and Navidrome ratings disagree.
@@ -151,6 +153,7 @@ extension DemoFixtures {
     }
 }
 
+#if canImport(SwiftUI)
 extension Router {
     /// `-demo-screen diary...`: the Diary in Profile, or Kid A's page with its suggestion.
     func openDiaryDemoScreen(_ screen: DemoScreen) {
@@ -162,3 +165,4 @@ extension Router {
         SettingsNavigation.shared.path = NavigationPath(path)
     }
 }
+#endif

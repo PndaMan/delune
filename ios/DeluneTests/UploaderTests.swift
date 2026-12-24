@@ -225,6 +225,7 @@ private func drive(
         #expect(!FileManager.default.fileExists(atPath: old.url.path))
     }
 
+    #if canImport(UIKit)
     @Test func onlyLosslessMusicIsPicked() {
         for name in ["01 Song.flac", "Album.zip", "cover.JPG", "track.wav", "a.aiff", "b.m4a"] {
             #expect(AddMusicModel.keeps(name), "\(name)")
@@ -233,4 +234,5 @@ private func drive(
             #expect(!AddMusicModel.keeps(name), "\(name)")
         }
     }
+    #endif
 }
