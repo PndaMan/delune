@@ -321,7 +321,7 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     let (_, albums) = delune_library::tagcheck::survey(&root);
     let album = albums.iter().find(|a| a.folder == "Burial/Untrue").cloned();
     let album = album.unwrap_or_else(|| panic!("not surveyed: {albums:?}"));
-    let proposal = crate::tag_fixer::propose(&world.app, album).await.expect("Deezer has it");
+    let proposal = crate::tag_fixer::propose(&world.app, album).await.unwrap().expect("Deezer has it");
     let blanks = crate::tag_fixer::blanks_only(proposal.clone()).unwrap_or_else(|| panic!("{:?}", proposal.finding()));
     assert!(
         proposal.finding().changes.iter().any(|c| c.field == delune_core::api::TagField::AlbumArtist),
@@ -349,6 +349,31 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     }
     assert_eq!(batches(&self_heal::fill_blanks(&world.app).await), Vec::<String>::new());
     assert_eq!(tags(&untrue.join("01.flac")).title.as_deref(), Some("Track 1"), "the undo sticks");
+}
+
+#[tokio::test]
+async fn blanks_deezer_couldnt_be_asked_about_are_asked_about_again() {
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let real = deezer().await;
+    // The same Deezer, answering 502 until it's `up`.
+    let gate = up.clone();
+    let router = Router::new().fallback(move |uri: axum::http::Uri| {
+        let target = gate.load(Ordering::SeqCst).then(|| format!("{real}{uri}"));
+        async move { target.map(|to| axum::response::Redirect::temporary(&to)).ok_or(StatusCode::BAD_GATEWAY) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let world = world(Some(url));
+    world.auto_fix(true).await;
+    for n in ["1", "2"] {
+        let tags = [("ALBUM", "Rounds"), ("ALBUMARTIST", "Four Tet"), ("TRACKNUMBER", n), ("TITLE", "Untitled")];
+        flac(&world.library.join(format!("Four Tet/Rounds/0{n}.flac")), &tags);
+    }
+    assert_eq!(batches(&self_heal::fill_blanks(&world.app).await), Vec::<String>::new());
+    // The next night it's back: "couldn't ask" wasn't kept as "Deezer has nothing" for a month.
+    up.store(true, Ordering::SeqCst);
+    assert_eq!(batches(&self_heal::fill_blanks(&world.app).await).len(), 1);
 }
 
 // MARK: Fix on its own, off

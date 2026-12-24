@@ -416,6 +416,14 @@ final class SearchModel {
         }
     }
 
+    /// Soulseek has no copy: nobody shares it, or it couldn't be asked (no account, no connection).
+    /// Either way the downloader is what's left.
+    var soulseekEmpty: Bool { Self.soulseekEmpty(status, copies: candidates.count) }
+
+    nonisolated static func soulseekEmpty(_ status: Status, copies: Int) -> Bool {
+        (status == .done || status == .failed) && copies == 0
+    }
+
     /// "12 releases", or what's happening while it runs.
     var statusLine: String {
         let releases = Format.plural(candidates.count, "release")
