@@ -95,7 +95,7 @@ extension DemoFixtures {
             libraryRoute("POST", "/session/devices/sign-out-others") { _ in .ok(devices.filter(\.current)) },
             libraryRoute("DELETE", "/session/devices/:id") { request in .ok(devices.filter { $0.id != request.segments[2] }) },
             libraryRoute("POST", "/session/pair-codes") { _ in
-                .ok(PairCode(code: "MOON-4821", server: "https://music.example.com", expiresAt: now + 287,
+                .ok(PairCode(code: "MOON-4821", server: "https://music.example.com", expiresAt: Int64(Date().timeIntervalSince1970) + 287,
                              link: "delune://pair?server=https%3A%2F%2Fmusic.example.com&code=MOON-4821"))
             },
 

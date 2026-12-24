@@ -9,6 +9,7 @@ enum DemoMode {
     /// launch's arguments, and shorten the demo's waits. Set only between screens.
     nonisolated(unsafe) static var arguments = ProcessInfo.processInfo.arguments
     nonisolated(unsafe) static var pace = 1.0
+    nonisolated(unsafe) static var opening: Duration? // TEMP
     static var isOn: Bool { arguments.contains("-demo") || environmentSaysSo }
     #else
     static let arguments = ProcessInfo.processInfo.arguments

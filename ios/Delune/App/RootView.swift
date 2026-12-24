@@ -117,6 +117,9 @@ struct MainTabs: View {
             }
         }
         .task {
+            #if DEBUG
+            if let opening = DemoMode.opening { try? await DemoMode.pause(opening) } // TEMP
+            #endif
             if let screen = DemoMode.screen { router.openDemoScreen(screen) }
         }
         // Signed out or disconnected: Profile starts at its top for whoever signs in next.

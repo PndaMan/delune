@@ -55,6 +55,29 @@ final class StillsTests: XCTestCase {
 
         var saves: [Task<Void, any Error>] = []
         var times: [String] = []
+        // TEMP: which way of drawing matches the display, over the screens that didn't always.
+        if let refs = ProcessInfo.processInfo.environment["STILLS_REF"] {
+            let few = "search-owned-all link-soundcloud search-fixed search-nothing playlist-import search-results-owned search-failed hidden-people search-identified imported-album sharing-settings explore downloads profile release-repeat identify-match".split(separator: " ").map(String.init)
+            for variant in ["now", "open-later", "later+no-animation", "later+none+cached", "animated"] {
+                Self.variant = variant
+                DemoMode.opening = variant == "now" ? nil : .milliseconds(1200)
+                UIView.setAnimationsEnabled(variant == "animated")
+                for round in 1...2 {
+                    for name in few {
+                        let started = ContinuousClock.now
+                        let still = await Self.draw(name, light: false, in: scene)
+                        let took = started.duration(to: .now) / .seconds(1)
+                        let off = UIImage(contentsOfFile: "\(refs)/\(name)-real.png").map { Self.off(still.image, $0) } ?? -1
+                        times.append(String(format: "TRY %@ %d %@ off %d took %.1f", variant, round, name, off, took) + (still.settled ? "" : " moving") + still.note)
+                    }
+                }
+            }
+            Self.variant = "now"
+            DemoMode.opening = nil
+            UIView.setAnimationsEnabled(false)
+            try times.joined(separator: "\n").write(to: folder.appending(path: "tries.txt"), atomically: true, encoding: .utf8)
+            return
+        }
         for (screen, light) in screens {
             guard DemoScreen(rawValue: screen) != nil || DemoMode.huntSheets[screen] != nil else {
                 XCTFail("\(screen) isn't a DemoScreen")
@@ -76,6 +99,23 @@ final class StillsTests: XCTestCase {
         }
         for save in saves { try await save.value }
         try times.joined(separator: "\n").write(to: folder.appending(path: "times.txt"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: TEMP
+
+    private static var variant = "now"
+
+    private static func off(_ a: UIImage, _ b: UIImage) -> Int {
+        func cells(_ image: UIImage) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: 100 * 218 * 4)
+            let context = CGContext(data: &data, width: 100, height: 218, bitsPerComponent: 8, bytesPerRow: 400,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.interpolationQuality = .high
+            context.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: 100, height: 218))
+            return data
+        }
+        let (p, q) = (cells(a), cells(b))
+        return stride(from: 100 * 17 * 4, to: p.count, by: 4).count { at in (0..<3).contains { abs(Int(p[at + $0]) - Int(q[at + $0])) > 16 } } * 1000 / (100 * 201)
     }
 
     // MARK: One screen
@@ -100,7 +140,8 @@ final class StillsTests: XCTestCase {
         launch(["Delune", "-demo", "-demo-screen", screen] + (light ? ["-demo-appearance", "light"] : []))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active))
+            rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active)
+                .transaction { if variant.contains("no") && variant != "now" { $0.animation = nil; $0.disablesAnimations = true } })
         window.makeKeyAndVisible()
         AppModel.shared.becameActive()
 
@@ -149,7 +190,7 @@ final class StillsTests: XCTestCase {
         format.opaque = true
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: !variant.contains("cached"))
         }
     }
 

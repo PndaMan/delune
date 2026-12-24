@@ -304,6 +304,8 @@ jobs:
           xcrun simctl boot "$SIM" || true
       - name: Build for the simulator
         working-directory: ios
+        env:
+          NSUnbufferedIO: "YES"
         run: |
           set -o pipefail
           xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme Delune -configuration Debug \
@@ -314,12 +316,22 @@ jobs:
           grep -E "^[0-9:]+ [A-Z][A-Za-z]+ " "$RUNNER_TEMP/build.log" | awk '{k=$2; if(k ~ /^Swift/) for(i=3;i<=NF;i++) if($i=="target") k=k" "$(i+1); n[k]++; if(!(k in a)) a[k]=$1; b[k]=$1} END{for(k in n) print a[k], b[k], n[k], k}' | sort
           grep -E "SwiftCompile .*DeluneTests/|SwiftCompile .*Delune/" "$RUNNER_TEMP/build.log" | awk '{print $1, $2, $3, $4, $5, $6}' | sed -n '1,5p'
           sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
+      # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
+      - name: TEMP restore every real shot
+        if: always()
+        id: base
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: base
+          key: temp-real-shots-1
       - name: Unit tests and stills
         working-directory: ios
         env:
           # The screens StillsTests draws: all of them, or on a pull request those whose files changed.
           # xcodebuild hands TEST_RUNNER_ variables to the app the tests run in.
           TEST_RUNNER_STILLS_OUT: ${{ needs.changes.outputs.screens != '' && format('{0}/shots', github.workspace) || '' }}
+          TEST_RUNNER_STILLS_REF: ${{ github.workspace }}/base
+          NSUnbufferedIO: "YES"
           TEST_RUNNER_STILLS: ${{ needs.changes.outputs.screens }}
           TEST_RUNNER_STILLS_LIGHT: ${{ needs.changes.outputs.light }}
         run: |
@@ -329,7 +341,10 @@ jobs:
           xcrun simctl ui "$SIM" appearance dark
           status=0
           xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
-            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO > "$RUNNER_TEMP/test.log" 2>&1 || status=$?
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO 2>&1 |
+            perl -MPOSIX -ne '$|=1; print strftime("%H:%M:%S ", localtime), $_' > "$RUNNER_TEMP/test.log" || status=$?
+          cat "$TEST_RUNNER_STILLS_OUT/tries.txt"
+          awk '$1!=p{print; p=$1}' "$RUNNER_TEMP/test.log" | cut -c1-220 | head -60
           grep -E "✘|error:|failed|Test Suite|Test run|Testing started" "$RUNNER_TEMP/test.log" | head -100
           if [[ -n "${TEST_RUNNER_STILLS_OUT:-}" ]]; then
             cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
@@ -338,14 +353,6 @@ jobs:
             ((got == want)) || { echo "::error::Drew $((got)) of $((want)) screens"; exit 1; }
           fi
           exit "$status"
-      # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
-      - name: TEMP restore every real shot
-        if: always()
-        id: base
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: base
-          key: temp-real-shots-1
       - name: Real screenshots
         if: always() && steps.base.outputs.cache-hit != 'true'
         env:
@@ -381,7 +388,7 @@ jobs:
           path: base
           key: temp-real-shots-1
       - name: TEMP compare
-        if: always()
+        if: false
         run: |
           cp -n base/*-real.png shots/ || true
           swiftc -O -parse-as-library ios/scripts/compare-stills.swift -o "$RUNNER_TEMP/compare-stills"
