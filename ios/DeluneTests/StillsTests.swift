@@ -55,29 +55,6 @@ final class StillsTests: XCTestCase {
 
         var saves: [Task<Void, any Error>] = []
         var times: [String] = []
-        // TEMP: which way of drawing matches the display, over the screens that didn't always.
-        if let refs = ProcessInfo.processInfo.environment["STILLS_REF"] {
-            let few = "search-owned-all link-soundcloud search-fixed search-nothing playlist-import search-results-owned search-failed hidden-people search-identified imported-album sharing-settings explore downloads profile release-repeat identify-match".split(separator: " ").map(String.init)
-            for variant in ["now", "open-later", "later+no-animation", "later+none+cached", "animated"] {
-                Self.variant = variant
-                DemoMode.opening = variant == "now" ? nil : .milliseconds(1200)
-                UIView.setAnimationsEnabled(variant == "animated")
-                for round in 1...2 {
-                    for name in few {
-                        let started = ContinuousClock.now
-                        let still = await Self.draw(name, light: false, in: scene)
-                        let took = started.duration(to: .now) / .seconds(1)
-                        let off = UIImage(contentsOfFile: "\(refs)/\(name)-real.png").map { Self.off(still.image, $0) } ?? -1
-                        times.append(String(format: "TRY %@ %d %@ off %d took %.1f", variant, round, name, off, took) + (still.settled ? "" : " moving") + still.note)
-                    }
-                }
-            }
-            Self.variant = "now"
-            DemoMode.opening = nil
-            UIView.setAnimationsEnabled(false)
-            try times.joined(separator: "\n").write(to: folder.appending(path: "tries.txt"), atomically: true, encoding: .utf8)
-            return
-        }
         for (screen, light) in screens {
             guard DemoScreen(rawValue: screen) != nil || DemoMode.huntSheets[screen] != nil else {
                 XCTFail("\(screen) isn't a DemoScreen")
@@ -85,11 +62,16 @@ final class StillsTests: XCTestCase {
             }
             let name = light ? "\(screen)-light" : screen
             let started = ContinuousClock.now
-            let still = await Self.draw(screen, light: light, in: scene)
+            var still = await Self.draw(screen, light: light, in: scene)
+            var redrawn = 0
+            while still.misplaced, redrawn < 3 {
+                redrawn += 1
+                still = await Self.draw(screen, light: light, in: scene)
+            }
             let took = started.duration(to: .now) / .seconds(1)
             let blank = Self.isBlank(still.image)
             XCTAssertFalse(blank, "\(name) drew nothing")
-            times.append(String(format: "%.1f s  ", took) + name + (still.settled ? "" : ", still moving") + (blank ? ", BLANK" : "")
+            times.append(String(format: "%.1f s  ", took) + name + (still.settled ? "" : ", still moving") + (redrawn > 0 ? ", drawn again \(redrawn)×" : "") + (blank ? ", BLANK" : "")
                 + still.note)
             let file = folder.appending(path: "\(name).png")
             saves.append(Task.detached(priority: .utility) {
@@ -101,28 +83,12 @@ final class StillsTests: XCTestCase {
         try times.joined(separator: "\n").write(to: folder.appending(path: "times.txt"), atomically: true, encoding: .utf8)
     }
 
-    // MARK: TEMP
-
-    private static var variant = "now"
-
-    private static func off(_ a: UIImage, _ b: UIImage) -> Int {
-        func cells(_ image: UIImage) -> [UInt8] {
-            var data = [UInt8](repeating: 0, count: 100 * 218 * 4)
-            let context = CGContext(data: &data, width: 100, height: 218, bitsPerComponent: 8, bytesPerRow: 400,
-                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.interpolationQuality = .high
-            context.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: 100, height: 218))
-            return data
-        }
-        let (p, q) = (cells(a), cells(b))
-        return stride(from: 100 * 17 * 4, to: p.count, by: 4).count { at in (0..<3).contains { abs(Int(p[at + $0]) - Int(q[at + $0])) > 16 } } * 1000 / (100 * 201)
-    }
-
     // MARK: One screen
 
     private struct Still {
         let image: UIImage
         let settled: Bool
+        var misplaced = false
         var note = ""
     }
 
@@ -137,15 +103,19 @@ final class StillsTests: XCTestCase {
     }
 
     private static func draw(_ screen: String, light: Bool, in scene: UIWindowScene) async -> Still {
+        let t0 = ContinuousClock.now
         launch(["Delune", "-demo", "-demo-screen", screen] + (light ? ["-demo-appearance", "light"] : []))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active)
-                .transaction { if variant.contains("no") && variant != "now" { $0.animation = nil; $0.disablesAnimations = true } })
+            rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
         AppModel.shared.becameActive()
 
-        let still = await settled(window)
+        let t1 = ContinuousClock.now
+        var still = await settled(window)
+        let t2 = ContinuousClock.now
+
+        still.misplaced = searchFieldMissedTheTabBar(window)
 
         // Gone before the next one starts, so its last `onDisappear` can't touch the next one's models.
         window.endEditing(true)
@@ -154,7 +124,18 @@ final class StillsTests: XCTestCase {
         window.rootViewController = nil
         window.windowScene = nil
         try? await Task.sleep(for: .milliseconds(30))
+        still.note += String(format: " mount %.2f settle %.2f gone %.2f", t0.duration(to: t1) / .seconds(1), t1.duration(to: t2) / .seconds(1), t2.duration(to: .now) / .seconds(1))
         return still
+    }
+
+    /// Search opened, but its field is still at the top of the page instead of in the tab bar. UIKit
+    /// misses the move now and then when the tab changes as the window opens; a launch doesn't.
+    private static func searchFieldMissedTheTabBar(_ window: UIWindow) -> Bool {
+        func field(in view: UIView) -> UIView? {
+            view is UISearchTextField ? view : view.subviews.lazy.compactMap(field).first
+        }
+        guard Router.shared.tab == .search, let field = field(in: window) else { return false }
+        return field.convert(field.bounds, to: window).midY < window.bounds.midY
     }
 
     /// The window once the demo has nothing left to do and two pictures in a row are the same. A
@@ -178,9 +159,22 @@ final class StillsTests: XCTestCase {
             let data = image.cgImage?.dataProvider?.data as Data?
             tries += 1
             note += String(format: " [%.2f %.2f]", spent, t.duration(to: .now) / .seconds(1))
-            if let data, data == last { return Still(image: image, settled: true, note: note) }
+            if let data, let last, same(data, last) { return Still(image: image, settled: true, note: note) }
             if tries >= 3 { return Still(image: image, settled: false, note: note) }
             last = data
+        }
+    }
+
+    /// Near enough: glass and gradients are dithered, so two pictures of a still screen aren't equal to
+    /// the byte. Looks at every 61st byte.
+    private static func same(_ a: Data, _ b: Data) -> Bool {
+        guard a.count == b.count else { return false }
+        return a.withUnsafeBytes { a in
+            b.withUnsafeBytes { b in
+                var off = 0
+                for i in Swift.stride(from: 0, to: a.count, by: 61) where abs(Int(a[i]) - Int(b[i])) > 6 { off += 1 }
+                return off < 20
+            }
         }
     }
 
@@ -190,7 +184,7 @@ final class StillsTests: XCTestCase {
         format.opaque = true
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: !variant.contains("cached"))
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
     }
 
