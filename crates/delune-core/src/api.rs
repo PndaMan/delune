@@ -16,6 +16,8 @@ use crate::{EntityKind, Provider, Quality};
 pub struct Health {
     pub name: String,
     pub version: String,
+    /// The git commit the server was deployed from, when it knows.
+    pub commit: Option<String>,
     pub status: HealthStatus,
 }
 
@@ -2070,6 +2072,8 @@ pub struct Diagnostics {
     /// Unix seconds.
     pub checked_at: u64,
     pub version: String,
+    /// The git commit the server was deployed from, when it knows.
+    pub commit: Option<String>,
     pub checks: Vec<DiagnosticCheck>,
 }
 
@@ -4151,6 +4155,9 @@ pub struct Upgrades {
     pub albums: Vec<UpgradeAlbum>,
     /// Unix seconds the last whole walk finished; none before the first.
     pub checked_at: Option<u64>,
+    /// How far the first walk has got, while the list only covers part of the library.
+    #[serde(default)]
+    pub progress: Option<CheckProgress>,
 }
 
 /// One song of a pick, from Deezer.

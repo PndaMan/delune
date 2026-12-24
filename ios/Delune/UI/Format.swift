@@ -2,6 +2,11 @@ import Foundation
 import SwiftUI
 
 enum Format {
+    /// "0.3.0 (564744c)"
+    static func version(_ version: String, commit: String?) -> String {
+        commit.map { "\(version) (\($0.prefix(7)))" } ?? version
+    }
+
     static func bytes(_ value: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
     }

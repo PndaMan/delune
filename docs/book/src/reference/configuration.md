@@ -24,6 +24,7 @@ as fixed in Settings → Connections.
 | Environment variable | |
 |---|---|
 | `DELUNE_LOG` | Log filter, e.g. `debug` or `info,delune_soulseek=debug` (default `info`) |
+| `DELUNE_COMMIT_FILE` | A file holding the git commit you deployed, shown next to the version. Read each time, so it can change without a restart. The NixOS module sets it |
 | `DELUNE_TICKETMASTER_KEY` | A Ticketmaster Discovery API key: turns on concerts near you. Or `DELUNE_TICKETMASTER_KEY_FILE`, a file holding it |
 | `DELUNE_LASTFM_KEY` | A Last.fm API key: turns on Last.fm scrobbling (with the next one). Or `DELUNE_LASTFM_KEY_FILE`, a file holding it |
 | `DELUNE_LASTFM_SECRET` | That API account's shared secret. Or `DELUNE_LASTFM_SECRET_FILE` |

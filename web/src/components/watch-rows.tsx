@@ -14,6 +14,7 @@ import { errorText } from "@/lib/api"
 import { plural } from "@/lib/format"
 import { useRadar } from "@/lib/alerts"
 import { huntLabel } from "@/lib/hunts"
+import { checkedText } from "@/lib/library-checks"
 import { newReleases } from "@/lib/new-releases"
 import { useShownHuntFor } from "@/lib/hunt-view"
 import { startKey, useStartOf } from "@/lib/optimistic"
@@ -180,17 +181,23 @@ export function UpgradesPanel() {
   const albums = upgrades.data.albums.filter((a) => filter === "all" || (filter === "lossy") === a.lossy)
   const mixed = upgrades.data.albums.some((a) => a.lossy) && upgrades.data.albums.some((a) => !a.lossy)
   const canHunt = me.permissions.search && me.permissions.download
+  // The first look through a big library takes hours.
+  const checked = checkedText(upgrades.data.progress)
   if (!upgrades.data.albums.length) {
     return (
       <p className="type-body text-muted-foreground">
         {upgrades.data.checked_at ? "Nothing to upgrade" : "Looking through the library"}
+        {checked && <span className="block type-detail tabular-nums">{checked}</span>}
       </p>
     )
   }
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="min-w-0 flex-1 type-body">{plural(albums.length, "album")}</span>
+        <span className="min-w-0 flex-1 type-body">
+          {plural(albums.length, "album")}
+          {checked && <span className="block type-detail text-muted-foreground tabular-nums">{checked}</span>}
+        </span>
         {mixed && (
           <Choice
             value={filter}

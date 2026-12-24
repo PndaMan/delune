@@ -525,7 +525,7 @@ struct ServerSettings: View {
                 valueColor: app.connection.showsBanner ? .danger : .statusGood
             )
             .flatListRow()
-            if let health { SettingsValue(title: "delune", value: health.version).flatListRow() }
+            if let health { SettingsValue(title: "delune", value: Format.version(health.version, commit: health.commit)).flatListRow() }
             if app.canSoulseek, let soulseek = app.soulseek {
                 SettingsValue(title: "Soulseek", value: soulseek.summary, valueColor: soulseekColor(soulseek.state)).flatListRow()
             }

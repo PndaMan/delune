@@ -16,6 +16,14 @@ import Testing
                 "no artist named: any album the words name")
     }
 
+    @Test func soulseekHasNothingWhenItCouldntBeAskedToo() {
+        #expect(SearchModel.soulseekEmpty(.done, copies: 0))
+        #expect(SearchModel.soulseekEmpty(.failed, copies: 0), "no Soulseek here: Fetch with is what's left")
+        #expect(!SearchModel.soulseekEmpty(.running, copies: 0), "still asking")
+        #expect(!SearchModel.soulseekEmpty(.done, copies: 2))
+        #expect(!SearchModel.soulseekEmpty(.failed, copies: 2), "it failed after some answered")
+    }
+
     @Test func recentSearchesAreNewestFirstWithoutRepeats() {
         var list: [String] = []
         for q in ["burial", "four tet", "Burial", "a", "b", "c", "d", "e"] {

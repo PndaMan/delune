@@ -183,6 +183,8 @@ struct CheckProgress: Codable, Sendable, Equatable {
     var done: Int
     var total: Int
     var fraction: Double { total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0 }
+    /// "312 of 1,500 checked", for a list that's still filling.
+    var checkedText: String { "\(done.formatted()) of \(total.formatted()) checked" }
 }
 
 // MARK: - Split albums

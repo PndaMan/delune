@@ -227,6 +227,7 @@ struct DiagnosticCheck: Decodable, Sendable, Equatable, Identifiable {
 struct Diagnostics: Decodable, Sendable, Equatable {
     var checkedAt: Int64
     var version: String
+    var commit: String?
     var checks: [DiagnosticCheck]
 }
 

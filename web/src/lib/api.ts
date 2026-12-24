@@ -6,7 +6,7 @@ import type { Invite, LibraryOptions, NewPassword, ServerSettings, ServerSetting
 /** `POST /api/v1/session/pair-codes`: a one-time code that signs a phone in. */
 export type PairCode = { code: string; server: string; expires_at: number; link: string; qr_svg: string }
 
-export type Health = { name: string; version: string; status: "ok" | "degraded" }
+export type Health = { name: string; version: string; commit: string | null; status: "ok" | "degraded" }
 
 export type Provider =
   | "soulseek"

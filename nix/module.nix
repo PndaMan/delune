@@ -36,6 +36,7 @@ let
     builtins.substring 0 12 (builtins.hashString "sha256" (builtins.unsafeDiscardStringContext cfg.package.outPath))
   }";
   environment = {
+    DELUNE_COMMIT_FILE = "/etc/delune/deployed/commit";
     DELUNE_BIND = cfg.listen;
     DELUNE_DATA_DIR = cfg.dataDir;
     DELUNE_SLSK_PORT = toString cfg.soulseek.port;
@@ -207,6 +208,16 @@ in
         users.groups = optionalAttrs (cfg.group == "delune") { delune = { }; };
 
         networking.firewall.allowedTCPPorts = lib.optional cfg.openFirewall cfg.soulseek.port;
+
+        # The commit this module comes from, for the version delune shows. It's in a file,
+        # not in the package or the service: a commit that changes neither (docs, the iPhone
+        # app) then only replaces the file, and the running server isn't touched.
+        environment.etc."delune/deployed/commit" = {
+          # Empty when there's no commit to name: uncommitted changes, or a path: input.
+          text = self.rev or "";
+          # A real file rather than a link into the store, which the container can't see.
+          mode = "0444";
+        };
       }
 
       (mkIf (cfg.vpn.container != null) {
@@ -232,6 +243,8 @@ in
           environmentFiles = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
           volumes = [
             "${cfg.dataDir}:${cfg.dataDir}"
+            # The folder, not the file: a new commit is a new file.
+            "/etc/delune/deployed:/etc/delune/deployed:ro"
           ]
           # rslave: a NAS share mounted on demand (automount) still shows up inside.
           ++ lib.optional (cfg.libraryDir != null) "${cfg.libraryDir}:${cfg.libraryDir}:rslave"

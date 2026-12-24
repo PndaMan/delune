@@ -373,6 +373,10 @@ export type Diagnostics = {
    */
   checked_at: number
   version: string
+  /**
+   * The git commit the server was deployed from, when it knows.
+   */
+  commit: string | null
   checks: Array<DiagnosticCheck>
 }
 
@@ -767,7 +771,15 @@ export type FreeOffer = {
 
 export type FreeSource = "internet-archive" | "bandcamp"
 
-export type Health = { name: string; version: string; status: HealthStatus }
+export type Health = {
+  name: string
+  version: string
+  /**
+   * The git commit the server was deployed from, when it knows.
+   */
+  commit: string | null
+  status: HealthStatus
+}
 
 export type HealthCopy = {
   /**
@@ -2823,6 +2835,10 @@ export type Upgrades = {
    * Unix seconds the last whole walk finished; none before the first.
    */
   checked_at: number | null
+  /**
+   * How far the first walk has got, while the list only covers part of the library.
+   */
+  progress: CheckProgress | null
 }
 
 export type Upload = {

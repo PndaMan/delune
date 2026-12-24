@@ -91,7 +91,7 @@ struct HealthSettings: View {
                 .background(color.opacity(0.15), in: Circle())
             VStack(alignment: .leading, spacing: Spacing.hair) {
                 Text(headline).plexStyle(.headline).foregroundStyle(.ink)
-                Text("delune \(diagnostics.version), checked \(When.short(diagnostics.checkedAt))")
+                Text("delune \(Format.version(diagnostics.version, commit: diagnostics.commit)), checked \(When.short(diagnostics.checkedAt))")
                     .font(.plex(.footnote))
                     .foregroundStyle(.inkSecondary)
             }
@@ -380,6 +380,7 @@ struct SharingSettings: View {
             }
         }
         .task { await model.load(app) }
+        .loadsSharing()
         .onChange(of: live.document) { _, document in model.follow(document) }
     }
 }
