@@ -233,6 +233,9 @@ jobs:
       # hour): each tab, a sheet, glass over content, the keyboard and a system alert, to check the stills against.
       REAL_SCREENS: explore downloads soulseek search-home search-results profile inbox release-repeat diary-note identify-match explore-light
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Select newest Xcode 26
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
@@ -261,16 +264,9 @@ jobs:
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-          # First of all, and in the background: booting takes minutes on a cold Mac.
-          ls -la /Library/Developer/CoreSimulator/Caches/dyld/*/ ~/Library/Developer/CoreSimulator/Caches/dyld/*/ 2>&1 | awk 'NR<20' || true
-          du -sh /Library/Developer/CoreSimulator/Caches ~/Library/Developer/CoreSimulator/Caches 2>/dev/null || true
-          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
-          (while true; do echo "== $(date +%T) $(uptime | sed 's/.*averages*: //') free $(vm_stat | awk '/Pages free/{print $3*16/1024}')MB swap $(sysctl -n vm.swapusage | cut -c1-60)"; ps -Ao %cpu,rss,comm -r | awk 'NR>1&&NR<9{n=split($0,a,"/"); printf "%s %dMB %s; ", $1, $2/1024, a[n]}'; echo; sleep 12; done) > "$RUNNER_TEMP/top.log" 2>&1 &
-          (date "+%T boot"; xcrun simctl boot "$SIM"; date "+%T boot returned"; xcrun simctl bootstatus "$SIM"; date "+%T booted") > "$RUNNER_TEMP/boot.log" 2>&1 &
-          sleep 5
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+          (while true; do echo "== $(date +%T) $(sysctl -n vm.loadavg) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<8{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 12; done) > "$RUNNER_TEMP/top.log" 2>&1 &
+          # In the background: booting takes a minute or two.
+          nohup ios/scripts/boot-simulator.sh "$SIM" > "$RUNNER_TEMP/boot.log" 2>&1 &
       - name: Restore XcodeGen
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -343,7 +339,8 @@ jobs:
           set -o pipefail
           if [[ -z "$TEST_RUNNER_STILLS_OUT" ]]; then unset TEST_RUNNER_STILLS_OUT; fi
           echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
-          time xcrun simctl bootstatus "$SIM" -b >/dev/null
+          for _ in $(seq 60); do grep -q " booted" "$RUNNER_TEMP/boot.log" && break; sleep 2; done
+          cat "$RUNNER_TEMP/boot.log"; date "+%T go"
           xcrun simctl ui "$SIM" appearance dark
           status=0
           xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
