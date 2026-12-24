@@ -1,4 +1,8 @@
-import SwiftUI
+import Foundation
+import Observation
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// What the library already holds of an album, against a copy about to be downloaded.
 enum LibraryCopy {
@@ -61,6 +65,7 @@ struct RepeatDownload: Identifiable {
     var message: String { fact ?? "In your library" }
 }
 
+#if canImport(SwiftUI)
 extension View {
     /// A repeat download asks nothing: a toast says what the library has, with "Get again" to go
     /// ahead (Apple Music and Spotify don't ask before a download; simplicity audit S19). The
@@ -73,12 +78,13 @@ extension View {
         }
     }
 }
+#endif
 
 /// What the library holds of the albums on screen: asked once a minute per album, like the web's
 /// per-row query, and readable at once so a row's tap and marks follow the last answer.
 @MainActor @Observable
 final class LibraryHoldings {
-    static let shared = LibraryHoldings()
+    @OnePerLaunch static var shared = LibraryHoldings()
     private(set) var found: [String: LibraryHolding] = [:]
     @ObservationIgnored private var asked: [String: Date] = [:]
 

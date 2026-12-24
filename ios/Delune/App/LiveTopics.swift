@@ -1,4 +1,7 @@
-import SwiftUI
+import Foundation
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Topics on `/api/v1/events`, for screens that keep their own data rather than a shared model.
 enum LiveTopic {
@@ -9,6 +12,7 @@ enum LiveTopic {
     }
 }
 
+#if canImport(SwiftUI)
 extension View {
     /// Reload when the server says one of `topics` changed, or after a gap.
     func onTopic(_ topics: Set<String>, perform action: @escaping @MainActor () async -> Void) -> some View {
@@ -28,3 +32,4 @@ private struct OnTopic: ViewModifier {
         }
     }
 }
+#endif

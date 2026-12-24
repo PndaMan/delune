@@ -1,5 +1,7 @@
-import CryptoKit
 import Foundation
+#if canImport(CryptoKit)
+    import CryptoKit
+#endif
 
 /// The last answer a screen showed, kept on disk so the next launch shows it at once while a
 /// fresh one loads. Each file belongs to one sign-in (a hash of the server and its token), so a

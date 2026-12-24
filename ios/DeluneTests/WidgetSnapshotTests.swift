@@ -111,6 +111,7 @@ import Testing
         #expect(decoded.recent == WidgetSnapshot.preview.recent)
     }
 
+    #if canImport(WidgetKit)
     /// The App Group is readable by the widget extension, so the snapshot holds what the widgets
     /// draw and nothing else: no token, password, server address or cover URL.
     @MainActor @Test func theSnapshotHoldsNoSecrets() throws {
@@ -146,6 +147,7 @@ import Testing
             if string.contains("://") { #expect(string.hasPrefix("delune://"), "\(string)") }
         }
     }
+    #endif
 
     @Test func everyNewWidgetIsReloaded() {
         for kind in [WidgetKind.followed, WidgetKind.week, WidgetKind.upgrades] {

@@ -15,7 +15,7 @@ struct DemoListener: SongListener {
         case .identifyOwned:
             return .match(DemoFixtures.identifiedSong(DemoCatalogue.kidA, track: "Idioteque", daysAgo: 0))
         default:
-            try? await Task.sleep(for: .milliseconds(DemoMode.screen == .identifyMatch ? 300 : 2500))
+            try? await DemoMode.pause(.milliseconds(DemoMode.screen == .identifyMatch ? 300 : 2500))
             return .match(DemoFixtures.identifiedSong(DemoCatalogue.beTheCowboy, track: "Nobody", daysAgo: 0))
         }
     }

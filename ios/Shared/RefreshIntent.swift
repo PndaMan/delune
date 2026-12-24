@@ -1,6 +1,7 @@
-import AppIntents
 import Foundation
-import WidgetKit
+#if canImport(WidgetKit)
+    import AppIntents
+    import WidgetKit
 
 /// The widgets' Refresh button. It works in place: the widget stays on the Home Screen while the
 /// app, woken in the background, asks the server again and writes a new snapshot.
@@ -19,6 +20,7 @@ struct RefreshWidgetsIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif
 
 /// Carries a Refresh from the intent to the app's `WidgetPublisher`.
 @MainActor
@@ -34,7 +36,9 @@ enum WidgetRefresh {
         if let handler {
             await handler()
         } else {
+            #if canImport(WidgetKit)
             WidgetCenter.shared.reloadAllTimelines()
+            #endif
         }
     }
 

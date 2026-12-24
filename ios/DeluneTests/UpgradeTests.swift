@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 @testable import Delune
 

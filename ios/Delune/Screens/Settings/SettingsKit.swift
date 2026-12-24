@@ -1,20 +1,5 @@
 import SwiftUI
 
-/// Where Settings can push. Admin groups only show for people who manage delune.
-enum SettingsRoute: Hashable, Sendable {
-    case account, devices, notifications, appearance, server
-    case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
-    case soulseek
-    case libraryHub, duplicates, mixedQuality, tags, storage, splitAlbums, splitAlbum(String), unplayed
-    case concerts
-    /// The album diary, and one album in it (by Navidrome id).
-    case diary, diaryAlbum(String)
-    /// Saved playlists, one of them, and what it's missing.
-    case playlists, playlist(String), playlistMissing(String)
-    case naming, follows, bandcamp, linkedAccounts
-    case services
-}
-
 /// A settings row: a glyph, a title, an optional value on the right. Flat, no card.
 struct SettingsLabel: View {
     var title: String
