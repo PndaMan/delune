@@ -234,12 +234,18 @@ jobs:
           # Who's using the runner's three cores, to tell a slow app from a busy machine.
           while sleep 3; do date +%T; ps -Aro pcpu,comm | sed -n '2,6p' | sed 's#/.*/##'; done > out/load.log 2>/dev/null &
           load=$!
+          mkdir -p samples
+          ( while sleep 2; do read -r cpu pid < <(ps -Aro pcpu,pid,comm | grep 'Delune.app/Delune$' | head -n1); [[ "${cpu%.*}" -gt 70 ]] && sample "$pid" 1 -file "samples/$(date +%H%M%S).txt" >/dev/null 2>&1; done ) &
+          sampler=$!
           status=0
           xcodebuild test-without-building -project ios/Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/walks.xcresult" "${only[@]}" > out/xcodebuild.log 2>&1 || status=$?
           grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
-          kill "$load" || true
+          kill "$load" "$sampler" || true
+          echo "::group::Samples"
+          ls samples | wc -l; for f in $(ls samples/*.txt | head -n 14); do echo "== $f"; sed -n '/Call graph/,/Thread_.*[^m]$/p' "$f" | grep -E "Delune|SwiftUI|UIKit|libsystem|QuartzCore" | awk '{$1=$1};1' | cut -c1-150 | sed -n '1~4p' | tail -n 14; done
+          echo "::endgroup::"
           echo "::group::Where the time went"
           grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
           echo "::endgroup::"
