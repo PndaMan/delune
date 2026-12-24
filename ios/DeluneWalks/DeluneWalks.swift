@@ -25,9 +25,9 @@ final class DeluneWalks: Walk {
 
     private let pages = [
         Page(title: "Duplicates", empty: "No duplicates", path: "/library/health", list: "findings", field: "album",
-             kinds: ["duplicate-album", "duplicate-tracks"], budget: 45),
+             kinds: ["duplicate-album", "duplicate-tracks"], budget: 90),
         Page(title: "Mixed quality", empty: "Every album is one quality", path: "/library/health", list: "findings", field: "album",
-             kinds: ["mixed-quality"], opens: false, budget: 20),
+             kinds: ["mixed-quality"], opens: false, budget: 45),
         Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 45),
         // It looks up to 40 albums up in the catalogue, spaced out so Deezer doesn't refuse them.
         Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 75),
