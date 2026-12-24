@@ -16,8 +16,6 @@ final class DeluneWalks: Walk {
         /// Where a row's album name is in the server's answer.
         let field: String
         var kinds: Set<String> = []
-        /// Its rows open their album.
-        var opens = true
         /// Seconds from the tap until it's done, first check of the library included. Roomy: a shared runner can be
         /// three times slower than a home server, and what these are for is pages that take minutes.
         let budget: TimeInterval
@@ -27,7 +25,7 @@ final class DeluneWalks: Walk {
         Page(title: "Duplicates", empty: "No duplicates", path: "/library/health", list: "findings", field: "album",
              kinds: ["duplicate-album", "duplicate-tracks"], budget: 90),
         Page(title: "Mixed quality", empty: "Every album is one quality", path: "/library/health", list: "findings", field: "album",
-             kinds: ["mixed-quality"], opens: false, budget: 45),
+             kinds: ["mixed-quality"], budget: 45),
         Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 45),
         // It looks up to 40 albums up in the catalogue, spaced out so Deezer doesn't refuse them.
         Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 75),
@@ -58,7 +56,7 @@ final class DeluneWalks: Walk {
                 continue
             }
             await check(page, row: row, server: server)
-            if page.opens { Self.rows[page.title] = await openFirstRow(of: page, server: server) }
+            Self.rows[page.title] = await openFirstRow(of: page, server: server)
             backToLibrary()
         }
     }
@@ -148,12 +146,10 @@ final class DeluneWalks: Walk {
         // The search's answer: the album, with what can be done about it.
         XCTAssertTrue(up(app.staticTexts[album].firstMatch, 15), "Search doesn't find \(album)")
         let fetch = app.buttons["Fetch with Walker"].firstMatch
-        let best = app.buttons["Get best copy"].firstMatch
-        XCTAssertTrue(up(fetch, 8) || up(best, 2), "Nothing gets it from here")
+        // There's no Soulseek here, so the downloader is what's left, and it's offered without asking Soulseek again.
+        let offered = up(fetch, 20)
         step("search-result")
-        // There's no Soulseek here, so Get best copy finds nothing and the downloader is what's left.
-        if !fetch.exists, best.exists { best.tap() }
-        guard up(fetch, 20), reach(fetch) else {
+        guard offered, reach(fetch) else {
             step("no-fetch")
             return XCTFail("Fetch with never came up, and nothing else can get it")
         }
