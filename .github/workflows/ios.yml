@@ -242,31 +242,6 @@ jobs:
           [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
           sudo xcode-select -s "$XCODE_APP"
           echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
-      - name: Pick a simulator
-        run: |
-          # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
-          SIM=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
-          best = None
-          for runtime, devices in json.load(sys.stdin)["devices"].items():
-              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
-              if not m:
-                  continue
-              for d in devices:
-                  name = d["name"]
-                  if not name.startswith("iPhone"):
-                      continue
-                  score = ((int(m[1]), int(m[2])), name == "iPhone 17 Pro", "iPhone 17" in name)
-                  if best is None or score > best[0]:
-                      best = (score, d["udid"], name, runtime)
-          print(best[1])
-          print(best[2], best[3], file=sys.stderr)
-          ')
-          [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
-          echo "SIM=$SIM" >> "$GITHUB_ENV"
-          (while true; do echo "== $(date +%T) $(sysctl -n vm.loadavg) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<8{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 12; done) > "$RUNNER_TEMP/top.log" 2>&1 &
-          # In the background: booting takes a minute or two.
-          nohup ios/scripts/boot-simulator.sh "$SIM" > "$RUNNER_TEMP/boot.log" 2>&1 &
       - name: Restore XcodeGen
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -318,6 +293,30 @@ jobs:
           grep -E "^[0-9:]+ [A-Z][A-Za-z]+ " "$RUNNER_TEMP/build.log" | awk '{k=$2; if(k ~ /^Swift/) for(i=3;i<=NF;i++) if($i=="target") k=k" "$(i+1); n[k]++; if(!(k in a)) a[k]=$1; b[k]=$1} END{for(k in n) print a[k], b[k], n[k], k}' | sort
           grep -E "SwiftCompile .*DeluneTests/|SwiftCompile .*Delune/" "$RUNNER_TEMP/build.log" | awk '{print $1, $2, $3, $4, $5, $6}' | sed -n '1,5p'
           sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
+      # After the build, not beside it: booting keeps every core busy, and both take longer together.
+      - name: Boot a simulator
+        run: |
+          # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              for d in devices:
+                  name = d["name"]
+                  if not name.startswith("iPhone"):
+                      continue
+                  score = ((int(m[1]), int(m[2])), name == "iPhone 17 Pro", "iPhone 17" in name)
+                  if best is None or score > best[0]:
+                      best = (score, d["udid"], name, runtime)
+          print(best[1])
+          print(best[2], best[3], file=sys.stderr)
+          ')
+          [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+          ios/scripts/boot-simulator.sh "$SIM"
       # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
       - name: TEMP restore every real shot
         if: always()
@@ -325,7 +324,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: base
-          key: temp-real-shots-1
+          key: temp-real-shots-2
       - name: Unit tests and stills
         working-directory: ios
         env:
@@ -339,8 +338,6 @@ jobs:
           set -o pipefail
           if [[ -z "$TEST_RUNNER_STILLS_OUT" ]]; then unset TEST_RUNNER_STILLS_OUT; fi
           echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
-          for _ in $(seq 60); do grep -q " booted" "$RUNNER_TEMP/boot.log" && break; sleep 2; done
-          cat "$RUNNER_TEMP/boot.log"; date "+%T go"
           xcrun simctl ui "$SIM" appearance dark
           status=0
           xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
@@ -369,24 +366,32 @@ jobs:
             args=(-demo -demo-screen "${name%-light}")
             if [[ "$name" == *-light ]]; then args+=(-demo-appearance light); fi
             xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" "${args[@]}" >/dev/null
-            # Until two in a row are the same: demo data arrives in about a second, search in about three.
-            sleep 3
-            shot="shots/$name-real.png"
-            for _ in 1 2 3 4 5 6 7 8; do
-              sleep 0.5
-              xcrun simctl io "$SIM" screenshot --type=png "$RUNNER_TEMP/next.png" 2>/dev/null
-              if cmp -s "$RUNNER_TEMP/next.png" "$shot"; then break; fi
-              mv "$RUNNER_TEMP/next.png" "$shot"
-            done
-            date "+%T $name"
+            # Demo data arrives in about a second; the search stream finishes in about three.
+            sleep 5
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$name-real.png"
             # A blank shot is a crash or a hang.
             pgrep -qf "Delune.app/Delune" || echo "::warning::$name: the app wasn't running"
           done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
           python3 ios/scripts/compare-stills.py shots
-      - name: TEMP machine
-        if: always()
-        run: cat "$RUNNER_TEMP/boot.log" "$RUNNER_TEMP/top.log"
+      - name: TEMP shoot every screen
+        if: always() && steps.base.outputs.cache-hit != 'true'
+        run: |
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DD/Build/Products/Debug-iphonesimulator/Delune.app/Info.plist")
+          mkdir -p base
+          for name in $SCREENS $(printf '%s-light ' $LIGHT_SCREENS); do
+            args=(-demo -demo-screen "${name%-light}")
+            if [[ "$name" == *-light ]]; then args+=(-demo-appearance light); fi
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" "${args[@]}" >/dev/null
+            sleep 6
+            xcrun simctl io "$SIM" screenshot --type=png "base/$name-real.png" 2>/dev/null
+          done
+      - name: TEMP keep every real shot
+        if: always() && steps.base.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: base
+          key: temp-real-shots-2
       - name: TEMP compare all
         if: always()
         run: mkdir all; cp base/*.png all/; for f in shots/*.png; do [[ $f == *-real.png ]] || cp $f all/; done; python3 ios/scripts/compare-stills.py all | grep -v " 0‰"

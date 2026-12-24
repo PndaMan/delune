@@ -36,7 +36,7 @@ final class StillsTests: XCTestCase {
             window.rootViewController = UIViewController()
             window.isHidden = true
         }
-        DemoMode.pace = 0.25
+        DemoMode.pace = 0.15
         // Sheets and pushes land at once.
         UIView.setAnimationsEnabled(false)
         defer {
@@ -151,7 +151,7 @@ final class StillsTests: XCTestCase {
             let tick = slept.duration(to: .now) / .seconds(1)
             // While the main thread is busy the app isn't getting anywhere, so that time doesn't count.
             spent += min(tick, 0.2)
-            calm = tick < 0.12 && DemoMode.waits.quiet(for: .milliseconds(250)) ? calm + 1 : 0
+            calm = tick < 0.12 && DemoMode.waits.quiet(for: .milliseconds(200)) ? calm + 1 : 0
             guard calm >= 3 || spent > limit else { continue }
 
             let t = ContinuousClock.now

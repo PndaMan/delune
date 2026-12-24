@@ -5,7 +5,8 @@
 # asset downloads...) which keep a three-core Mac at a load of 300 or more for over ten minutes, and
 # everything else in the job crawls. `launchctl bootout` takes them out until the next boot. (`simctl boot
 # --disabledJob` and a disabled.plist have no effect.) One `simctl spawn` each takes minutes in that crowd, so
-# a small program inside the simulator does them all, in the first seconds, before most have started.
+# a small program inside the simulator does them all. Only once it has booted: taken out sooner, SpringBoard
+# can spin for good waiting for one of them.
 set -uo pipefail
 sim="$1"
 
@@ -34,42 +35,33 @@ cat > "$work/bootout.c" <<'C'
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/wait.h>
-#include <unistd.h>
 extern char **environ;
-// bootout <label>...: takes each out, trying again for those launchd hasn't loaded yet.
+// bootout <label>...: takes each out; a service this iOS doesn't have is no matter.
 int main(int argc, char **argv) {
     char tool[1024], target[256];
     snprintf(tool, sizeof tool, "%s/bin/launchctl", getenv("SIMULATOR_ROOT") ?: getenv("IPHONE_SIMULATOR_ROOT") ?: "");
     int out = 0;
-    for (int pass = 0; pass < 5; pass++) {
-        for (int i = 1; i < argc; i++) {
-            if (!argv[i]) continue;
-            snprintf(target, sizeof target, "user/foreground/com.apple.%s", argv[i]);
-            char *args[] = {"launchctl", "bootout", target, NULL};
-            pid_t pid;
-            int status = -1;
-            posix_spawn_file_actions_t quiet;
-            posix_spawn_file_actions_init(&quiet);
-            posix_spawn_file_actions_addopen(&quiet, 2, "/dev/null", 1, 0);
-            if (posix_spawn(&pid, tool, &quiet, NULL, args, environ)) { perror(tool); return 1; }
-            waitpid(pid, &status, 0);
-            if (status == 0) { argv[i] = NULL; out++; }
-        }
-        printf("pass %d: %d out\n", pass, out);
-        fflush(stdout);
-        if (out == argc - 1) break;
-        sleep(3);
+    for (int i = 1; i < argc; i++) {
+        snprintf(target, sizeof target, "user/foreground/com.apple.%s", argv[i]);
+        char *args[] = {"launchctl", "bootout", target, NULL};
+        pid_t pid;
+        int status = -1;
+        posix_spawn_file_actions_t quiet;
+        posix_spawn_file_actions_init(&quiet);
+        posix_spawn_file_actions_addopen(&quiet, 2, "/dev/null", 1, 0);
+        if (posix_spawn(&pid, tool, &quiet, NULL, args, environ)) { perror(tool); return 1; }
+        waitpid(pid, &status, 0);
+        if (status == 0) out++;
     }
-    for (int i = 1; i < argc; i++) if (argv[i]) printf("left: %s\n", argv[i]);
+    printf("%d of %d services out\n", out, argc - 1);
 }
 C
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator "$work/bootout.c" -o "$work/bootout"
 
 date "+%T boot"
 xcrun simctl boot "$sim" || true
-date "+%T boot returned"
-# shellcheck disable=SC2086
-xcrun simctl spawn "$sim" "$work/bootout" $unused || true
-date "+%T unused services out"
 xcrun simctl bootstatus "$sim" -b >/dev/null
 date "+%T booted"
+# shellcheck disable=SC2086
+xcrun simctl spawn "$sim" "$work/bootout" $unused || true
+date "+%T calm"
