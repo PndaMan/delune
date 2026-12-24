@@ -63,6 +63,36 @@ import Testing
         #expect(SettingsNavigation.shared.path.count == 2)
     }
 
+    /// Upgrades is a page in Downloads: its albums went into Profile's stack, where nobody saw them.
+    @Test func anAlbumRowOpensWhereYouAre() {
+        clearStacks()
+        let upgrade = UpgradeAlbum(id: "nd-1", artist: "Mitski", title: "Puberty 2", year: 2016, cover: nil, quality: "MP3 320",
+                                   lossy: true, target: .lossless, better: nil)
+        let router = Router()
+        router.go(.upgrades)
+        upgrade.open(in: router)
+        #expect(DownloadsNavigation.shared.path == NavigationPath([DownloadsRoute.upgrades]).appending(upgrade.albumRoute))
+        #expect(SettingsNavigation.shared.path.isEmpty)
+
+        // The library's checks are in Profile.
+        clearStacks()
+        router.open(link: "/profile")
+        UnplayedAlbum(id: "u", folder: "Four Tet/Rounds", artist: "Four Tet", album: "Rounds", bytes: 10).open(in: router)
+        #expect(SettingsNavigation.shared.path.count == 1)
+        #expect(DownloadsNavigation.shared.path.isEmpty)
+    }
+
+    /// Asked, on an album's page in any tab, opens Requests there: its rows stay in that tab.
+    @Test func aRequestOpensItsAlbumWhereYouAre() throws {
+        clearStacks()
+        let request = try #require(DemoFixtures.requests.first)
+        let router = Router()
+        router.tab = .explore
+        request.open(in: router)
+        #expect(ExploreNavigation.shared.path == NavigationPath([request.albumRoute]))
+        #expect(DownloadsNavigation.shared.path.isEmpty)
+    }
+
     @Test func anArtistFromTheInboxClosesItAndPushesInTheTab() {
         clearStacks()
         let router = Router()
@@ -113,5 +143,13 @@ import Testing
         #expect(router.identify == nil)
         #expect(router.tab == .search)
         #expect(router.pendingPath == [.artist("Burial")])
+    }
+}
+
+private extension NavigationPath {
+    func appending(_ route: SearchRoute) -> NavigationPath {
+        var path = self
+        path.append(route)
+        return path
     }
 }

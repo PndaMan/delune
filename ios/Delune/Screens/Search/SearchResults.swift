@@ -44,8 +44,7 @@ struct SearchResults: View {
     /// Copies on Soulseek: only for people who may search it (the server refuses the rest).
     private var searchesSoulseek: Bool { app.canSearch }
 
-    /// The search finished and nobody on Soulseek shares it.
-    private var soulseekEmpty: Bool { model.status == .done && model.candidates.isEmpty }
+    private var soulseekEmpty: Bool { model.soulseekEmpty }
 
     /// Nothing from the catalogue either: the empty or failed state gets the whole screen.
     private var showsBigState: Bool {

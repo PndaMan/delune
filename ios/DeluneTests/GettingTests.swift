@@ -70,6 +70,21 @@ import Testing
         #expect(GetAbilities.fetchTitle("yt-dlp", hunt: nil) == "Fetch with yt-dlp")
     }
 
+    /// The server imports some fetches by itself, so a page goes straight from fetching to imported.
+    @Test func aFetchEndsHoweverItEnds() {
+        func label(_ status: JobStatus) -> String? {
+            let job = DownloadJob(id: "j", username: "yt-dlp", folder: "f", title: "Karma Police", parent: nil, createdAt: 1,
+                                  status: status, files: [], bytes: 0, totalBytes: 0, review: .ready)
+            return FetchStatus(job).label(going: "Fetching")
+        }
+        #expect(FetchStatus(nil) == .going, "started, and not in the list yet")
+        #expect(label(.downloading) == "Fetching")
+        #expect(label(.ready) == "In Review")
+        #expect(label(.imported) == "In your library")
+        #expect(label(.failed) == nil, "the button's back")
+        #expect(label(.cancelled) == nil)
+    }
+
     @Test func tryAgainOnlyForTransientErrors() {
         #expect(APIError.offline.isTransient)
         #expect(APIError.transport("Couldn't talk to your server. Try again.").isTransient)

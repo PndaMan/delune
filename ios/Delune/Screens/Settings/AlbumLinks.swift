@@ -12,6 +12,9 @@ extension AlbumRow {
     var albumRoute: SearchRoute {
         .album(AlbumHit(title: rowTitle, artist: rowArtist, year: nil, cover: nil, trackCount: nil))
     }
+
+    /// Its page, pushed over where you are: Upgrades is in Downloads, the library's checks in Profile.
+    @MainActor func open(in router: Router = .shared) { router.push(albumRoute) }
 }
 
 extension HealthFinding: AlbumRow {
@@ -39,6 +42,11 @@ extension UnplayedAlbum: AlbumRow {
     var rowTitle: String { album }
 }
 
+extension MusicRequest: AlbumRow {
+    var rowArtist: String { artist ?? "" }
+    var rowTitle: String { title }
+}
+
 extension UpgradeAlbum: AlbumRow {
     var rowArtist: String { artist }
     var rowTitle: String { title }
@@ -52,7 +60,7 @@ struct AlbumLink<Label: View>: View {
 
     var body: some View {
         Button {
-            SettingsNavigation.shared.path.append(row.albumRoute)
+            row.open()
         } label: {
             label.contentShape(Rectangle())
         }

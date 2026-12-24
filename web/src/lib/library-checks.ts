@@ -31,6 +31,10 @@ export function checkPhase(data: BackgroundCheck): CheckPhase {
 export const progressText = (progress: CheckProgress) =>
   `${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
 
+/** "312 of 1,500 checked", for a list that's still filling; null once it's whole. */
+export const checkedText = (progress: CheckProgress | null | undefined) =>
+  progress ? `${progressText(progress)} checked` : null
+
 /**
  * While the server checks, ask again now and then: `library` over the events stream says when
  * it's done, and this covers a stream that dropped.
