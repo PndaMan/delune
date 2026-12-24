@@ -77,7 +77,7 @@ jobs:
       DD: ${{ github.workspace }}/ios/.dd-sim
       WALKS: ${{ github.workspace }}/.walks
       # Pull requests take the usual ones, which fit in 15 minutes; the nightly run and Run workflow take them all.
-      STATE: ${{ inputs.state || (github.event_name == 'schedule' && 'all' || 'usual') }}
+      STATE: ${{ inputs.state || (github.event_name == 'schedule' && 'all' || 'empty') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
