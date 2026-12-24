@@ -84,7 +84,8 @@ import Testing
         #expect(WidgetDay.label(at(0), now: now, calendar: calendar) == "Today")
         #expect(WidgetDay.label(at(-1), now: now, calendar: calendar) == "Yesterday")
         #expect(WidgetDay.label(at(1), now: now, calendar: calendar) == "Tomorrow")
-        #expect(!WidgetDay.label(at(-3), now: now, calendar: calendar).contains(where: \.isNumber))
+        let weekday = WidgetDay.label(at(-3), now: now, calendar: calendar)
+        #expect(!weekday.isEmpty && weekday.allSatisfy(\.isLetter))
         #expect(WidgetDay.label(at(-20), now: now, calendar: calendar).contains("4"))
     }
 
