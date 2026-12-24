@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 20
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # The merge commit and its parents: the first one is the branch the pull request goes into.
           fetch-depth: 2
