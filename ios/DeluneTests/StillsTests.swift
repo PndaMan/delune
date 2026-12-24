@@ -71,7 +71,12 @@ final class StillsTests: XCTestCase {
             let took = started.duration(to: .now) / .seconds(1)
             let blank = Self.isBlank(still.image)
             XCTAssertFalse(blank, "\(name) drew nothing")
-            times.append(String(format: "%.1f s  ", took) + name + (still.settled ? "" : ", still moving") + (redrawn > 0 ? ", drawn again \(redrawn)×" : "") + (blank ? ", BLANK" : ""))
+            var notes = [String(format: "%.1f s  ", took) + name]
+            if !still.settled { notes.append("still moving") }
+            if redrawn > 0 { notes.append("drawn again \(redrawn)×") }
+            if still.misplaced { notes.append("its search field never reached the tab bar") }
+            if blank { notes.append("blank") }
+            times.append(notes.joined(separator: ", "))
             let file = folder.appending(path: "\(name).png")
             saves.append(Task.detached(priority: .utility) {
                 guard let png = still.image.pngData() else { throw CocoaError(.fileWriteUnknown) }
