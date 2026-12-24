@@ -12,6 +12,7 @@ import PackageDescription
 let app = [
     "API",
     "App/AppModel.swift",
+    "App/LaunchPairing.swift",
     "App/LiveTopics.swift",
     "App/OnePerLaunch.swift",
     "App/Removals.swift",

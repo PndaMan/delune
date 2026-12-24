@@ -1,0 +1,331 @@
+# Walks: the real iPhone app against a real delune and Navidrome, with a generated library as big as a heavy
+# user's (1,500 albums, 18,000 songs). XCUITest does what a person would (ios/DeluneWalks), and fails when a page
+# takes too long, dead-ends or gets something wrong. How it fits together: ios/walks/README.md.
+#
+#   - Pull requests always start this workflow, but a cheap Linux `changes` job skips the Mac unless the app or the
+#     server changed. A skipped job counts as passed, so "Walks" can be a required check.
+#   - Run workflow walks the branch picked in its menu, every state or one. Pushing to walks/<name> walks that branch.
+#   - Every run leaves a `walks` artifact: video, a screenshot and the UI tree at each step, the app's, delune's and
+#     Navidrome's logs, crash reports, timings.json and summary.md (also on the run's page). All of it is made up.
+#
+# Nothing here has a secret. The server's password is made on the runner, for the run, on 127.0.0.1.
+name: Walks
+
+on:
+  pull_request:
+  push:
+    branches: ["walks/**"]
+  schedule:
+    # Nightly on main: every state, and the build and server caches pull requests start from.
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "Which walks"
+        default: all
+        type: choice
+        options: [all, usual, slow, failing, older, empty]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: walks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODEGEN_VERSION: "2.46.0"
+  NAVIDROME_VERSION: "0.66.0"
+  NAVIDROME_SHA256: 9b33af9570ada5767eb4f020f6bb1fec7bbda3c0c4970cc568463de0b558b304
+
+jobs:
+  changes:
+    name: What changed for the walks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      walk: ${{ steps.pick.outputs.walk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          walk=true
+          if [[ "$EVENT" == pull_request ]]; then
+            # The app and the server, and not what neither is built from.
+            git diff --name-only HEAD^1 HEAD |
+              grep -E '^(ios/|crates/|Cargo\.|\.github/workflows/walks\.yml$)' |
+              grep -Ev '^ios/(DeluneTests/|scripts/|screens\.json$)|\.md$' || walk=false
+          fi
+          echo "walk=$walk" | tee -a "$GITHUB_OUTPUT"
+
+  walks:
+    name: Walks
+    needs: changes
+    if: needs.changes.outputs.walk == 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DD: ${{ github.workspace }}/ios/.dd-sim
+      WALKS: ${{ github.workspace }}/.walks
+      # Pull requests take the usual ones, which fit in 15 minutes; the nightly run and Run workflow take them all.
+      STATE: ${{ inputs.state || (github.event_name == 'schedule' && 'all' || 'usual') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
+      - name: Restore XcodeGen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Restore DerivedData
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: walks-dd-${{ env.XCODE_VER }}-
+      - name: Let Xcode see what hasn't changed
+        run: |
+          # A checkout dates every file now, so Xcode would build everything again: 6 minutes. Date each one by what's
+          # in it instead, and an unchanged file looks unchanged.
+          git ls-files -z ios | python3 -c '
+          import os, sys, zlib
+          def date(path, content):
+              when = 1_000_000_000 + zlib.crc32(content) % 400_000_000
+              os.utime(path, (when, when))
+          for path in filter(None, sys.stdin.read().split("\0")):
+              if os.path.isfile(path):
+                  with open(path, "rb") as f:
+                      date(path, f.read())
+          # Folders too: the asset catalogue is built again when its own date changes, and that alone is 2 minutes.
+          for folder, _, _ in os.walk("ios", topdown=False):
+              if "/.dd" not in folder:
+                  date(folder, "/".join(sorted(os.listdir(folder))).encode())
+          '
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+      - name: Restore the server
+        # The nightly run always builds it, so main's copy of the dependencies is never missing or for an older Rust.
+        if: github.event_name != 'schedule'
+        id: server
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/walks-bin
+          key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+      - name: Which Rust
+        if: steps.server.outputs.cache-hit != 'true'
+        run: echo "RUST_VER=$(rustc -V | tr ' ()' '-')" >> "$GITHUB_ENV"
+      - name: Restore the server's dependencies
+        # Our own crates changed, so the server is built again, but not the 400 crates it's made with: most of the
+        # time. GitHub keeps what a pull request saves to that pull request; only a run on main saves for everyone.
+        id: crates
+        if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: walks-crates-${{ env.RUST_VER }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          # When some of them changed, the rest still help. The nightly run starts clean, so main's never piles up old ones.
+          restore-keys: ${{ github.event_name != 'schedule' && format('walks-crates-{0}-', env.RUST_VER) || '' }}
+      - name: Navidrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/navidrome"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/navidrome.tar.gz" \
+            "https://github.com/navidrome/navidrome/releases/download/v${NAVIDROME_VERSION}/navidrome_${NAVIDROME_VERSION}_darwin_arm64.tar.gz"
+          echo "$NAVIDROME_SHA256  $RUNNER_TEMP/navidrome.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/navidrome.tar.gz" -C "$RUNNER_TEMP/navidrome"
+          "$RUNNER_TEMP/navidrome/navidrome" --version
+      - name: Pick a simulator
+        run: |
+          # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              for d in devices:
+                  name = d["name"]
+                  if not name.startswith("iPhone"):
+                      continue
+                  score = ((int(m[1]), int(m[2])), name == "iPhone 17 Pro", "iPhone 17" in name)
+                  if best is None or score > best[0]:
+                      best = (score, d["udid"], name, runtime)
+          print(best[1])
+          print(best[2], best[3], file=sys.stderr)
+          ')
+          [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+          # Spotlight would index the library and everything the builds write.
+          sudo mdutil -a -i off >/dev/null || true
+          # Beside the builds, and without the parts of iOS the app never uses, which keep a Mac busy for ten minutes.
+          nohup ios/scripts/boot-simulator.sh "$SIM" >"$RUNNER_TEMP/boot.log" 2>&1 &
+      - name: Build and start the server, in the background
+        env:
+          CACHED: ${{ steps.server.outputs.cache-hit }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+          NAVIDROME: ${{ runner.temp }}/navidrome/navidrome
+        run: |
+          # The app builds at the same time, below; "Wait for the server" says how this went.
+          cat > "$RUNNER_TEMP/serve.sh" <<'SH'
+          set -euo pipefail
+          export DELUNE=~/walks-bin/delune
+          state=huge; [[ "$STATE" == empty ]] && state=empty
+          # It makes the library and has Navidrome read it, a minute's work, while delune builds.
+          python3 ios/walks/server.py "$WALKS" --state "$state" &
+          server=$!
+          if [[ "$CACHED" != true || ! -x "$DELUNE" ]]; then
+            # The app's build and the simulator go first.
+            nice -n 15 cargo build --locked -p delune || { kill "$server"; exit 1; }
+            # Whole or not at all: server.py is waiting for it.
+            mkdir -p ~/walks-bin && cp target/debug/delune ~/walks-bin/part && mv ~/walks-bin/part "$DELUNE"
+          fi
+          wait "$server"
+          SH
+          nohup bash "$RUNNER_TEMP/serve.sh" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/serve.pid"
+      - name: XcodeGen
+        run: |
+          if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/xg.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
+          fi
+          cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      - name: Build the app and the walks
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # For any simulator, not the one picked: with the server compiling beside it, Xcode gives up looking for one.
+          xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/build.log" 2>&1 ||
+            { grep -E "error:|BUILD" "$RUNNER_TEMP/build.log"; exit 1; }
+          sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
+          grep -cE '^SwiftCompile' "$RUNNER_TEMP/build.log" || true
+      - name: Wait for the server
+        run: |
+          for _ in $(seq 240); do
+            if grep -q " calm$" "$RUNNER_TEMP/boot.log"; then break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/boot.log"
+          # The first launch after install is slow (font registration, caches), so throw one away.
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
+          # XCUITest waits for animations to end before each tap; the placeholder rows' shimmer never does.
+          xcrun simctl spawn "$SIM" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          xcrun simctl install "$SIM" "$DD/Build/Products/Debug-iphonesimulator/Delune.app"
+          xcrun simctl launch "$SIM" com.pndaman.delune -demo >/dev/null
+          pid=$(cat "$RUNNER_TEMP/serve.pid")
+          for _ in $(seq 900); do
+            [[ -f "$WALKS/walk.env" ]] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          tail -n 40 "$RUNNER_TEMP/serve.log"
+          [[ -f "$WALKS/walk.env" ]] || { echo "::error::The server didn't start"; tail -n 20 "$WALKS"/logs/*.log; exit 1; }
+          sed -nE 's/^[A-Z_]+_TOKEN=(.+)/::add-mask::\1/p' "$WALKS/walk.env"
+          cat "$WALKS/walk.env" >> "$GITHUB_ENV"
+      - name: Walk
+        run: |
+          case "$STATE" in
+            all) walks=() ;;
+            usual) walks=(testA_LibraryPagesOpen testB_UpgradesOpen testC_LibraryRowsOpenTheirAlbum
+                          testD_MissingSongsJoinTheirAlbum testE_FetchFromSearch testF_SongPageSaysItsFetched
+                          testG_FailingServer) ;;
+            slow) walks=(testH_SlowServer) ;;
+            failing) walks=(testG_FailingServer) ;;
+            older) walks=(testI_OlderServer) ;;
+            empty) walks=(testEmptyLibrary) ;;
+          esac
+          only=()
+          for walk in "${walks[@]}"; do only+=("-only-testing:DeluneWalks/DeluneWalks/$walk"); done
+          # The empty library is a server of its own.
+          [[ "$STATE" == all ]] && only=("-skip-testing:DeluneWalks/DeluneWalks/testEmptyLibrary")
+          mkdir -p out
+          # Who's using the runner's three cores, to tell a slow app from a busy machine.
+          while sleep 3; do date +%T; ps -Aro pcpu,comm | sed -n '2,6p' | sed 's#/.*/##'; done > out/load.log 2>/dev/null &
+          load=$!
+          status=0
+          xcodebuild test-without-building -project ios/Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/walks.xcresult" "${only[@]}" > out/xcodebuild.log 2>&1 || status=$?
+          grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
+          kill "$load" || true
+          echo "::group::Where the time went"
+          echo "Busiest in the first two minutes, then in all, in percent of one core:"
+          for part in 40 100000; do
+            awk -v part="$part" '/^[0-9:]+$/ { if (++n > part) exit; next } { cpu = $1; $1 = ""; sum[$0] += cpu }
+              END { for (name in sum) printf "%6.0f%s\n", sum[name] / n, name }' out/load.log | sort -rn | head -n 8 || true
+            echo
+          done
+          grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
+          echo "::endgroup::"
+          exit $status
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          # The app's own lines, and any framework's errors. Everything iOS says about it is 150 MB.
+          xcrun simctl spawn "$SIM" log show --last 40m --info --style compact --predicate \
+            'process == "Delune" AND (subsystem BEGINSWITH "com.pndaman" OR messageType == error OR messageType == fault)' \
+            > out/app.log 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/Delune* out/ 2>/dev/null || true
+          cp "$RUNNER_TEMP/serve.log" out/ || true
+          python3 ios/walks/collect.py "$RUNNER_TEMP/walks.xcresult" "$WALKS" out "$GITHUB_STEP_SUMMARY"
+          python3 ios/walks/server.py "$WALKS" --stop
+          cat out/summary.md
+          du -sh out/* | sort -h | tail -n 15
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: walks
+          path: out/
+          retention-days: 14
+      - name: Save DerivedData
+        if: always() && hashFiles('out/summary.md') != '' && env.TEST_RUNNER_WALK_BASE_URL != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Save the server
+        if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
+        # The nightly run may find it already saved.
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/walks-bin
+          key: walks-server-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+      - name: Keep only the dependencies
+        id: keep
+        if: always() && steps.crates.outcome == 'success' && steps.crates.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
+        run: |
+          # Our own crates are built every time, so they'd only be weight.
+          for crate in crates/*/; do set -- "$@" -p "$(basename "$crate")"; done
+          cargo clean "$@"
+          du -sh target
+      - name: Save the server's dependencies
+        if: always() && steps.keep.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: walks-crates-${{ env.RUST_VER }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}

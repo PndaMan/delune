@@ -18,3 +18,7 @@ backup.env
 backup.env.new
 delune-report-*.txt
 restore/
+
+# Python helpers (ios/walks)
+__pycache__/
+/.walks/
