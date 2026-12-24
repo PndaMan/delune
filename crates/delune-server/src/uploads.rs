@@ -131,7 +131,8 @@ fn tagged_release(staging: &Path) -> (Option<String>, Option<String>) {
 }
 
 /// `POST /api/v1/uploads`: multipart with `file` fields (tracks, pictures or zips), and
-/// optionally `title`, `artist` and `follow` (`true` to keep the album complete).
+/// optionally `title`, `artist`, `follow` (`true` to keep the album complete), and
+/// `target_artist` with `target_album` for the library album the tracks fill in.
 #[utoipa::path(
     post,
     operation_id = "uploads_create",
@@ -145,6 +146,7 @@ fn tagged_release(staging: &Path) -> (Option<String>, Option<String>) {
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
+#[allow(clippy::too_many_lines, reason = "one pass over the form's fields, then one answer")]
 pub async fn create(State(app): State<AppState>, user: CurrentUser, mut form: Multipart) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.download, "add music") {
         return denied;
@@ -158,6 +160,7 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, mut form: Mu
 
     let mut taken = HashSet::new();
     let (mut title, mut artist, mut follow) = (None, None, false);
+    let (mut target_artist, mut target_album) = (None, None);
     let mut total = 0u64;
     let mut failure: Option<String> = None;
     loop {
@@ -173,6 +176,8 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, mut form: Mu
             "title" => title = field.text().await.ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()),
             "artist" => artist = field.text().await.ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()),
             "follow" => follow = field.text().await.is_ok_and(|t| t == "true"),
+            "target_artist" => target_artist = field.text().await.ok(),
+            "target_album" => target_album = field.text().await.ok(),
             "file" => {
                 let name = field.file_name().unwrap_or_default().to_owned();
                 let zip = extension(&name) == "zip";
@@ -221,6 +226,15 @@ pub async fn create(State(app): State<AppState>, user: CurrentUser, mut form: Mu
         }
     }
 
+    let target = target_artist.zip(target_album).map(|(artist, album)| delune_core::api::TargetAlbum { artist, album });
+    let target = match crate::library::check_target(&app, &user, target).await {
+        Ok(target) => target,
+        Err(refused) => {
+            crate::downloads::finish_external(&app, &job.id, Err("It wasn't added.".into())).await;
+            return *refused;
+        }
+    };
+    crate::downloads::aim(&app, &job.id, target);
     let outcome = match failure {
         Some(reason) => Err(reason),
         None if taken.is_empty() => {
@@ -538,6 +552,10 @@ pub async fn finish(
     UrlPath(id): UrlPath<String>,
     Json(request): Json<FinishUpload>,
 ) -> Response {
+    let target = match crate::library::check_target(&app, &user, request.target_album.clone()).await {
+        Ok(target) => target,
+        Err(refused) => return *refused,
+    };
     let session = {
         let mut sessions = app.upload_sessions.lock();
         match sessions.get(&id) {
@@ -570,6 +588,7 @@ pub async fn finish(
         artist.as_deref(),
         &user.username,
     );
+    let job = crate::downloads::aim(&app, &job.id, target).unwrap_or(job);
     let follower = request.follow.then(|| user.username.clone());
     let (app2, job_id) = (app.clone(), job.id.clone());
     tokio::spawn(async move {

@@ -127,6 +127,8 @@ struct BestCopyButton: View {
     private func start(again: Bool) {
         var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: quality)
         request.again = again
+        // Got again: the copy goes into the library's album, not beside it.
+        if again { request.targetAlbum = TargetAlbum(artist: artist, album: album) }
         Task {
             do {
                 _ = try await app.hunts.start(request)

@@ -63,6 +63,7 @@ fn main() {
         QualityTier,
         RequestedFile,
         DownloadJobRequest,
+        TargetAlbum,
         JobStatus,
         ReviewState,
         ReviewTrack,

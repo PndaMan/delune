@@ -55,6 +55,7 @@ export function huntRequest(album: Partial<HuntRequest> & { artist: string; albu
     playlist: null,
     again: false,
     via: "soulseek",
+    target_album: null,
     ...album,
   }
 }
@@ -226,7 +227,12 @@ export function useStartHunt() {
     onError: (error, request) => {
       if (error instanceof ApiError && error.code === "in-library") {
         const again = () =>
-          void call<Hunt>("POST", "/hunts", { ...request, again: true })
+          // The copy goes into the library's album, not beside it.
+          void call<Hunt>("POST", "/hunts", {
+            ...request,
+            again: true,
+            target_album: request.target_album ?? { artist: request.artist, album: request.album },
+          })
             .then(refresh)
             .catch((e: unknown) => toast(errorText(e), "error"))
         return toast(repeatMessage(), "info", { label: "Get again", run: again })

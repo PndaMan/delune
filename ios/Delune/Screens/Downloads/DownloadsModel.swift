@@ -159,8 +159,10 @@ final class DownloadsModel {
     /// Shows the download as starting at once, then waits for the server's job. A refusal stays
     /// on the placeholder, with its reason, and is thrown. `begin` is the same without the wait.
     @discardableResult
-    func start(_ candidate: Candidate, files: [CandidateFile]? = nil) async throws -> DownloadJob {
-        try await launch(DownloadJobRequest(candidate: candidate, files: files)).task.value.get()
+    func start(
+        _ candidate: Candidate, files: [CandidateFile]? = nil, target: TargetAlbum? = nil
+    ) async throws -> DownloadJob {
+        try await launch(DownloadJobRequest(candidate: candidate, files: files, target: target)).task.value.get()
     }
 
     /// Download without waiting: the placeholder job is returned at once. A refusal stays on it,
