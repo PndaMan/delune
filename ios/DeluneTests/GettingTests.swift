@@ -70,6 +70,20 @@ import Testing
         #expect(GetAbilities.fetchTitle("yt-dlp", hunt: nil) == "Fetch with yt-dlp")
     }
 
+    /// Another song can have the same title, and an import can be deleted again.
+    @Test func anOldImportWithTheSameTitleDoesNotHideTheButton() {
+        func label(_ status: JobStatus, importedAt: Int64? = nil, started: String? = nil) -> String? {
+            let job = DownloadJob(id: "j", username: "yt-dlp", folder: "f", title: "Intro", parent: nil, createdAt: 1, status: status,
+                                  files: [], bytes: 0, totalBytes: 0, review: .ready, importedAt: importedAt)
+            return FetchStatus.label(ofFetch: "Intro", by: "yt-dlp", started: started, in: [job], going: "Fetching",
+                                     now: Date(timeIntervalSince1970: 10_000))
+        }
+        #expect(label(.imported, importedAt: 1000) == nil)
+        #expect(label(.imported, importedAt: 9000) == "In your library")
+        #expect(label(.imported, importedAt: 1000, started: "j") == "In your library", "this page's own")
+        #expect(label(.downloading) == "Fetching")
+    }
+
     /// The server imports some fetches by itself, so a page goes straight from fetching to imported.
     @Test func aFetchEndsHoweverItEnds() {
         func label(_ status: JobStatus) -> String? {
