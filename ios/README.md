@@ -45,7 +45,10 @@ demo too.
   `DemoFixtures.routes`, e.g. `route("GET", "/soulseek/rooms/:name") { .ok(...) }`. `DeluneTests` checks
   that each fixture decodes.
 - **Adding a screenshot:** add a case to `DemoScreen`, open it in `Router.openDemoScreen(_:)`, and add its
-  name to `SCREENS` in `.github/workflows/ios.yml`.
+  name to `SCREENS` in `.github/workflows/ios.yml` and to `ios/screens.json`. If the screen taps something
+  for itself, wait with `DemoMode.pause` or `DemoMode.wait`, so the picture waits too.
+- CI draws every screen in one run of the app (`DeluneTests/StillsTests.swift`), so a model the whole app
+  shares is `@OnePerLaunch static var shared`, not `static let`: each picture then starts with a fresh one.
 
 ## Layout
 
@@ -67,8 +70,10 @@ demo too.
   Tags `ios-vX.Y.Z` publish a release with the IPA and an AltStore source, never marked "latest" so the
   server's install script keeps finding server releases.
 - The `simulator` job (pull requests, pushes to `feat/ios-*`, *Run workflow* with `test`) builds once for the
-  iOS 26 simulator, runs the unit tests, and saves a demo-mode screenshot of each screen as the
-  `ios-screenshots` artifact.
+  iOS 26 simulator, runs the unit tests, and saves a demo-mode picture of each screen as the
+  `ios-screenshots` artifact: `<screen>.png`, `<screen>-light.png`, and for the few in `REAL_SCREENS`
+  `<screen>-real.png`, photographed from the display with the status bar and keyboard. A pull request
+  draws only the screens its files touch (`ios/screens.json`).
 - `ios-signed.yml` (manual) signs with an App Store Connect API key through automatic signing. It needs
   these repository secrets:
 

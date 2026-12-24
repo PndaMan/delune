@@ -134,7 +134,7 @@ final class StillsTests: XCTestCase {
         func field(in view: UIView) -> UIView? {
             view is UISearchTextField ? view : view.subviews.lazy.compactMap(field).first
         }
-        guard Router.shared.tab == .search, let field = field(in: window) else { return false }
+        guard Router.shared.tab == .search, Router.shared.identify == nil, let field = field(in: window) else { return false }
         return field.convert(field.bounds, to: window).midY < window.bounds.midY
     }
 
