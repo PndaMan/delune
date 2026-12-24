@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Runs CI's quick checks on the commit Claude is about to push, so a formatting slip, a compile error or a
+# broken web type shows here and not minutes later on GitHub.
+#
+# Claude Code turns it on by itself (.claude/settings.json). It does nothing for anyone else's pushes.
+# Only the sides that changed since main are checked:
+#   Rust   cargo fmt, clippy and doc with warnings as errors, and web/src/lib/api.generated.ts is
+#          up to date
+#   Web    typecheck, lint, tests, and web/bun.lock wasn't rewritten by accident
+#   iOS    the Python checks in ios/scripts
+# Tests in Rust and Swift stay in CI: they take too long for every push.
+#
+# The commit is checked out in a folder of its own, so uncommitted edits don't count and builds stay warm
+# whichever worktree pushes: 3 to 5 minutes for the first Rust push, then a minute or so. Where Nix is
+# installed the tools come from the flake's dev shell, since the ones on PATH can be missing or older than CI's.
+set -euo pipefail
+[[ -n ${CLAUDECODE:-} ]] || exit 0
+
+repo=$(git rev-parse --path-format=absolute --git-common-dir)
+# git tells hooks which repo they're in; the commands below must find their own.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/delune-pre-push
+tree=$cache/tree
+say() { echo "pre-push: $*" >&2; }
+
+check() { # name, command...
+  local name=$1 start=$SECONDS
+  shift
+  if "${shell[@]}" "$@" >"$cache/log" 2>&1; then
+    say "ok $name ($((SECONDS - start))s)"
+  else
+    grep -vE '^ *(Compiling|Checking|Downloaded|Downloading|Fresh) ' "$cache/log" | tail -n 60 >&2
+    say "FAILED $name"
+    failed+=("$name")
+  fi
+}
+
+lock_is_wanted() {
+  if git diff --quiet "$base" HEAD -- web/bun.lock || ! git diff --quiet "$base" HEAD -- web/package.json; then
+    return 0
+  fi
+  echo "web/bun.lock changed but web/package.json didn't: an older bun probably rewrote it, and the Nix"
+  echo "package won't build. Put it back: git checkout $base -- web/bun.lock"
+  return 1
+}
+
+types_are_current() {
+  scripts/generate-types.sh || return 1
+  git diff --exit-code --stat web/src/lib/api.generated.ts && return 0
+  echo "Run scripts/generate-types.sh and commit web/src/lib/api.generated.ts"
+  return 1
+}
+export -f lock_is_wanted types_are_current
+
+check_commit() {
+  local commit=$1
+  # Branches that aren't the code, like the pictures under pr-assets/.
+  git --git-dir="$repo" cat-file -e "$commit:Cargo.toml" 2>/dev/null || return 0
+  git --git-dir="$repo" worktree prune
+  # Missing, or another clone's.
+  if [[ $(git -C "$tree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) != "$repo" ]]; then
+    rm -rf "${tree:?}"
+    git --git-dir="$repo" worktree add -q -f --detach "$tree" "$commit"
+  fi
+  cd "$tree"
+  git checkout -q -f --detach "$commit"
+
+  base=$(git merge-base origin/main HEAD) || { say "no origin/main to compare with; not checked"; return 0; }
+  export base
+  local changed
+  changed=$(git diff --name-only "$base" HEAD)
+  touched() { grep -qE "$1" <<<"$changed"; }
+
+  shell=(env)
+  if command -v nix >/dev/null; then
+    shell=(nix --extra-experimental-features "nix-command flakes" develop "$tree" --command env)
+  fi
+
+  if touched '^ios/'; then
+    local script
+    for script in ios/scripts/check_*.py; do
+      [[ -f $script ]] && check "$script" python3 "$script"
+    done
+    check "every screen is listed" python3 ios/scripts/screens.py check
+  fi
+  if touched '^web/'; then
+    check "bun.lock" bash -c lock_is_wanted
+    check "web dependencies" bun install --cwd web --frozen-lockfile
+    check "web types" bun run --cwd web typecheck
+    check "web lint" bun run --cwd web lint
+    check "web tests" bash -c 'cd web && bun test'
+  fi
+  if touched '^(crates/|Cargo\.|rustfmt\.toml|clippy\.toml)'; then
+    export CARGO_TARGET_DIR=$cache/target CARGO_PROFILE_DEV_DEBUG=0 RUSTFLAGS="-D warnings"
+    # Without incremental builds it stays under 1 GB instead of growing with every branch.
+    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} CARGO_INCREMENTAL=0
+    if [[ -d $CARGO_TARGET_DIR && $(du -sm "$CARGO_TARGET_DIR" | cut -f1) -gt 4000 ]]; then
+      rm -rf "${CARGO_TARGET_DIR:?}"
+    fi
+    [[ -d $CARGO_TARGET_DIR ]] || say "first Rust check here: about 5 minutes. If it's cut off, push again; it carries on"
+    check "cargo fmt" cargo fmt --all --check
+    check "clippy" cargo clippy --workspace --all-targets --locked
+    check "cargo doc" env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+    if touched '^crates/delune-core/|^web/src/lib/api\.generated\.ts$'; then
+      check "generated types" bash -c types_are_current
+    fi
+  fi
+}
+
+mkdir -p "$cache"
+# One at a time: they share the folder.
+if command -v flock >/dev/null; then
+  exec 9>"$cache/lock"
+  flock -n 9 || { say "waiting for another push's checks"; flock 9; }
+fi
+
+failed=()
+while read -r _ commit _ _; do
+  [[ $commit =~ ^0+$ ]] && continue # deleting a branch
+  commit=$(git --git-dir="$repo" rev-parse "$commit^{commit}")
+  [[ -f $cache/passed && $(<"$cache/passed") == "$commit" ]] && continue
+  check_commit "$commit" </dev/null
+  ((${#failed[@]})) || echo "$commit" >"$cache/passed"
+done
+
+if ((${#failed[@]})); then
+  say "not pushed. Fix the above, commit and push again. If main fails the same way, say so and use --no-verify."
+  exit 1
+fi
