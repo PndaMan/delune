@@ -264,6 +264,12 @@ jobs:
           grep -E "^(Test Case|WALK |\*\* TEST)|error:" out/xcodebuild.log || true
           kill "$load" || true
           echo "::group::Where the time went"
+          echo "Busiest in the first two minutes, then in all, in percent of one core:"
+          for part in 40 100000; do
+            awk -v part="$part" '/^[0-9:]+$/ { if (++n > part) exit; next } { cpu = $1; $1 = ""; sum[$0] += cpu }
+              END { for (name in sum) printf "%6.0f%s\n", sum[name] / n, name }' out/load.log | sort -rn | head -n 8 || true
+            echo
+          done
           grep -E "^ +t = +[0-9.]+s +(Tap|Swipe|Press|Type|Open|Launch|Wait|Terminate|Check|Added|Checking|Synth)" out/xcodebuild.log | head -n 400 || true
           echo "::endgroup::"
           exit $status
