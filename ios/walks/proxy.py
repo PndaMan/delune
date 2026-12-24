@@ -8,6 +8,7 @@ older    endpoints newer than the last release answer 404, as a server that wasn
 """
 
 import http.client
+import re
 import sys
 import threading
 import time
@@ -52,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(answer.status)
             for key, value in answer.getheaders():
                 if key.lower() not in HOP:
-                    self.send_header(key, value)
+                    self.send_header(key, re.sub(r"[\r\n]", "", value))
             # Streamed as it comes (events never end), so the end is the connection's.
             self.send_header("connection", "close")
             self.end_headers()

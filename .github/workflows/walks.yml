@@ -4,7 +4,7 @@
 #
 #   - Pull requests always start this workflow, but a cheap Linux `changes` job skips the Mac unless the app or the
 #     server changed. A skipped job counts as passed, so "Walks" can be a required check.
-#   - Run workflow walks any branch that has the walks, all of them or one state. So does pushing to walks/<name>.
+#   - Run workflow walks the branch picked in its menu, every state or one. Pushing to walks/<name> walks that branch.
 #   - Every run leaves a `walks` artifact: video, a screenshot and the UI tree at each step, the app's, delune's and
 #     Navidrome's logs, crash reports, timings.json and summary.md (also on the run's page). All of it is made up.
 #
@@ -20,9 +20,6 @@ on:
     - cron: "47 2 * * *"
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Branch, tag or commit to walk (default: the one picked above)"
-        default: ""
       state:
         description: "Which walks"
         default: all
@@ -33,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: walks-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  group: walks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -82,7 +79,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref }}
       - name: Select newest Xcode 26
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
@@ -212,7 +208,7 @@ jobs:
           done
           tail -n 40 "$RUNNER_TEMP/serve.log"
           [[ -f "$WALKS/walk.env" ]] || { echo "::error::The server didn't start"; tail -n 20 "$WALKS"/logs/*.log; exit 1; }
-          sed -nE 's/^[A-Z_]+_(TOKEN|PASSWORD)=(.+)/::add-mask::\2/p' "$WALKS/walk.env"
+          sed -nE 's/^[A-Z_]+_TOKEN=(.+)/::add-mask::\1/p' "$WALKS/walk.env"
           cat "$WALKS/walk.env" >> "$GITHUB_ENV"
       - name: Walk
         run: |

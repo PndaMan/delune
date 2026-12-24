@@ -11,7 +11,6 @@ on a port of its own, so one server is enough for every walk.
 """
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -46,11 +45,14 @@ def ask(url, method="GET", body=None, token=None, timeout=60):
     return json.loads(data) if data else None
 
 
-def subsonic(password, view):
-    salt = secrets.token_hex(6)
-    token = hashlib.md5((password + salt).encode()).hexdigest()
-    url = f"http://127.0.0.1:{NAVIDROME}/rest/{view}?u={ADMIN}&t={token}&s={salt}&v=1.16.1&c=walks&f=json"
-    return ask(url)["subsonic-response"]
+def sign_in(password):
+    """Signs in to Navidrome, and returns the parameters its Subsonic API takes instead of a password."""
+    me = ask(f"http://127.0.0.1:{NAVIDROME}/auth/login", "POST", {"username": ADMIN, "password": password})
+    return f"u={ADMIN}&t={me['subsonicToken']}&s={me['subsonicSalt']}&v=1.16.1&c=walks&f=json"
+
+
+def subsonic(who, view):
+    return ask(f"http://127.0.0.1:{NAVIDROME}/rest/{view}?{who}")["subsonic-response"]
 
 
 def until(what, seconds, check, every=0.3):
@@ -148,10 +150,11 @@ def main():
         "ND_ENABLEEXTERNALSERVICES": "false", "ND_ENABLEINSIGHTSCOLLECTOR": "false", "ND_AGENTS": "",
         "ND_SCANNER_SCHEDULE": "0", "ND_ENABLEARTWORKPRECACHE": "false",
     })
-    until("Navidrome is up", 60, lambda: subsonic(password, "ping")["status"] == "ok")
+    until("Navidrome is up", 60, lambda: ask(f"http://127.0.0.1:{NAVIDROME}/rest/ping?f=json"))
+    who = sign_in(password)
 
     def scanned():
-        status = subsonic(password, "getScanStatus")["scanStatus"]
+        status = subsonic(who, "getScanStatus")["scanStatus"]
         return not status["scanning"] and status.get("count", 0) > 0 and status
 
     songs = until("Navidrome has read the library", 600, scanned)["count"]
@@ -187,10 +190,11 @@ def main():
 
     out = {
         "WALK_BASE_URL": base, "WALK_TOKEN": token, **moods,
-        "WALK_NAVIDROME_URL": f"http://127.0.0.1:{NAVIDROME}", "WALK_NAVIDROME_PASSWORD": password,
+        "WALK_NAVIDROME_URL": f"http://127.0.0.1:{NAVIDROME}", "WALK_NAVIDROME_TOKEN": who,
     }
     # Whole or not at all: something may be waiting for it.
     part = data / "walk.env.part"
+    part.touch(mode=0o600)
     part.write_text("".join(f"TEST_RUNNER_{name}={value}\n" for name, value in out.items()))
     part.rename(data / "walk.env")
     say("Ready")

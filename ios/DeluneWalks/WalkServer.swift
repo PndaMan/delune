@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The throwaway server the app is walked against (ios/walks/server.py), asked directly: what a page should
@@ -7,7 +6,8 @@ struct WalkServer: Sendable {
     let base: URL
     let token: String
     let navidrome: URL
-    let password: String
+    /// Who asks Navidrome, as the query its Subsonic API takes.
+    let listener: String
 
     /// How the server behaves: each is the same delune behind its own port (ios/walks/proxy.py).
     enum Mood: String {
@@ -35,7 +35,7 @@ struct WalkServer: Sendable {
         base = try address(mood.rawValue)
         token = try value("WALK_TOKEN")
         navidrome = try address("WALK_NAVIDROME_URL")
-        password = try value("WALK_NAVIDROME_PASSWORD")
+        listener = try value("WALK_NAVIDROME_TOKEN")
     }
 
     private func json(_ request: URLRequest) async throws -> Any {
@@ -81,12 +81,9 @@ struct WalkServer: Sendable {
 
     /// The albums Navidrome shows under exactly this name: what someone's player will list.
     func navidromeAlbums(named name: String) async throws -> [Album] {
-        let salt = "walks"
-        let proof = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
         var parts = URLComponents(url: navidrome.appending(path: "rest/search3"), resolvingAgainstBaseURL: false)
-        parts?.queryItems = [
-            "u": "admin", "t": proof, "s": salt, "v": "1.16.1", "c": "walks", "f": "json", "query": name, "albumCount": "50",
-        ].map { URLQueryItem(name: $0.key, value: $0.value) }
+        parts?.percentEncodedQuery = listener
+        parts?.queryItems?.append(contentsOf: [URLQueryItem(name: "query", value: name), URLQueryItem(name: "albumCount", value: "50")])
         guard let url = parts?.url else { throw Missing(description: "search3") }
         let answer = (try await json(URLRequest(url: url)) as? [String: Any])?["subsonic-response"] as? [String: Any]
         let albums = (answer?["searchResult3"] as? [String: Any])?["album"] as? [[String: Any]] ?? []

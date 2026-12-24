@@ -101,7 +101,7 @@ def redact(out, data):
     """Nothing here matters once the runner is gone, but no key belongs in a public artifact."""
     env = data / "walk.env"
     secrets = [line.split("=", 1)[1] for line in (env.read_text().splitlines() if env.exists() else [])
-               if re.match(r"\w+_(TOKEN|PASSWORD)=", line)]
+               if re.match(r"\w+_TOKEN=", line)]
     for path in out.rglob("*"):
         if path.is_file() and path.suffix in (".log", ".txt", ".json", ".ips", ".md"):
             text = path.read_bytes()
