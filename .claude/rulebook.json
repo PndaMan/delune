@@ -1,0 +1,16 @@
+{
+  "app": "delune",
+  "handoffs": "~/.local/share/delune-agents/handoffs/<session-or-area>.md",
+  "rules": [
+    "A fix for something the owner reported starts with a walk or test that fails on main for that reason, and ends with the same one passing. Link both runs in the pull request.",
+    "Before merging anything a person sees or taps, a fresh Claude judges it (the judge agent) from the owner's own words, not from your summary. Never grade your own work.",
+    "New or reshaped screens: draw two or three real options and wait for the owner's pick before building.",
+    "This repo is public: no TestFlight comments, tester names, addresses, tokens or library titles in code, logs, commits, pull requests or artifacts.",
+    "Opus for every agent, three at most at a time."
+  ],
+  "walks": "ios/walks/README.md",
+  "testflight": {
+    "fetch": "scripts/tf-feedback-fetch.sh",
+    "report": "delune reports --near <time> --build <n> --json"
+  }
+}
