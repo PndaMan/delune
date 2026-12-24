@@ -382,11 +382,12 @@ fn failed(app: &AppState, id: &str) {
     app.downloads.insert_checked(job, None);
 }
 
-/// Started again from the same person: queued, the song that arrived kept, the one that
-/// failed waiting its turn with its error cleared.
+/// Started again from the same person, exactly as Resume does: the song that arrived
+/// kept, the one that failed waiting its turn with its error cleared. With one song
+/// already here, `DownloadJob::refresh` calls that `Downloading`, as for Resume by hand.
 fn assert_requeued(app: &AppState, id: &str) {
     let job = app.downloads.get(id).unwrap();
-    assert_eq!(job.status, JobStatus::Queued, "{job:?}");
+    assert_eq!(job.status, JobStatus::Downloading, "{job:?}");
     let files: Vec<_> = job.files.iter().map(|f| (f.name.as_str(), f.status, f.error.is_some())).collect();
     assert_eq!(files, [("01.flac", FileStatus::Done, false), ("02.flac", FileStatus::Waiting, false)]);
 }
