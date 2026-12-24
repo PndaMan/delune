@@ -94,9 +94,21 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ios/.dd-sim
-          # The simulator job's in ios.yml: the same Debug build.
-          key: ios-dd-sim-${{ env.XCODE_VER }}-walks
-          restore-keys: ios-dd-sim-${{ env.XCODE_VER }}-
+          key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: walks-dd-${{ env.XCODE_VER }}-
+      - name: Let Xcode see what hasn't changed
+        run: |
+          # A checkout dates every file now, so Xcode would build everything again: 6 minutes. Date each one by what's
+          # in it instead, and an unchanged file looks unchanged.
+          git ls-files -z ios | python3 -c '
+          import os, sys, zlib
+          for path in filter(None, sys.stdin.read().split("\0")):
+              if os.path.isfile(path):
+                  with open(path, "rb") as f:
+                      when = 1_000_000_000 + zlib.crc32(f.read()) % 400_000_000
+                  os.utime(path, (when, when))
+          '
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - name: Restore the server
         id: server
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -232,6 +244,12 @@ jobs:
           name: walks
           path: out/
           retention-days: 14
+      - name: Save DerivedData
+        if: always() && hashFiles('out/summary.md') != '' && env.TEST_RUNNER_WALK_BASE_URL != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: Save the server
         if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

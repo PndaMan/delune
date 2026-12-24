@@ -183,7 +183,7 @@ def main():
     for mood, port in MOODS.items():
         start(f"proxy-{mood}", [sys.executable, "-u", HERE / "proxy.py", mood, port, DELUNE], logs)
         moods[f"WALK_{mood.upper()}_URL"] = url = f"http://127.0.0.1:{port}"
-        until(f"the {mood} proxy is up", 10, lambda: ask(f"{url}/api/v1/health"))
+        until(f"the {mood} proxy is up", 30, lambda: ask(f"{url}/api/v1/health"))
 
     out = {
         "WALK_BASE_URL": base, "WALK_TOKEN": token, **moods,

@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 LIBRARY = ("/api/v1/library/", "/api/v1/music/")
 # Added after v0.3.0.
@@ -70,10 +71,18 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write(f"{time.strftime('%H:%M:%S')} {self.state} {format % args}\n")
 
 
+
+class Server(ThreadingHTTPServer):
+    # HTTPServer looks its own address up by name when it starts, which takes a Mac half a minute.
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def main():
     Handler.state, listen, Handler.upstream = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     threading.stack_size(512 * 1024)
-    ThreadingHTTPServer(("127.0.0.1", listen), Handler).serve_forever()
+    Server(("127.0.0.1", listen), Handler).serve_forever()
 
 
 if __name__ == "__main__":

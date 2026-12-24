@@ -14,6 +14,7 @@ import ssl
 import sys
 import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
 import audio
@@ -147,13 +148,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+
+class Server(ThreadingHTTPServer):
+    # HTTPServer looks its own address up by name when it starts, which takes a Mac half a minute.
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def main():
     catalogue, cert, key = sys.argv[1:4]
     port = int(sys.argv[4]) if len(sys.argv) > 4 else 7480
     Handler.catalogue = Catalogue(catalogue)
     Handler.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     Handler.tls.load_cert_chain(cert, key)
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    Server(("127.0.0.1", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
