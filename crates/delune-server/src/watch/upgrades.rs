@@ -102,7 +102,9 @@ impl Stored {
     /// How far the first pass has got. Later ones go over a list that's already whole.
     fn progress(&self) -> Option<CheckProgress> {
         let total = self.total.filter(|_| self.checked_at.is_none())?;
-        Some(CheckProgress { done: u64::from(self.offset.min(total)), total: u64::from(total) })
+        // The stretch being looked at counts too: what it finds is listed as it goes.
+        let done = u64::from(self.offset).max(self.pass_seen.len() as u64).min(u64::from(total));
+        Some(CheckProgress { done, total: u64::from(total) })
     }
 }
 
