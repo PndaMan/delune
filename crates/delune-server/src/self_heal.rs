@@ -552,7 +552,7 @@ impl Sharers for Soulseek {
 }
 
 /// Starts failed download `id` again as delune itself (normally
-/// [`crate::downloads::resume_by_itself`]), or says why it didn't.
+/// `downloads::resume_by_itself`), or says why it didn't.
 pub type Resumer = Arc<dyn Fn(&AppState, &str) -> Result<(), &'static str> + Send + Sync>;
 
 /// Watch for plain downloads that fail from now on, and pick up the ones already being

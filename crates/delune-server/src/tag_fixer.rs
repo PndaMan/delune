@@ -5,7 +5,7 @@
 //! was shown: the old tags are kept in a trash batch and a replaced cover goes to the
 //! trash, so undoing the batch puts the album back as it was.
 //!
-//! Blanks fill in by themselves too (see [`crate::self_heal`]): only [`blanks_only`]
+//! Blanks fill in by themselves too (see [`crate::self_heal`]): only `blanks_only`
 //! of a fix, applied the same way, so the same trash batch undoes it.
 
 use axum::{
