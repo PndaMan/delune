@@ -2,6 +2,7 @@
 //! sees, and ListenBrainz links being each person's own.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -162,6 +163,94 @@ async fn people_see_their_own_storage_and_admins_see_everyones() {
     let rows: Vec<(&str, u64)> = alex.people.iter().map(|p| (p.username.as_str(), p.bytes)).collect();
     assert_eq!(rows, [("sam", 100), ("alex", 50)]);
     assert_eq!((alex.library_bytes, alex.biggest.len()), (Some(150), 2));
+}
+
+#[tokio::test]
+async fn the_biggest_albums_go_by_their_own_names_not_their_folders() {
+    let world = world(None);
+    let dir = world.library.join("Glass_Stations/2006 - Yellow Glass");
+    let tags =
+        [("ALBUM", "Yellow Glass"), ("ALBUMARTIST", "Glass/Stations"), ("TITLE", "Platform"), ("TRACKNUMBER", "1")];
+    delune_library::testing::flac(&dir.join("01.flac"), &tags);
+    let (_, body, _) = world.call("GET", "/api/v1/library/storage", &world.admin, None).await;
+    let storage: LibraryStorage = serde_json::from_value(body).unwrap();
+    let names = |folder: &str| {
+        let album = storage.biggest.iter().find(|a| a.folder == folder).unwrap_or_else(|| panic!("no {folder}"));
+        (album.artist.as_str(), album.album.as_str())
+    };
+    // The album's page goes by these: the folder's name finds nothing.
+    assert_eq!(names("Glass_Stations/2006 - Yellow Glass"), ("Glass/Stations", "Yellow Glass"));
+    assert_eq!(names("Burial/Untrue"), ("Burial", "Untrue"), "no tags to read: the folder's name");
+}
+
+/// Deezer, answering 502 while it's `down`, and otherwise dating every album 2006.
+/// Counts how often it's asked.
+async fn deezer(down: &Arc<AtomicBool>) -> (crate::explore::Endpoints, Arc<AtomicUsize>) {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, down) = (asked.clone(), down.clone());
+    let router = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        count.fetch_add(1, SeqCst);
+        let up = !down.load(SeqCst);
+        async move {
+            let album =
+                json!({ "id": 1, "title": "Untagged", "artist": { "name": "Nobody" }, "release_date": "2006-03-01" });
+            let answer = if uri.path().starts_with("/search") { json!({ "data": [album] }) } else { album };
+            up.then_some(axum::Json(answer)).ok_or(StatusCode::BAD_GATEWAY)
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let endpoints = crate::explore::Endpoints {
+        deezer: url.clone(),
+        listenbrainz: url.clone(),
+        listenbrainz_labs: url.clone(),
+        musicbrainz: url,
+    };
+    (endpoints, asked)
+}
+
+#[tokio::test]
+async fn tags_say_deezer_couldnt_be_reached_instead_of_nothing_to_fix() {
+    let (endpoints, asked) = deezer(&Arc::new(AtomicBool::new(true))).await;
+    let world = world(Some(endpoints));
+    for n in 0..8 {
+        untagged(&world, n);
+    }
+    let tags = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(tags["error"], "Couldn't reach Deezer.", "{tags}");
+    // What tells every app, older ones too, to show that with Try again.
+    assert_eq!(tags["checked_at"], Value::Null, "nothing was checked");
+    assert_eq!(tags["unmatched"], 0, "not asked isn't not found");
+    let after = asked.load(SeqCst);
+    assert!(after <= 8, "it gives up after two albums, not all eight: asked {after} times");
+    // Looking at the page again doesn't ask Deezer all over again.
+    world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(asked.load(SeqCst), after);
+}
+
+#[tokio::test]
+async fn a_tags_check_deezer_drops_out_of_keeps_what_the_last_one_found() {
+    let down = Arc::new(AtomicBool::new(false));
+    let (endpoints, _) = deezer(&down).await;
+    let world = world(Some(endpoints));
+    untagged(&world, 0);
+    let first = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(first["findings"].as_array().map(Vec::len), Some(1), "{first}");
+    assert_eq!(first["error"], Value::Null);
+
+    down.store(true, SeqCst);
+    world.call("POST", "/api/v1/library/tags/check", &world.admin, None).await;
+    let second = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(second["error"], "Couldn't reach Deezer.");
+    assert_eq!(second["findings"], first["findings"]);
+    assert!(second["checked_at"].is_u64(), "they still show, with why they're old: {second}");
+}
+
+/// An album with no year.
+fn untagged(world: &World, n: u32) {
+    let tags = [("ALBUM", "Untagged"), ("ALBUMARTIST", "Nobody"), ("TITLE", "Platform"), ("TRACKNUMBER", "1")];
+    delune_library::testing::flac(&world.library.join(format!("Nobody/Untagged {n}/01.flac")), &tags);
 }
 
 /// A stand-in for ListenBrainz that knows one token.

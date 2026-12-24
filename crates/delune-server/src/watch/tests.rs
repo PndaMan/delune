@@ -671,3 +671,59 @@ async fn upgrades_with_a_better_copy_found_come_first() {
     let order: Vec<(&str, Option<&str>)> = list.albums.iter().map(|a| (a.id.as_str(), a.better.as_deref())).collect();
     assert_eq!(order, [("al-b", Some("FLAC 24/96")), ("al-a", None)]);
 }
+
+/// Navidrome holding `albums` albums, each one MP3.
+async fn navidrome(albums: usize) -> delune_navidrome::Client {
+    let subsonic = |mut body: Value| {
+        body["status"] = json!("ok");
+        body["version"] = json!("1.16.1");
+        axum::Json(json!({ "subsonic-response": body }))
+    };
+    let router = axum::Router::new()
+        .route(
+            "/rest/getAlbumList2",
+            get(move |Query(q): Query<Vec<(String, String)>>| async move {
+                let number =
+                    |key: &str| q.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+                let (from, size): (usize, usize) = (number("offset"), number("size"));
+                let page: Vec<Value> = (from..albums.min(from + size))
+                    .map(|n| json!({ "id": format!("al-{n}"), "name": format!("Album {n}"), "artist": "Marrowby" }))
+                    .collect();
+                subsonic(json!({ "albumList2": { "album": page } }))
+            }),
+        )
+        .route(
+            "/rest/getAlbum",
+            get(move |Query(q): Query<Vec<(String, String)>>| async move {
+                let id = q.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone()).unwrap_or_default();
+                let song = json!({ "id": format!("{id}-1"), "title": "One", "suffix": "mp3", "bitRate": 320 });
+                subsonic(json!({ "album": { "id": id, "name": id, "artist": "Marrowby", "song": [song] } }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let credentials = delune_navidrome::Credentials { username: "ada".into(), password: "x".into() };
+    delune_navidrome::Client::new(&url, credentials).unwrap()
+}
+
+#[tokio::test]
+async fn the_first_look_for_upgrades_says_how_far_it_has_got() {
+    let mut w = world(false).await;
+    w.app.navidrome = Some(navidrome(1_230).await);
+    w.router = crate::router(w.app.clone());
+    let progress = async || {
+        let (_, body) = w.call("GET", "/api/v1/library/upgrades", &w.ada, None).await;
+        let list: Upgrades = serde_json::from_value(body).unwrap();
+        (list.albums.len(), list.progress.map(|p| (p.done, p.total)))
+    };
+    assert_eq!(progress().await, (0, None), "nothing known yet");
+    upgrades::walk(&w.app).await;
+    assert_eq!(progress().await, (100, Some((100, 1_230))), "the list is partial, and says so");
+    for _ in 0..11 {
+        upgrades::walk(&w.app).await;
+    }
+    assert_eq!(progress().await, (1_200, Some((1_200, 1_230))));
+    upgrades::walk(&w.app).await;
+    assert_eq!(progress().await, (1_230, None), "whole: nothing left to say");
+}

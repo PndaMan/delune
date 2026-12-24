@@ -25,10 +25,14 @@ use crate::accounts::CurrentUser;
 use crate::background::{self, Background};
 use crate::library_health::{after_change_in, count, error};
 use crate::library_jobs::{self, Done, Failed, Need, Plan};
+use crate::music::Unreachable;
 
 /// Albums looked up per check, so one check doesn't keep Deezer busy for long. The
 /// rest come up once these are fixed.
 const LOOKUPS_PER_CHECK: usize = 40;
+/// Albums in a row Deezer couldn't be asked about before a check stops asking. Each was
+/// already tried several times.
+pub(crate) const GIVE_UP_AFTER: u32 = 2;
 /// The biggest cover a fix downloads.
 const MAX_COVER_BYTES: usize = 20 * 1024 * 1024;
 
@@ -52,9 +56,14 @@ fn names_guest(artist: &str) -> bool {
     [" feat. ", " feat ", " ft. ", " featuring "].iter().any(|w| lower.contains(w))
 }
 
-/// What Deezer says `album` should have, limited to what's missing or wrong.
-pub(crate) async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
-    let (best, full, listed) = crate::music::find_album(app, Some(&album.artist), &album.album).await?;
+/// What Deezer says `album` should have, limited to what's missing or wrong. `Err` when
+/// Deezer couldn't be asked, which says nothing about the album.
+pub(crate) async fn propose(app: &AppState, album: Album) -> Result<Option<Proposal>, Unreachable> {
+    let Some((best, full, listed)) = crate::music::find_album_checked(app, Some(&album.artist), &album.album).await?
+    else {
+        return Ok(None);
+    };
+    let whole = full.is_some();
     let full = full.unwrap_or_else(|| best.clone());
     let mut changes = Vec::new();
     let mut shown = Vec::new();
@@ -105,7 +114,8 @@ pub(crate) async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
         .filter(|src| crate::artwork::is_allowed_image(src))
         .map(str::to_owned);
     if changes.is_empty() && cover_src.is_none() {
-        return None;
+        // Found, but its record (the year, the songs) didn't come.
+        return if whole { Ok(None) } else { Err(Unreachable) };
     }
     let finding = TagFinding {
         id: album.id.clone(),
@@ -119,7 +129,7 @@ pub(crate) async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
         cover: cover_src.as_deref().map(crate::artwork::proxy),
         changes: shown,
     };
-    Some(Proposal { album, changes, cover_src, finding })
+    Ok(Some(Proposal { album, changes, cover_src, finding }))
 }
 
 impl Proposal {
@@ -164,6 +174,8 @@ pub struct TagsCheck {
     albums: usize,
     unmatched: u32,
     proposals: Vec<Proposal>,
+    /// Deezer couldn't be asked about some of them.
+    unreachable: bool,
 }
 
 fn pick(app: &AppState) -> &Background<TagsCheck> {
@@ -179,15 +191,30 @@ async fn survey(app: AppState, root: std::path::PathBuf) -> Result<TagsCheck, St
     })
     .await
     .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))?;
-    let mut proposals = Vec::new();
-    let mut unmatched = 0;
+    let mut before = pick(&app).snapshot().value.map(|check| check.proposals).unwrap_or_default();
+    let mut check = TagsCheck { albums, ..TagsCheck::default() };
+    let mut missed = 0;
     for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
-        match propose(&app, album).await {
-            Some(proposal) => proposals.push(proposal),
-            None => unmatched += 1,
+        let id = album.id.clone();
+        let asked = if missed < GIVE_UP_AFTER { propose(&app, album).await } else { Err(Unreachable) };
+        match asked {
+            Ok(Some(proposal)) => {
+                missed = 0;
+                check.proposals.push(proposal);
+            }
+            Ok(None) => {
+                missed = 0;
+                check.unmatched += 1;
+            }
+            Err(Unreachable) => {
+                missed += 1;
+                check.unreachable = true;
+                // What the last check found for it still stands.
+                check.proposals.extend(before.iter().position(|p| p.album.id == id).map(|i| before.swap_remove(i)));
+            }
         }
     }
-    Ok(TagsCheck { albums, unmatched, proposals })
+    Ok(check)
 }
 
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
@@ -199,14 +226,18 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     };
     let checked = background::answer(app, pick, force, move |app| survey(app, root.clone())).await;
     let check = checked.value.unwrap_or_default();
+    // Nothing found because nothing could be asked isn't a finished check: without a
+    // time, every app says why and offers Try again instead of "Nothing to fix".
+    let at = checked.at.filter(|_| !check.unreachable || !check.proposals.is_empty());
+    let unreachable = check.unreachable.then(|| "Couldn't reach Deezer.".to_owned());
     Json(LibraryTags {
         albums: count(check.albums),
         findings: check.proposals.iter().map(|p| p.finding.clone()).collect(),
         unmatched: check.unmatched,
         checking: checked.checking,
-        checked_at: checked.at,
+        checked_at: at,
         progress: background::shown(checked.progress),
-        error: checked.error,
+        error: checked.error.or(unreachable),
     })
     .into_response()
 }

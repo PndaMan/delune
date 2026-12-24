@@ -102,6 +102,8 @@ struct Upgrades: Codable, Sendable, Equatable {
     var albums: [UpgradeAlbum]
     /// When the last whole look through the library finished.
     var checkedAt: Int64?
+    /// How far the first look has got, while the list covers part of the library.
+    var progress: CheckProgress?
 }
 
 extension DeluneAPI {

@@ -138,7 +138,7 @@ pub fn never_played<S: BuildHasher>(
 
 /// A track's album artist and album, from the first audio file in `dir` (or a disc
 /// folder in it).
-fn tagged(dir: &Path) -> Option<(String, String)> {
+pub(crate) fn tagged(dir: &Path) -> Option<(String, String)> {
     let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
     entries.sort();
     let audio = |p: &Path| {

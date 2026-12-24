@@ -54,6 +54,23 @@ private struct MixedQualityRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s) {
+            AlbumLink(row: finding) { about }
+            Spacer(minLength: Spacing.xs)
+            if app.canHunt, hunt == nil {
+                RowMoreMenu(subject: finding.title) {
+                    Button("Find a better copy", systemImage: "arrow.down.to.line") { findBetter() }
+                }
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+        .contextMenu {
+            Button("Copy folder", systemImage: "doc.on.doc") { UIPasteboard.general.string = finding.folders.first }
+        }
+    }
+
+    /// Cover, titles and the qualities in the one folder: the part of a row that opens the album.
+    private var about: some View {
+        HStack(alignment: .top, spacing: Spacing.s) {
             CoverArt.folder(artist: finding.artist, album: finding.title, size: 56)
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(finding.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
@@ -73,16 +90,6 @@ private struct MixedQualityRow: View {
                     Text(failed).font(.plex(.detail)).foregroundStyle(.danger).lineLimit(2)
                 }
             }
-            Spacer(minLength: Spacing.xs)
-            if app.canHunt, hunt == nil {
-                RowMoreMenu(subject: finding.title) {
-                    Button("Find a better copy", systemImage: "arrow.down.to.line") { findBetter() }
-                }
-            }
-        }
-        .padding(.vertical, Spacing.xs)
-        .contextMenu {
-            Button("Copy folder", systemImage: "doc.on.doc") { UIPasteboard.general.string = finding.folders.first }
         }
     }
 

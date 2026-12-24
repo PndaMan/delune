@@ -4155,6 +4155,9 @@ pub struct Upgrades {
     pub albums: Vec<UpgradeAlbum>,
     /// Unix seconds the last whole walk finished; none before the first.
     pub checked_at: Option<u64>,
+    /// How far the first walk has got, while the list only covers part of the library.
+    #[serde(default)]
+    pub progress: Option<CheckProgress>,
 }
 
 /// One song of a pick, from Deezer.

@@ -143,8 +143,12 @@ pub fn measure(root: &Path, jobs: &[DownloadJob]) -> Measured {
         .iter()
         .take(BIGGEST)
         .map(|(folder, bytes)| {
-            let (artist, album) = folder.split_once('/').unwrap_or(("", folder));
-            AlbumSize { artist: artist.to_owned(), album: album.to_owned(), folder: folder.clone(), bytes: *bytes }
+            // What the album is called, which its page goes by. Its folder's name can have the year in it.
+            let (artist, album) = crate::unplayed::tagged(&root.join(folder)).unwrap_or_else(|| {
+                let (artist, album) = folder.split_once('/').unwrap_or(("", folder));
+                (artist.to_owned(), album.to_owned())
+            });
+            AlbumSize { artist, album, folder: folder.clone(), bytes: *bytes }
         })
         .collect();
     Measured {

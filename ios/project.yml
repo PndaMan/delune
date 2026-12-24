@@ -103,3 +103,33 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Delune.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Delune
         BUNDLE_LOADER: $(TEST_HOST)
         CODE_SIGN_STYLE: Automatic
+
+  # The walks (ios/walks/README.md): XCUITest opens the real app against a real local server with a big library.
+  # Its own scheme, so the unit tests don't run it.
+  DeluneWalks:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DeluneWalks
+    dependencies:
+      - target: Delune
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(DELUNE_BUNDLE_ID).walks
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  DeluneWalks:
+    build:
+      targets:
+        Delune: all
+        DeluneWalks: [test]
+    test:
+      config: Debug
+      targets:
+        - DeluneWalks
+      # Every walk leaves its video, whether it passed or not.
+      preferredScreenCaptureFormat: screenRecording
+      captureScreenshotsAutomatically: true
+      deleteScreenshotsWhenEachTestSucceeds: false

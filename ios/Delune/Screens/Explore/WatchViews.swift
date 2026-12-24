@@ -330,6 +330,7 @@ struct UpgradesView: View {
                                illumination: 0.3)
                         .frame(maxWidth: .infinity)
                         .titleRow()
+                    if let progress = upgrades.progress { checked(progress).frame(maxWidth: .infinity).titleRow() }
                 } else {
                     if mixed {
                         Picker("Show", selection: $filter) {
@@ -339,9 +340,12 @@ struct UpgradesView: View {
                         .titleRow()
                     }
                     HStack {
-                        Text(shown.count == 1 ? "1 album" : "\(shown.count) albums")
-                            .font(.plex(.rowTitle))
-                            .foregroundStyle(.inkSecondary)
+                        VStack(alignment: .leading, spacing: Spacing.hair) {
+                            Text(shown.count == 1 ? "1 album" : "\(shown.count) albums")
+                                .font(.plex(.rowTitle))
+                                .foregroundStyle(.inkSecondary)
+                            if let progress = upgrades.progress { checked(progress) }
+                        }
                         Spacer()
                         if app.canHunt {
                             Button(action: upgradeAll) {
@@ -374,6 +378,11 @@ struct UpgradesView: View {
         .huntSheet($openHunt)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// The first look through a big library takes hours: how far it has got.
+    private func checked(_ progress: CheckProgress) -> some View {
+        Text(progress.checkedText).font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
     }
 
     /// Upgrade all again, only when asking again could help.

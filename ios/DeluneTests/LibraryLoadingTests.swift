@@ -62,6 +62,12 @@ import Testing
         """#.utf8))
         #expect(album(duplicate.albumRoute).map { [$0.artist, $0.title] } == ["Radiohead", "Kid A"], "from the folder")
 
+        let mixed = try decode.decode(HealthFinding.self, from: Data(#"""
+        {"id": "m", "key": "k", "kind": "mixed-quality", "folders": ["Mitski/2016 - Puberty 2"], "files": 1,
+         "album": "Puberty 2", "album_artist": "Mitski", "copies": []}
+        """#.utf8))
+        #expect(album(mixed.albumRoute).map { [$0.artist, $0.title] } == ["Mitski", "Puberty 2"])
+
         let tagged = try decode.decode(TagFinding.self, from: Data(#"""
         {"id": "t", "folder": "Burial/Untrue", "artist": "Burial", "album": "Untrue", "cover": null,
          "cover_problem": null, "changes": []}
