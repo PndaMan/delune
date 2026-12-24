@@ -75,6 +75,9 @@ final class Reports {
     struct Host: Sendable {
         /// Signed in to a server, so a report has somewhere to go.
         var signedIn: @MainActor () -> Bool
+        /// Whether a screenshot may send one: only for whoever runs the server, who reads them. nil when
+        /// that isn't known yet.
+        var byItself: @MainActor () -> Bool?
         var send: @MainActor (NewReport) async throws -> Void
         /// Worth sending again later: offline, or the server is busy.
         var isTransient: @MainActor (any Error) -> Bool
@@ -148,7 +151,7 @@ final class Reports {
     }
 
     func screenshotTaken(now: Date = Date()) {
-        guard host?.signedIn() == true, limit.allows(at: now) else { return }
+        guard let host, host.signedIn(), host.byItself() != false, limit.allows(at: now) else { return }
         wait(make(.screenshot, now: now))
         Task { await flush() }
     }
@@ -200,7 +203,10 @@ final class Reports {
         flushing = true
         defer { flushing = false }
         while let report = waiting.first {
-            if now.timeIntervalSince1970 - TimeInterval(report.at) < Self.oldest {
+            // Taken before the server said who this is.
+            let mine = report.trigger == .button ? true : host.byItself()
+            guard let mine else { return }
+            if mine, now.timeIntervalSince1970 - TimeInterval(report.at) < Self.oldest {
                 do {
                     try await host.send(report)
                 } catch where host.isTransient(error) {

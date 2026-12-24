@@ -25,13 +25,19 @@ use crate::redact::{self, HIDDEN};
 const KEPT: usize = 4000;
 /// Lines one report takes at most.
 const PER_REPORT: usize = 300;
+/// The longest line kept, in characters.
+const LONGEST: usize = 400;
 
 /// The latest lines, oldest first.
 #[derive(Debug)]
 struct Ring(VecDeque<ServerLogLine>);
 
 impl Ring {
-    fn push(&mut self, line: ServerLogLine) {
+    fn push(&mut self, mut line: ServerLogLine) {
+        // Whatever a line is made of, the ring and the reports cut from it stay small.
+        if line.text.len() > LONGEST {
+            line.text = line.text.chars().take(LONGEST).collect();
+        }
         if self.0.len() == KEPT {
             self.0.pop_front();
         }
@@ -198,12 +204,18 @@ pub(crate) async fn requests(request: Request, next: Next) -> Response {
         // An app newer than this server asks for things it doesn't have. The web UI's files aren't the API.
         None => Some(request.uri().path()).filter(|p| p.starts_with("/api/")).map(redact::path),
     };
-    let method = request.method().clone();
+    // Anyone can send any word as a method; only the usual ones are kept.
+    let method = match request.method().as_str() {
+        known @ ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS") => known.to_owned(),
+        _ => "OTHER".to_owned(),
+    };
     let started = Instant::now();
     let response = next.run(request).await;
     let status = response.status();
     if let Some(route) = route
         && (status.is_client_error() || status.is_server_error() || !QUIET.contains(&route.as_str()))
+        // The app's question whether this server keeps reports: the refusal is the answer.
+        && !(status.is_client_error() && route == "/api/v1/reports/{id}")
     {
         push(ServerLogLine {
             at_ms: now_ms(),
@@ -274,6 +286,27 @@ mod tests {
         });
         assert_eq!(lines.len(), 1);
         assert_eq!((lines[0].place.as_str(), lines[0].text.as_str()), ("hyper::client", " marker=7302"));
+    }
+
+    #[tokio::test]
+    async fn a_made_up_method_leaves_no_trace_of_itself() {
+        use tower::ServiceExt as _;
+        let app = axum::Router::new().layer(axum::middleware::from_fn(requests));
+        let method = format!("SECRET-{}", "A".repeat(50_000));
+        let request =
+            Request::builder().method(method.as_str()).uri("/api/v1/zz-made-up").body(axum::body::Body::empty());
+        app.oneshot(request.unwrap()).await.unwrap();
+        let lines = between(0, u64::MAX, now_ms());
+        let ours: Vec<_> = lines.iter().filter(|l| l.text.starts_with("OTHER ")).collect();
+        assert_eq!(ours.len(), 1, "{lines:?}");
+        assert!(!lines.iter().any(|l| l.text.contains("SECRET")));
+    }
+
+    #[test]
+    fn a_long_line_is_cut() {
+        let mut ring = Ring(VecDeque::new());
+        ring.push(ServerLogLine { at_ms: 1, level: "info".into(), place: String::new(), text: "é".repeat(10_000) });
+        assert_eq!(ring.0[0].text.chars().count(), LONGEST);
     }
 
     #[test]

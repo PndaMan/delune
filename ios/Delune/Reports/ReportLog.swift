@@ -127,6 +127,8 @@ final class ReportLog: Sendable {
         event.status = status
         event.code = code
         let failed = (code != nil && code != "cancelled") || (status ?? 0) >= 400
+        // The app asking whether reports are kept here: a refusal is the answer.
+        if event.name == "/reports/check", code == nil { return }
         if !quiet || failed { add(event) }
     }
 

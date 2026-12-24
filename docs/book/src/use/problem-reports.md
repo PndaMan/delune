@@ -8,8 +8,8 @@ Apple, to delune's makers or anywhere else.
 
 - **You press Report a problem**: your picture → About. One optional line of what went wrong.
 - **You take a screenshot in a TestFlight build**, which is how TestFlight feedback starts.
-  TestFlight can't carry a log, so the app sends its half to your server by itself. App Store
-  and sideloaded builds never do this.
+  TestFlight can't carry a log, so the app sends its half to your server by itself. Only an
+  admin's phone does this; anyone else has the button. App Store and sideloaded builds never do.
 
 Without a connection the report waits on the phone (five at most, for a week) and goes when
 the server is back. The button isn't there on a server older than problem reports.

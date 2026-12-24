@@ -71,6 +71,7 @@ extension Reports.Host {
     @MainActor static let delune = Reports.Host(
         // Not `me`: it's empty until the server first answers, and offline is when a report matters.
         signedIn: { AppModel.shared.phase == .ready },
+        byItself: { AppModel.shared.me?.admin },
         send: { report in try await AppModel.shared.api { try await $0.sendReport(report) } },
         isTransient: { APIError.isTransient($0) }
     )

@@ -11,15 +11,19 @@ struct ReportProblemPage: View {
 
     static let limit = 2000
 
-    /// Servers known to keep reports, so opening Profile asks each only until it says yes.
-    private static var servers: Set<URL> = []
+    /// The server last known to keep reports, so Profile asks it once, and the button is still there when it
+    /// can't be reached.
+    private static var known: String? {
+        get { UserDefaults.standard.string(forKey: "reports.server") }
+        set { UserDefaults.standard.set(newValue, forKey: "reports.server") }
+    }
 
     /// Whether the paired server keeps reports. While it can't be reached: only if it's known to.
     static func available(on app: AppModel) async -> Bool {
         guard let client = app.client else { return false }
-        if servers.contains(client.base) { return true }
+        if known == client.base.absoluteString { return true }
         guard await client.keepsReports() == true else { return false }
-        servers.insert(client.base)
+        known = client.base.absoluteString
         return true
     }
 

@@ -64,6 +64,12 @@ import Testing
         #expect(log.events().first?.name == "/library/cover/*")
     }
 
+    @Test func askingWhetherReportsAreKeptIsNoError() {
+        let log = log()
+        log.ended(log.began("GET", "/reports/check"), status: 403)
+        #expect(log.events().isEmpty)
+    }
+
     @Test func anErrorIsNamedByWhereItWasShown() {
         let log = log()
         log.showed(error: "offline", file: "Delune/DownloadsView.swift", line: 120)
@@ -97,12 +103,14 @@ import Testing
     @MainActor final class Server {
         var failure: APIError?
         var got: [NewReport] = []
+        var admin: Bool? = true
     }
 
     private func reports(_ server: Server, signedIn: Bool = true) -> Reports {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         return Reports(log: ReportLog(), folder: folder, host: Reports.Host(
             signedIn: { signedIn },
+            byItself: { server.admin },
             send: { report in
                 if let failure = server.failure { throw failure }
                 server.got.append(report)
@@ -127,6 +135,29 @@ import Testing
         await reports.flush()
         #expect(server.got.count == 1 && reports.waiting.isEmpty)
         #expect(server.got.first?.trigger == .screenshot && server.got.first?.crash == crash)
+    }
+
+    @Test func onlyWhoRunsTheServerSendsForAScreenshot() async throws {
+        let server = Server()
+        server.admin = false
+        let member = reports(server)
+        member.screenshotTaken()
+        await member.flush()
+        #expect(member.waiting.isEmpty && server.got.isEmpty)
+        #expect(try await member.send(note: "Covers are gone") == .now, "the button is everyone's")
+
+        // Just opened: it waits until the server has said who this is.
+        for (admin, sent) in [(false, 0), (true, 1)] {
+            let server = Server()
+            server.admin = nil
+            let reports = reports(server)
+            reports.screenshotTaken()
+            await reports.flush()
+            #expect(reports.waiting.count == 1 && server.got.isEmpty)
+            server.admin = admin
+            await reports.flush()
+            #expect(reports.waiting.isEmpty && server.got.count == sent)
+        }
     }
 
     @Test func screenshotsAreLimitedAndNeedASignIn() {
