@@ -116,6 +116,8 @@ jobs:
           '
           defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - name: Restore the server
+        # The nightly run always builds it, so main's copy of the dependencies is never missing or for an older Rust.
+        if: github.event_name != 'schedule'
         id: server
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -169,6 +171,8 @@ jobs:
           ')
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+          # Spotlight would index the library and everything the builds write.
+          sudo mdutil -a -i off >/dev/null || true
           # Beside the builds, and without the parts of iOS the app never uses, which keep a Mac busy for ten minutes.
           nohup ios/scripts/boot-simulator.sh "$SIM" >"$RUNNER_TEMP/boot.log" 2>&1 &
       - name: Build and start the server, in the background
@@ -301,6 +305,8 @@ jobs:
           key: walks-dd-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: Save the server
         if: always() && steps.server.outputs.cache-hit != 'true' && hashFiles('.walks/walk.env') != ''
+        # The nightly run may find it already saved.
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
