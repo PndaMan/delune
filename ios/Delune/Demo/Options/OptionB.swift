@@ -25,6 +25,15 @@ private struct OptionFacts: View {
     }
 }
 
+/// "Fix on its own", as today's Library page has it.
+private struct OptionAutoFix: View {
+    @State private var on = false
+
+    var body: some View {
+        SettingsToggle(title: "Fix on its own", isOn: $on).flatListRow()
+    }
+}
+
 private struct OptionUndoRow: View {
     var title: String
     var when: String
@@ -65,7 +74,8 @@ struct OptionB1: View {
             row("Duplicates", "square.on.square", .duplicates, found: 4, soFar: 2, read: phase.read)
             row("Split albums", "square.split.2x1", .splitAlbums, found: 3, soFar: 3, read: 1)
             row("Mixed quality", "waveform", .mixedQuality, found: 2, soFar: 0, read: phase.read)
-            row("Tags and covers", "tag", .tags, found: 5, soFar: 1, read: 0.18)
+            row("Tags and covers", "tag", .tags, found: 5, soFar: 0, read: 0.18)
+            OptionAutoFix()
             Section {
                 OptionFacts()
             } header: {
@@ -146,7 +156,7 @@ struct OptionB2: View {
             case .working:
                 shelf("Duplicates", "2", [kidA, untrue], waiting: 2)
                 shelf("Split albums", "3", splits, button: "Fix")
-                shelf("Tags and covers", "1", [tags[0]], waiting: 3)
+                shelf("Tags and covers", nil, [], waiting: 4)
             case .start:
                 shelf("Duplicates", "4", [kidA, untrue, punisher, rounds], button: "Fix")
                 shelf("Split albums", "3", splits, button: "Fix")
@@ -157,6 +167,7 @@ struct OptionB2: View {
                 shelf("Upgrades", "37", upgrades, button: "Get")
                 shelf("Biggest", "612 GB", biggest)
             }
+            OptionAutoFix()
         }
         .optionCheckAgain(phase)
     }
@@ -174,7 +185,13 @@ struct OptionB2: View {
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: Spacing.xs)
+            if phase == .start {
+                Button {} label: {
+                    Text("Fix all").font(.plex(.bodyMedium)).foregroundStyle(Color.onBrand)
+                }
+                .buttonStyle(.glassProminent)
+            }
         }
         .padding(.vertical, Spacing.xs)
     }
@@ -213,7 +230,7 @@ struct OptionB2: View {
          Tile(album: DemoCatalogue.musicHasTheRight, detail: "1.7 GB"), Tile(album: DemoCatalogue.punisher, detail: "1.6 GB")]
     }
 
-    private func shelf(_ title: String, _ count: String, _ tiles: [Tile], button: String? = nil, waiting: Int = 0) -> some View {
+    private func shelf(_ title: String, _ count: String?, _ tiles: [Tile], button: String? = nil, waiting: Int = 0) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             OptionHeader(title, count: count) {
                 if let button { Button(button) {}.rowButton() }
@@ -281,7 +298,7 @@ struct OptionB3: View {
 
     private var problems: [Problem] {
         switch phase {
-        case .working: Array(Self.all.prefix(4))
+        case .working: Array(Self.all.prefix(3))
         case .start: Self.all
         case .done: []
         }
@@ -291,6 +308,7 @@ struct OptionB3: View {
         SettingsPage("Library") {
             if phase == .done {
                 EmptyState("All good", illumination: 1).titleRow()
+                OptionAutoFix()
                 OptionFacts()
                 Section {
                     OptionUndoRow(title: "Fixed 12 albums", when: "Just now").flatListRow()
@@ -300,7 +318,10 @@ struct OptionB3: View {
             } else {
                 ForEach(problems) { problem in row(problem).flatListRow() }
                 if phase == .working {
-                    SkeletonRows(count: 3, inset: false).titleRow()
+                    waiting.titleRow()
+                } else {
+                    OptionAutoFix()
+                    OptionFacts()
                 }
             }
         }
@@ -319,6 +340,23 @@ struct OptionB3: View {
                 }
             }
         }
+    }
+
+    /// More to come, at the rows' own size.
+    private var waiting: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            ForEach(0..<3, id: \.self) { index in
+                HStack(spacing: Spacing.s) {
+                    SkeletonBlock(width: CoverSize.row, height: CoverSize.row, cornerRadius: Radius.lg)
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        SkeletonBlock(width: 150, height: 14)
+                        SkeletonBlock(width: 96, height: 11)
+                    }
+                }
+                .opacity(1 - Double(index) * 0.3)
+            }
+        }
+        .padding(.vertical, Spacing.xs)
     }
 
     private func row(_ problem: Problem) -> some View {
@@ -341,8 +379,10 @@ struct OptionB3: View {
         switch phase {
         case .start:
             StickyActionButton(title: "Fix all 12", systemImage: "checkmark.circle") {}
+                .foregroundStyle(Color.onBrand)
                 .padding(.horizontal, Spacing.page)
                 .padding(.bottom, Spacing.xs)
+                .bottomScrim()
         case .working:
             HStack(spacing: Spacing.s) {
                 OptionRing(progress: phase.read, size: 24)

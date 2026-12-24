@@ -113,7 +113,7 @@ jobs:
       - name: Stills
         working-directory: ios
         env:
-          TEST_RUNNER_STILLS: opt-a1-start opt-a1-working opt-a1-done opt-a2-start opt-a2-working opt-a2-done opt-a3-start opt-a3-working opt-a3-done opt-a0-start opt-a0-working opt-b0-start opt-b0-working opt-b0-done opt-b1-start opt-b1-working opt-b1-done opt-b2-start opt-b2-working opt-b2-done opt-b3-start opt-b3-working opt-b3-done library-duplicates-partial album-owned explore explore-album downloads soulseek search-home search-results profile inbox release-sheet release-repeat identify-match diary-note hunt-found
+          TEST_RUNNER_STILLS: opt-a1-start opt-a1-working opt-a1-done opt-a2-start opt-a2-working opt-a2-done opt-a3-start opt-a3-working opt-a3-done opt-a0-start opt-a0-working opt-b0-start opt-b0-working opt-b0-done opt-b1-start opt-b1-working opt-b1-done opt-b2-start opt-b2-working opt-b2-done opt-b3-start opt-b3-working opt-b3-done library-duplicates-partial library-tags artist follows review-detail
           TEST_RUNNER_STILLS_LIGHT: ""
         run: |
           export TEST_RUNNER_STILLS_OUT="$GITHUB_WORKSPACE/shots"
@@ -129,7 +129,7 @@ jobs:
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DD/Build/Products/Debug-iphonesimulator/Delune.app/Info.plist")
           xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
-          for name in explore downloads inbox profile search-results release-repeat opt-a3-start opt-b2-start; do
+          for name in opt-a1-start opt-a3-start opt-a3-working opt-b3-start artist; do
             xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$name" >/dev/null
             sleep 5
             xcrun simctl io "$SIM" screenshot --type=png "shots/$name-real.png"

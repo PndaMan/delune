@@ -212,8 +212,8 @@ enum DemoFixtures {
         let tracks = album.tracks.count - missing
         var files: [CandidateFile] = zip(album.tracks, album.seconds).prefix(tracks).enumerated().map { i, track in
             CandidateFile(
-                path: "\(folder)\\\(String(format: "%02d", i + 1)) - \(track.0).\(ext)",
-                name: "\(String(format: "%02d", i + 1)) - \(track.0).\(ext)",
+                path: "\(folder)\\\(String(format: "%02d", i + 1)) - \(track.0.replacingOccurrences(of: "/", with: "-")).\(ext)",
+                name: "\(String(format: "%02d", i + 1)) - \(track.0.replacingOccurrences(of: "/", with: "-")).\(ext)",
                 size: bytesPerSecond * Int64(track.1), audio: true, quality: quality, qualityLabel: label,
                 durationSecs: Double(track.1))
         }

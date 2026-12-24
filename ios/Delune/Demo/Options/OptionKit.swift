@@ -88,8 +88,8 @@ struct OptionTrack: Identifiable, Sendable {
     static var length: String { SearchFormat.length(Double(album.seconds.reduce(0, +))) }
     static func count(_ phase: OptionScreen.Phase) -> Int {
         switch phase {
-        case .start: 7
-        case .working: 8
+        // They join together, once the last one is here and checked.
+        case .start, .working: 7
         case .done: 10
         }
     }
@@ -114,6 +114,7 @@ struct OptionTrackRow: View {
                 .font(.plex(.body))
                 .foregroundStyle(here ? Color.ink : Color.inkTertiary)
                 .lineLimit(1)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer(minLength: Spacing.xs)
             mark
             Text(Format.trackTime(Double(track.seconds)))

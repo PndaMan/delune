@@ -11,7 +11,7 @@ struct OptionA1: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                CoverArt(album.cover, cornerRadius: Radius.xxl, state: phase == .done ? .inLibrary : .partial)
+                CoverArt(album.cover, cornerRadius: Radius.xxl)
                     .frame(width: 248)
                     .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 Text(album.title)
@@ -119,7 +119,7 @@ struct OptionA2: View {
                 } header: {
                     OptionHeader("Missing") {
                         if phase == .start {
-                            Button("Get all") {}.rowButton(prominent: true)
+                            Button {} label: { Text("Get all").foregroundStyle(Color.onBrand) }.rowButton(prominent: true)
                         } else {
                             Button("Stop") {}.rowButton()
                         }
@@ -167,7 +167,7 @@ struct OptionA2: View {
     @ViewBuilder private var songsRow: some View {
         switch phase {
         case .start: OptionValueRow(title: "Songs", value: "7 of 10", dot: .warning)
-        case .working: OptionValueRow(title: "Songs", value: "8 of 10", progress: 0.8)
+        case .working: OptionValueRow(title: "Songs", value: "7 of 10", progress: 0.54)
         case .done: OptionValueRow(title: "Songs", value: "10", dot: .statusGood)
         }
     }
@@ -234,6 +234,7 @@ private struct OptionGapRow: View {
                 .foregroundStyle(.inkTertiary)
                 .frame(width: 24, alignment: .trailing)
             Text(track.title).font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer(minLength: Spacing.xs)
             trailing.frame(height: 34)
         }
@@ -278,12 +279,15 @@ struct OptionA3: View {
             .padding(.bottom, Spacing.end)
         }
         .scrollIndicators(.hidden)
+        // The artwork runs to the top edge, unshaded.
+        .scrollEdgeEffectHidden(true, for: .top)
         .ignoresSafeArea(edges: .top)
         .nightSky()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bar
                 .padding(.horizontal, Spacing.page)
                 .padding(.bottom, Spacing.xs)
+                .bottomScrim()
         }
         .optionAlbumBar()
     }
@@ -343,7 +347,7 @@ struct OptionA3: View {
                 OptionRing(progress: 0.54, size: 28)
                 Text("Faust Arp").font(.plex(.rowTitle)).foregroundStyle(.ink).lineLimit(1)
                 Spacer(minLength: Spacing.xs)
-                Text("2 of 3").font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
+                Text("1 of 3").font(.plex(.detail)).monospacedDigit().foregroundStyle(.inkSecondary)
                 Button("Stop", systemImage: "xmark") {}
                     .labelStyle(.iconOnly)
                     .font(.glyph(.body, weight: .semibold))
