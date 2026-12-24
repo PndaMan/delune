@@ -71,6 +71,21 @@ enum FetchStatus: Equatable, Sendable {
         case .missed, .stopped: nil
         }
     }
+
+    /// The words for a pasted link: the download this page started, or the downloader's own for that title.
+    /// A title alone can be another song, or one deleted since, so a finished one counts for an hour.
+    static func label(
+        ofFetch title: String, by downloader: String, started: String?, in jobs: [DownloadJob], going: String, now: Date = Date()
+    ) -> String? {
+        let recent = Int64(now.timeIntervalSince1970) - 3600
+        return jobs
+            .filter {
+                if $0.id == started { return true }
+                guard $0.username == downloader, $0.title == title else { return false }
+                return $0.status != .imported || ($0.importedAt ?? 0) >= recent
+            }
+            .compactMap { FetchStatus($0).label(going: going) }.first
+    }
 }
 
 extension DownloadsModel {

@@ -228,9 +228,7 @@ struct FetchWithCommandButton: View {
         let going = "Fetching with \(source.displayName)"
         // Just started: the list hasn't heard of it yet.
         if let startedID, app.downloads.job(id: startedID) == nil { return going }
-        return app.downloads.jobs
-            .filter { $0.id == startedID || ($0.username == source.displayName && $0.title == title) }
-            .compactMap { FetchStatus($0).label(going: going) }.first
+        return FetchStatus.label(ofFetch: title, by: source.displayName, started: startedID, in: app.downloads.jobs, going: going)
     }
 
     var body: some View {

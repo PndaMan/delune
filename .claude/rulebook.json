@@ -11,6 +11,6 @@
   "walks": "ios/walks/README.md",
   "testflight": {
     "fetch": "scripts/tf-feedback-fetch.sh",
-    "report": "delune reports --near <time> --build <n> --json"
+    "report": "nix run . -- reports --near <time> --build <n> --json"
   }
 }
