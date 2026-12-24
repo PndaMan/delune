@@ -8,6 +8,10 @@ enum DeluneLink {
     static let downloads = make("downloads")
     static let review = make("review")
     static let explore = make("explore")
+    /// New and upcoming releases from followed artists.
+    static let radar = make("radar")
+    /// Library › Upgrades (the web's `/settings/library`).
+    static let upgrades = make("settings/library")
 
     /// One Explore pick's page.
     static func pick(_ id: String) -> URL { make("explore", query: [URLQueryItem(name: "pick", value: id)]) }
@@ -48,7 +52,10 @@ enum WidgetKind {
     static let recent = "delune.recent"
     static let identify = "delune.identify"
     static let identifyControl = "delune.identify.control"
+    static let followed = "delune.followed"
+    static let week = "delune.week"
+    static let upgrades = "delune.upgrades"
 
     /// The ones that draw from the snapshot.
-    static let fed = [downloads, pick, recent]
+    static let fed = [downloads, pick, recent, followed, week, upgrades]
 }

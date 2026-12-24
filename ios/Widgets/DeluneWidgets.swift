@@ -13,7 +13,10 @@ struct DeluneWidgets: WidgetBundle {
         DownloadsWidget()
         PickWidget()
         RecentWidget()
+        FollowedNewWidget()
+        OutThisWeekWidget()
         IdentifyWidget()
+        UpgradesWidget()
         IdentifyControl()
     }
 }
@@ -52,6 +55,39 @@ struct RecentWidget: Widget {
         }
         .configurationDisplayName("Recently added")
         .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct FollowedNewWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.followed, provider: SnapshotProvider()) { entry in
+            FollowedNewWidgetView(entry: entry)
+                .containerBackground(for: .widget) { FollowedNewWidgetView.background(entry) }
+        }
+        .configurationDisplayName("New from artists you follow")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+struct OutThisWeekWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.week, provider: SnapshotProvider(refresh: 6 * 60 * 60)) { entry in
+            OutThisWeekWidgetView(entry: entry)
+                .containerBackground(for: .widget) { WidgetSky() }
+        }
+        .configurationDisplayName("Out this week")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
+struct UpgradesWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.upgrades, provider: SnapshotProvider(refresh: 6 * 60 * 60)) { entry in
+            UpgradesAccessoryView(entry: entry)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Upgrades")
+        .supportedFamilies([.accessoryCircular])
     }
 }
 

@@ -124,10 +124,11 @@ struct MainTabs: View {
         .fullScreenCover(item: $router.identify) { request in
             IdentifyView(request: request)
         }
-        .fullScreenCover(isPresented: .constant([DemoScreen.components, .coverStates, .widgets].contains { $0 == DemoMode.screen })) {
+        .fullScreenCover(isPresented: .constant([DemoScreen.components, .coverStates, .widgets, .widgetsNew].contains { $0 == DemoMode.screen })) {
             switch DemoMode.screen {
             case .coverStates: CoverStatesScreen()
             case .widgets: WidgetGallery()
+            case .widgetsNew: WidgetGallery(page: .releases)
             default: ComponentGallery()
             }
         }

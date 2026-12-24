@@ -81,7 +81,7 @@ pub(crate) fn count(n: usize) -> u32 {
 /// Where ignored findings are kept.
 const IGNORED: &str = "library-ignored";
 
-fn ignored(app: &AppState) -> std::collections::BTreeSet<String> {
+pub(crate) fn ignored(app: &AppState) -> std::collections::BTreeSet<String> {
     app.db.load(IGNORED).unwrap_or_default()
 }
 

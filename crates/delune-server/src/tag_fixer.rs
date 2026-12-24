@@ -4,6 +4,9 @@
 //! A check only reads the library. Each fix is shown first and changes exactly what
 //! was shown: the old tags are kept in a trash batch and a replaced cover goes to the
 //! trash, so undoing the batch puts the album back as it was.
+//!
+//! Blanks fill in by themselves too (see [`crate::self_heal`]): only `blanks_only`
+//! of a fix, applied the same way, so the same trash batch undoes it.
 
 use axum::{
     Json,
@@ -50,7 +53,7 @@ fn names_guest(artist: &str) -> bool {
 }
 
 /// What Deezer says `album` should have, limited to what's missing or wrong.
-async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
+pub(crate) async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
     let (best, full, listed) = crate::music::find_album(app, Some(&album.artist), &album.album).await?;
     let full = full.unwrap_or_else(|| best.clone());
     let mut changes = Vec::new();
@@ -117,6 +120,42 @@ async fn propose(app: &AppState, album: Album) -> Option<Proposal> {
         changes: shown,
     };
     Some(Proposal { album, changes, cover_src, finding })
+}
+
+impl Proposal {
+    pub(crate) fn album(&self) -> &Album {
+        &self.album
+    }
+
+    pub(crate) fn finding(&self) -> &TagFinding {
+        &self.finding
+    }
+}
+
+/// Only the part of a fix that fills a blank: a year where no track has one, a title
+/// where a track's is a placeholder ("Track 3", none), and a cover where there's none
+/// at all. Never an album artist, and never a cover that replaces one. `None` when
+/// that leaves nothing.
+#[must_use]
+pub(crate) fn blanks_only(mut proposal: Proposal) -> Option<Proposal> {
+    let album = &proposal.album;
+    let placeholder = |file: &str| album.tracks.iter().any(|t| t.file == file && t.generic_title);
+    proposal.changes.retain(|change| match change {
+        Change::Year(_) => album.year.is_none(),
+        Change::Title(file, _) => placeholder(file),
+        Change::AlbumArtist(_) => false,
+    });
+    proposal.finding.changes.retain(|shown| match shown.field {
+        TagField::Year => album.year.is_none(),
+        TagField::Title => shown.file.as_deref().is_some_and(placeholder),
+        TagField::AlbumArtist => false,
+    });
+    if album.cover != Some(tagcheck::CoverProblem::Missing) || album.cover_file.is_some() {
+        proposal.cover_src = None;
+        proposal.finding.cover = None;
+        proposal.finding.cover_problem = None;
+    }
+    (!proposal.changes.is_empty() || proposal.cover_src.is_some()).then_some(proposal)
 }
 
 /// The last tags and covers check: what was shown, and each album's fix.
@@ -258,7 +297,7 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     })
 }
 
-async fn apply(
+pub(crate) async fn apply(
     app: &AppState,
     root: std::path::PathBuf,
     proposal: Proposal,

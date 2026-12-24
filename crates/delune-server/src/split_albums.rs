@@ -1,6 +1,8 @@
 //! Split albums: albums Navidrome shows as several, because their tracks disagree on
 //! album-level tags. Anyone who may tidy the library sees them and each fix as a dry
-//! run; only an admin may apply one, and only by confirming it.
+//! run; only an admin may apply one, and only by confirming it. The one exception: a
+//! split that delune's own imports made since self-healing started joins by itself,
+//! with the same fix and the same trash batch (see [`crate::self_heal`]).
 //!
 //! A fix rewrites exactly the tags its dry run lists, on exactly those tracks. The old
 //! tags are saved in a trash batch first, so restoring the batch undoes it. Nothing is

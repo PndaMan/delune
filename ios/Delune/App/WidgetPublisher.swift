@@ -15,6 +15,10 @@ final class WidgetPublisher {
     private var pending: Task<Void, Never>?
     private var recent: [RecentAlbum] = []
     private var recentLoadedAt: Date?
+    /// Followed artists' releases and the upgrades count, asked for at most every half hour.
+    private var radar: [RadarRelease] = []
+    private var upgrades: Int?
+    private var watchLoadedAt: Date?
     private var last: WidgetSnapshot?
 
     init(store: SnapshotStore? = DemoMode.isOn ? nil : SnapshotStore.shared) {
@@ -35,12 +39,31 @@ final class WidgetPublisher {
         schedule(after: .zero)
     }
 
+    /// The widgets' Refresh (`RefreshWidgetsIntent`), maybe with the app just woken in the
+    /// background: ask the server for everything the widgets show, then publish and redraw.
+    func refreshNow() async {
+        let app = AppModel.shared
+        guard store != nil, app.phase == .ready else { return }
+        if app.me == nil { await app.refreshSession() }
+        async let downloads: Void = app.downloads.refresh()
+        async let explore: Void = ExploreModel.shared.refresh()
+        _ = await (downloads, explore)
+        recentLoadedAt = nil
+        watchLoadedAt = nil
+        pending?.cancel()
+        pending = nil
+        await publish(force: true)
+    }
+
     /// Signed out or switched servers: the widgets forget everything.
     func clear() {
         pending?.cancel()
         pending = nil
         recent = []
         recentLoadedAt = nil
+        radar = []
+        upgrades = nil
+        watchLoadedAt = nil
         last = nil
         guard let store else { return }
         store.clear()
@@ -58,14 +81,15 @@ final class WidgetPublisher {
         }
     }
 
-    private func publish() async {
+    /// `force`: redraw even if nothing changed, as after a tap on Refresh.
+    private func publish(force: Bool = false) async {
         guard let store else { return }
         var images: [String: Data] = [:]
         let snapshot = await build(store: store, images: &images)
         // Only the time changed: nothing to redraw.
         var unchanged = snapshot
         unchanged.updatedAt = last?.updatedAt ?? snapshot.updatedAt
-        if unchanged == last, images.isEmpty { return }
+        if unchanged == last, images.isEmpty, !force { return }
         do {
             try store.write(snapshot, images: images)
             last = snapshot
@@ -119,7 +143,67 @@ final class WidgetPublisher {
             album.image = await image(added.cover, maxPixels: 300, client: client, store: store, into: &images)
             snapshot.recent.append(album)
         }
+
+        // Followed artists' releases (as on Search's radar) and the upgrades count (approvers only,
+        // as on Library › Upgrades). Kept from last time when the server doesn't answer.
+        let canSearch = app.permissions?.search ?? false
+        // Asked once who this is: before that, what they may see isn't known.
+        if app.me != nil, watchLoadedAt.map({ Date().timeIntervalSince($0) > 30 * 60 }) ?? true {
+            watchLoadedAt = Date()
+            if canSearch, let fresh = try? await app.api({ try await $0.radar() }) {
+                radar = fresh
+                await FollowsModel.shared.refreshIfStale()
+            }
+            if !app.canApprove {
+                upgrades = nil
+            } else if let fresh = try? await app.api({ try await $0.upgrades() }) {
+                upgrades = fresh.albums.count
+            }
+        }
+        if canSearch {
+            let now = Date()
+            if let lead = Self.followedNew(radar, now: now) {
+                var album = WidgetAlbum(release: lead)
+                album.image = await image(lead.cover, maxPixels: 500, client: client, store: store, into: &images)
+                let picture = FollowsModel.shared.artist(lead.artist)?.picture
+                album.artistImage = await image(picture, maxPixels: 160, client: client, store: store, into: &images)
+                snapshot.followedNew = album
+            }
+            for release in Self.outThisWeek(radar, now: now) {
+                var album = WidgetAlbum(release: release)
+                album.image = await image(release.cover, maxPixels: 300, client: client, store: store, into: &images)
+                snapshot.outThisWeek.append(album)
+            }
+        }
+        snapshot.upgrades = app.canApprove ? upgrades : nil
         return snapshot
+    }
+
+    // MARK: Choosing releases
+
+    /// The release "New from" leads with: the newest one out that the library doesn't have, else
+    /// the soonest coming.
+    nonisolated static func followedNew(_ radar: [RadarRelease], now: Date) -> RadarRelease? {
+        let fresh = radar.filter { !$0.inLibrary && releaseDay($0.releaseDate) != nil }
+        let out = fresh.filter { release in !release.upcoming && releaseDay(release.releaseDate).map { $0 <= now } == true }
+        if let newest = out.max(by: { $0.releaseDate < $1.releaseDate }) { return newest }
+        return fresh.filter(\.upcoming).min { $0.releaseDate < $1.releaseDate }
+    }
+
+    /// Up to four releases out in the last seven days that the library doesn't have, newest first.
+    nonisolated static func outThisWeek(_ radar: [RadarRelease], now: Date) -> [RadarRelease] {
+        let week = radar.filter { release in
+            guard !release.inLibrary, !release.upcoming, let day = releaseDay(release.releaseDate) else { return false }
+            return day <= now && now.timeIntervalSince(day) < WidgetSnapshot.weekLong
+        }
+        return Array(week.sorted { $0.releaseDate > $1.releaseDate }.prefix(4))
+    }
+
+    /// `2026-12-24` as the start of that day, here.
+    nonisolated static func releaseDay(_ iso: String) -> Date? {
+        let parts = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
     private func coverAddress(artist: String?, album: String) async -> String? {
@@ -170,6 +254,13 @@ extension WidgetAlbum {
     init(pick: Pick) {
         self.init(id: pick.id, title: pick.album, artist: pick.artist, year: pick.year, image: nil,
                   link: DeluneLink.pick(pick.id))
+    }
+
+    init(release: RadarRelease) {
+        self.init(id: "radar-\(release.id)", title: release.title, artist: release.artist,
+                  year: Int(release.releaseDate.prefix(4)), image: nil,
+                  link: DeluneLink.album(artist: release.artist, title: release.title),
+                  released: WidgetPublisher.releaseDay(release.releaseDate))
     }
 
     init(recent: RecentAlbum) {
