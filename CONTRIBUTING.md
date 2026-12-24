@@ -65,7 +65,7 @@ be merged, however good it is otherwise.
 - Conventional commit messages: `feat(soulseek): …`, `fix(web): …`, `docs: …`.
 - One logical change per pull request, with tests for behaviour changes.
 - UI changes include before/after screenshots.
-- CI must be green.
+- CI must be green. `.githooks/pre-push` runs its quick checks before a push from Claude Code.
 
 ## Licensing
 

@@ -366,6 +366,7 @@ async fn health() -> Json<delune_core::api::Health> {
     Json(delune_core::api::Health {
         name: "delune".into(),
         version: env!("CARGO_PKG_VERSION").into(),
+        commit: None,
         status: delune_core::api::HealthStatus::Ok,
     })
 }

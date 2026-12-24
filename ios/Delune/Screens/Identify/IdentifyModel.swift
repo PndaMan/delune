@@ -1,8 +1,10 @@
-import AVFAudio
 import Foundation
 import Observation
-import OSLog
-import ShazamKit
+#if canImport(AVFAudio)
+    import AVFAudio
+    import OSLog
+    import ShazamKit
+#endif
 
 // Song identify: Shazam's catalogue through ShazamKit, then the album it's on (Apple's catalogue),
 // then what delune knows of that album (in the library, getting it). The listening itself is behind
@@ -50,6 +52,17 @@ struct IdentifiedSong: Codable, Sendable, Equatable, Hashable, Identifiable {
     }
 }
 
+extension IdentifiedSong {
+    /// "Today", "Yesterday", "Sun" this week, else "3 Mar".
+    func dayLabel(now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(identifiedAt, inSameDayAs: now) { return "Today" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: identifiedAt), to: calendar.startOfDay(for: now)).day ?? 0
+        if days == 1 { return "Yesterday" }
+        if days > 1, days < 7 { return identifiedAt.formatted(.dateTime.weekday(.abbreviated)) }
+        return identifiedAt.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
 /// Why Identify couldn't listen or ask.
 enum IdentifyProblem: Equatable, Sendable {
     /// The microphone is off for delune.
@@ -91,6 +104,7 @@ protocol SongListener: Sendable {
     func cancel()
 }
 
+#if canImport(ShazamKit)
 /// Shazam's catalogue, through ShazamKit's managed session (it records and matches by itself).
 final class ShazamListener: SongListener, @unchecked Sendable {
     // Only touched through listen() and cancel(), which ShazamKit allows from any thread.
@@ -194,6 +208,7 @@ final class ShazamListener: SongListener, @unchecked Sendable {
         }
     }
 }
+#endif
 
 // MARK: - The album a song is on
 
@@ -255,7 +270,7 @@ enum AlbumLookup {
 @MainActor
 @Observable
 final class IdentifyHistory {
-    static let shared = IdentifyHistory()
+    @OnePerLaunch static var shared = IdentifyHistory()
     static let limit = 30
     private static let key = "delune.identified"
 
@@ -308,6 +323,7 @@ struct IdentifyRequest: Identifiable, Equatable {
     var start: Start
 }
 
+#if canImport(ShazamKit)
 @MainActor
 @Observable
 final class IdentifyModel {
@@ -427,3 +443,4 @@ final class IdentifyModel {
         }
     }
 }
+#endif

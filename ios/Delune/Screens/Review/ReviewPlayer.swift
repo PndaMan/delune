@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReviewPlayer {
-    static let shared = ReviewPlayer()
+    @OnePerLaunch static var shared = ReviewPlayer()
 
     struct Playing: Equatable, Sendable {
         var jobID: String
@@ -187,7 +187,7 @@ struct SpectrogramSheet: View {
 @MainActor
 @Observable
 final class CleanImports {
-    static let shared = CleanImports()
+    @OnePerLaunch static var shared = CleanImports()
     private(set) var running = false
 
     /// What "Import all clean" would take: ready, yours to import, and checked clean.

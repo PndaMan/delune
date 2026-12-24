@@ -15,6 +15,7 @@ mod audit;
 pub mod automation;
 pub mod background;
 pub mod bandcamp;
+mod build;
 pub mod chat;
 #[cfg(test)]
 mod delete_rules;
@@ -196,6 +197,8 @@ pub struct AppState {
     /// Where people reach delune from anywhere, from `DELUNE_PUBLIC_URL`. It wins over
     /// the saved setting; use [`server_settings::public_url`] for the one in effect.
     pub public_url: Option<String>,
+    /// The file saying which commit this server was deployed from, read when asked.
+    pub commit_file: Option<PathBuf>,
     /// Each person's album suggestions.
     pub explore: Arc<explore::Explore>,
     /// Addresses and the trash, changed from the apps.
@@ -260,6 +263,7 @@ impl Default for AppState {
             upload_sessions: Arc::default(),
             library_health: Arc::default(),
             public_url: None,
+            commit_file: None,
             explore: Arc::default(),
             server_settings: Arc::default(),
             navidrome_keys: Arc::default(),
@@ -345,6 +349,7 @@ impl AppState {
             navidrome_account,
             locked: config.locked,
             public_url: config.public_url,
+            commit_file: build::commit_file(),
             notifications,
             alerts,
             digests,
@@ -636,8 +641,13 @@ pub fn router(state: AppState) -> Router {
         (status = 200, description = "OK", body = delune_core::api::Health),
     ),
 )]
-async fn health() -> Json<Health> {
-    Json(Health { name: "delune".into(), version: env!("CARGO_PKG_VERSION").into(), status: HealthStatus::Ok })
+async fn health(State(app): State<AppState>) -> Json<Health> {
+    Json(Health {
+        name: "delune".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        commit: build::commit(app.commit_file.as_deref()),
+        status: HealthStatus::Ok,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -891,6 +901,23 @@ mod tests {
         let health: Health = get_json("/api/v1/health").await;
         assert_eq!(health.status, HealthStatus::Ok);
         assert_eq!(health.name, "delune");
+        assert_eq!(health.commit, None);
+    }
+
+    #[tokio::test]
+    async fn health_says_the_commit_and_follows_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("commit");
+        let app = router(AppState { commit_file: Some(file.clone()), ..AppState::default() });
+        for commit in ["564744c5af0c37d1258c48e2e49f4a2c22b7ab6d", "e271bbb0123456789abcdef0123456789abcdef0"] {
+            std::fs::write(&file, commit).unwrap();
+            for uri in ["/api/v1/health", "/api/v1/diagnostics"] {
+                let response = app.clone().oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap();
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["commit"], commit, "{uri}");
+            }
+        }
     }
 
     #[tokio::test]

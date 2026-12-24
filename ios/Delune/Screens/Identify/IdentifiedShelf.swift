@@ -47,14 +47,3 @@ struct IdentifyButton: View {
         .buttonStyle(.glassProminent)
     }
 }
-
-extension IdentifiedSong {
-    /// "Today", "Yesterday", "Sun" this week, else "3 Mar".
-    func dayLabel(now: Date = Date(), calendar: Calendar = .current) -> String {
-        if calendar.isDate(identifiedAt, inSameDayAs: now) { return "Today" }
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: identifiedAt), to: calendar.startOfDay(for: now)).day ?? 0
-        if days == 1 { return "Yesterday" }
-        if days > 1, days < 7 { return identifiedAt.formatted(.dateTime.weekday(.abbreviated)) }
-        return identifiedAt.formatted(.dateTime.day().month(.abbreviated))
-    }
-}

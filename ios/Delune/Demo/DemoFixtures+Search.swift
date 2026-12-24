@@ -245,7 +245,7 @@ extension DemoFixtures {
             let found = (0..<4).map { candidate(album, sharer: $0) }
             return [
                 (.milliseconds(150), #"{"type":"started","query":\#(json(q)),"timeout_secs":20}"#),
-                (.seconds(10), #"{"type":"candidates","items":\#(json(found))}"#),
+                (.seconds(30), #"{"type":"candidates","items":\#(json(found))}"#),
                 (.seconds(8), #"{"type":"finished","peers":28,"candidates":4}"#),
             ]
         }

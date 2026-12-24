@@ -1,4 +1,7 @@
-import SwiftUI
+import Foundation
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// What a cover says about its album, like the web's `Cover` status (web/src/components/cover.tsx):
 /// greyed with a ring while a copy downloads, tinted green with a tick once it's in the library,
@@ -48,6 +51,7 @@ extension AppModel {
     }
 }
 
+#if canImport(SwiftUI)
 /// The overlay itself, sized by the cover it sits on.
 struct CoverStateOverlay: View {
     let state: CoverState
@@ -118,3 +122,4 @@ struct CoverStateOverlay: View {
         }
     }
 }
+#endif
