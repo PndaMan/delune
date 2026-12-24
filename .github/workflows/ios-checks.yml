@@ -1,0 +1,30 @@
+# Checks on the iOS app that need no Swift: a few seconds on Linux, so a mistake shows before a Mac is even
+# queued (ios.yml). Each step also runs by itself from the repo root, and Claude's pre-push hook runs them. The
+# scripts are in scripts/ios, outside ios/, so changing one doesn't start a Mac.
+name: iOS checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: iOS source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No key path that breaks #expect
+        run: |
+          python3 scripts/ios/check_expects.py --self-test
+          python3 scripts/ios/check_expects.py
