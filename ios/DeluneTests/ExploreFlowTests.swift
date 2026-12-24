@@ -102,9 +102,11 @@ private func release(_ id: Int64, _ artist: String, _ title: String, upcoming: B
 
     // MARK: Search home's Soulseek row
 
+    #if canImport(SwiftUI)
     @Test func notSetUpGoesToConnectionsForAdmins() {
         #expect(SearchHome.soulseekFix(.notConfigured, canSettings: true) == .settingsSection(.connections))
         #expect(SearchHome.soulseekFix(.notConfigured, canSettings: false) == .soulseek(.home))
         #expect(SearchHome.soulseekFix(.stopped, canSettings: true) == .soulseek(.home))
     }
+    #endif
 }

@@ -41,9 +41,11 @@ import Testing
                                  year: nil, tracks: [], query: "")
         let track = ResolvedLink(provider: "sound-cloud", kind: "track", title: "Song", artist: "A", album: "Skin",
                                  year: nil, tracks: [], query: "")
+        #if canImport(SwiftUI)
         #expect(ResolvedLinkActions.album(of: album) == "Volume Alpha")
         #expect(ResolvedLinkActions.album(of: track) == "Skin")
         #expect(ResolvedLinkActions.isSoundcloud(track.provider))
+        #endif
         #expect(ProviderName.of("sound-cloud") == "SoundCloud")
     }
 }

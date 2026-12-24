@@ -1,5 +1,6 @@
 import Foundation
-import Security
+#if canImport(Security)
+    import Security
 
 /// Generic-password items for this app only. Readable after the first unlock (so background
 /// refresh can poll), never synced or restored to another device.
@@ -36,6 +37,7 @@ enum Keychain {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }
+#endif
 
 /// What the app remembers. The server address is not a secret (UserDefaults); the token and the
 /// optional saved password are (Keychain).
@@ -44,7 +46,12 @@ enum Store {
     private static let usernameKey = "username"
 
     static var server: URL? {
-        get { UserDefaults.standard.string(forKey: serverKey).flatMap(URL.init(string:)) }
+        get {
+            #if DEBUG
+            if let server = LaunchPairing.server { return server }
+            #endif
+            return UserDefaults.standard.string(forKey: serverKey).flatMap(URL.init(string:))
+        }
         set { UserDefaults.standard.set(newValue?.absoluteString, forKey: serverKey) }
     }
 
@@ -61,7 +68,12 @@ enum Store {
     }
 
     static var token: String? {
-        get { Keychain.string("token") }
+        get {
+            #if DEBUG
+            if LaunchPairing.server != nil { return LaunchPairing.token }
+            #endif
+            return Keychain.string("token")
+        }
         set { Keychain.set(newValue, for: "token") }
     }
 

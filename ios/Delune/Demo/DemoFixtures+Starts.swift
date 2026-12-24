@@ -66,6 +66,8 @@ final class DemoStarted: @unchecked Sendable {
     var hunts: [Hunt] { lock.withLock { startedHunts } }
     var wishes: [WishlistItem] { lock.withLock { startedWishes } }
 
+    func clear() { lock.withLock { (startedHunts, startedWishes) = ([], []) } }
+
     func add(_ hunts: [Hunt]) {
         lock.withLock {
             for hunt in hunts where !startedHunts.contains(where: { $0.id == hunt.id }) {

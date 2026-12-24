@@ -1,12 +1,14 @@
 import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Albums people asked for, and the admins' yes or no (web: lib/requests.ts).
 @MainActor
 @Observable
 final class RequestsModel {
-    static let shared = RequestsModel()
+    @OnePerLaunch static var shared = RequestsModel()
 
     private(set) var requests: [MusicRequest] = []
     private(set) var loaded = false
@@ -100,6 +102,7 @@ final class RequestsModel {
     }
 }
 
+#if canImport(SwiftUI)
 /// One request: cover, who asked, where it's got to, and (for admins) approve or decline.
 struct RequestRow: View {
     let request: MusicRequest
@@ -113,9 +116,9 @@ struct RequestRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s) {
-            // Cover and words open the album, pushed in Downloads; Approve keeps its own taps.
+            // Cover and words open the album; Approve keeps its own taps.
             Button {
-                DownloadsNavigation.shared.openAlbum(title: request.title, artist: request.artist)
+                request.open()
             } label: {
                 about
             }
@@ -331,3 +334,4 @@ struct RequestsView: View {
         }
     }
 }
+#endif

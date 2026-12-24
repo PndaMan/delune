@@ -44,8 +44,7 @@ struct SearchResults: View {
     /// Copies on Soulseek: only for people who may search it (the server refuses the rest).
     private var searchesSoulseek: Bool { app.canSearch }
 
-    /// The search finished and nobody on Soulseek shares it.
-    private var soulseekEmpty: Bool { model.status == .done && model.candidates.isEmpty }
+    private var soulseekEmpty: Bool { model.soulseekEmpty }
 
     /// Nothing from the catalogue either: the empty or failed state gets the whole screen.
     private var showsBigState: Bool {
@@ -912,25 +911,6 @@ extension Codec {
         case .opus: "Opus"
         case .vorbis: "Vorbis"
         case .unknown: "Other"
-        }
-    }
-}
-
-/// Music services by name (web: providerName).
-enum ProviderName {
-    static func of(_ provider: String) -> String {
-        switch provider.lowercased() {
-        case "soulseek": "Soulseek"
-        case "qobuz": "Qobuz"
-        case "tidal": "Tidal"
-        case "deezer": "Deezer"
-        case "youtube-music", "youtube": "YouTube Music"
-        case "soundcloud", "sound-cloud": "SoundCloud"
-        case "bandcamp": "Bandcamp"
-        case "spotify": "Spotify"
-        case "apple-music", "apple": "Apple Music"
-        case "musicbrainz": "MusicBrainz"
-        default: provider.capitalized
         }
     }
 }

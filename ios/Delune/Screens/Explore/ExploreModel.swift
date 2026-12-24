@@ -6,7 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class ExploreModel {
-    static let shared = ExploreModel()
+    @OnePerLaunch static var shared = ExploreModel()
 
     private(set) var explore: Explore?
     private(set) var loaded = false

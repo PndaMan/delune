@@ -1,6 +1,8 @@
 import Foundation
-import Network
 import Observation
+#if canImport(Network)
+    import Network
+#endif
 
 /// Keeps the app connected: watches the network, checks `/health` with backoff (1 s doubling to
 /// 30 s), and holds the `/api/v1/events` stream open, reopening it with the same backoff when it
@@ -20,7 +22,9 @@ final class ConnectionMonitor {
     private(set) var streamLive = false
 
     @ObservationIgnored weak var app: AppModel?
+    #if canImport(Network)
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    #endif
     @ObservationIgnored private var probeTask: Task<Void, Never>?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var hasNetwork = true
@@ -44,6 +48,7 @@ final class ConnectionMonitor {
             return
         }
         running = true
+        #if canImport(Network)
         if pathMonitor == nil {
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { @Sendable path in
@@ -53,6 +58,7 @@ final class ConnectionMonitor {
             monitor.start(queue: DispatchQueue(label: "com.pndaman.delune.path"))
             pathMonitor = monitor
         }
+        #endif
         reconnect()
     }
 
@@ -64,8 +70,10 @@ final class ConnectionMonitor {
         streamTask = nil
         streamLive = false
         streamOpen = false
+        #if canImport(Network)
         pathMonitor?.cancel()
         pathMonitor = nil
+        #endif
     }
 
     private func networkChanged(_ satisfied: Bool) {

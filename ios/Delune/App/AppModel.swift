@@ -1,12 +1,14 @@
 import Foundation
 import Observation
-import UIKit
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// The paired server, who is signed in, and the live data every screen shares.
 @MainActor
 @Observable
 final class AppModel {
-    static let shared = AppModel()
+    @OnePerLaunch static var shared = AppModel()
 
     enum Phase: Equatable {
         case pairing
@@ -57,6 +59,15 @@ final class AppModel {
         }
         connection.app = self
     }
+
+    #if DEBUG
+    /// One of its own, for a test to show a page with: the shared one stays as it was.
+    init(client: any DeluneAPI, me: Me) {
+        phase = .ready
+        self.client = client
+        self.me = me
+    }
+    #endif
 
     var permissions: Permissions? { me?.permissions }
     /// Approve requests and other people's downloads, and see everyone's.

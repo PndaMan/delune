@@ -1,11 +1,15 @@
-import SwiftUI
-import UIKit
+import Foundation
+#if canImport(SwiftUI)
+    import SwiftUI
+    import UIKit
+#endif
 
 // The web's themes (web/src/index.css): a blue-violet night with a warm white moon, its true-black
 // Midnight and green Forest variants, and Blue hour, the light one. Each colour has a light and a
 // dark value and is resolved where it's drawn, so `preferredColorScheme` and the phone's own setting
 // both just work. Use these through ShapeStyle, e.g. `.foregroundStyle(.inkSecondary)`.
 
+#if canImport(SwiftUI)
 extension Color {
     /// `Color(hex: 0x0f1226)`.
     init(hex: UInt32, opacity: Double = 1) {
@@ -22,6 +26,7 @@ extension UIColor {
             blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 }
+#endif
 
 /// One colour in blue hour (light) and in the dark sky.
 struct Tone: Sendable, Equatable {
@@ -34,6 +39,7 @@ struct Tone: Sendable, Equatable {
         (self.light, self.dark, self.lightOpacity, self.darkOpacity) = (light, dark, lightOpacity, darkOpacity)
     }
 
+    #if canImport(SwiftUI)
     /// Picks light or dark from the traits it's drawn with.
     var uiColor: UIColor {
         let tone = self
@@ -44,6 +50,7 @@ struct Tone: Sendable, Equatable {
     }
 
     var color: Color { Color(uiColor: uiColor) }
+    #endif
 }
 
 extension Tone {
@@ -135,6 +142,7 @@ extension AccentChoice {
     }
 }
 
+#if canImport(SwiftUI)
 extension ShapeStyle where Self == Color {
     // MARK: Ground and surfaces
 
@@ -259,3 +267,4 @@ extension QualityTier {
     .nightSky()
     .preferredColorScheme(.light)
 }
+#endif

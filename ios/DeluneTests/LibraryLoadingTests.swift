@@ -38,12 +38,14 @@ import Testing
         #expect(CheckPhase.of(old, error: nil) == .ready(failed: nil))
     }
 
+    #if canImport(SwiftUI)
     @Test func theHubCountsOnlyAFinishedCheck() throws {
         let running = try tags(#"{"albums": 0, "unmatched": 0, "findings": [], "checking": true}"#)
         #expect(LibraryHubSettings.count(running) { $0.findings.count } == nil)
         let done = try tags(#"{"albums": 1, "unmatched": 0, "findings": [], "checking": false, "checked_at": 1}"#)
         #expect(LibraryHubSettings.count(done) { $0.findings.count } == "0")
     }
+    #endif
 
     // MARK: - Album rows
 
@@ -59,6 +61,12 @@ import Testing
          "files": 2, "copies": []}
         """#.utf8))
         #expect(album(duplicate.albumRoute).map { [$0.artist, $0.title] } == ["Radiohead", "Kid A"], "from the folder")
+
+        let mixed = try decode.decode(HealthFinding.self, from: Data(#"""
+        {"id": "m", "key": "k", "kind": "mixed-quality", "folders": ["Mitski/2016 - Puberty 2"], "files": 1,
+         "album": "Puberty 2", "album_artist": "Mitski", "copies": []}
+        """#.utf8))
+        #expect(album(mixed.albumRoute).map { [$0.artist, $0.title] } == ["Mitski", "Puberty 2"])
 
         let tagged = try decode.decode(TagFinding.self, from: Data(#"""
         {"id": "t", "folder": "Burial/Untrue", "artist": "Burial", "album": "Untrue", "cover": null,

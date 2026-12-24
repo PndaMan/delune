@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { albumParams, checkPhase, pollWhileChecking, progressText } from "@/lib/library-checks"
+import { albumParams, checkedText, checkPhase, pollWhileChecking, progressText } from "@/lib/library-checks"
 
 describe("checkPhase", () => {
   test("a first check that's running says how far it has got", () => {
@@ -29,6 +29,12 @@ describe("checkPhase", () => {
     expect(pollWhileChecking({ state: { data: { checking: false, checked_at: 1 } } })).toBe(false)
     expect(pollWhileChecking({ state: {} })).toBe(false)
   })
+})
+
+test("a list that's still filling says how far it has got", () => {
+  expect(checkedText({ done: 312, total: 1500 })).toBe(`${(312).toLocaleString()} of ${(1500).toLocaleString()} checked`)
+  expect(checkedText(null)).toBeNull()
+  expect(checkedText(undefined)).toBeNull()
 })
 
 describe("albumParams", () => {

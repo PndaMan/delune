@@ -1,5 +1,7 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 import Testing
 
 @testable import Delune
@@ -57,6 +59,7 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(row("deezer").settingsRoute == nil)
     }
 
+    #if canImport(SwiftUI)
     @MainActor @Test func refusalsGetNoTryAgain() {
         typealias Load = SettingsLoad<Int, EmptyView>
         let retry = {}
@@ -66,6 +69,7 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(Load.retrying(.offline, retry) != nil)
         #expect(Load.retrying(.server(status: 503, code: "http", message: ""), retry) != nil)
     }
+    #endif
 }
 
 // MARK: - Outline
@@ -263,6 +267,7 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(flow.problem == nil, "asking again clears it")
     }
 
+    #if canImport(WebKit)
     @Test func bandcampSignInHandsOverOnlyASignedInSession() throws {
         func cookie(_ name: String, _ value: String) throws -> HTTPCookie {
             try #require(HTTPCookie(properties: [.name: name, .value: value, .domain: ".bandcamp.com", .path: "/"]))
@@ -279,6 +284,7 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         #expect(BandcampCookieWatch.identity(in: [identity], signedIn: true) == "7%09abc")
         #expect(BandcampCookieWatch.identity(in: [visitor], signedIn: true) == nil)
     }
+    #endif
 }
 
 // MARK: - Connections
@@ -398,7 +404,9 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
 
     @MainActor @Test func anOlderServerLinksToItsVersion() {
         #expect(APIError.isOutdatedLine(APIClient.failure(status: 404, data: Data()).localizedDescription))
+        #if canImport(SwiftUI)
         #expect(APIError.isOutdatedLine(ErrorState.title(APIError.outdatedLine)))
+        #endif
         #expect(!APIError.isOutdatedLine("Can't reach your server."))
     }
 }

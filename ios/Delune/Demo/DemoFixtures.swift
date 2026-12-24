@@ -513,4 +513,5 @@ final class DemoDeleted: @unchecked Sendable {
 
     func insert(_ id: String) { lock.withLock { _ = ids.insert(id) } }
     func contains(_ id: String) -> Bool { lock.withLock { ids.contains(id) } }
+    func clear() { lock.withLock { ids = [] } }
 }

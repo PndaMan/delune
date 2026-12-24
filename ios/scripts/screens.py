@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Which demo screens CI photographs, from ios/screens.json and the SCREENS lists in ios.yml.
 
-  screens.py check          Fail if a screen in SCREENS or LIGHT_SCREENS has no entry in ios/screens.json,
-                            or the manifest names a screen that isn't shot or a group that doesn't exist.
+  screens.py check          Fail if a screen in SCREENS, LIGHT_SCREENS or REAL_SCREENS has no entry in
+                            ios/screens.json, or the manifest names a screen that isn't shot or a group
+                            that doesn't exist.
   screens.py select [all]   Read changed paths (one per line) from stdin and print GitHub outputs:
-                            ios=true|false, screens=<names>, light=<names>. With `all`, every screen.
+                            ios=true|false, screens=<names>, light=<names>, real=<names>. With `all`,
+                            every screen.
 
 A change to shared code (the manifest's "shared" prefixes), or to a file under ios/Delune/ that no screen
 claims, shoots every screen. Files under ios/ that no screen uses (tests, README) shoot none.
@@ -55,6 +57,8 @@ def check():
     dark, light = workflow_list("SCREENS"), workflow_list("LIGHT_SCREENS")
     errors = [f"{s} is in SCREENS but not in ios/screens.json" for s in dark if s not in screens]
     errors += [f"{s} is in LIGHT_SCREENS but not in SCREENS" for s in light if s not in dark]
+    errors += [f"{s} is in REAL_SCREENS but not in {'LIGHT_SCREENS' if s.endswith('-light') else 'SCREENS'}"
+               for s in workflow_list("REAL_SCREENS") if s.removesuffix("-light") not in (light if s.endswith("-light") else dark)]
     errors += [f"ios/screens.json lists {s}, which SCREENS doesn't shoot" for s in screens if s not in dark]
     for name, paths in screens.items():
         errors += [f"{name}: {p} doesn't exist" for p in paths if not (ROOT / p).exists()]
@@ -82,6 +86,7 @@ def select(everything):
     print(f"ios={'true' if ios else 'false'}")
     print("screens=" + " ".join(s for s in dark if s in picked))
     print("light=" + " ".join(s for s in light if s in picked))
+    print("real=" + " ".join(s for s in workflow_list("REAL_SCREENS") if s.removesuffix("-light") in picked))
 
 
 if __name__ == "__main__":

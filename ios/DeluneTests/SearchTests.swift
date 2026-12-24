@@ -16,6 +16,14 @@ import Testing
                 "no artist named: any album the words name")
     }
 
+    @Test func soulseekHasNothingWhenItCouldntBeAskedToo() {
+        #expect(SearchModel.soulseekEmpty(.done, copies: 0))
+        #expect(SearchModel.soulseekEmpty(.failed, copies: 0), "no Soulseek here: Fetch with is what's left")
+        #expect(!SearchModel.soulseekEmpty(.running, copies: 0), "still asking")
+        #expect(!SearchModel.soulseekEmpty(.done, copies: 2))
+        #expect(!SearchModel.soulseekEmpty(.failed, copies: 2), "it failed after some answered")
+    }
+
     @Test func recentSearchesAreNewestFirstWithoutRepeats() {
         var list: [String] = []
         for q in ["burial", "four tet", "Burial", "a", "b", "c", "d", "e"] {
@@ -107,11 +115,14 @@ import Testing
         #expect(SearchFormat.listening(12 * 86_400) == "12 days")
     }
 
+    #if canImport(SwiftUI)
     @Test func monthLabels() {
         #expect(StatsView.monthLabel("2026-09") == "Sep")
         #expect(StatsView.monthLabel("odd") == "odd")
     }
+    #endif
 
+    #if canImport(SwiftUI)
     @Test func radarGroupsByWhenItCameOut() {
         let groups = RadarView.grouped(DemoFixtures.searchRadar)
         let titles = groups.map { $0.title }
@@ -120,6 +131,7 @@ import Testing
         #expect(soonAreUpcoming)
         #expect(groups[0].releases.first?.title == "Three Drums")
     }
+    #endif
 }
 
 // MARK: - Decoding and the demo
@@ -217,17 +229,21 @@ import Testing
         #expect(LibraryFacts.month(Date(timeIntervalSince1970: 1_796_000_000)).count == 7)
     }
 
+    #if canImport(SwiftUI)
     @Test func statsBarsAreSharesOfTheBiggest() {
         #expect(StatsView.share(5, of: 10) == 0.5)
         #expect(StatsView.share(10, of: 10) == 1)
         #expect(StatsView.share(12, of: 10) == 1)
         #expect(StatsView.share(3, of: 0) == 0)
     }
+    #endif
 
+    #if canImport(SwiftUI)
     @Test func soulseekShowsOnSearchOnlyWhenDown() {
         #expect(SearchHome.isDown(.stopped))
         #expect(SearchHome.isDown(.notConfigured))
         #expect(!SearchHome.isDown(.online))
         #expect(!SearchHome.isDown(.connecting))
     }
+    #endif
 }

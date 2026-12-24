@@ -27,7 +27,7 @@ struct OpenedItem: Codable, Sendable, Hashable, Identifiable {
 @MainActor
 @Observable
 final class RecentlyOpened {
-    static let shared = RecentlyOpened()
+    @OnePerLaunch static var shared = RecentlyOpened()
     nonisolated static let limit = 12
 
     private(set) var items: [OpenedItem] = []

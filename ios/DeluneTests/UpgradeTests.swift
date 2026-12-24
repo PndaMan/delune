@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 @testable import Delune
 
@@ -17,6 +19,14 @@ import SwiftUI
         #expect(found.better == "FLAC 24/96")
         let older = #"{"id":"nd-1","artist":"A","title":"B","year":null,"cover":null,"quality":"MP3 320","lossy":true,"target":"lossless"}"#
         #expect(try APIClient.decoder.decode(UpgradeAlbum.self, from: Data(older.utf8)).better == nil)
+    }
+
+    @Test func aFirstLookSaysHowFarItHasGot() throws {
+        let partial = #"{"albums":[],"checked_at":null,"progress":{"done":312,"total":1500}}"#
+        let upgrades = try APIClient.decoder.decode(Upgrades.self, from: Data(partial.utf8))
+        #expect(upgrades.progress?.checkedText == "\(312.formatted()) of \(1500.formatted()) checked")
+        let older = #"{"albums":[],"checked_at":1765900000}"#
+        #expect(try APIClient.decoder.decode(Upgrades.self, from: Data(older.utf8)).progress == nil)
     }
 
     @Test(arguments: [

@@ -16,7 +16,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, HuntBatch, HuntRequest, MinQuality, Permissions, UpgradeAlbum, Upgrades};
+use delune_core::api::{
+    ApiError, CheckProgress, HuntBatch, HuntRequest, MinQuality, Permissions, UpgradeAlbum, Upgrades,
+};
 use delune_core::{Codec, Quality};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +29,8 @@ use crate::accounts::CurrentUser;
 pub(super) const KEY: &str = "watch-upgrades";
 /// Library albums looked at each hour.
 const BATCH: u32 = 100;
+/// Albums listed at a time when only counting them: Navidrome's most.
+const COUNT_PAGE: u32 = 500;
 /// A whole pass starts at most this often.
 const PASS_EVERY: u64 = 24 * 60 * 60;
 /// Upgrades one Upgrade all starts, so one tap can't flood Soulseek.
@@ -51,6 +55,9 @@ pub(crate) struct Stored {
     /// When the last whole pass finished.
     #[serde(default)]
     checked_at: Option<u64>,
+    /// How many albums the library had when the first pass counted them.
+    #[serde(default)]
+    total: Option<u32>,
     /// Better copies looked for ahead.
     #[serde(default)]
     pub(super) ahead: super::ahead::Ahead,
@@ -91,6 +98,28 @@ pub(crate) fn assess(tracks: &[Quality], hires_wanted: bool) -> Option<(String, 
     (hires_wanted && tracks.iter().all(cd)).then(|| (worst.to_string(), false, MinQuality::HiRes))
 }
 
+impl Stored {
+    /// How far the first pass has got. Later ones go over a list that's already whole.
+    fn progress(&self) -> Option<CheckProgress> {
+        let total = self.total.filter(|_| self.checked_at.is_none())?;
+        // The stretch being looked at counts too: what it finds is listed as it goes.
+        let done = u64::from(self.offset).max(self.pass_seen.len() as u64).min(u64::from(total));
+        Some(CheckProgress { done, total: u64::from(total) })
+    }
+}
+
+/// How many albums the library has: Navidrome only says so by listing them.
+async fn count(navidrome: &delune_navidrome::Client) -> Option<u32> {
+    let mut total = 0;
+    loop {
+        let page = u32::try_from(navidrome.albums(total, COUNT_PAGE).await.ok()?.len()).ok()?;
+        total += page;
+        if page < COUNT_PAGE {
+            return Some(total);
+        }
+    }
+}
+
 /// Look at the next stretch of the library. Returns albums newly found worth upgrading.
 pub(crate) async fn walk(app: &AppState) -> Vec<UpgradeAlbum> {
     let Some(navidrome) = &app.navidrome else { return Vec::new() };
@@ -105,6 +134,13 @@ pub(crate) async fn walk(app: &AppState) -> Vec<UpgradeAlbum> {
         }
         stored.offset
     };
+    let uncounted = {
+        let stored = lock(&app.watch.upgrades);
+        stored.checked_at.is_none() && stored.total.is_none()
+    };
+    if uncounted && let Some(total) = count(navidrome).await {
+        lock(&app.watch.upgrades).total = Some(total);
+    }
     let hires_wanted = app.automation.upgrade_to() == MinQuality::HiRes;
     let albums = match navidrome.albums(offset, BATCH).await {
         Ok(albums) => albums,
@@ -242,7 +278,7 @@ pub async fn list(State(app): State<AppState>, user: CurrentUser) -> Response {
             .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
-    Json(Upgrades { albums, checked_at: stored.checked_at }).into_response()
+    Json(Upgrades { albums, checked_at: stored.checked_at, progress: stored.progress() }).into_response()
 }
 
 /// `POST /api/v1/library/upgrades/{id}`: hunt a better copy of one album.
