@@ -270,26 +270,24 @@ private struct HeroPick: View {
             .padding(.top, Spacing.m)
 
             if !pick.because.isEmpty {
-                BecauseLine(titles: pick.because, fromLibrary: ExploreModel.shared.fromLibrary)
+                SimilarLine(titles: pick.because)
                     .padding(.top, Spacing.xs)
             }
         }
     }
 }
 
-/// "Because you play OK Computer and Kid A" ("have" for library picks), the albums in semibold.
-struct BecauseLine: View {
+/// "Similar to: OK Computer and Kid A", the albums in semibold. The rows keep "Because you play".
+struct SimilarLine: View {
     let titles: [String]
-    var fromLibrary = false
 
     var body: some View {
         let shown = Array(titles.prefix(2))
-        let verb = fromLibrary ? "have" : "play"
         Group {
             if shown.count == 2 {
-                Text("Because you \(verb) \(Text(shown[0]).fontWeight(.semibold).foregroundStyle(.ink)) and \(Text(shown[1]).fontWeight(.semibold).foregroundStyle(.ink))")
+                Text("Similar to: \(Text(shown[0]).fontWeight(.semibold).foregroundStyle(.ink)) and \(Text(shown[1]).fontWeight(.semibold).foregroundStyle(.ink))")
             } else {
-                Text("Because you \(verb) \(Text(shown.first ?? "").fontWeight(.semibold).foregroundStyle(.ink))")
+                Text("Similar to: \(Text(shown.first ?? "").fontWeight(.semibold).foregroundStyle(.ink))")
             }
         }
         .font(.plex(.detail))

@@ -8,6 +8,7 @@ import { ShelfCard } from "@/components/explore-shelves"
 import { ErrorState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import { Skeleton, SkeletonTiles } from "@/components/ui/skeleton"
+import { useDismissed } from "@/lib/not-for-me"
 import { useExplore, useShelfPages } from "@/lib/watch"
 
 /** A whole shelf, page after page: the next one is asked for well before the end shows. */
@@ -18,6 +19,7 @@ export function ShelfPage() {
   const explore = useExplore()
   const preview = explore.data?.shelves?.find((s) => s.id === id)
   const pages = useShelfPages(id)
+  const dismissed = useDismissed()
   const end = useRef<HTMLDivElement>(null)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages
 
@@ -36,7 +38,7 @@ export function ShelfPage() {
 
   const seen = new Set<string>()
   const items = (pages.data?.pages.flatMap((p) => p.items) ?? preview?.items ?? []).filter(
-    (item) => !seen.has(item.id) && !!seen.add(item.id),
+    (item) => !dismissed.has(item.id) && !seen.has(item.id) && !!seen.add(item.id),
   )
   const title = pages.data?.pages[0]?.title ?? preview?.title ?? named ?? ""
   const glow = items[0]?.cover

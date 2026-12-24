@@ -373,11 +373,16 @@ struct ReleaseView: View {
         starting = true
         problem = nil
         // Picked tracks go with every picture, cue and log in the folder.
-        let files: [CandidateFile]? = allTicked ? nil : audio.filter { selected.contains($0.path) } + others
+        let picked = audio.filter { selected.contains($0.path) }
+        let files: [CandidateFile]? = allTicked ? nil : picked + others
+        // Only songs the library's album is missing: they go into that album.
+        let missingPaths = Set(missing.map(\.path))
+        let onlyMissing = fillsIn > 0 && !picked.isEmpty && picked.allSatisfy { missingPaths.contains($0.path) }
+        let target = onlyMissing ? TargetAlbum(holding) : nil
         Task {
             defer { starting = false }
             do {
-                _ = try await app.downloads.start(candidate, files: files)
+                _ = try await app.downloads.start(candidate, files: files, target: target)
                 Haptics.success()
             } catch {
                 problem = APIError.message(error)

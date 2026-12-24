@@ -1,5 +1,7 @@
 import { AlbumTile, TileRow, TileRowItem } from "@/components/album-tile"
+import { NotForMeButton } from "@/components/not-for-me"
 import { SectionHeader } from "@/components/section-header"
+import { useDismissed } from "@/lib/not-for-me"
 import { useMe } from "@/lib/session"
 import { cn } from "@/lib/utils"
 import { type Shelf, type ShelfItem, useExplore } from "@/lib/watch"
@@ -20,6 +22,9 @@ export function ExploreShelves() {
 }
 
 function ShelfRow({ shelf }: { shelf: Shelf }) {
+  const dismissed = useDismissed()
+  const items = shelf.items.filter((item) => !dismissed.has(item.id))
+  if (!items.length) return null
   return (
     <section>
       <SectionHeader
@@ -28,7 +33,7 @@ function ShelfRow({ shelf }: { shelf: Shelf }) {
         search={{ title: shelf.title }}
       />
       <TileRow>
-        {shelf.items.map((item) => (
+        {items.map((item) => (
           <TileRowItem key={item.id}>
             <ShelfCard item={item} />
           </TileRowItem>
@@ -40,17 +45,20 @@ function ShelfRow({ shelf }: { shelf: Shelf }) {
 
 /**
  * Cover, title, artist and nothing else, like a Doppler shelf: the album opens on a tap, and
- * Get best copy or Play waits there, so a shelf isn't a wall of equal buttons.
+ * Get best copy or Play waits there, so a shelf isn't a wall of equal buttons. One the library
+ * doesn't have gets Not for me on its cover (iOS: owned albums have none).
  */
 export function ShelfCard({ item, className }: { item: ShelfItem; className?: string }) {
   return (
-    <AlbumTile
-      artist={item.artist}
-      title={item.album}
-      cover={item.cover}
-      detail={item.by ?? item.artist}
-      status={item.library_album ? { kind: "in-library" } : undefined}
-      className={cn("animate-in fade-in slide-in-from-bottom-2 duration-500", className)}
-    />
+    <div className={cn("group/card relative animate-in fade-in slide-in-from-bottom-2 duration-500", className)}>
+      <AlbumTile
+        artist={item.artist}
+        title={item.album}
+        cover={item.cover}
+        detail={item.by ?? item.artist}
+        status={item.library_album ? { kind: "in-library" } : undefined}
+      />
+      {!item.library_album && <NotForMeButton item={item} look="card" />}
+    </div>
   )
 }

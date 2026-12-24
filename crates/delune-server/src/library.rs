@@ -200,6 +200,54 @@ pub async fn lookup(app: &AppState, artist: Option<&str>, album: &str, context: 
     result
 }
 
+/// Check a library album someone aims a download at ([`TargetAlbum`]): deny by
+/// default. Only people who may download can aim at one, since its tracks then take
+/// that album's tags; and it must be an album the library has. The answer holds the
+/// library's own names.
+///
+/// # Errors
+///
+/// A 403 for someone who may not download, a 400 for an album the library doesn't have
+/// (or can't say it has).
+///
+/// [`TargetAlbum`]: delune_core::api::TargetAlbum
+pub async fn check_target(
+    app: &AppState,
+    user: &crate::accounts::CurrentUser,
+    target: Option<delune_core::api::TargetAlbum>,
+) -> Result<Option<delune_core::api::TargetAlbum>, Box<axum::response::Response>> {
+    let Some(target) = target else { return Ok(None) };
+    if let Some(denied) = user.refuse_unless(|p| p.download, "add songs to a library album") {
+        return Err(Box::new(denied));
+    }
+    Ok(Some(in_library(app, &target).await.ok_or_else(|| Box::new(not_in_library()))?))
+}
+
+/// The library's own names for `target`, when the library has it.
+pub async fn in_library(
+    app: &AppState,
+    target: &delune_core::api::TargetAlbum,
+) -> Option<delune_core::api::TargetAlbum> {
+    let (artist, album) = (target.artist.trim(), target.album.trim());
+    if artist.is_empty() || album.is_empty() {
+        return None;
+    }
+    let found = lookup(app, Some(artist), album, None).await;
+    if found.state != LibraryState::InLibrary {
+        return None;
+    }
+    Some(delune_core::api::TargetAlbum {
+        artist: found.artist.unwrap_or_else(|| artist.to_owned()),
+        album: found.album.unwrap_or_else(|| album.to_owned()),
+    })
+}
+
+fn not_in_library() -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let body = delune_core::api::ApiError::new("not-in-library", "That album isn't in your library.");
+    (axum::http::StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
 /// Whether a library album Navidrome found is the album a result names. Without an
 /// artist, the library album's artist must be in `context` (what was searched for).
 fn same_album(artist: Option<&str>, album: &str, context: Option<&str>, found: &delune_navidrome::Album) -> bool {
@@ -385,5 +433,73 @@ mod tests {
         assert_eq!(described.quality, Some(Quality::lossy(Codec::Mp3, 320)), "for comparing with a copy to download");
         let json = serde_json::to_value(&described).unwrap();
         assert_eq!(json["quality"]["codec"], "mp3", "sent to clients");
+    }
+
+    fn person(permissions: delune_core::api::Permissions) -> crate::accounts::CurrentUser {
+        crate::accounts::CurrentUser {
+            username: "sam".into(),
+            admin: false,
+            permissions,
+            can_import: false,
+            session: None,
+        }
+    }
+
+    /// An app whose library has "Dizzy Up the Girl", by Navidrome's own names.
+    fn with_dizzy() -> AppState {
+        let credentials = delune_navidrome::Credentials { username: "x".into(), password: "x".into() };
+        let navidrome = delune_navidrome::Client::new("http://navidrome.invalid", credentials).ok();
+        let app = AppState { navidrome, ..AppState::default() };
+        let found = LibraryMatch {
+            album: Some("Dizzy Up the Girl".into()),
+            artist: Some("Goo Goo Dolls".into()),
+            year: Some(1998),
+            ..library(LibraryState::InLibrary, &["Dizzy", "Slide"])
+        };
+        remember(&app, "The Goo Goo Dolls", "Dizzy Up The Girl", found);
+        remember(&app, "Burial", "Untrue", library(LibraryState::NotInLibrary, &[]));
+        app
+    }
+
+    #[allow(clippy::unnecessary_wraps, reason = "what check_target takes and gives")]
+    fn target(artist: &str, album: &str) -> Option<delune_core::api::TargetAlbum> {
+        Some(delune_core::api::TargetAlbum { artist: artist.into(), album: album.into() })
+    }
+
+    /// Aiming at a library album takes the library's own names for it.
+    #[tokio::test]
+    async fn a_target_album_takes_the_librarys_names() {
+        let app = with_dizzy();
+        let member = person(delune_core::api::Permissions::MEMBER);
+        let checked = check_target(&app, &member, target("The Goo Goo Dolls", "Dizzy Up The Girl")).await.unwrap();
+        assert_eq!(checked, target("Goo Goo Dolls", "Dizzy Up the Girl"));
+        assert_eq!(check_target(&app, &member, None).await.unwrap(), None, "no target, nothing to check");
+    }
+
+    /// Deny by default: only an album the library has, and only for someone who may
+    /// download. A listener can't make delune retag an album.
+    #[tokio::test]
+    async fn a_target_album_must_be_in_the_library_and_allowed() {
+        use delune_core::api::{Permissions, Role};
+        let app = with_dizzy();
+        let member = person(Permissions::MEMBER);
+        let status = |refused: Box<axum::response::Response>| refused.status();
+        let missing = check_target(&app, &member, target("Burial", "Untrue")).await.unwrap_err();
+        assert_eq!(status(missing), axum::http::StatusCode::BAD_REQUEST, "not in the library");
+        let unknown = check_target(&app, &member, target("Nobody", "Nothing")).await.unwrap_err();
+        assert_eq!(status(unknown), axum::http::StatusCode::BAD_REQUEST, "the library can't say it has it");
+        let blank = check_target(&app, &member, target(" ", "Dizzy Up The Girl")).await.unwrap_err();
+        assert_eq!(status(blank), axum::http::StatusCode::BAD_REQUEST);
+
+        let listener = person(Role::Listener.permissions().unwrap());
+        let denied = check_target(&app, &listener, target("The Goo Goo Dolls", "Dizzy Up The Girl")).await.unwrap_err();
+        assert_eq!(status(denied), axum::http::StatusCode::FORBIDDEN, "a listener can't aim at an album");
+        let settings_only = person(Permissions { settings: true, ..Permissions::NONE });
+        let denied = check_target(&app, &settings_only, target("The Goo Goo Dolls", "Dizzy Up The Girl")).await;
+        assert_eq!(
+            denied.map_err(status).unwrap_err(),
+            axum::http::StatusCode::FORBIDDEN,
+            "nor anyone else who can't download"
+        );
     }
 }

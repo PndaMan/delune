@@ -8,6 +8,7 @@ import {
   type DownloadJobRequest,
   type JobFile,
   type Me,
+  type TargetAlbum,
   toApiError,
 } from "@/lib/api"
 import { plural } from "@/lib/format"
@@ -51,7 +52,8 @@ export function putJob(client: QueryClient, job: DownloadJob) {
 
 /** A job as it looks the moment it's asked for, before the server has made it. */
 export function placeholderJob(
-  request: Pick<DownloadJobRequest, "username" | "folder" | "title" | "parent" | "files">,
+  request: Pick<DownloadJobRequest, "username" | "folder" | "title" | "parent" | "files"> &
+    Partial<Pick<DownloadJobRequest, "target_album">>,
   requestedBy: string,
   id = `starting:${request.username}\u0000${request.folder}`,
 ): DownloadJob {
@@ -85,6 +87,7 @@ export function placeholderJob(
     faults_accepted: false,
     finding_another: false,
     last_line: null,
+    target_album: request.target_album ?? null,
   })
 }
 
@@ -96,8 +99,13 @@ export const withJob =
       ? jobs
       : [job, ...jobs]
 
-/** What a download asks the server for. `files` narrows it, e.g. to one track. */
-export function downloadRequest(candidate: Candidate, files?: CandidateFile[]): DownloadJobRequest {
+/** What a download asks the server for. `files` narrows it, e.g. to one track; `target` is the
+ * library album they fill in. */
+export function downloadRequest(
+  candidate: Candidate,
+  files?: CandidateFile[],
+  target?: TargetAlbum | null,
+): DownloadJobRequest {
   return {
     username: candidate.username,
     folder: candidate.folder,
@@ -105,18 +113,21 @@ export function downloadRequest(candidate: Candidate, files?: CandidateFile[]): 
     parent: candidate.parent,
     // Audio plus artwork, cue sheets and logs: everything a review might need.
     files: (files ?? candidate.files).map((f) => ({ path: f.path, size: f.size })),
+    target_album: target ?? null,
   }
 }
+
+type Start = { candidate: Candidate; files?: CandidateFile[]; target?: TargetAlbum | null }
 
 /** Shows in Downloads the moment it's tapped; the screen says why if the server says no. */
 export const startDownloadOptions = (
   me: Pick<Me, "username">,
-): OptimisticStart<{ candidate: Candidate; files?: CandidateFile[] }, DownloadJob, DownloadJob[]> => ({
+): OptimisticStart<Start, DownloadJob, DownloadJob[]> => ({
   queryKey: DOWNLOADS,
   quiet: true,
-  start: ({ candidate, files }: { candidate: Candidate; files?: CandidateFile[] }) =>
-    api.startDownload(downloadRequest(candidate, files)),
-  show: ({ candidate, files }) => withJob(placeholderJob(downloadRequest(candidate, files), me.username)),
+  start: ({ candidate, files, target }: Start) => api.startDownload(downloadRequest(candidate, files, target)),
+  show: ({ candidate, files, target }) =>
+    withJob(placeholderJob(downloadRequest(candidate, files, target), me.username)),
   label: ({ candidate }) => candidate.title,
   key: ({ candidate }) => `${candidate.username}\u0000${candidate.folder}`,
 })

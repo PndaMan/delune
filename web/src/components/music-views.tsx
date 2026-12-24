@@ -7,14 +7,20 @@ import { BandcampOfferLine } from "@/components/bandcamp"
 import { BestCopyButton } from "@/components/best-copy"
 import { Cover } from "@/components/cover"
 import { FollowButton } from "@/components/follow-button"
+import { NotForMeButton, SimilarTo } from "@/components/not-for-me"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SkeletonLines, SkeletonRows } from "@/components/ui/skeleton"
 import { useArtwork } from "@/lib/artwork"
+import { suggestionFor } from "@/lib/explore-links"
 import { albumParams } from "@/lib/library-checks"
 import { formatRuntime, formatTrackTime } from "@/lib/format"
 import { plainFrom, useAlbum, useLyrics } from "@/lib/music"
+import { albumKey, useDismissed } from "@/lib/not-for-me"
 import { useRememberOpened } from "@/lib/recent"
+import { useMe } from "@/lib/session"
+import { cn } from "@/lib/utils"
+import { useExplore } from "@/lib/watch"
 
 export type AlbumRef = { artist: string | null; title: string }
 export type TrackRef = { artist: string | null; title: string; album?: string | null; durationSecs?: number | null }
@@ -76,11 +82,22 @@ export function AlbumBody({
     if (known) remember({ kind: "album", title: known.title, artist: known.artist ?? null, cover: cover ?? null })
   }, [known, cover, remember])
   const runtime = info.data?.tracks.reduce((total, track) => total + (track.duration_secs ?? 0), 0)
+  // From Explore it also says what it's like, and offers Not for me (iOS AlbumView).
+  const me = useMe()
+  const explore = useExplore(me.permissions.search || me.permissions.request)
+  const dismissed = useDismissed()
+  const suggestion = !owned && artist && explore.data ? suggestionFor(explore.data, artist, title) : null
+  const notForMe = !owned && !!artist && dismissed.has(albumKey(artist, title))
 
   return (
     <>
       {/* The same hero as a release (and as iOS): a big cover, the title, the artist, the facts, then one row of actions. */}
-      <div className="flex shrink-0 flex-col items-center gap-group p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
+      <div
+        className={cn(
+          "flex shrink-0 flex-col items-center gap-group p-5 text-center transition-opacity duration-300 sm:flex-row sm:items-end sm:p-6 sm:text-left",
+          notForMe && "opacity-25",
+        )}
+      >
         <Cover
           src={cover}
           pending={info.isPending}
@@ -104,6 +121,13 @@ export function AlbumBody({
             {owned && <CircleCheck className="size-4 text-q-lossless" aria-label="In library" />}
             {[info.data?.year, runtime ? formatRuntime(runtime) : null].filter(Boolean).join(", ")}
           </p>
+          {!!suggestion?.because.length && (
+            <SimilarTo
+              titles={suggestion.because}
+              seeds={explore.data?.seeds ?? []}
+              className="mt-2 justify-center sm:justify-start"
+            />
+          )}
           <div className="mt-group flex items-start justify-center gap-2 sm:justify-start">
             {/* Owned: play it, Apple Music's first button on an album you have. Navidrome is where it plays. */}
             {owned && playLink && (
@@ -141,11 +165,12 @@ export function AlbumBody({
               <TooltipContent>Find on Soulseek</TooltipContent>
             </Tooltip>
             {artist && info.data?.tracks.length ? <FollowButton artist={artist} album={title} iconOnly size="action" /> : null}
+            {suggestion?.dismissible && !notForMe && <NotForMeButton item={suggestion} look="action" />}
           </div>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cn("min-h-0 flex-1 overflow-y-auto transition-opacity duration-300", notForMe && "opacity-25")}>
         {info.isPending ? (
           <SkeletonRows count={8} art="number" className="px-5 py-2" />
         ) : info.data?.tracks.length ? (

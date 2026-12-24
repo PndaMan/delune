@@ -126,6 +126,7 @@ fn request_of(hunt: &Hunt) -> HuntRequest {
         playlist: hunt.playlist.clone(),
         again: false,
         via: HuntVia::Soulseek,
+        target_album: hunt.target_album.clone(),
     }
 }
 

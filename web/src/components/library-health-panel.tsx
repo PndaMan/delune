@@ -382,11 +382,12 @@ function FindingRow({
         {finding.kind === "mixed-quality" ? (
           // Only flagged: a better copy goes through Review like any other.
           <BestCopyButton
-            album={{
-              artist: finding.album_artist ?? parts(finding.folders[0]).artist,
-              album: finding.album ?? parts(finding.folders[0]).album,
-              again: true,
-            }}
+            album={(() => {
+              const artist = finding.album_artist ?? parts(finding.folders[0]).artist
+              const album = finding.album ?? parts(finding.folders[0]).album
+              // The better copy takes this album's place, not a second one beside it.
+              return { artist, album, again: true, target_album: { artist, album } }
+            })()}
             size="sm"
             label="Find a better copy"
           />

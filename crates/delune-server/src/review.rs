@@ -747,6 +747,7 @@ pub(crate) mod tests {
                 warnings: Vec::new(),
                 renumber: Vec::new(),
                 retag: false,
+                joins_target: false,
             },
         }
     }

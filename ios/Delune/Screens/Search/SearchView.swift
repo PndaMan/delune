@@ -149,6 +149,9 @@ struct SearchView: View {
         case .artist:
             try? await DemoMode.pause(.milliseconds(300))
             path = [.artist("Radiohead")]
+        case .artistFollowing:
+            try? await Task.sleep(for: .milliseconds(300))
+            path = [.artist("Four Tet")]
         case .radar, .radarEmpty:
             try? await DemoMode.pause(.milliseconds(300))
             path = [.radar]

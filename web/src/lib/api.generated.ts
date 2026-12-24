@@ -519,6 +519,10 @@ export type DownloadJob = {
    * got nothing; `error` says what that means in plain words.
    */
   last_line: string | null
+  /**
+   * The library album its tracks join, when it was started to fill one in.
+   */
+  target_album: TargetAlbum | null
 }
 
 export type DownloadJobRequest = {
@@ -527,6 +531,10 @@ export type DownloadJobRequest = {
   title: string
   parent: string | null
   files: Array<RequestedFile>
+  /**
+   * The library album these files fill in (see [`TargetAlbum`]).
+   */
+  target_album: TargetAlbum | null
 }
 
 export type EntityKind = "track" | "album" | "artist" | "playlist"
@@ -713,6 +721,10 @@ export type FinishUpload = {
    * Keep the album complete from now on.
    */
   follow: boolean
+  /**
+   * The library album these tracks fill in (see [`TargetAlbum`]).
+   */
+  target_album: TargetAlbum | null
 }
 
 export type FixAllRequest = {
@@ -915,6 +927,10 @@ export type Hunt = {
    * back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
    */
   kept_options: Array<HuntOption>
+  /**
+   * The library album the copy joins, when the hunt was started from one.
+   */
+  target_album: TargetAlbum | null
 }
 
 export type HuntAttempt = {
@@ -991,6 +1007,10 @@ export type HuntRequest = {
    * needs the settings permission and a downloader that's ready).
    */
   via: HuntVia
+  /**
+   * The library album to fill in, when started from one (see [`TargetAlbum`]).
+   */
+  target_album: TargetAlbum | null
 }
 
 export type HuntStatus =
@@ -2630,6 +2650,8 @@ export type TagFixed = {
    */
   batch: string
 }
+
+export type TargetAlbum = { artist: string; album: string }
 
 export type Theme = "system" | "night" | "blue-hour" | "midnight" | "forest"
 

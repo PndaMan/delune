@@ -1193,6 +1193,7 @@ pub async fn get(
             playlist: None,
             again: params.again,
             via: delune_core::api::HuntVia::Soulseek,
+            target_album: None,
         };
         let request = crate::hunts::with_deezer(&app, request).await;
         if crate::hunts::in_library(&app, &request).await {

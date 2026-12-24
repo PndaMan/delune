@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import { Search } from "lucide-react"
-import { useEffect } from "react"
+import { ArrowDownToLine, Check, Search } from "lucide-react"
+import { useEffect, useState } from "react"
 
 import { AlbumTile, TileGrid } from "@/components/album-tile"
 import { Cover } from "@/components/cover"
@@ -13,9 +13,14 @@ import { ConcertsRow } from "@/components/watch-rows"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { SkeletonTiles } from "@/components/ui/skeleton"
-import { ApiError } from "@/lib/api"
+import { ApiError, errorText } from "@/lib/api"
+import { useStartHunts } from "@/lib/hunt-starts"
+import { huntFor, useShownHunts } from "@/lib/hunt-view"
+import { huntRequest } from "@/lib/hunts"
 import { type ArtistAlbum, useArtist } from "@/lib/music"
 import { useRememberOpened } from "@/lib/recent"
+import { useMe } from "@/lib/session"
+import { toast, undoable } from "@/lib/toast"
 import { PageFrame } from "@/pages/placeholder-pages"
 
 /** One artist: what your library has by them, and everything else they've released. */
@@ -56,7 +61,7 @@ export function ArtistPage({ name }: { name: string }) {
 
   return (
     <ArtistFrame>
-      {/* Apple Music's order: the picture, the name, the one action, then the albums. */}
+      {/* Apple Music's order: the picture, the name, the actions, then the albums. */}
       <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:gap-8">
         <Cover
           src={info?.picture ?? undefined}
@@ -69,6 +74,7 @@ export function ArtistPage({ name }: { name: string }) {
             {info?.name ?? name}
           </h1>
           <div className="mt-6 flex flex-wrap items-center gap-3">
+            {info && <DownloadMissing artist={info.name} albums={releases} />}
             <FollowButton artist={info?.name ?? name} />
             <Tooltip>
               <TooltipTrigger
@@ -122,6 +128,50 @@ export function ArtistPage({ name }: { name: string }) {
       <ConcertsRow artist={info?.name ?? name} />
       <SoundcloudSection artist={info?.name ?? name} />
     </ArtistFrame>
+  )
+}
+
+/** Batches as iOS sends them (HuntsModel.batchSize). */
+const BATCH = 200
+
+/**
+ * The best copy of every studio album the library doesn't have and nothing is getting yet, FLAC
+ * rules as always. Nothing asks first: "Getting 6 albums" with Undo, and the server hears when the
+ * toast goes (iOS ArtistView). A failure takes "Getting" back and the toast says why.
+ */
+function DownloadMissing({ artist, albums }: { artist: string; albums: ArtistAlbum[] }) {
+  const me = useMe()
+  const hunts = useShownHunts()
+  const start = useStartHunts()
+  const [got, setGot] = useState<number | null>(null)
+  if (!me.permissions.search || !me.permissions.download) return null
+
+  const missing = albums.filter((a) => !a.in_library && !huntFor(hunts, artist, a.title))
+  if (got !== null) {
+    return (
+      <Button variant="outline" className="h-9 rounded-full px-4" nativeButton={false} render={<Link to="/downloads" />}>
+        <Check /> Getting {got}
+      </Button>
+    )
+  }
+  if (!missing.length) return null
+
+  const getAll = () => {
+    const requests = missing.map((a) => huntRequest({ artist, album: a.title, year: a.year, cover: a.cover }))
+    undoable({
+      message: `Getting ${requests.length} ${requests.length === 1 ? "album" : "albums"}`,
+      apply: () => setGot(requests.length),
+      revert: () => setGot(null),
+      commit: async () => {
+        for (let i = 0; i < requests.length; i += BATCH) await start.mutateAsync(requests.slice(i, i + BATCH))
+      },
+      onError: (error) => toast(errorText(error), "error"),
+    })
+  }
+  return (
+    <Button className="h-9 rounded-full px-4" onClick={getAll}>
+      <ArrowDownToLine /> Download {missing.length} missing
+    </Button>
   )
 }
 
