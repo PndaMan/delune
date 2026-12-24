@@ -438,7 +438,7 @@ impl ServerEvent {
                     let public_ip = r.ip()?;
                     let _password_hash = r.string()?;
                     // Older servers omit the supporter flag.
-                    let supporter = if r.remaining() > 0 { r.bool()? } else { false };
+                    let supporter = r.remaining() > 0 && r.bool()?;
                     Self::LoginOk { greeting, public_ip, supporter }
                 } else {
                     Self::LoginRejected(match r.string()?.as_str() {
