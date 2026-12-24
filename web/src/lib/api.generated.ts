@@ -1484,6 +1484,31 @@ export type NavidromePlaylistRequest = {
 
 export type NewPassword = { username: string; password: string }
 
+export type NewReport = {
+  /**
+   * When it happened, in Unix seconds.
+   */
+  at: number
+  trigger: ReportTrigger
+  app: ReportApp
+  /**
+   * The screen that was open, like `downloads/history`.
+   */
+  screen: string | null
+  /**
+   * What the person wrote, as they wrote it.
+   */
+  note: string | null
+  /**
+   * The last things that happened in the app, oldest first.
+   */
+  events: Array<ReportEvent>
+  /**
+   * The last crash or hang the phone told the app about since the report before.
+   */
+  crash: ReportCrash | null
+}
+
 export type NewRequest = {
   title: string
   artist: string | null
@@ -1783,6 +1808,28 @@ export type PreferredQuality = "highest" | "cd"
 
 export type Presence = "online" | "away" | "offline"
 
+export type ProblemReport = {
+  id: string
+  /**
+   * Who sent it.
+   */
+  from: string
+  /**
+   * When the server got it, in Unix seconds. Later than `at` when the phone was offline.
+   */
+  received_at: number
+  server_version: string
+  /**
+   * The git commit the server was deployed from, when it knows.
+   */
+  server_commit: string | null
+  report: NewReport
+  /**
+   * What the server logged in the minutes around `report.at`, oldest first.
+   */
+  server_log: Array<ServerLogLine>
+}
+
 export type Provider =
   | "soulseek"
   | "qobuz"
@@ -1887,6 +1934,99 @@ export type RecentAlbum = {
    */
   added_at: number | null
 }
+
+export type ReportApp = {
+  version: string
+  /**
+   * The build number, the same one `TestFlight` feedback names.
+   */
+  build: string
+  /**
+   * Like `iOS 26.1`.
+   */
+  system: string
+  /**
+   * Like `iPhone17,1`.
+   */
+  device: string
+}
+
+export type ReportCrash = {
+  kind: ReportCrashKind
+  /**
+   * When the phone reported it, in Unix seconds.
+   */
+  at: number
+  /**
+   * The build it happened in.
+   */
+  build: string
+  /**
+   * Exception and signal numbers, or how long it hung.
+   */
+  reason: string
+  /**
+   * The app binary's UUID, for turning `frames` into function names.
+   */
+  image: string | null
+  /**
+   * The thread it happened on, as the phone lists it: `binary+offset`.
+   */
+  frames: Array<string>
+}
+
+export type ReportCrashKind = "crash" | "hang"
+
+export type ReportEvent = {
+  /**
+   * Unix milliseconds.
+   */
+  at_ms: number
+  kind: ReportEventKind
+  /**
+   * The screen, the path pattern (`/downloads/{id}/review`), the place in the code, or the phase.
+   */
+  name: string
+  method: string | null
+  status: number | null
+  /**
+   * How long a request took, or has been waiting.
+   */
+  ms: number | null
+  /**
+   * An error's code, like `offline`.
+   */
+  code: string | null
+  /**
+   * How many times in a row, when more than once.
+   */
+  count: number | null
+}
+
+export type ReportEventKind = "screen" | "request" | "error" | "phase"
+
+export type ReportReceived = { id: string }
+
+export type ReportSummary = {
+  id: string
+  from: string
+  /**
+   * When it happened, in Unix seconds.
+   */
+  at: number
+  trigger: ReportTrigger
+  version: string
+  build: string
+  screen: string | null
+  note: string | null
+  /**
+   * Errors shown and requests that failed.
+   */
+  errors: number
+  crash: ReportCrashKind | null
+}
+
+export type ReportTrigger = "screenshot" | "button"
 
 export type RequestDecision = { approve: boolean; reason: string | null }
 
@@ -2155,6 +2295,19 @@ export type Seed = {
 }
 
 export type SeedUpdate = { left_out: boolean }
+
+export type ServerLogLine = {
+  /**
+   * Unix milliseconds.
+   */
+  at_ms: number
+  level: string
+  /**
+   * Where in the server's code it was written, like `delune-server/src/hunts.rs:657`; empty for a request.
+   */
+  place: string
+  text: string
+}
 
 export type ServerSettings = {
   /**

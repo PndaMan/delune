@@ -38,6 +38,7 @@
 - [Other sources (outside downloader)](use/fetch-command.md)
 - [On your phone](use/phone.md)
 - [The iPhone app](use/iphone-app.md)
+- [Problem reports](use/problem-reports.md)
 - [Terminal client](use/terminal.md)
 
 # Reference

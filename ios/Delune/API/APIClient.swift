@@ -30,6 +30,16 @@ enum APIError: Error, Sendable, Equatable, LocalizedError {
         return nil
     }
 
+    /// The kind of error for a problem report; never its message.
+    var reportCode: String {
+        switch self {
+        case .server(_, let code, _): code
+        case .decoding: "decoding"
+        case .transport: "transport"
+        case .unauthorized, .offline, .notDelune, .cancelled: String(describing: self)
+        }
+    }
+
     var isCancelled: Bool { self == .cancelled }
 
     /// Worth trying again as it is: the server couldn't be reached, was busy or broke. A refusal
@@ -184,18 +194,37 @@ struct APIClient: Sendable {
 
     // MARK: Sending
 
-    private func perform(_ request: URLRequest, session: URLSession? = nil) async throws -> (Data, HTTPURLResponse) {
+    /// `quiet`: problem reports only mention it if it fails.
+    private func perform(
+        _ request: URLRequest, session: URLSession? = nil, quiet: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
+        let logged = began(request)
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await (session ?? self.session).data(for: request)
         } catch {
+            ReportLog.shared.ended(logged, code: Self.reportCode(error), quiet: quiet)
             throw APIError.from(error)
         }
+        ReportLog.shared.ended(logged, status: (response as? HTTPURLResponse)?.statusCode, quiet: quiet)
         guard let http = response as? HTTPURLResponse else { throw APIError.transport("Couldn't talk to your server. Try again.") }
         if http.statusCode == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw Self.failure(status: http.statusCode, data: data) }
         return (data, http)
+    }
+
+    /// Notes the request for problem reports: its method and its path's pattern, nothing else.
+    private func began(_ request: URLRequest) -> Int {
+        // Covers may come from another site; which one says nothing about delune.
+        let path = request.url.flatMap { isOwnServer($0) ? $0.path(percentEncoded: true) : nil }
+        return ReportLog.shared.began(request.httpMethod ?? "GET", path ?? "/")
+    }
+
+    /// Why nothing came back, as a code: `url-1001` is a timeout.
+    static func reportCode(_ error: any Error) -> String {
+        guard let error = error as? URLError else { return error is CancellationError ? "cancelled" : "transport" }
+        return error.code == .cancelled ? "cancelled" : "url\(error.code.rawValue)"
     }
 
     static func failure(status: Int, data: Data) -> APIError {
@@ -246,10 +275,12 @@ extension APIClient: DeluneAPI {
         built.timeoutInterval = timeout
         let request = built
         let session = self.session
+        let logged = began(request)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
+                    ReportLog.shared.ended(logged, status: (response as? HTTPURLResponse)?.statusCode)
                     guard let http = response as? HTTPURLResponse else { throw APIError.transport("Couldn't talk to your server. Try again.") }
                     if http.statusCode == 401 { throw APIError.unauthorized }
                     guard http.statusCode == 200 else {
@@ -263,6 +294,8 @@ extension APIClient: DeluneAPI {
                     try await SSEParser.read(bytes) { data in continuation.yield(data) }
                     continuation.finish()
                 } catch {
+                    // Only if it never opened: a stream that closes later has been noted already.
+                    ReportLog.shared.ended(logged, code: Self.reportCode(error))
                     continuation.finish(throwing: APIError.from(error))
                 }
             }
@@ -275,7 +308,7 @@ extension APIClient: DeluneAPI {
         var request = URLRequest(url: url)
         if isOwnServer(url), let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.cachePolicy = .returnCacheDataElseLoad
-        let (data, _) = try await perform(request)
+        let (data, _) = try await perform(request, quiet: true)
         return data
     }
 }

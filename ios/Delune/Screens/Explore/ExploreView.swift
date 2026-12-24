@@ -23,15 +23,19 @@ struct ExploreView: View {
                 Haptics.impact()
                 await model.rebuild()
             }
+            .reportScreen("explore")
             .nightSky()
             .deluneTopBar("Explore")
             .navigationDestination(for: ExploreRoute.self) { route in
-                switch route {
-                case .pick(let pick): AlbumView(album: pick.albumHit, pick: pick)
-                case .pickLink(let id): PickLinkView(pickID: id)
-                case .row(let key): PickRowView(key: key)
-                case .shelf(let id, let title): ShelfView(id: id, title: title)
+                Group {
+                    switch route {
+                    case .pick(let pick): AlbumView(album: pick.albumHit, pick: pick)
+                    case .pickLink(let id): PickLinkView(pickID: id)
+                    case .row(let key): PickRowView(key: key)
+                    case .shelf(let id, let title): ShelfView(id: id, title: title)
+                    }
                 }
+                .reportScreen("explore", route)
             }
             .searchDestinations()
         }

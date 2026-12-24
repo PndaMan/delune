@@ -49,6 +49,7 @@ private struct HuntSheetHost: ViewModifier {
         content.glassSheet(item: $sheets.open, detents: [.medium, .large]) { shown in
             HuntDetailView(huntID: shown.id, fallback: shown, openAlbum: sheets.behind.openAlbum,
                            find: sheets.behind.find)
+                .reportSheet("hunt")
         }
     }
 }

@@ -42,6 +42,7 @@ struct SoulseekScreen: View {
         .scrollDismissesKeyboard(.immediately)
         .nightSky()
         .refreshable { await refresh() }
+        .reportScreen("soulseek")
         .deluneTopBar("Soulseek")
         .navigationDestination(for: SoulseekRoute.self) { route in
             Group {
@@ -60,6 +61,7 @@ struct SoulseekScreen: View {
                 }
             }
             .environment(model)
+            .reportScreen("soulseek", route)
         }
         // A copy's artist, album and song links push here, as in Search.
         .searchDestinations()

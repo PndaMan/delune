@@ -206,6 +206,15 @@ export function totalsLine(index, since, apps = [], ownerCheck = false) {
 // Tester text reaches a terminal: drop control characters so a comment can't send escape sequences.
 export const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, " ");
 
+// delune's app sends its own server a report for each screenshot; this is the command that finds the one for an
+// item, by time and build (docs/book/src/use/problem-reports.md). Built from checked values: a tester can't add to it.
+function reportCommand(m) {
+  const at = Date.parse(m.createdDate ?? "");
+  if (m.bundleId !== "com.pndaman.delune" || !Number.isFinite(at)) return [];
+  const build = /^[0-9.]{1,20}$/.test(m.build ?? "") ? ` --build ${m.build}` : "";
+  return [`delune reports --near ${new Date(at).toISOString().replace(/\.\d+Z$/, "Z")}${build}`];
+}
+
 export function listLines(index, dir) {
   return index.map((m) => {
     const first = clean(String(m.comment ?? "").split(/\r?\n/).find((l) => l.trim()) ?? "").trim().slice(0, 100);
@@ -214,7 +223,7 @@ export function listLines(index, dir) {
     const what = first || (m.kind === "crash" ? "(crash, no comment)" : "(no comment)");
     const extra = m.kind === "crash" ? [m.crashLog ? join(base, "crash.txt") : "(no crash log)"] : [];
     return [String(m.createdDate ?? "").slice(0, 16).replace("T", " "), clean(m.app ?? "?"), clean(m.build ?? "?"), m.kind,
-      m.trusted === true ? "owner" : "ask-first", what, ...shots, ...extra].join("  ");
+      m.trusted === true ? "owner" : "ask-first", what, ...shots, ...extra, ...reportCommand(m)].join("  ");
   });
 }
 

@@ -8,6 +8,7 @@ Everything delune keeps is in its data folder (`DELUNE_DATA_DIR`).
 | `config.toml` | Connections from `delune setup` or the web app. Readable only by delune. |
 | `staging/<job>/` | Downloads waiting for review. Removed after import or discard; finished jobs are forgotten after 60 days and leftover folders are cleared at startup. |
 | `avatars/` | Profile pictures |
+| `reports/` | [Problem reports](../use/problem-reports.md) from the apps, 100 at most. Readable only by delune. |
 | `share-cache.json` | The index of what you share, so a restart doesn't rescan the library |
 | `lastfm.secret` | Seals each person's Last.fm session key in the database. Readable only by delune; without it everyone connects Last.fm again. |
 

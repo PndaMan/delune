@@ -6,7 +6,7 @@
 //! `DELUNE_PASSWORD`), exchanges them for a session token, and sends that token as
 //! a bearer header from then on. The password is never stored.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal as _, Write};
 
 use anyhow::{Context, Result, bail};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -73,6 +73,11 @@ pub async fn signed_in(
         return Ok((anonymous, None));
     }
 
+    if (username.is_none() || password.is_none()) && !io::stdin().is_terminal() {
+        bail!(
+            "Not signed in to {base}. Run `delune tui {base}` once in a terminal, or set DELUNE_USERNAME and DELUNE_PASSWORD."
+        );
+    }
     let username = match username {
         Some(name) => name,
         None => prompt("Navidrome username: ")?,

@@ -259,9 +259,13 @@ enum SoulseekLink: Equatable, Sendable {
 final class Router {
     @OnePerLaunch static var shared = Router()
 
-    var tab: AppTab = .explore
+    var tab: AppTab = .explore {
+        didSet { if tab != oldValue { ReportLog.shared.opened(screen: tab.rawValue) } }
+    }
     /// The sheet showing over the tabs, if any.
-    var sheet: AppSheet? = nil
+    var sheet: AppSheet? = nil {
+        didSet { if sheet != oldValue { ReportLog.shared.opened(screen: sheet?.rawValue ?? tab.rawValue) } }
+    }
     /// Set by the Deezer album sheet's "Find on Soulseek"; the search screen picks it up.
     var pendingSearch: String? = nil
     /// Bumped whenever something sends people to Downloads, so it shows its hunts first.
@@ -281,7 +285,13 @@ final class Router {
     /// A `delune://connect` link opened while already paired: offer to switch.
     var pendingServer: String? = nil
     /// Identify, over everything, while set.
-    var identify: IdentifyRequest? = nil
+    var identify: IdentifyRequest? = nil {
+        didSet {
+            if (identify == nil) != (oldValue == nil) {
+                ReportLog.shared.opened(screen: identify == nil ? sheet?.rawValue ?? tab.rawValue : "identify")
+            }
+        }
+    }
 
     /// A review link waiting for Downloads to open it: the album's check when it can tell which,
     /// the only one waiting, or Ready to check.
@@ -586,8 +596,8 @@ final class Router {
             }
             SettingsNavigation.shared.path = NavigationPath([route])
         case .messageFailed: go(.soulseek(.conversation("vinylghost")))
-        // The page itself opens Pair a phone, the token page or the note (they aren't routes).
-        case .pairPhone: go(.settings)
+        // The page itself opens Pair a phone, Report a problem, the token page or the note (they aren't routes).
+        case .pairPhone, .reportProblem: go(.settings)
         case .listenBrainzToken: go(.settingsSection(.linkedAccounts))
         case .diaryNote: openDiaryDemoScreen(screen)
         case .artistInDownloads:

@@ -14,6 +14,7 @@ pub mod auth;
 pub mod cli;
 pub mod connect;
 pub mod matching;
+pub mod reports;
 pub mod setup;
 mod sse;
 mod tasks;

@@ -70,6 +70,10 @@ demo too.
   `PageTitle`, `SectionHeader`, `StickyActionButton`, `EmptyState`/`LoadingState`/`ErrorState`,
   `AvatarView`, `glassSheet`.
 - `Screens/<Area>/`: one folder per tab or sheet. `API/`, `Connection/`, `Push/`, `Demo/`: the rest.
+- `Reports/`: what the app saw lately (`ReportLog`) and sending it to the paired server (`Reports`), for
+  *Report a problem* and TestFlight screenshots ([what a report holds](../docs/book/src/use/problem-reports.md)).
+  It imports nothing from the rest of the app. Name a new page with `.reportScreen("name")`; a new word in the
+  API's paths goes in `APIClient.pathWords`, or it reads `*`.
 - `Shared/` (built into the app and the widgets): the widget snapshot and its App Group store, `delune://open`
   links, the widgets' faces and the Identify intent. `Widgets/` is the extension: Home and Lock Screen widgets
   and the Identify control. The app writes the snapshot (`App/WidgetPublisher`); widgets never call the server.

@@ -22,6 +22,7 @@ let app = [
     "App/WidgetPublisher.swift",
     "Connection",
     "Demo",
+    "Reports",
     "Screens/Diary/DiaryModel.swift",
     "Screens/Downloads/DownloadsModel.swift",
     "Screens/Downloads/DownloadsNavigation.swift",

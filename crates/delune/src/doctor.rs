@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use delune_server::diagnostics::{free_space, human_bytes};
+use delune_server::redact::secret_name;
 
 const GB: u64 = 1_000_000_000;
 
@@ -189,12 +190,6 @@ async fn soulseek(report: &mut Report) {
         Ok(Err(e)) => report.push(State::Fail, "Soulseek", format!("can't reach {host}: {e}")),
         Err(_) => report.push(State::Fail, "Soulseek", format!("{host} didn't answer within 10s")),
     }
-}
-
-/// Environment variable names whose values are secrets.
-fn secret_name(name: &str) -> bool {
-    let name = name.to_ascii_uppercase();
-    ["PASSWORD", "TOKEN", "SECRET", "KEY", "INVITE", "CREDENTIAL"].iter().any(|s| name.contains(s))
 }
 
 fn redact_value(name: &str, value: &str) -> String {
