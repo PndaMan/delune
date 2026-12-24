@@ -127,6 +127,11 @@ pub fn title_key(title: &str) -> String {
         let inner = &rest[open + 1..open + 1 + len];
         if !is_label(&fold(inner).split_whitespace().map(str::to_owned).collect::<Vec<_>>()) {
             kept.push(' ');
+            // A bracket within: look at that one by itself, "(Live (Deluxe Edition))".
+            if inner.contains(['(', '[', '{']) {
+                rest = &rest[open + 1..];
+                continue;
+            }
             kept.push_str(inner);
         }
         kept.push(' ');
@@ -217,6 +222,7 @@ mod tests {
         assert!(same(("Burial", "Untrue (2007)"), ("Burial", "Untrue")));
         assert!(same(("Daft Punk", "Discovery (20th Anniversary Edition)"), ("Daft Punk", "Discovery")));
         assert!(same(("Mitski", "Puberty 2 [Explicit]"), ("Mitski", "Puberty 2")));
+        assert!(same(("Nirvana", "Bleach (Live (Deluxe Edition))"), ("Nirvana", "Bleach (Live)")));
     }
 
     #[test]

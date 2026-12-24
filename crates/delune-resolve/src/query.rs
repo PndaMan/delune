@@ -6,6 +6,8 @@
 //! drop those, keep the artist and the title, and strip a leading `-`, which
 //! Soulseek reads as "exclude this word".
 
+use delune_core::album_match::artist_key;
+
 /// Words that mark a bracketed or dashed suffix as edition noise rather than part of the title.
 const NOISE: &[&str] = &[
     "remaster",
@@ -43,25 +45,85 @@ const NOISE: &[&str] = &[
     "single",
 ];
 
+const OPEN: [char; 3] = ['(', '[', '{'];
+const CLOSE: [char; 3] = [')', ']', '}'];
+
 /// "Discovery (Deluxe Edition) [2011 Remaster]" → "Discovery".
 ///
-/// Any bracketed group goes (folder names rarely repeat them), and so does a
-/// trailing " - …" part made of edition words, but a dash that belongs to the title
-/// ("Selected Ambient Works 85-92", "Pt. 1 - Pt. 2") stays.
+/// Bracketed groups go (folder names rarely repeat them), and so does a trailing
+/// " - …" part made of edition words, but a dash that belongs to the title
+/// ("Selected Ambient Works 85-92", "Pt. 1 - Pt. 2") stays. So do brackets that are
+/// the name: a title wholly in them ("(III)") or part of a word ("(G)I-DLE").
 #[must_use]
 pub fn clean_title(title: &str) -> String {
+    let cleaned = drop_noise_tail(&drop_brackets(title));
+    if !cleaned.is_empty() {
+        return cleaned;
+    }
+    // Nothing outside brackets: the first ones hold the title, "(III) [Remastered]".
+    match title.split(|c| OPEN.contains(&c) || CLOSE.contains(&c)).find(|part| has_words(part)) {
+        Some(inside) => drop_noise_tail(inside.trim()),
+        None => cleaned,
+    }
+}
+
+/// `title` without its bracketed groups, except those that are part of a word. A
+/// bracket that never closes only takes edition words with it: "Album (Deluxe".
+fn drop_brackets(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
-    let mut depth = 0usize;
-    for c in title.chars() {
-        match c {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => out.push(c),
-            _ => {}
+    let mut rest = title;
+    while let Some(open) = rest.find(OPEN) {
+        out.extend(rest[..open].chars().filter(|c| !CLOSE.contains(c)));
+        let group = &rest[open..];
+        if let Some(len) = group_len(group) {
+            rest = &group[len..];
+            if part_of_word(&out, &group[1..len - 1], rest) {
+                out.push_str(&group[..len]);
+            }
+        } else {
+            rest = &group[1..];
+            if is_noise(rest.split(OPEN).next().unwrap_or(rest)) {
+                return out;
+            }
+            out.push(' ');
         }
     }
+    out.extend(rest.chars().filter(|c| !CLOSE.contains(c)));
+    out
+}
 
-    let mut parts: Vec<&str> = out.split(" - ").collect();
+/// The length of the bracketed group `s` starts with, brackets included.
+fn group_len(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in s.char_indices() {
+        if OPEN.contains(&c) {
+            depth += 1;
+        } else if CLOSE.contains(&c) {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at + 1);
+            }
+        }
+    }
+    None
+}
+
+/// Whether a bracketed group belongs to the word it touches: "(G)I-DLE", "f(x)",
+/// but not "Hello(Live)" or "[MV]Hello".
+fn part_of_word(before: &str, inside: &str, after: &str) -> bool {
+    let one_word = !inside.is_empty() && inside.chars().all(char::is_alphanumeric) && !is_noise(inside);
+    one_word
+        && (after.starts_with(char::is_alphanumeric)
+            || (before.ends_with(char::is_alphanumeric) && inside.chars().count() == 1))
+}
+
+fn has_words(s: &str) -> bool {
+    s.contains(char::is_alphanumeric)
+}
+
+/// `title` without a trailing " - 2011 Remaster" or "feat. Someone".
+fn drop_noise_tail(title: &str) -> String {
+    let mut parts: Vec<&str> = title.split(" - ").collect();
     while parts.len() > 1 && parts.last().is_some_and(|p| is_noise(p)) {
         parts.pop();
     }
@@ -96,7 +158,9 @@ pub fn search_query(artist: Option<&str>, title: &str) -> String {
     let title = clean_title(title);
     let artist = artist.map(clean_title).filter(|a| {
         let lower = a.to_lowercase();
-        !a.is_empty() && lower != "various artists" && lower != "various" && !title.to_lowercase().starts_with(&lower)
+        // "Beck - Sea Change" names Beck already; "Airbag" doesn't name Air.
+        let named = title.to_lowercase().strip_prefix(&lower).is_some_and(|r| !r.starts_with(char::is_alphanumeric));
+        !a.is_empty() && lower != "various artists" && lower != "various" && !named
     });
     let words = match artist {
         Some(artist) => format!("{artist} {title}"),
@@ -201,7 +265,8 @@ pub fn strip_edition(title: &str) -> String {
         words.truncate(words.len() - tail);
     }
     let out = words.join(" ");
-    out.trim_end_matches([' ', '-', ':', ',']).to_owned()
+    let out = out.trim_end_matches([' ', '-', ':', ',']);
+    if out.is_empty() { cleaned } else { out.to_owned() }
 }
 
 /// Album titles too common to search for alone.
@@ -346,6 +411,14 @@ pub fn split_video_title(title: &str, channel: &str) -> (String, String) {
         return (artist.trim().to_owned(), clean_title(title));
     }
     let channel = channel.strip_suffix("VEVO").unwrap_or(channel).trim();
+    // An artist's own channel: all after the dash is the song, even "Prince - 1999".
+    if let Some((artist, track)) = title.split_once(" - ")
+        && has_words(artist)
+        && has_words(track)
+        && artist_key(artist) == artist_key(channel)
+    {
+        return (artist.trim().to_owned(), clean_title(track));
+    }
     let cleaned = clean_title(title);
     match cleaned.split_once(" - ") {
         Some((artist, track)) if !artist.trim().is_empty() && !track.trim().is_empty() => {
@@ -433,6 +506,39 @@ mod tests {
     }
 
     #[test]
+    fn titles_in_brackets_are_searched_for() {
+        assert_eq!(search_query(Some("Crystal Castles"), "(III)"), "Crystal Castles III");
+        assert_eq!(search_query(Some("Crystal Castles"), "(II) [Remastered]"), "Crystal Castles II");
+        assert_eq!(clean_title("(III) - Remastered"), "III");
+        assert_eq!(
+            search_query(Some("Lynyrd Skynyrd"), "(Pronounced 'Lĕh-'nérd 'Skin-'nérd) [Expanded Edition]"),
+            "Lynyrd Skynyrd Pronounced 'Lĕh-'nérd 'Skin-'nérd"
+        );
+        assert_eq!(album_queries("Crystal Castles", "(III)"), ["Crystal Castles III"]);
+        assert_eq!(clean_title("(What's the Story) Morning Glory?"), "Morning Glory?");
+        assert_eq!(clean_title("÷ (Deluxe)"), "÷");
+        assert_eq!(clean_title("( )"), "", "Sigur Rós's untitled album has no words to keep");
+    }
+
+    #[test]
+    fn a_bracket_that_never_closes_keeps_the_title() {
+        assert_eq!(clean_title("Discovery (Deluxe"), "Discovery");
+        assert_eq!(clean_title("Wish You Were Here [2011 Remaster"), "Wish You Were Here");
+        assert_eq!(clean_title("(What's the Story Morning Glory?"), "What's the Story Morning Glory?");
+        assert_eq!(clean_title("Doolittle (Pixies"), "Doolittle Pixies");
+        assert_eq!(clean_title("Doolittle) [Remastered]"), "Doolittle");
+    }
+
+    #[test]
+    fn brackets_inside_a_word_are_part_of_the_name() {
+        assert_eq!(search_query(Some("(G)I-DLE"), "I Burn (Deluxe)"), "(G)I-DLE I Burn");
+        assert_eq!(search_query(Some("f(x)"), "4 Walls"), "f(x) 4 Walls");
+        assert_eq!(clean_title("[MV]Hello"), "Hello");
+        assert_eq!(clean_title("Discovery(Deluxe)"), "Discovery");
+        assert_eq!(clean_title("Alive(Live)"), "Alive");
+    }
+
+    #[test]
     fn builds_queries_soulseek_can_match() {
         assert_eq!(
             search_query(Some("Radiohead"), "OK Computer OKNOTOK 1997 2017"),
@@ -442,6 +548,7 @@ mod tests {
         assert_eq!(search_query(Some("Daft Punk"), "Discovery (Deluxe)"), "Daft Punk Discovery");
         assert_eq!(search_query(Some("Simon & Garfunkel"), "-Bookends"), "Simon Garfunkel Bookends");
         assert_eq!(search_query(Some("Beck"), "Beck - Sea Change"), "Beck Sea Change");
+        assert_eq!(search_query(Some("Air"), "Airbag"), "Air Airbag", "only a whole name counts as named");
     }
 
     #[test]
@@ -456,5 +563,10 @@ mod tests {
             ("Adele".into(), "Hello".into())
         );
         assert_eq!(split_video_title("Flickermood", "Forss"), ("Forss".into(), "Flickermood".into()));
+        assert_eq!(
+            split_video_title("The Smashing Pumpkins - 1979 (Official Music Video)", "SmashingPumpkinsVEVO"),
+            ("The Smashing Pumpkins".into(), "1979".into()),
+            "a year can be the whole song title"
+        );
     }
 }
