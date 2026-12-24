@@ -146,6 +146,7 @@
     "identify-failed": ["@identify"],
     "search-identified": ["@search", "@identify"],
     "widgets": ["ios/Delune/Screens/Gallery/", "ios/Widgets/"],
+    "widgets-new": ["ios/Delune/Screens/Gallery/", "ios/Widgets/"],
     "pair-phone": ["@settings-all"],
     "listenbrainz-token": ["@settings-all"],
     "diary-note": ["@diary"],

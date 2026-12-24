@@ -12,6 +12,8 @@ struct DeluneApp: App {
         Typography.applyToUIKit()
         // The Identify control, the Action button and Siri run their intent here, in the app.
         IdentifyLaunch.attach { Router.shared.open(link: DeluneLink.identify.absoluteString) }
+        // The widgets' Refresh runs here too, woken in the background, so the token stays in the app.
+        WidgetRefresh.attach { await WidgetPublisher.shared.refreshNow() }
     }
 
     var body: some Scene {

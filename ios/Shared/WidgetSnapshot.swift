@@ -26,10 +26,17 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var pick: WidgetAlbum?
     /// Albums most recently added to the library, newest first.
     var recent: [WidgetAlbum] = []
+    /// The newest release from an artist someone follows that the library doesn't have yet.
+    var followedNew: WidgetAlbum? = nil
+    /// Releases from followed artists out in the last week, newest first.
+    var outThisWeek: [WidgetAlbum] = []
+    /// Library albums a better copy could replace. nil for people who can't see upgrades.
+    var upgrades: Int? = nil
 
     /// Every image file the snapshot points at.
     var imageKeys: Set<String> {
-        Set(downloads.compactMap(\.image) + recent.compactMap(\.image) + [pick?.image].compactMap { $0 })
+        let albums = recent + outThisWeek + [pick, followedNew].compactMap { $0 }
+        return Set(downloads.compactMap(\.image) + albums.compactMap(\.image) + albums.compactMap(\.artistImage))
     }
 
     static let signedOut = WidgetSnapshot(updatedAt: .distantPast, signedIn: false)
@@ -51,6 +58,10 @@ struct WidgetAlbum: Codable, Sendable, Equatable, Identifiable {
     var image: String?
     /// Where tapping it goes.
     var link: URL?
+    /// The day it came out (or comes out), for new releases.
+    var released: Date? = nil
+    /// The artist's photo's file in the store, for new releases.
+    var artistImage: String? = nil
 }
 
 /// One download on its way.
@@ -86,6 +97,17 @@ extension WidgetSnapshot {
         return fresh
     }
 
+    /// How long a release counts as out this week.
+    static let weekLong: TimeInterval = 7 * 24 * 60 * 60
+
+    /// This week's releases as of `date`: older ones drop out without the app having to run.
+    func outThisWeek(asOf date: Date) -> [WidgetAlbum] {
+        outThisWeek.filter { album in
+            guard let released = album.released else { return true }
+            return date.timeIntervalSince(released) < Self.weekLong
+        }
+    }
+
     /// The download the widgets lead with: the furthest along of those downloading, else the newest.
     var leadDownload: WidgetDownload? {
         downloads.filter { $0.status == .downloading }.max { $0.progress < $1.progress } ?? downloads.first
@@ -109,6 +131,15 @@ extension WidgetSnapshot {
             WidgetAlbum(id: "2", title: "Punisher", artist: "Phoebe Bridgers", year: 2020),
             WidgetAlbum(id: "3", title: "Jubilee", artist: "Japanese Breakfast", year: 2021),
             WidgetAlbum(id: "4", title: "Kid A", artist: "Radiohead", year: 2000),
-        ]
+        ],
+        followedNew: WidgetAlbum(id: "n", title: "Antidawn", artist: "Burial", year: 2022,
+                                 released: Date(timeIntervalSince1970: 1_766_000_000)),
+        outThisWeek: [
+            WidgetAlbum(id: "w1", title: "Antidawn", artist: "Burial", year: 2022),
+            WidgetAlbum(id: "w2", title: "Wall of Eyes", artist: "The Smile", year: 2024),
+            WidgetAlbum(id: "w3", title: "Lost Souls", artist: "Doves", year: 2000),
+            WidgetAlbum(id: "w4", title: "Moon Safari", artist: "Air", year: 1998),
+        ],
+        upgrades: 38
     )
 }
