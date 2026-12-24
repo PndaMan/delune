@@ -35,15 +35,20 @@ final class Toasts {
     private var onClose: (() -> Void)?
     private var timer: Task<Void, Never>?
 
-    /// A message, and maybe one action ("Open").
-    func show(_ message: String, tone: Item.Tone = .info, action: (title: String, run: () -> Void)? = nil) {
+    /// A message, and maybe one action ("Open"). A problem report names an error by where it was
+    /// shown (`file`, `line`), never by its message.
+    func show(
+        _ message: String, tone: Item.Tone = .info, action: (title: String, run: () -> Void)? = nil,
+        file: StaticString = #fileID, line: UInt = #line
+    ) {
+        if tone == .error { ReportLog.shared.showed(error: nil, file: file, line: line) }
         present(Item(message: message, tone: tone, actionTitle: action?.title), action: action?.run, onClose: nil,
                 for: tone == .error || action != nil ? Self.duration : Self.shortDuration)
     }
 
-    func error(_ message: String) {
+    func error(_ message: String, file: StaticString = #fileID, line: UInt = #line) {
         Haptics.error()
-        show(message, tone: .error)
+        show(message, tone: .error, file: file, line: line)
     }
 
     /// Mail's delete: `apply` runs now and a toast offers Undo for six seconds. `commit` (the server

@@ -2104,6 +2104,185 @@ pub enum CheckState {
     Info,
 }
 
+/// `POST /api/v1/reports`: what an app saw just before something went wrong. Codes, times and
+/// path patterns only; `note` is the one place for words, and only the person writes there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NewReport {
+    /// When it happened, in Unix seconds.
+    pub at: u64,
+    pub trigger: ReportTrigger,
+    pub app: ReportApp,
+    /// The screen that was open, like `downloads/history`.
+    #[serde(default)]
+    pub screen: Option<String>,
+    /// What the person wrote, as they wrote it.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// The last things that happened in the app, oldest first.
+    #[serde(default)]
+    pub events: Vec<ReportEvent>,
+    /// The last crash or hang the phone told the app about since the report before.
+    #[serde(default)]
+    pub crash: Option<ReportCrash>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ReportTrigger {
+    /// They took a screenshot, which is how `TestFlight` feedback starts.
+    Screenshot,
+    /// They pressed Report a problem.
+    Button,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReportApp {
+    #[serde(default)]
+    pub version: String,
+    /// The build number, the same one `TestFlight` feedback names.
+    #[serde(default)]
+    pub build: String,
+    /// Like `iOS 26.1`.
+    #[serde(default)]
+    pub system: String,
+    /// Like `iPhone17,1`.
+    #[serde(default)]
+    pub device: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ReportEventKind {
+    /// A screen opened.
+    Screen,
+    /// A request to the server, finished or still waiting (no `status` and no `code`).
+    Request,
+    /// An error was shown; `name` is where in the app's code.
+    Error,
+    /// The app came to the front or went away.
+    Phase,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReportEvent {
+    /// Unix milliseconds.
+    pub at_ms: u64,
+    pub kind: ReportEventKind,
+    /// The screen, the path pattern (`/downloads/{id}/review`), the place in the code, or the phase.
+    pub name: String,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub status: Option<u16>,
+    /// How long a request took, or has been waiting.
+    #[serde(default)]
+    pub ms: Option<u32>,
+    /// An error's code, like `offline`.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// How many times in a row, when more than once.
+    #[serde(default)]
+    pub count: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ReportCrashKind {
+    Crash,
+    Hang,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReportCrash {
+    pub kind: ReportCrashKind,
+    /// When the phone reported it, in Unix seconds.
+    pub at: u64,
+    /// The build it happened in.
+    #[serde(default)]
+    pub build: String,
+    /// Exception and signal numbers, or how long it hung.
+    #[serde(default)]
+    pub reason: String,
+    /// The app binary's UUID, for turning `frames` into function names.
+    #[serde(default)]
+    pub image: Option<String>,
+    /// The thread it happened on, as the phone lists it: `binary+offset`.
+    #[serde(default)]
+    pub frames: Vec<String>,
+}
+
+/// `GET /api/v1/reports/{id}`: a report with the server's side of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ProblemReport {
+    pub id: String,
+    /// Who sent it.
+    pub from: String,
+    /// When the server got it, in Unix seconds. Later than `at` when the phone was offline.
+    pub received_at: u64,
+    pub server_version: String,
+    /// The git commit the server was deployed from, when it knows.
+    pub server_commit: Option<String>,
+    pub report: NewReport,
+    /// What the server logged in the minutes around `report.at`, oldest first.
+    pub server_log: Vec<ServerLogLine>,
+}
+
+/// One line of the server's log, without the values of anything private.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ServerLogLine {
+    /// Unix milliseconds.
+    pub at_ms: u64,
+    pub level: String,
+    /// Where in the server's code it was written, like `delune-server/src/hunts.rs:657`; empty for a request.
+    pub place: String,
+    pub text: String,
+}
+
+/// `GET /api/v1/reports`: enough to pick one, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReportSummary {
+    pub id: String,
+    pub from: String,
+    /// When it happened, in Unix seconds.
+    pub at: u64,
+    pub trigger: ReportTrigger,
+    pub version: String,
+    pub build: String,
+    pub screen: Option<String>,
+    pub note: Option<String>,
+    /// Errors shown and requests that failed.
+    pub errors: u32,
+    pub crash: Option<ReportCrashKind>,
+}
+
+/// `POST /api/v1/reports` answers with the new report's id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReportReceived {
+    pub id: String,
+}
+
 /// `GET /api/v1/services`: one outside service delune uses, and how it's doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

@@ -29,6 +29,7 @@ base64 = "0.23.1"
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["trace", "cors", "fs"] }
 tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 delune-library = { version = "0.3.0", path = "../delune-library", features = ["openapi"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "query", "http2"] }
 url = "2.5.8"

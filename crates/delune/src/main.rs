@@ -47,6 +47,9 @@ enum Command {
     },
     /// Open the terminal client (the default). `delune-tui` is the same program.
     Tui(delune_tui::cli::Args),
+    /// Read the problem reports the iPhone app sent to your server (admins). Uses the
+    /// terminal client's sign-in.
+    Reports(delune_tui::reports::Args),
     /// Exit 0 when the server on this machine answers, 1 when it doesn't. For
     /// container health checks and service monitors.
     Healthcheck {
@@ -258,6 +261,7 @@ async fn main() -> Result<()> {
             delune_server::relay::serve(bind, &data_dir).await?;
         }
         Command::Tui(args) => delune_tui::cli::run(args).await?,
+        Command::Reports(args) => delune_tui::reports::run(args).await?,
         Command::Healthcheck { bind } => std::process::exit(i32::from(!healthy(bind))),
     }
     Ok(())
@@ -331,9 +335,13 @@ fn healthy(bind: SocketAddr) -> bool {
 }
 
 fn init_logging() {
-    use tracing_subscriber::{EnvFilter, fmt};
+    use tracing_subscriber::{EnvFilter, Layer as _, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _};
     let filter = EnvFilter::try_from_env("DELUNE_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
-    fmt().with_env_filter(filter).init();
+    // What problem reports quote is collected whatever `DELUNE_LOG` says.
+    tracing_subscriber::registry()
+        .with(fmt::layer().with_filter(filter))
+        .with(delune_server::server_log::layer())
+        .init();
 }
 
 #[cfg(test)]
@@ -384,6 +392,20 @@ mod tests {
         assert!(Cli::try_parse_from(["delune", "doctor", "--data-dir", "/data", "--bundle", "-"]).is_ok());
         assert!(Cli::try_parse_from(["delune", "doctor", "--slsk-username", "moon"]).is_err());
         assert!(Cli::try_parse_from(["delune", "snapshot", "/data/.snapshot"]).is_ok());
+    }
+
+    #[test]
+    fn reports_list_find_and_show() {
+        for args in [
+            &["delune", "reports"][..],
+            &["delune", "reports", "--json"],
+            &["delune", "reports", "list", "--build", "31"],
+            &["delune", "reports", "--near", "2026-12-24T10:11:12Z", "--build", "31", "--json"],
+            &["delune", "reports", "show", "report-1", "--json"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_ok(), "{args:?}");
+        }
+        assert!(Cli::try_parse_from(["delune", "reports", "--near", "yesterday"]).is_err());
     }
 
     #[test]

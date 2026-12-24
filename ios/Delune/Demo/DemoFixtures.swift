@@ -66,6 +66,8 @@ enum DemoFixtures {
     static let routes: [Route] = round3Routes + parityRoutes + peopleRoutes + playlistRoutes + searchRoutes + libraryRoutes + soulseekRoutes + exploreRoutes + healthRoutes + watchRoutes + diaryRoutes + servicesRoutes + [
         // Session
         route("GET", "/health") { _ in .ok(Health(name: "delune", version: "0.1.0", status: "ok")) },
+        // As a server that keeps problem reports answers when there's no such one.
+        route("GET", "/reports/:id") { _ in .failure(404, "no-such-report") },
         route("GET", "/session") { _ in .ok(me) },
         route("POST", "/session") { _ in .ok(me) },
         route("POST", "/session/pair") { _ in .ok(me) },

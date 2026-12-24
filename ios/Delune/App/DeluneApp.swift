@@ -10,6 +10,8 @@ struct DeluneApp: App {
 
     init() {
         Typography.applyToUIKit()
+        ReportLog.shared.setWords(APIClient.pathWords)
+        if !DemoMode.isOn { Reports.shared.start(.delune) }
         // The Identify control, the Action button and Siri run their intent here, in the app.
         IdentifyLaunch.attach { Router.shared.open(link: DeluneLink.identify.absoluteString) }
         // The widgets' Refresh runs here too, woken in the background, so the token stays in the app.
@@ -26,6 +28,7 @@ struct DeluneApp: App {
                 .toastHost(bottomInset: Spacing.clearance / 2)
         }
         .onChange(of: scenePhase) { _, phase in
+            ReportLog.shared.phase(ReportLog.caseName(phase))
             AddMusicModel.shared.setForeground(phase == .active)
             switch phase {
             case .active: app.becameActive()
@@ -65,4 +68,14 @@ struct DeluneApp: App {
             Task { await app.startPairing() }
         }
     }
+}
+
+extension Reports.Host {
+    /// Reports go to the paired server, as whoever is signed in there.
+    @MainActor static let delune = Reports.Host(
+        // Not `me`: it's empty until the server first answers, and offline is when a report matters.
+        signedIn: { AppModel.shared.phase == .ready },
+        send: { report in try await AppModel.shared.api { try await $0.sendReport(report) } },
+        isTransient: { APIError.isTransient($0) }
+    )
 }

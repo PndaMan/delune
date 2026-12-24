@@ -185,4 +185,8 @@ test("listLines prints date, app, build, trust, first comment line and paths, wi
   assert.equal(a, "2026-12-20 09:30  delune  57  screenshot  owner  Play [2J dead  /d/delune/f1/screenshot-1.png");
   assert.equal(b, "2026-12-19 08:00  Shutta  ?  crash  ask-first  (crash, no comment)  /d/Shutta/f2/crash.txt");
   assert.equal(clean("a‮b"), "a b");
+  const own = { ...index[0], bundleId: "com.pndaman.delune", createdDate: "2026-12-20T01:30:00.123-08:00" };
+  assert.ok(listLines([own], "/d")[0].endsWith("  delune reports --near 2026-12-20T09:30:00Z --build 57"));
+  const [odd] = listLines([{ ...own, build: "57; rm x" }], "/d");
+  assert.ok(odd.endsWith("  delune reports --near 2026-12-20T09:30:00Z"));
 });

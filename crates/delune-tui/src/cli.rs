@@ -101,7 +101,7 @@ pub async fn run(cli: Args) -> Result<()> {
 }
 
 /// The same host, reached another way (`http` then `https`).
-fn same_server(before: Option<&str>, now: &str) -> bool {
+pub(crate) fn same_server(before: Option<&str>, now: &str) -> bool {
     let host = |url: &str| {
         url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', ':']).next().unwrap_or("").to_owned()
     };

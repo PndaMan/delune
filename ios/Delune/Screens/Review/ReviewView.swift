@@ -528,7 +528,7 @@ private struct ReviewDetail: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: job.review) { await reports.load(job, force: check == nil) }
         .glassSheet(item: $player.spectrogram, detents: [.medium]) { target in
-            SpectrogramSheet(target: target)
+            SpectrogramSheet(target: target).reportSheet("spectrogram")
         }
         .onDisappear { if player.current?.jobID == job.id { player.stop() } }
     }

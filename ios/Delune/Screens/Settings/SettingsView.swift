@@ -27,6 +27,9 @@ struct SettingsView: View {
     /// Pair a phone, pushed. Not a route in the path: its code is only for now, so it goes when
     /// Profile closes.
     @State private var pairing = false
+    /// Report a problem, pushed; the row shows once the server says it keeps reports.
+    @State private var reporting = false
+    @State private var canReport = false
     @State private var demoOpened = false
     /// Concerts this server can look up, and your city; nil until asked or when it can't.
     @State private var concerts: Concerts?
@@ -127,10 +130,11 @@ struct SettingsView: View {
             }
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
+            .reportScreen("profile")
             .nightSky()
             .deluneTopBar("Profile")
             .navigationDestination(for: SettingsRoute.self) { route in
-                destination(route)
+                destination(route).reportScreen("profile", route)
             }
             // Album rows in the library's pages open the album, as in Search.
             .searchDestinations()
@@ -149,12 +153,15 @@ struct SettingsView: View {
             .task { if !diary.loaded { await diary.refresh() } }
             .task { if !app.playlists.loaded { await app.playlists.refresh() } }
             .task {
-                if !demoOpened, DemoMode.screen == .pairPhone {
+                if !demoOpened, DemoMode.screen == .pairPhone || DemoMode.screen == .reportProblem {
                     demoOpened = true
-                    pairing = true
+                    pairing = DemoMode.screen == .pairPhone
+                    reporting = DemoMode.screen == .reportProblem
                 }
+                canReport = await ReportProblemPage.available(on: app)
             }
             .navigationDestination(isPresented: $pairing) { PairPhonePage() }
+            .navigationDestination(isPresented: $reporting) { ReportProblemPage() }
         }
     }
 
@@ -189,6 +196,13 @@ struct SettingsView: View {
     @ViewBuilder
     private var about: some View {
         SettingsValue(title: "Version", value: version).flatListRow()
+        if canReport {
+            Button { reporting = true } label: {
+                SettingsLabel(title: "Report a problem", systemImage: "exclamationmark.bubble")
+            }
+            .buttonStyle(.plain)
+            .flatListRow()
+        }
         if app.me?.admin == true, let explore = ExploreModel.shared.explore,
            let reason = explore.reasonDetail ?? explore.reason {
             SettingsValue(title: "Explore", value: reason).flatListRow()

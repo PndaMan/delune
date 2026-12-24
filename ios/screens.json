@@ -149,6 +149,7 @@
     "widgets": ["ios/Delune/Screens/Gallery/", "ios/Widgets/"],
     "widgets-new": ["ios/Delune/Screens/Gallery/", "ios/Widgets/"],
     "pair-phone": ["@settings-all"],
+    "report-problem": ["@settings-all", "ios/Delune/Reports/"],
     "listenbrainz-token": ["@settings-all"],
     "diary-note": ["@diary"],
     "artist-in-downloads": ["@search", "@downloads"]

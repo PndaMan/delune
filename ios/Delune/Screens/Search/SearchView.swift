@@ -15,6 +15,7 @@ struct SearchView: View {
         @Bindable var model = model
         NavigationStack(path: $path) {
             content
+                .reportScreen("search")
                 .nightSky()
                 .deluneTopBar("Search")
                 // In the search tab, iOS 26 puts this field in the tab bar.

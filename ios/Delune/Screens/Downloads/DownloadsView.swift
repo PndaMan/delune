@@ -63,6 +63,7 @@ struct DownloadsView: View {
     var body: some View {
         NavigationStack(path: $navigation.path) {
             list
+                .reportScreen("downloads")
                 .nightSky()
                 .deluneTopBar("Downloads") { moreMenu }
                 .toolbar {
@@ -73,25 +74,28 @@ struct DownloadsView: View {
                     }
                 }
                 .navigationDestination(for: DownloadsRoute.self) { route in
-                    switch route {
-                    case .requests: RequestsView()
-                    case .readyToCheck: ReadyToCheckView()
-                    case .review(let id):
-                        // Always a screen, even once the download is gone: an empty destination is
-                        // a black page. The detail view keeps what it first saw and goes back by itself.
-                        ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
-                            .navigationTransition(.zoom(sourceID: id, in: zoom))
-                    case .history: HistoryScreen()
-                    case .wishlist: WishlistView()
-                    case .upgrades: UpgradesView()
+                    Group {
+                        switch route {
+                        case .requests: RequestsView()
+                        case .readyToCheck: ReadyToCheckView()
+                        case .review(let id):
+                            // Always a screen, even once the download is gone: an empty destination is
+                            // a black page. The detail view keeps what it first saw and goes back by itself.
+                            ReviewDetailView(jobID: id, initial: app.downloads.job(id: id))
+                                .navigationTransition(.zoom(sourceID: id, in: zoom))
+                        case .history: HistoryScreen()
+                        case .wishlist: WishlistView()
+                        case .upgrades: UpgradesView()
+                        }
                     }
+                    .reportScreen("downloads", route)
                 }
                 .searchDestinations()
         }
         .environment(\.reviewZoom, zoom)
         .huntSheet($navigation.openHunt) { navigation.path.append(SearchRoute.album($0)) }
         .glassSheet(item: $navigation.openJob, detents: [.medium, .large]) { job in
-            JobSheet(jobID: job.id, fallback: job)
+            JobSheet(jobID: job.id, fallback: job).reportSheet("job")
         }
         .modifier(DeclineReasonAlert(request: $declining))
         .fileImporter(isPresented: $addMusic.picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in

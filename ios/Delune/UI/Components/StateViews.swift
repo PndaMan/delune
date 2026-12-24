@@ -96,30 +96,43 @@ struct LoadingState: View {
 struct ErrorState: View {
     var message: String
     var retry: (@MainActor () async -> Void)?
+    /// Where in the code this is, and the error's code, for problem reports.
+    private var file: StaticString
+    private var line: UInt
+    private var code: String?
     @State private var retrying = false
 
     /// Pass a line that's already human (`APIError.message(error)`). An empty one reads as a
     /// general failure.
-    init(_ message: String, retry: (() -> Void)? = nil) {
-        self.init(message: message, retrying: Self.async(retry))
+    init(_ message: String, file: StaticString = #fileID, line: UInt = #line, retry: (() -> Void)? = nil) {
+        self.init(message: message, file: file, line: line, retrying: Self.async(retry))
     }
 
-    init(message: String, retrying: (@MainActor () async -> Void)?) {
+    init(
+        message: String, code: String? = nil, file: StaticString = #fileID, line: UInt = #line,
+        retrying: (@MainActor () async -> Void)?
+    ) {
+        self.file = file
+        self.line = line
+        self.code = code
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         self.message = Self.title(trimmed.isEmpty || trimmed == "Stopped." ? "Something went wrong." : trimmed)
         self.retry = retrying
     }
 
-    init(_ error: any Error, retry: (() -> Void)? = nil) {
-        self.init(error: error, retrying: Self.async(retry))
+    init(_ error: any Error, file: StaticString = #fileID, line: UInt = #line, retry: (() -> Void)? = nil) {
+        self.init(error: error, file: file, line: line, retrying: Self.async(retry))
     }
 
-    init(error: any Error, retrying: (@MainActor () async -> Void)?) {
+    init(
+        error: any Error, file: StaticString = #fileID, line: UInt = #line, retrying: (@MainActor () async -> Void)?
+    ) {
+        let code = APIError.from(error).reportCode
         // A whole screen that's off limits says so in two words; asking again won't change it.
         if case .server(403, _, _) = APIError.from(error) {
-            self.init(message: "No access", retrying: nil)
+            self.init(message: "No access", code: code, file: file, line: line, retrying: nil)
         } else {
-            self.init(message: APIError.message(error), retrying: retrying)
+            self.init(message: APIError.message(error), code: code, file: file, line: line, retrying: retrying)
         }
     }
 
@@ -159,6 +172,7 @@ struct ErrorState: View {
                 .accessibilityLabel(retrying ? "Trying again" : "Try again")
             }
         }
+        .onAppear { ReportLog.shared.showed(error: code, file: file, line: line) }
     }
 }
 

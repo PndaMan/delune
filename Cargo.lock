@@ -799,6 +799,7 @@ dependencies = [
  "delune-core",
  "futures-util",
  "image",
+ "jiff",
  "ratatui",
  "ratatui-image",
  "reqwest",

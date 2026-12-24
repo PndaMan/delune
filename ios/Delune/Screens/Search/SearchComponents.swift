@@ -60,7 +60,9 @@ struct SearchDestination: View {
 extension View {
     /// Pushes Search's pages (album, artist, song, …) in this stack.
     func searchDestinations() -> some View {
-        navigationDestination(for: SearchRoute.self) { SearchDestination(route: $0) }
+        navigationDestination(for: SearchRoute.self) { route in
+            SearchDestination(route: route).reportScreen("page", route)
+        }
     }
 
     /// "Find on Soulseek" from a page: the results push here, in this stack, and the Search tab

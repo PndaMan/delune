@@ -56,7 +56,12 @@ extension DeluneAPI {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
-        do { return try APIClient.decoder.decode(T.self, from: data) } catch { throw APIError.from(error) }
+        do {
+            return try APIClient.decoder.decode(T.self, from: data)
+        } catch {
+            ReportLog.shared.unreadable(T.self, error)
+            throw APIError.from(error)
+        }
     }
 
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type = T.self) async throws -> T {

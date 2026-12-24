@@ -273,6 +273,7 @@ final class AppModel {
         DiaryModel.shared.reset()
         // What was on its way, or didn't go, was this account's.
         Starts.shared.reset()
+        Reports.shared.forgetWaiting()
         WidgetPublisher.shared.clear()
     }
 
@@ -376,6 +377,8 @@ final class AppModel {
     /// Everything shared, after a gap (back from the background, the stream back up).
     func refreshAll() {
         lastTopic = (lastTopic.seq + 1, "all")
+        // The server can be reached again: reports that waited go now.
+        Task { await Reports.shared.flush() }
         Task { await downloads.refresh() }
         Task { await inbox.refresh() }
         Task { await wishlist.refresh() }

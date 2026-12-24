@@ -51,7 +51,11 @@ pub mod passwords;
 mod people_rules;
 pub mod playlists;
 pub mod quotas;
+pub mod redact;
 pub mod relay;
+pub mod reports;
+#[cfg(test)]
+mod reports_tests;
 pub mod requests;
 pub mod review;
 pub mod saved;
@@ -59,6 +63,7 @@ pub mod search;
 pub mod self_heal;
 #[cfg(test)]
 mod self_heal_tests;
+pub mod server_log;
 pub mod server_settings;
 pub mod services;
 #[cfg(test)]
@@ -217,6 +222,8 @@ pub struct AppState {
     pub service_status: Arc<services::ServiceStatuses>,
     /// Split albums, blank tags and failed downloads that fix themselves.
     pub self_heal: Arc<self_heal::SelfHeal>,
+    /// Who sent problem reports lately.
+    pub reports: Arc<reports::Reports>,
 }
 
 impl Default for AppState {
@@ -273,6 +280,7 @@ impl Default for AppState {
             lastfm: Arc::default(),
             service_status: Arc::default(),
             self_heal: Arc::default(),
+            reports: Arc::default(),
         }
     }
 }
@@ -604,6 +612,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/external/fetch", post(external::fetch))
         .route("/api/v1/external/test", post(external::test))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))
+        .route(
+            "/api/v1/reports",
+            get(reports::list).post(reports::send).layer(axum::extract::DefaultBodyLimit::max(reports::MAX_BYTES)),
+        )
+        .route("/api/v1/reports/{id}", get(reports::one))
         .route("/api/v1/services", get(services::services))
         .route("/api/v1/services/{id}/test", post(services::test))
         .route("/api/v1/setup", get(setup::status).put(setup::update))
@@ -627,6 +640,7 @@ pub fn router(state: AppState) -> Router {
         .merge(signed_in)
         .fallback(web::serve_asset)
         .with_state(state)
+        .layer(middleware::from_fn(server_log::requests))
         .layer(TraceLayer::new_for_http())
 }
 
