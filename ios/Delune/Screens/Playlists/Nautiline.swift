@@ -1,4 +1,7 @@
-import UIKit
+import Foundation
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// Nautiline, the Navidrome client: where a saved playlist's Navidrome copy gets played.
 ///
@@ -29,6 +32,8 @@ enum Nautiline {
             : Item(title: "Get Nautiline", symbol: "arrow.down.app", url: storeURL)
     }
 
+    #if canImport(UIKit)
     /// Whether something on the phone answers `nautiline://`.
     @MainActor static var installed: Bool { UIApplication.shared.canOpenURL(appURL) }
+    #endif
 }

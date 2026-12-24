@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Every start works the same way (the other half of `Removals`): what was tapped shows as started
 /// at once, the server is asked in the background, and if it says no the thing stays where it is,

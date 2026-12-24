@@ -121,9 +121,11 @@ import Testing
         #expect(Nautiline.item(for: playlist(navidromeId: nil), installed: false) == nil)
     }
 
+    #if canImport(UIKit)
     @Test func theProbedSchemeIsDeclared() throws {
         // canOpenURL answers false for any scheme missing from LSApplicationQueriesSchemes.
         let schemes = Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String]
         #expect(schemes?.contains(Nautiline.scheme) == true)
     }
+    #endif
 }

@@ -82,15 +82,19 @@ private func request(_ id: String, album: String, _ status: RequestStatus, by: S
 
     @Test func aPauseReadsPaused() {
         #expect(JobDescription.describe(job("p", .cancelled)) == "Paused")
+        #if canImport(SwiftUI)
         #expect(HistoryScreen.outcome(job("p", .cancelled)).0 == "Paused")
+        #endif
     }
 
+    #if canImport(SwiftUI)
     @Test func historysFailedFilterLeavesPausesOut() {
         let (_, paused) = HistoryScreen.outcome(job("p", .cancelled))
         let (_, failed) = HistoryScreen.outcome(job("f", .failed))
         #expect(!HistoryScreen.isProblem(paused))
         #expect(HistoryScreen.isProblem(failed))
     }
+    #endif
 }
 
 // MARK: - Retry gating: ▶ resumes a pause, ↻ tries a failure again, never a dead button

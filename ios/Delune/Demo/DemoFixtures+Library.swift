@@ -323,6 +323,7 @@ extension DemoScreen {
     }
 }
 
+#if canImport(SwiftUI)
 extension Router {
     /// The library area's `-demo-screen` cases (see `openDemoScreen(_:)`).
     func openLibraryDemoScreen(_ screen: DemoScreen) {
@@ -369,3 +370,4 @@ extension Router {
         }
     }
 }
+#endif

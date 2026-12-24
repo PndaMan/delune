@@ -1,5 +1,7 @@
 import Foundation
-import Security
+#if canImport(Security)
+    import Security
+#endif
 
 // People, roles, limits, invites and the server's addresses (api.rs: Role, Quota, Person, People,
 // MemberDefaults, Invite, PasswordReset, NewPassword, ServerSettings, Preferences). The rules for who

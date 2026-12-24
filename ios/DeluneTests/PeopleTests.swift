@@ -78,6 +78,7 @@ import Testing
 }
 
 @Suite struct PasswordTests {
+    #if canImport(UIKit)
     @Test func threeWordsFromTheBundledList() throws {
         #expect(Passwords.words.count > 7000)
         let password = try #require(Passwords.threeWords())
@@ -86,6 +87,7 @@ import Testing
         #expect(parts.allSatisfy { Passwords.words.contains(String($0)) })
         #expect(password.count >= Passwords.minimum)
     }
+    #endif
 
     @Test func indexesStayInRange() throws {
         for n in [1, 2, 7, 7772] {

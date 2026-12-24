@@ -1,5 +1,7 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 import Testing
 
 @testable import Delune
@@ -606,12 +608,14 @@ import Testing
         #expect(try await !api.uploads().isEmpty)
     }
 
+    #if canImport(UIKit)
     @Test func coversAreDrawn() async throws {
         let address = DemoCovers.address(artist: "Radiohead", album: "OK Computer")
         let url = try #require(api.resolve(address))
         let png = try await api.imageData(url)
         #expect(png.count > 1000)
     }
+    #endif
 
     @Test func unknownEndpointsSayNotFound() async {
         await #expect(throws: APIError.self) { try await api.get("/no/such/thing", as: [String].self) }
@@ -767,11 +771,13 @@ import Testing
         #expect(DemoFailure.forbidden(path: "/stats").error(method: "GET", path: "/radar") == nil)
     }
 
+    #if canImport(SwiftUI)
     @Test func errorTitlesHaveNoFullStop() {
         #expect(ErrorState.title("Can't reach your server.") == "Can't reach your server")
         #expect(ErrorState.title("That didn't work. Try again.") == "That didn't work. Try again.")
         #expect(ErrorState.title("No access") == "No access")
     }
+    #endif
 
     @Test func anOwnedAlbumCarriesItsNavidromeLink() throws {
         let json = #"{"state":"in-library","quality_label":"FLAC 16/44.1","navidrome_link":"https://music.example.com/app/#/album/a1/show"}"#

@@ -1,6 +1,9 @@
+import Foundation
 import Observation
-import SwiftUI
-import UIKit
+#if canImport(SwiftUI)
+    import SwiftUI
+    import UIKit
+#endif
 
 /// Which dark sky the app is drawn in. Blue hour is the only light one.
 enum Sky: Sendable, Equatable {
@@ -26,6 +29,7 @@ extension ThemeChoice {
         }
     }
 
+    #if canImport(UIKit)
     var interfaceStyle: UIUserInterfaceStyle {
         switch colorScheme {
         case .light: .light
@@ -33,6 +37,7 @@ extension ThemeChoice {
         default: .unspecified
         }
     }
+    #endif
 }
 
 /// The look in use: the account's theme and accent, remembered on the phone so the app opens in the
@@ -84,6 +89,7 @@ final class Look: @unchecked Sendable {
     /// `preferredColorScheme(nil)` doesn't always hand a window back to the system, so set it here too.
     @MainActor
     func updateWindows(animated: Bool = false) {
+        #if canImport(UIKit)
         let style = choice.theme.interfaceStyle
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.overrideUserInterfaceStyle != style {
@@ -96,6 +102,7 @@ final class Look: @unchecked Sendable {
                 }
             }
         }
+        #endif
     }
 
     private static func saved(in defaults: UserDefaults) -> AppearanceChoice? {

@@ -1,6 +1,7 @@
 import Foundation
-import UIKit
-import WidgetKit
+#if canImport(WidgetKit)
+    import UIKit
+    import WidgetKit
 
 /// Writes what the widgets show (`WidgetSnapshot`) into the App Group whenever the app's data
 /// changes, with small JPEG covers, and asks WidgetKit to redraw. The widgets never call the server,
@@ -179,33 +180,6 @@ final class WidgetPublisher {
         return snapshot
     }
 
-    // MARK: Choosing releases
-
-    /// The release "New from" leads with: the newest one out that the library doesn't have, else
-    /// the soonest coming.
-    nonisolated static func followedNew(_ radar: [RadarRelease], now: Date) -> RadarRelease? {
-        let fresh = radar.filter { !$0.inLibrary && releaseDay($0.releaseDate) != nil }
-        let out = fresh.filter { release in !release.upcoming && releaseDay(release.releaseDate).map { $0 <= now } == true }
-        if let newest = out.max(by: { $0.releaseDate < $1.releaseDate }) { return newest }
-        return fresh.filter(\.upcoming).min { $0.releaseDate < $1.releaseDate }
-    }
-
-    /// Up to four releases out in the last seven days that the library doesn't have, newest first.
-    nonisolated static func outThisWeek(_ radar: [RadarRelease], now: Date) -> [RadarRelease] {
-        let week = radar.filter { release in
-            guard !release.inLibrary, !release.upcoming, let day = releaseDay(release.releaseDate) else { return false }
-            return day <= now && now.timeIntervalSince(day) < WidgetSnapshot.weekLong
-        }
-        return Array(week.sorted { $0.releaseDate > $1.releaseDate }.prefix(4))
-    }
-
-    /// `2026-12-24` as the start of that day, here.
-    nonisolated static func releaseDay(_ iso: String) -> Date? {
-        let parts = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-    }
-
     private func coverAddress(artist: String?, album: String) async -> String? {
         let app = AppModel.shared
         let artwork = await ArtworkCache.shared.lookup(artist: artist, album: album, context: nil) {
@@ -229,6 +203,36 @@ final class WidgetPublisher {
               let data = picture.jpegData(compressionQuality: 0.82) else { return nil }
         images[key] = data
         return key
+    }
+}
+#endif
+
+// MARK: - Choosing releases
+
+extension WidgetPublisher {
+    /// The release "New from" leads with: the newest one out that the library doesn't have, else
+    /// the soonest coming.
+    nonisolated static func followedNew(_ radar: [RadarRelease], now: Date) -> RadarRelease? {
+        let fresh = radar.filter { !$0.inLibrary && releaseDay($0.releaseDate) != nil }
+        let out = fresh.filter { release in !release.upcoming && releaseDay(release.releaseDate).map { $0 <= now } == true }
+        if let newest = out.max(by: { $0.releaseDate < $1.releaseDate }) { return newest }
+        return fresh.filter(\.upcoming).min { $0.releaseDate < $1.releaseDate }
+    }
+
+    /// Up to four releases out in the last seven days that the library doesn't have, newest first.
+    nonisolated static func outThisWeek(_ radar: [RadarRelease], now: Date) -> [RadarRelease] {
+        let week = radar.filter { release in
+            guard !release.inLibrary, !release.upcoming, let day = releaseDay(release.releaseDate) else { return false }
+            return day <= now && now.timeIntervalSince(day) < WidgetSnapshot.weekLong
+        }
+        return Array(week.sorted { $0.releaseDate > $1.releaseDate }.prefix(4))
+    }
+
+    /// `2026-12-24` as the start of that day, here.
+    nonisolated static func releaseDay(_ iso: String) -> Date? {
+        let parts = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }
 

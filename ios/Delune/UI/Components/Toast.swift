@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Short messages at the bottom of the screen (docs/ui-rounds/round-9/feedback.md; web: lib/toast.ts).
 /// One at a time, one action at most, gone after a few seconds or a swipe down:
@@ -122,6 +125,7 @@ final class Toasts {
     }
 }
 
+#if canImport(SwiftUI)
 /// Where toasts show: attached once at the root and inside each sheet (`glassSheet` does it), so the
 /// toast is always on the top layer.
 struct ToastHost: ViewModifier {
@@ -198,3 +202,4 @@ struct ToastView: View {
     .padding()
     .nightSky()
 }
+#endif

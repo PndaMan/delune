@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Saved playlists: the list in Profile and each open playlist, kept live while one shows.
 @MainActor

@@ -1,6 +1,8 @@
 import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Albums people asked for, and the admins' yes or no (web: lib/requests.ts).
 @MainActor
@@ -100,6 +102,7 @@ final class RequestsModel {
     }
 }
 
+#if canImport(SwiftUI)
 /// One request: cover, who asked, where it's got to, and (for admins) approve or decline.
 struct RequestRow: View {
     let request: MusicRequest
@@ -331,3 +334,4 @@ struct RequestsView: View {
         }
     }
 }
+#endif

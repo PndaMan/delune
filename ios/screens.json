@@ -1,7 +1,7 @@
 {
   "shared": [".github/workflows/ios.yml", "docs/assets/logo.svg", "ios/project.yml", "ios/screens.json", "ios/scripts/", "ios/Shared/", "ios/Support/", "ios/Delune/API/", "ios/Delune/App/", "ios/Delune/Assets.xcassets/", "ios/Delune/Connection/", "ios/Delune/Demo/", "ios/Delune/Push/", "ios/Delune/Resources/", "ios/Delune/UI/"],
   "groups": {
-    "settings": ["ios/Delune/Screens/Settings/SettingsView.swift", "ios/Delune/Screens/Settings/SettingsKit.swift", "ios/Delune/Screens/Settings/SettingsOutline.swift"],
+    "settings": ["ios/Delune/Screens/Settings/SettingsView.swift", "ios/Delune/Screens/Settings/SettingsKit.swift", "ios/Delune/Screens/Settings/SettingsNavigation.swift", "ios/Delune/Screens/Settings/SettingsOutline.swift"],
     "settings-all": ["ios/Delune/Screens/Settings/"],
     "search": ["ios/Delune/Screens/Search/"],
     "explore": ["ios/Delune/Screens/Explore/"],

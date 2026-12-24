@@ -31,6 +31,17 @@ open Delune.xcodeproj
 
 The bundle id comes from the `DELUNE_BUNDLE_ID` build setting (default `com.pndaman.delune`).
 
+## Test without a Mac
+
+```sh
+docker run --rm -v "$PWD/ios:/ios:ro" -v delune-logic:/build -w /ios swift:6.3-noble \
+  swift test --no-parallel --quiet --scratch-path /build
+```
+
+`Package.swift` builds the app's logic where the files are and runs `DeluneTests` against it, on any machine
+with Docker, in under a minute. A test that needs a real iPhone framework sits behind `#if canImport(...)` and
+runs on the Mac only. `Linux/StandIns.swift` covers the few phone things the logic touches (haptics, animation).
+
 ## Demo mode
 
 Launch with `-demo` (or the environment variable `DELUNE_DEMO=1`) and the app runs against built-in
@@ -66,6 +77,7 @@ demo too.
 - `ios.yml` builds an unsigned Release IPA for every change under `ios/` (artifact `Delune-unsigned`).
   Tags `ios-vX.Y.Z` publish a release with the IPA and an AltStore source, never marked "latest" so the
   server's install script keeps finding server releases.
+- The `ios-logic` job runs the tests above on Linux first; a broken one stops the run before a Mac starts.
 - The `simulator` job (pull requests, pushes to `feat/ios-*`, *Run workflow* with `test`) builds once for the
   iOS 26 simulator, runs the unit tests, and saves a demo-mode screenshot of each screen as the
   `ios-screenshots` artifact.

@@ -1,4 +1,7 @@
-import UIKit
+import Foundation
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// Album covers for the demo, drawn in code: a two-colour gradient and one simple shape, chosen
 /// from a hash of the artist and album so the same album always gets the same cover.
@@ -11,6 +14,7 @@ enum DemoCovers {
         return components.string ?? "/api/v1/artwork/image"
     }
 
+    #if canImport(UIKit)
     static func png(for url: URL) -> Data? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let seed: String
@@ -110,4 +114,7 @@ enum DemoCovers {
             red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
+    #else
+    static func png(for url: URL) -> Data? { nil }
+    #endif
 }

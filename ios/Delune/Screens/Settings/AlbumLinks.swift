@@ -1,4 +1,6 @@
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// A row about one album: tapping it opens that album's page, the one Search opens. The page goes
 /// by artist and title, so an album that's in the library shows as such, and one that isn't opens
@@ -44,6 +46,7 @@ extension UpgradeAlbum: AlbumRow {
     var rowTitle: String { title }
 }
 
+#if canImport(SwiftUI)
 /// The cover and titles of a row, opening the album. Only this part is the link, so the row's
 /// own buttons, menus and swipes keep working.
 struct AlbumLink<Label: View>: View {
@@ -60,3 +63,4 @@ struct AlbumLink<Label: View>: View {
         .accessibilityAddTraits(.isLink)
     }
 }
+#endif
