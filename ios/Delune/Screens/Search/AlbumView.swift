@@ -157,7 +157,7 @@ struct AlbumView: View {
                 LibraryDiaryRow(artist: artist, album: title)
                     .padding(.top, Spacing.s)
             } else if let pick, !pick.because.isEmpty {
-                // Why Explore picked it: "Like OK Computer and Kid A", with their covers.
+                // Why Explore picked it: "Similar to: OK Computer, Kid A", with their covers.
                 SimilarTo(titles: pick.because, seeds: ExploreModel.shared.seeds(for: pick))
                     .padding(.top, Spacing.s)
             }
