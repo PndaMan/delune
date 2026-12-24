@@ -47,6 +47,14 @@ import Testing
         #expect(storage.libraryBytes != nil, "an admin sees the totals")
     }
 
+    @Test func theServersCommitIsOptional() throws {
+        let older = try APIClient.decoder.decode(Health.self, from: Data(#"{"name":"delune","version":"0.3.0","status":"ok"}"#.utf8))
+        #expect(Format.version(older.version, commit: older.commit) == "0.3.0")
+        let json = #"{"checked_at":1,"version":"0.3.0","commit":"564744c5af0c37d1258c48e2e49f4a2c22b7ab6d","checks":[]}"#
+        let newer = try APIClient.decoder.decode(Diagnostics.self, from: Data(json.utf8))
+        #expect(Format.version(newer.version, commit: newer.commit) == "0.3.0 (564744c)")
+    }
+
     /// One finding a newer server shapes differently leaves that finding out, not the screen.
     @Test func oneUnreadableFindingDoesntSinkTheList() throws {
         let json = """

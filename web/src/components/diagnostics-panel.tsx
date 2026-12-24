@@ -76,7 +76,8 @@ export function DiagnosticsPanel() {
         <div className="min-w-0 flex-1">
           <p className="type-headline font-semibold">{headline}</p>
           <p className="type-footnote text-muted-foreground">
-            delune {data.version}, checked {formatAgo(data.checked_at)}
+            delune {data.version}
+            {data.commit && ` (${data.commit.slice(0, 7)})`}, checked {formatAgo(data.checked_at)}
           </p>
         </div>
         <Button
