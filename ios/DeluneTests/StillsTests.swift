@@ -4,6 +4,9 @@ import UIKit
 
 @testable import Delune
 
+/// Where the pictures go; without it nothing is drawn. (Outside the suite, whose own macro can't read it.)
+private let stillsFolder = ProcessInfo.processInfo.environment["STILLS_OUT"].map { URL(filePath: $0) }
+
 /// Draws demo screens for review, in the app's own process: each one starts like a launch with
 /// `-demo -demo-screen <name>`, in its own window over the app's, and is saved as a PNG once it has
 /// settled. Opening the app once per screen took ten times as long.
@@ -15,9 +18,7 @@ import UIKit
 /// Runs only when the workflow asks for it: STILLS_OUT is the folder, STILLS and STILLS_LIGHT the
 /// screens, and DELUNE_DEMO=1 puts the app in its demo (xcodebuild passes on TEST_RUNNER_ variables).
 @MainActor
-@Suite(.serialized, .enabled(if: StillsTests.folder != nil)) struct StillsTests {
-    nonisolated static let folder = ProcessInfo.processInfo.environment["STILLS_OUT"].map { URL(filePath: $0) }
-
+@Suite(.serialized, .enabled(if: stillsFolder != nil)) struct StillsTests {
     private static func names(_ key: String) -> [String] {
         (ProcessInfo.processInfo.environment[key] ?? "").split(separator: " ").map(String.init)
     }
@@ -26,7 +27,7 @@ import UIKit
     private static let limit: Duration = .seconds(7)
 
     @Test func drawEveryScreen() async throws {
-        let folder = try #require(Self.folder)
+        let folder = try #require(stillsFolder)
         try #require(DemoMode.isOn, "stills need the demo: DELUNE_DEMO=1")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let scene = try #require(await Self.foregroundScene())

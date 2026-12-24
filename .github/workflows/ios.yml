@@ -262,6 +262,22 @@ jobs:
             unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
           fi
           cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      - name: Date the sources by their content
+        run: |
+          # Xcode decides what to rebuild from file dates and inodes, and a checkout makes both new, so
+          # the restored DerivedData never helped. A date made from the content is the same in every
+          # run until the file changes.
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          python3 - <<'PY'
+          import hashlib, os
+          for root, dirs, files in os.walk("ios"):
+              dirs[:] = [d for d in dirs if d != ".dd-sim"]
+              for name in files:
+                  path = os.path.join(root, name)
+                  digest = hashlib.sha256(open(path, "rb").read()).digest()
+                  date = 1_000_000_000 + int.from_bytes(digest[:4], "big") % 500_000_000
+                  os.utime(path, (date, date))
+          PY
       - name: Pick a simulator
         run: |
           # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
@@ -286,22 +302,6 @@ jobs:
           echo "SIM=$SIM" >> "$GITHUB_ENV"
           # Boot in the background: the build below takes longer than booting.
           xcrun simctl boot "$SIM" || true
-      - name: Date the sources by their content
-        run: |
-          # Xcode decides what to rebuild from file dates and inodes, and a checkout makes both new, so
-          # the restored DerivedData never helped. A date made from the content is the same in every
-          # run until the file changes.
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-          python3 - <<'PY'
-          import hashlib, os
-          for root, dirs, files in os.walk("ios"):
-              dirs[:] = [d for d in dirs if d != ".dd-sim"]
-              for name in files:
-                  path = os.path.join(root, name)
-                  digest = hashlib.sha256(open(path, "rb").read()).digest()
-                  date = 1_000_000_000 + int.from_bytes(digest[:4], "big") % 500_000_000
-                  os.utime(path, (date, date))
-          PY
       - name: Build for the simulator
         working-directory: ios
         run: |
