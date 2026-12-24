@@ -262,7 +262,12 @@ jobs:
           [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
           echo "SIM=$SIM" >> "$GITHUB_ENV"
           # First of all, and in the background: booting takes minutes on a cold Mac.
-          xcrun simctl boot "$SIM" || true
+          ls -la /Library/Developer/CoreSimulator/Caches/dyld/*/ ~/Library/Developer/CoreSimulator/Caches/dyld/*/ 2>&1 | awk 'NR<20' || true
+          du -sh /Library/Developer/CoreSimulator/Caches ~/Library/Developer/CoreSimulator/Caches 2>/dev/null || true
+          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+          (while true; do echo "== $(date +%T) $(uptime | sed 's/.*averages*: //') free $(vm_stat | awk '/Pages free/{print $3*16/1024}')MB swap $(sysctl -n vm.swapusage | cut -c1-60)"; ps -Ao %cpu,rss,comm -r | awk 'NR>1&&NR<9{n=split($0,a,"/"); printf "%s %dMB %s; ", $1, $2/1024, a[n]}'; echo; sleep 12; done) > "$RUNNER_TEMP/top.log" 2>&1 &
+          (date "+%T boot"; xcrun simctl boot "$SIM"; date "+%T boot returned"; xcrun simctl bootstatus "$SIM"; date "+%T booted") > "$RUNNER_TEMP/boot.log" 2>&1 &
+          sleep 5
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -344,8 +349,8 @@ jobs:
           xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO 2>&1 |
             perl -MPOSIX -ne '$|=1; print strftime("%H:%M:%S ", localtime), $_' > "$RUNNER_TEMP/test.log" || status=$?
-          awk '$1!=p{print; p=$1}' "$RUNNER_TEMP/test.log" | cut -c1-220 | head -60
-          grep -E "✘|error:|failed|Test Suite|Test run|Testing started" "$RUNNER_TEMP/test.log" | head -100
+          awk '$1!=p{print; p=$1}' "$RUNNER_TEMP/test.log" | cut -c1-220 | awk 'NR<40'
+          grep -E "✘|error:|failed|Test Suite|Test run|Testing started" "$RUNNER_TEMP/test.log" | awk 'NR<100' || true
           if [[ -n "${TEST_RUNNER_STILLS_OUT:-}" ]]; then
             cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
             want=$(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")
@@ -382,6 +387,9 @@ jobs:
           done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
           python3 ios/scripts/compare-stills.py shots
+      - name: TEMP machine
+        if: always()
+        run: cat "$RUNNER_TEMP/boot.log" "$RUNNER_TEMP/top.log"
       - name: TEMP compare all
         if: always()
         run: mkdir all; cp base/*.png all/; for f in shots/*.png; do [[ $f == *-real.png ]] || cp $f all/; done; python3 ios/scripts/compare-stills.py all | grep -v " 0‰"
