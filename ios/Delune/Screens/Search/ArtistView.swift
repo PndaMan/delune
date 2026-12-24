@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// An artist, Nautiline style: their photo fills the top and fades into the night with their name
-/// over it, Download missing as the one button (Follow is under ⋯), then what the library holds
-/// and what it doesn't yet (spec C4).
+/// over it, Download missing and Follow as its two buttons, then what the library holds and what
+/// it doesn't yet (spec C4).
 struct ArtistView: View {
     let name: String
 
@@ -47,9 +47,8 @@ struct ArtistView: View {
         .detailPage(info?.name ?? name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                MoreMenu {
-                    FollowMenuItems(artist: info?.name ?? name)
-                    if app.canSearch {
+                if app.canSearch {
+                    MoreMenu {
                         Button {
                             finding = info?.name ?? name
                         } label: {
@@ -61,7 +60,7 @@ struct ArtistView: View {
         }
         .findDestination($finding)
         .task { await load() }
-        // The ⋯ menu's Follow shows whether you already do.
+        // Follow shows whether you already do.
         .task { await FollowsModel.shared.refreshIfStale() }
     }
 
@@ -129,12 +128,17 @@ struct ArtistView: View {
                     .foregroundStyle(.inkSecondary)
                     .padding(.horizontal, Spacing.page)
 
-                if app.canHunt, !missing.isEmpty || gotMissing != nil {
-                    downloadMissing
-                        .padding(.horizontal, Spacing.page)
-                        .padding(.top, Spacing.group)
+                if app.canHunt {
+                    HStack(spacing: Spacing.s) {
+                        if !missing.isEmpty || gotMissing != nil {
+                            downloadMissing
+                        }
+                        followButton
+                    }
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, Spacing.group)
                 }
-                // Following didn't go: the ⋯ switch went back, and this says why.
+                // Following didn't go: the button went back, and this says why.
                 if let reason = FollowsModel.shared.reason(.artist(info?.name ?? name)) {
                     ReasonLine(reason: reason)
                         .padding(.horizontal, Spacing.page)
@@ -171,7 +175,8 @@ struct ArtistView: View {
                     } else {
                         Image(systemName: "arrow.down.to.line")
                     }
-                    Text("Download \(Format.plural(missing.count, "missing album"))")
+                    Text("Download \(missing.count) missing")
+                        .lineLimit(1)
                 }
                 .font(.plex(.bodyMedium))
                 .frame(maxWidth: .infinity)
@@ -180,6 +185,23 @@ struct ArtistView: View {
             .buttonStyle(.glassProminent)
             .disabled(gettingMissing)
         }
+    }
+
+    /// Follow, beside Download missing (Aidan: both are real buttons). It flips at once and goes
+    /// back if the server says no.
+    private var followButton: some View {
+        let target = FollowTarget.artist(info?.name ?? name)
+        let on = FollowsModel.shared.isOn(target)
+        return Button {
+            _ = FollowsModel.shared.set(target, on: !on)
+        } label: {
+            Label(on ? "Following" : "Follow", systemImage: on ? "person.fill.checkmark" : "person.badge.plus")
+                .font(.plex(.bodyMedium))
+                .padding(.vertical, Spacing.xs)
+                .padding(.horizontal, Spacing.xs)
+        }
+        .buttonStyle(.glass)
+        .fixedSize()
     }
 
     /// Nothing asks first: "Getting 6 albums" with Undo, and the server hears when the toast goes

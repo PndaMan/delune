@@ -122,6 +122,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // Pages that used to be sheets over Profile, and an artist opened where you are (Downloads).
     case pairPhone = "pair-phone", listenBrainzToken = "listenbrainz-token", diaryNote = "diary-note",
          artistInDownloads = "artist-in-downloads"
+    // An artist you follow: Follow beside Download missing shows Following.
+    case artistFollowing = "artist-following"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Pick as ExplorePick, Shelf } from "./api.generated"
-import { findPick, pickParam } from "./explore-links"
+import { findPick, pickParam, suggestionFor } from "./explore-links"
 
 const pick = (id: string, artist: string, album: string): ExplorePick => ({
   id,
@@ -59,5 +59,32 @@ describe("pickParam", () => {
     expect(pickParam("../admin")).toBeUndefined()
     expect(pickParam("a b")).toBeUndefined()
     expect(pickParam("x".repeat(201))).toBeUndefined()
+  })
+})
+
+describe("suggestionFor", () => {
+  test("a pick says what it's like and can be said no to", () => {
+    const withWhy = { ...explore, hero: { ...pick("deezer:1", "Burial", "Untrue"), because: ["Kid A", "Mezzanine"] } }
+    expect(suggestionFor(withWhy, "burial", "UNTRUE")).toMatchObject({ id: "deezer:1", because: ["Kid A", "Mezzanine"], dismissible: true })
+  })
+
+  test("a shelf album the library doesn't have can be said no to", () => {
+    expect(suggestionFor(explore, "Massive Attack", "Mezzanine")).toMatchObject({ id: "deezer:3", dismissible: true })
+  })
+
+  test("an owned shelf album isn't a suggestion", () => {
+    const owned = {
+      ...explore,
+      shelves: [{ ...explore.shelves[0], items: [{ ...explore.shelves[0].items[0], library_album: "nd-1" }] }],
+    }
+    expect(suggestionFor(owned, "Massive Attack", "Mezzanine")).toBeNull()
+  })
+
+  test("new releases have no Not for me", () => {
+    expect(suggestionFor(explore, "Jai Paul", "Leak")).toMatchObject({ dismissible: false })
+  })
+
+  test("an album Explore doesn't have", () => {
+    expect(suggestionFor(explore, "Nobody", "Nothing")).toBeNull()
   })
 })
