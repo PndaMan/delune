@@ -124,7 +124,7 @@ impl Sharing {
 fn schedule_active(settings: &SharingSettings) -> bool {
     let Some(schedule) = &settings.schedule else { return false };
     let zone = jiff::tz::TimeZone::get(&schedule.time_zone).unwrap_or_else(|_| jiff::tz::TimeZone::system());
-    let time = jiff::Timestamp::now().to_zoned(zone).time();
+    let time = jiff::Timestamp::now().to_zoned_datetime(zone).time();
     let minute = u16::from(time.hour().unsigned_abs()) * 60 + u16::from(time.minute().unsigned_abs());
     schedule.covers(minute)
 }

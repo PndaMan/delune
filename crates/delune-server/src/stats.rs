@@ -148,7 +148,7 @@ async fn compute(app: &AppState) -> Result<LibraryStats, String> {
     for job in app.downloads.list().into_iter().filter(|j| j.status == JobStatus::Imported) {
         let at = job.imported_at.unwrap_or(job.created_at);
         if let Ok(stamp) = jiff::Timestamp::from_second(i64::try_from(at).unwrap_or(0)) {
-            let date = stamp.to_zoned(jiff::tz::TimeZone::UTC).date();
+            let date = stamp.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
             *by_month.entry(format!("{:04}-{:02}", date.year(), date.month())).or_default() += 1;
         }
         let who = job.requested_by.clone().unwrap_or_else(|| "someone".into());
