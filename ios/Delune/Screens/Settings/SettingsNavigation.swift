@@ -16,6 +16,7 @@ enum SettingsRoute: Hashable, Sendable {
     case playlists, playlist(String), playlistMissing(String)
     case naming, follows, bandcamp, linkedAccounts
     case services
+    case option(OptionScreen)
 }
 
 /// Profile's navigation, so links and demo screenshots can push into it. Settings and Soulseek

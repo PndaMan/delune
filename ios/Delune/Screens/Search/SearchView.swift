@@ -97,6 +97,19 @@ struct SearchView: View {
     /// `-demo-screen` cases that open something inside this tab.
     private func openDemoScreen() async {
         guard let screen = DemoMode.screen else { return }
+        if let option = OptionScreen(screen), option.flow == "a" {
+            try? await DemoMode.pause(.milliseconds(300))
+            let album = OptionTrack.album
+            if option.number > 0 {
+                path = [.option(option)]
+            } else if option.phase == .working {
+                // Today: Find on Soulseek, pick someone's copy, and only the missing songs are ticked.
+                path = [.release(DemoFixtures.candidate(album, sharer: 3))]
+            } else {
+                path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover))]
+            }
+            return
+        }
         switch screen {
         case .searchTypeahead:
             try? await DemoMode.pause(.milliseconds(300))

@@ -168,6 +168,31 @@ enum DemoScreen: String, CaseIterable, Sendable {
          artistInDownloads = "artist-in-downloads"
     // An artist you follow: Follow beside Download missing shows Following.
     case artistFollowing = "artist-following"
+    // Sketches to pick from (Demo/Options), 0 being today's screens.
+    case optA0Start = "opt-a0-start",
+         optA0Working = "opt-a0-working",
+         optA0Done = "opt-a0-done",
+         optA1Start = "opt-a1-start",
+         optA1Working = "opt-a1-working",
+         optA1Done = "opt-a1-done",
+         optA2Start = "opt-a2-start",
+         optA2Working = "opt-a2-working",
+         optA2Done = "opt-a2-done",
+         optA3Start = "opt-a3-start",
+         optA3Working = "opt-a3-working",
+         optA3Done = "opt-a3-done",
+         optB0Start = "opt-b0-start",
+         optB0Working = "opt-b0-working",
+         optB0Done = "opt-b0-done",
+         optB1Start = "opt-b1-start",
+         optB1Working = "opt-b1-working",
+         optB1Done = "opt-b1-done",
+         optB2Start = "opt-b2-start",
+         optB2Working = "opt-b2-working",
+         optB2Done = "opt-b2-done",
+         optB3Start = "opt-b3-start",
+         optB3Working = "opt-b3-working",
+         optB3Done = "opt-b3-done"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.

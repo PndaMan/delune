@@ -29,6 +29,7 @@ struct SearchDestination: View {
         case .stats: StatsView()
         case .song(let song): SongView(song: song)
         case .find(let query): FindResultsPage(query: query)
+        case .option(let option): OptionView(option: option)
         }
     }
 

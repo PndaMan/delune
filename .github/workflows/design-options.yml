@@ -1,0 +1,147 @@
+# Throwaway, on design/options only: draws the design sketches (Demo/Options) and a few of main's own
+# screens, and commits the pictures to pr-assets/design-options. Never merged.
+name: Design options
+
+on:
+  push:
+    branches: [design/options]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: design-options
+  cancel-in-progress: true
+
+env:
+  XCODEGEN_VERSION: "2.46.0"
+
+jobs:
+  stills:
+    name: Draw the options
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DD: ${{ github.workspace }}/ios/.dd-sim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select newest Xcode 26
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          [[ -n "$XCODE_APP" ]] || { echo "::error::No Xcode 26 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          echo "XCODE_VER=$(basename "$XCODE_APP" .app)" >> "$GITHUB_ENV"
+      - name: Restore XcodeGen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ env.XCODEGEN_VERSION }}
+      - name: Restore DerivedData
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/.dd-sim
+          key: ios-dd-sim-${{ env.XCODE_VER }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: ios-dd-sim-${{ env.XCODE_VER }}-
+      - name: App icon
+        run: bash ios/scripts/make-icon.sh
+      - name: XcodeGen
+        run: |
+          if [[ ! -x ~/xcodegen/bin/xcodegen ]]; then
+            curl -fsSL -o "$RUNNER_TEMP/xg.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
+          fi
+          cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
+      - name: Date the sources by their content
+        run: |
+          # Xcode decides what to rebuild from file dates and inodes, and a checkout makes both new, so
+          # the restored DerivedData never helped. A date made from the content is the same in every
+          # run until the file changes.
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          python3 - <<'PY'
+          import hashlib, os
+          for root, dirs, files in os.walk("ios"):
+              dirs[:] = [d for d in dirs if d != ".dd-sim"]
+              for name in files:
+                  path = os.path.join(root, name)
+                  digest = hashlib.sha256(open(path, "rb").read()).digest()
+                  date = 1_000_000_000 + int.from_bytes(digest[:4], "big") % 500_000_000
+                  os.utime(path, (date, date))
+          PY
+      - name: Boot a simulator
+        run: |
+          # The newest iOS runtime, preferring an iPhone 17 Pro, then any iPhone 17, then any iPhone.
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              for d in devices:
+                  name = d["name"]
+                  if not name.startswith("iPhone"):
+                      continue
+                  score = ((int(m[1]), int(m[2])), name == "iPhone 17 Pro", "iPhone 17" in name)
+                  if best is None or score > best[0]:
+                      best = (score, d["udid"], name, runtime)
+          print(best[1])
+          print(best[2], best[3], file=sys.stderr)
+          ')
+          [[ -n "$SIM" ]] || { echo "::error::No iPhone simulator"; exit 1; }
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+          # Beside the build: booting takes two to five minutes. Spotlight would index all it writes.
+          sudo mdutil -a -i off >/dev/null || true
+          nohup ios/scripts/boot-simulator.sh "$SIM" >"$RUNNER_TEMP/boot.log" 2>&1 &
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          # For any simulator, not ours by its id: xcodebuild would wait for that one to finish booting.
+          set -o pipefail
+          xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Wait for the simulator
+        run: |
+          for _ in $(seq 240); do
+            if grep -q " calm$" "$RUNNER_TEMP/boot.log"; then break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/boot.log"
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
+      - name: Stills
+        working-directory: ios
+        env:
+          TEST_RUNNER_STILLS: opt-a1-start opt-a1-working opt-a1-done opt-a2-start opt-a2-working opt-a2-done opt-a3-start opt-a3-working opt-a3-done opt-a0-start opt-a0-working opt-b0-start opt-b0-working opt-b0-done opt-b1-start opt-b1-working opt-b1-done opt-b2-start opt-b2-working opt-b2-done opt-b3-start opt-b3-working opt-b3-done library-duplicates-partial album-owned explore explore-album downloads soulseek search-home search-results profile inbox release-sheet release-repeat identify-match diary-note hunt-found
+          TEST_RUNNER_STILLS_LIGHT: ""
+        run: |
+          export TEST_RUNNER_STILLS_OUT="$GITHUB_WORKSPACE/shots"
+          xcrun simctl ui "$SIM" appearance dark
+          status=0
+          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
+            -only-testing:DeluneTests/StillsTests || status=$?
+          cat "$GITHUB_WORKSPACE/shots/times.txt" || true
+          exit "$status"
+      - name: Real screenshots
+        run: |
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DD/Build/Products/Debug-iphonesimulator/Delune.app/Info.plist")
+          xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          for name in explore downloads inbox profile search-results release-repeat opt-a3-start opt-b2-start; do
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$name" >/dev/null
+            sleep 5
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$name-real.png"
+          done
+      - name: Commit the pictures
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ -n "$(ls shots/*.png 2>/dev/null)" ]] || exit 0
+          mkdir "$RUNNER_TEMP/assets" && cp shots/* "$RUNNER_TEMP/assets/" && cd "$RUNNER_TEMP/assets"
+          git init -q -b assets && git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Design options from $GITHUB_SHA"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" assets:pr-assets/design-options

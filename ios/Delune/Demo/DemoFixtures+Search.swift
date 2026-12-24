@@ -84,6 +84,13 @@ extension DemoFixtures {
         guard name.contains(match.title.lowercased()) else {
             return LibraryHolding(state: "not-in-library", tracks: [])
         }
+        if match.title == "In Rainbows", DemoMode.screen.flatMap(OptionScreen.init) != nil {
+            return LibraryHolding(
+                state: "in-library", album: match.title, artist: match.artist, year: match.year,
+                tracks: match.tracks.enumerated().filter { !OptionTrack.gaps.contains($0.offset + 1) }
+                    .map { LibraryTrack(title: $0.element, track: $0.offset + 1, disc: 1) },
+                qualityLabel: "FLAC 16/44.1", quality: Quality(codec: .flac, bitDepth: 16, sampleRate: 44_100, vbr: false))
+        }
         switch match.title {
         case "Kid A", "Untrue":
             return LibraryHolding(

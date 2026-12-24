@@ -502,6 +502,12 @@ final class Router {
     #if canImport(SwiftUI)
     /// `-demo-screen <name>`: open that screen at launch (CI screenshots).
     func openDemoScreen(_ screen: DemoScreen) {
+        if let option = OptionScreen(screen) {
+            if option.flow == "a" { return go(.tab(.search)) }
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([option.number == 0 ? SettingsRoute.libraryHub : .option(option)])
+            return
+        }
         switch screen {
         case .search, .components, .coverStates: go(.tab(.search))
         case .searchResults: search("radiohead ok computer")
@@ -593,6 +599,7 @@ final class Router {
         case .artistInDownloads:
             go(.tab(.downloads))
             go(.artist("Burial"))
+        default: break
         }
     }
     #endif

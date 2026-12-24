@@ -13,6 +13,7 @@ enum SearchRoute: Hashable {
     case song(SongRef)
     /// Soulseek's results for these words, pushed in this stack (`FindResultsPage`).
     case find(String)
+    case option(OptionScreen)
 }
 
 /// A song to show on its own page.

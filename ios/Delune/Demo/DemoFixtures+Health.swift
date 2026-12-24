@@ -14,7 +14,11 @@ extension DemoFixtures {
     static var healthRoutes: [Route] {
         [
             healthRoute("GET", "/library/health") { _ in
-                .json(DemoMode.screen == .libraryDuplicatesPartial ? libraryHealthCheckingJSON : libraryHealthJSON)
+                switch DemoMode.screen {
+                case .libraryDuplicatesPartial, .optB0Working: .json(libraryHealthCheckingJSON)
+                case .optB0Done: .json(#"{"albums":1512,"tracks":18144,"findings":[],"trash":[],"trash_days":30,"ignored":0,"checked_at":1765900000,"partial":[]}"#)
+                default: .json(libraryHealthJSON)
+                }
             },
             // Every fix answers at once with a job; the demo's are done already, with Undo.
             healthRoute("POST", "/library/health/fix") { _ in .json(job("health-fix", "Kept the best copy of Kid A by Radiohead")) },
@@ -26,7 +30,13 @@ extension DemoFixtures {
             },
             healthRoute("GET", "/library/tags") { _ in .json(libraryTagsJSON) },
             healthRoute("POST", "/library/tags/fix") { _ in .json(job("tag-fix", "Fixed the tags of Rounds by Four Tet")) },
-            healthRoute("GET", "/library/splits") { _ in .json(splitsJSON) },
+            healthRoute("GET", "/library/splits") { _ in
+                switch DemoMode.screen {
+                case .optB0Working: .json(#"{"albums":0,"tracks":0,"findings":[],"checking":true,"checked_at":null,"progress":{"done":640,"total":1512}}"#)
+                case .optB0Done: .json(#"{"albums":1512,"tracks":18144,"findings":[],"checking":false,"checked_at":1765900000}"#)
+                default: .json(splitsJSON)
+                }
+            },
             healthRoute("POST", "/library/splits/check") { _ in .json(splitsJSON) },
             healthRoute("POST", "/library/splits/fix") { _ in .json(job("split-fix", "Made Wish You Were Here 50 one album")) },
             healthRoute("POST", "/library/splits/fix-all") { _ in .json(job("split-fix-all", "Tidied 2 albums", fixed: 2)) },

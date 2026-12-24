@@ -173,7 +173,7 @@ enum DemoFixtures {
                 AlbumTrack(position: $0.offset + 1, title: $0.element.0, artist: nil, durationSecs: Double($0.element.1),
                            deezerId: Int64(3_135_550 + $0.offset))
             },
-            inLibrary: album.title == "Kid A"
+            inLibrary: album.title == "Kid A" || (DemoMode.screen.flatMap(OptionScreen.init) != nil && album.title == "In Rainbows")
                 ? LibraryMatch(state: "in-library", qualityLabel: "FLAC 16/44.1",
                                navidromeLink: "https://music.example.com/app/#/album/kid-a/show")
                 : LibraryMatch(state: "not-in-library", qualityLabel: nil))
