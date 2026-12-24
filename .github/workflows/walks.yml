@@ -230,7 +230,9 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          xcrun simctl spawn "$SIM" log show --last 30m --info --style compact --predicate 'process == "Delune"' \
+          # The app's own lines, and any framework's errors. Everything iOS says about it is 150 MB.
+          xcrun simctl spawn "$SIM" log show --last 40m --info --style compact --predicate \
+            'process == "Delune" AND (subsystem BEGINSWITH "com.pndaman" OR messageType == error OR messageType == fault)' \
             > out/app.log 2>/dev/null || true
           cp ~/Library/Logs/DiagnosticReports/Delune* out/ 2>/dev/null || true
           cp "$RUNNER_TEMP/serve.log" out/ || true

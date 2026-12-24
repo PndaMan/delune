@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -45,7 +46,24 @@ def attachments(bundle, out):
                 timings += json.loads(target.read_text())
                 target.unlink()
     shutil.rmtree(raw)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(shrink, [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".mov")]))
     return timings
+
+
+def shrink(video):
+    """Xcode's recordings are ten times the size anyone needs to see what happened."""
+    small = video.with_suffix(".small.mp4")
+    try:
+        subprocess.run(["avconvert", "--source", video, "--output", small, "--preset", "PresetMediumQuality"],
+                       check=True, capture_output=True, timeout=90)
+        if 0 < small.stat().st_size < video.stat().st_size:
+            small.replace(video.with_suffix(".mp4"))
+            if video.suffix != ".mp4":
+                video.unlink()
+    except (subprocess.SubprocessError, OSError) as problem:
+        print(f"Kept {video.name} as it was: {problem}")
+    small.unlink(missing_ok=True)
 
 
 def compact(tree):

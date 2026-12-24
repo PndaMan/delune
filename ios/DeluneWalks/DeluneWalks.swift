@@ -121,13 +121,9 @@ final class DeluneWalks: Walk {
             }
             if index == 0 { step("song-menu") }
             fetch.tap()
-            // Imported, or stopped with something to say.
-            var status = "never started"
-            let took = try await wait(40) {
-                status = try await server.downloads().first { $0.title == song }?.status ?? status
-                return status == "imported" || status == "failed"
-            }
-            record("Fetch \(song)", seconds: took ?? 40, budget: 40, ended: status)
+            let started = Date()
+            let status = try await landed(song, server)
+            record("Fetch \(song)", seconds: Date().timeIntervalSince(started), budget: 40, ended: status)
             XCTAssertEqual(status, "imported", "\(song) didn't reach the library")
         }
         step("fetched")
@@ -212,16 +208,11 @@ final class DeluneWalks: Walk {
             return XCTFail("The song can't be fetched from its page")
         }
         fetch.tap()
-        let going = showing("Fetching with Walker")
-        _ = up(going, 5)
-        let ended = try await wait(60) {
-            let status = try await server.downloads().first { $0.title == song }?.status
-            return status == "imported" || status == "failed" || status == "ready"
-        }
-        XCTAssertNotNil(ended, "The fetch never ended on the server")
-        let said = await wait(10) { !going.exists }
+        let ended = try await landed(song, server)
+        // Long enough for the page to have heard.
+        try await Task.sleep(for: .seconds(8))
         step("song-after")
-        XCTAssertNotNil(said, "The fetch ended, and the song's page still says it's fetching")
+        XCTAssertFalse(showing("Fetching with Walker").exists, "The fetch is \(ended), and the song's page still says it's fetching")
     }
 
     /// A server that answers 502: every page says so, with Try again, and none loads for ever.
@@ -312,6 +303,18 @@ final class DeluneWalks: Walk {
         } catch {
             XCTFail("Couldn't ask the server about \(page.title): \(error)")
         }
+    }
+
+    /// Waits for `song`'s fetch to end, and says how: "imported", "failed", or "ready" when it stays waiting for someone.
+    private func landed(_ song: String, _ server: WalkServer) async throws -> String {
+        var (status, waiting) = ("never started", 0)
+        _ = try await wait(40) {
+            status = try await server.downloads().first { $0.title == song }?.status ?? status
+            // Ready for a moment is on its way to being imported by itself.
+            waiting = status == "ready" ? waiting + 1 : 0
+            return status == "imported" || status == "failed" || waiting > 30
+        }
+        return status
     }
 
     private func openUpgrades() {

@@ -10,6 +10,7 @@ class Walk: XCTestCase {
 
     /// Opens the app already paired with `server`.
     func open(_ server: WalkServer) {
+        Patience.prepare()
         app = XCUIApplication()
         app.launchEnvironment["DELUNE_WALK_SERVER"] = server.base.absoluteString
         app.launchEnvironment["DELUNE_WALK_TOKEN"] = server.token
@@ -111,6 +112,8 @@ class Walk: XCTestCase {
     /// Taps `row` and waits for the page called `title` to finish, timed from the tap.
     func openPage(_ row: XCUIElement, title: String, empty: String, budget: TimeInterval, timed: Bool = true) async -> Ending {
         let started = Date()
+        Patience.rushing = true
+        defer { Patience.rushing = false }
         row.tap()
         var ending = Ending.neverOpened
         while Date().timeIntervalSince(started) < budget {
