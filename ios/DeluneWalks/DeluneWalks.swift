@@ -18,28 +18,32 @@ final class DeluneWalks: Walk {
         var kinds: Set<String> = []
         /// Its rows open their album.
         var opens = true
-        /// Seconds from the tap until it's done, first check of the library included.
+        /// Seconds from the tap until it's done, first check of the library included. Roomy: a shared runner can be
+        /// three times slower than a home server, and what these are for is pages that take minutes.
         let budget: TimeInterval
     }
 
     private let pages = [
         Page(title: "Duplicates", empty: "No duplicates", path: "/library/health", list: "findings", field: "album",
-             kinds: ["duplicate-album", "duplicate-tracks"], budget: 20),
+             kinds: ["duplicate-album", "duplicate-tracks"], budget: 45),
         Page(title: "Mixed quality", empty: "Every album is one quality", path: "/library/health", list: "findings", field: "album",
-             kinds: ["mixed-quality"], opens: false, budget: 10),
-        Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 20),
+             kinds: ["mixed-quality"], opens: false, budget: 20),
+        Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 45),
         // It looks up to 40 albums up in the catalogue, spaced out so Deezer doesn't refuse them.
-        Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 45),
-        Page(title: "Never played", empty: "Everything gets played", path: "/library/unplayed", list: "albums", field: "album", budget: 15),
-        Page(title: "Storage", empty: "Nothing yet", path: "/library/storage", list: "biggest", field: "album", budget: 15),
+        Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 75),
+        Page(title: "Never played", empty: "Everything gets played", path: "/library/unplayed", list: "albums", field: "album", budget: 30),
+        Page(title: "Storage", empty: "Nothing yet", path: "/library/storage", list: "biggest", field: "album", budget: 30),
     ]
     private let upgrades = Page(title: "Upgrades", empty: "Looking through the library", path: "/library/upgrades", list: "albums",
-                                field: "title", budget: 10)
+                                field: "title", budget: 20)
 
     override func setUp() async throws {
         // One bad page doesn't hide the rest.
         continueAfterFailure = true
     }
+
+    /// How tapping each page's first row ended, from walk A for walk C to judge.
+    @MainActor private static var rows: [String: String] = [:]
 
     /// Every Library page opens, finishes in time, and shows what the server found.
     func testA_LibraryPagesOpen() async throws {
@@ -54,8 +58,8 @@ final class DeluneWalks: Walk {
                 continue
             }
             await check(page, row: row, server: server)
-            back()
-            XCTAssertTrue(up(app.navigationBars["Library"], 5), "Back from \(page.title) isn't Library")
+            if page.opens { Self.rows[page.title] = await openFirstRow(of: page, server: server) }
+            backToLibrary()
         }
     }
 
@@ -65,29 +69,21 @@ final class DeluneWalks: Walk {
         let found = try await wait(240) { try await !server.names("/library/upgrades", "albums", "title").isEmpty }
         XCTAssertNotNil(found, "The server found nothing to upgrade in four minutes")
         open(server)
-        openUpgrades()
+        app.tabBars.buttons["Downloads"].firstMatch.tap()
+        let more = app.navigationBars.buttons["More"].firstMatch
+        XCTAssertTrue(up(more, 10), "Downloads has no More button")
+        more.tap()
+        XCTAssertTrue(up(button("Upgrades"), 5), "Downloads' menu has no Upgrades")
         await check(upgrades, row: button("Upgrades"), server: server)
+        Self.rows[upgrades.title] = await openFirstRow(of: upgrades, server: server)
     }
 
-    /// The first row of each page opens that album, with its songs.
+    /// The first row of each page opened that album, with its songs. Tapped in walks A and B, while they're there;
+    /// apart from them so a dead row and a slow page don't look the same.
     func testC_LibraryRowsOpenTheirAlbum() async throws {
-        let server = try WalkServer()
-        open(server)
-        openUpgrades()
-        _ = await openPage(button("Upgrades"), title: "Upgrades", empty: upgrades.empty, budget: upgrades.budget, timed: false)
-        await openFirstRow(of: upgrades, server: server)
-        // Whatever that opened, start Profile afresh.
-        open(server)
-        openLibrary()
-        for page in pages where page.opens {
-            let row = button(page.title)
-            guard up(row, 5), reach(row) else { continue }
-            _ = await openPage(row, title: page.title, empty: page.empty, budget: page.budget, timed: false)
-            await openFirstRow(of: page, server: server)
-            for _ in 0..<3 where !app.navigationBars["Library"].exists {
-                back()
-                _ = up(app.navigationBars["Library"], 2)
-            }
+        XCTAssertFalse(Self.rows.isEmpty, "Walks A and B open the rows this one judges: run them too")
+        for (page, ending) in Self.rows.sorted(by: { $0.key < $1.key }) {
+            XCTAssertEqual(ending, "songs", "Tapping the first album in \(page): \(ending)")
         }
     }
 
@@ -225,8 +221,7 @@ final class DeluneWalks: Walk {
             let ending = await openPage(row, title: page.title, empty: page.empty, budget: 15)
             step("failing-\(page.title)")
             XCTAssertEqual(ending, .tryAgain, "\(page.title) on a broken server: \(ending.rawValue)")
-            back()
-            _ = up(app.navigationBars["Library"], 5)
+            backToLibrary()
         }
     }
 
@@ -239,8 +234,7 @@ final class DeluneWalks: Walk {
             let row = button(page.title)
             guard up(row, 5), reach(row) else { continue }
             await check(page, row: row, server: server, spare: 10)
-            back()
-            _ = up(app.navigationBars["Library"], 5)
+            backToLibrary()
         }
     }
 
@@ -253,8 +247,7 @@ final class DeluneWalks: Walk {
             let row = button(page.title)
             guard up(row, 5), reach(row) else { continue }
             await check(page, row: row, server: server)
-            back()
-            _ = up(app.navigationBars["Library"], 5)
+            backToLibrary()
         }
     }
 
@@ -269,12 +262,28 @@ final class DeluneWalks: Walk {
             let ending = await openPage(row, title: page.title, empty: page.empty, budget: 15)
             step("empty-\(page.title)")
             XCTAssertEqual(ending, .empty, "\(page.title) with nothing to show: \(ending.rawValue)")
-            back()
-            _ = up(app.navigationBars["Library"], 5)
+            backToLibrary()
         }
     }
 
     // MARK: Steps
+
+    /// How long the server's own check took to finish, so a slow page can be told from a slow server.
+    private func note(_ page: Page, _ server: WalkServer) async {
+        guard let answer = try? await server.get(page.path) as? [String: Any],
+              let done = (answer["checked_at"] ?? answer["measured_at"]) as? Double
+        else { return }
+        print("WALK \(page.title): the server's check was done at \(Date(timeIntervalSince1970: done).formatted(date: .omitted, time: .standard)), now \(Date().formatted(date: .omitted, time: .standard))")
+    }
+
+    private func backToLibrary() {
+        for _ in 0..<3 {
+            if app.navigationBars["Library"].exists { return }
+            back()
+            if up(app.navigationBars["Library"], 3) { return }
+        }
+        XCTFail("Back doesn't lead to Library")
+    }
 
     /// The album `title` among what Search suggests, not the row that searches for the words themselves.
     /// Nobody waits long for a suggestion, but a slow one doesn't end the walk.
@@ -294,6 +303,7 @@ final class DeluneWalks: Walk {
     private func check(_ page: Page, row: XCUIElement, server: WalkServer, spare: TimeInterval = 0) async {
         let ending = await openPage(row, title: page.title, empty: page.empty, budget: page.budget + spare)
         step(page.title)
+        await note(page, server)
         XCTAssertEqual(ending, .rows, "\(page.title) \(ending.rawValue)")
         guard ending == .rows else { return }
         do {
@@ -317,22 +327,14 @@ final class DeluneWalks: Walk {
         return status
     }
 
-    private func openUpgrades() {
-        app.tabBars.buttons["Downloads"].firstMatch.tap()
-        let more = app.navigationBars.buttons["More"].firstMatch
-        XCTAssertTrue(up(more, 10), "Downloads has no More button")
-        more.tap()
-        XCTAssertTrue(up(button("Upgrades"), 5), "Downloads' menu has no Upgrades")
-    }
-
     /// Taps the first album on an open page and waits for its songs.
-    private func openFirstRow(of page: Page, server: WalkServer) async {
-        guard let first = try? await server.names(page.path, page.list, page.field, kinds: page.kinds).first else { return }
+    private func openFirstRow(of page: Page, server: WalkServer) async -> String {
+        guard let first = try? await server.names(page.path, page.list, page.field, kinds: page.kinds).first else { return "the server has no rows" }
         // A row's album is a link; its tick, menu and size are not.
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@ AND (elementType == %d OR elementType == %d)", first,
                                   XCUIElement.ElementType.link.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
-        guard up(row, 5) else { return XCTFail("\(page.title) has no row for \(first)") }
+        guard up(row, 5) else { return "no row for \(first)" }
         let started = Date()
         row.tap()
         // An album's page is up once it lists songs, which open too.
@@ -343,6 +345,6 @@ final class DeluneWalks: Walk {
         let ending = !left ? "nothing happened" : !loaded ? "still loading" : empty ? "no tracklist" : failed ? "said Try again" : "songs"
         record("\(page.title) row", seconds: Date().timeIntervalSince(started), budget: 15, ended: ending)
         step("\(page.title)-row")
-        XCTAssertEqual(ending, "songs", "Tapping \(first) in \(page.title): \(ending)")
+        return ending
     }
 }

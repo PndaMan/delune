@@ -138,7 +138,7 @@ class Walk: XCTestCase {
     func openLibrary() {
         app.buttons["Profile"].firstMatch.tap()
         let library = button("Library")
-        XCTAssertTrue(up(app.navigationBars["Profile"], 10), "Profile didn't open")
+        XCTAssertTrue(up(app.navigationBars["Profile"], 30), "Profile didn't open")
         XCTAssertTrue(reach(library), "Profile has no Library row")
         library.tap()
         if !up(app.navigationBars["Library"], 5) {

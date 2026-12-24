@@ -15,6 +15,9 @@ on:
   pull_request:
   push:
     branches: ["walks/**"]
+  schedule:
+    # Nightly on main: every state, and the build and server caches pull requests start from.
+    - cron: "47 2 * * *"
   workflow_dispatch:
     inputs:
       ref:
@@ -24,7 +27,7 @@ on:
         description: "Which walks"
         default: all
         type: choice
-        options: [all, huge, slow, failing, older, empty]
+        options: [all, usual, slow, failing, older, empty]
 
 permissions:
   contents: read
@@ -73,7 +76,8 @@ jobs:
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
       WALKS: ${{ github.workspace }}/.walks
-      STATE: ${{ inputs.state || 'all' }}
+      # Pull requests take the usual ones, which fit in 15 minutes; the nightly run and Run workflow take them all.
+      STATE: ${{ inputs.state || (github.event_name == 'schedule' && 'all' || 'usual') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -180,9 +184,12 @@ jobs:
         run: |
           set -o pipefail
           # For any simulator, not the one picked: with the server compiling beside it, Xcode gives up looking for one.
-          xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
+          xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/build.log" 2>&1 ||
+            { grep -E "error:|BUILD" "$RUNNER_TEMP/build.log"; exit 1; }
+          sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
+          grep -cE '^SwiftCompile' "$RUNNER_TEMP/build.log" || true
       - name: Wait for the server
         run: |
           # The first launch after install is slow (font registration, caches), so throw one away.
@@ -205,8 +212,9 @@ jobs:
         run: |
           case "$STATE" in
             all) walks=() ;;
-            huge) walks=(testA_LibraryPagesOpen testB_UpgradesOpen testC_LibraryRowsOpenTheirAlbum
-                         testD_MissingSongsJoinTheirAlbum testE_FetchFromSearch testF_SongPageSaysItsFetched) ;;
+            usual) walks=(testA_LibraryPagesOpen testB_UpgradesOpen testC_LibraryRowsOpenTheirAlbum
+                          testD_MissingSongsJoinTheirAlbum testE_FetchFromSearch testF_SongPageSaysItsFetched
+                          testG_FailingServer) ;;
             slow) walks=(testH_SlowServer) ;;
             failing) walks=(testG_FailingServer) ;;
             older) walks=(testI_OlderServer) ;;
