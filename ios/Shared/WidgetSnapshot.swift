@@ -42,6 +42,25 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     static let signedOut = WidgetSnapshot(updatedAt: .distantPast, signedIn: false)
 }
 
+extension WidgetSnapshot {
+    /// Fields added later may be missing from a snapshot an older app wrote: they decode as their
+    /// defaults, so updating doesn't blank the widgets until the app runs.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 0
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        signedIn = try container.decode(Bool.self, forKey: .signedIn)
+        accent = try container.decodeIfPresent(WidgetTone.self, forKey: .accent)
+        downloads = try container.decodeIfPresent([WidgetDownload].self, forKey: .downloads) ?? []
+        readyToCheck = try container.decodeIfPresent(Int.self, forKey: .readyToCheck) ?? 0
+        pick = try container.decodeIfPresent(WidgetAlbum.self, forKey: .pick)
+        recent = try container.decodeIfPresent([WidgetAlbum].self, forKey: .recent) ?? []
+        followedNew = try container.decodeIfPresent(WidgetAlbum.self, forKey: .followedNew)
+        outThisWeek = try container.decodeIfPresent([WidgetAlbum].self, forKey: .outThisWeek) ?? []
+        upgrades = try container.decodeIfPresent(Int.self, forKey: .upgrades)
+    }
+}
+
 /// A colour in light and dark, as 0xRRGGBB.
 struct WidgetTone: Codable, Sendable, Equatable {
     var light: UInt32
