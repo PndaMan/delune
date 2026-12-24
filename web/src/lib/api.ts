@@ -1,12 +1,12 @@
 // Hand-written mirror of delune-core::api and the server routes. Replaced by a
 // client generated from the OpenAPI document once utoipa is wired in.
 
-import type { Invite, NewPassword, ServerSettings, ServerSettingsUpdate } from "@/lib/api.generated"
+import type { Invite, LibraryOptions, NewPassword, ServerSettings, ServerSettingsUpdate } from "@/lib/api.generated"
 
 /** `POST /api/v1/session/pair-codes`: a one-time code that signs a phone in. */
 export type PairCode = { code: string; server: string; expires_at: number; link: string; qr_svg: string }
 
-export type Health = { name: string; version: string; status: "ok" | "degraded" }
+export type Health = { name: string; version: string; commit: string | null; status: "ok" | "degraded" }
 
 export type Provider =
   | "soulseek"
@@ -486,6 +486,8 @@ export const api = {
     send<NewPassword>("POST", `/users/${encodeURIComponent(username)}/password`, { password }),
   serverSettings: (signal?: AbortSignal) => get<ServerSettings>("/settings/server", signal),
   setServerSettings: (update: ServerSettingsUpdate) => send<ServerSettings>("PUT", "/settings/server", update),
+  libraryOptions: (signal?: AbortSignal) => get<LibraryOptions>("/library/options", signal),
+  setLibraryOptions: (options: LibraryOptions) => send<LibraryOptions>("PUT", "/library/options", options),
   setRequireApproval: (require_approval: boolean) => send<People>("PUT", "/users/approval", { require_approval }),
   signOutPerson: (username: string) => send<People>("DELETE", `/users/${encodeURIComponent(username)}/sessions`),
   devices: (signal?: AbortSignal) => get<SessionInfo[]>("/session/devices", signal),

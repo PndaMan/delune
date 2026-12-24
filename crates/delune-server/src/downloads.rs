@@ -53,6 +53,15 @@ pub struct Downloads {
     slot_freed: Notify,
     /// Each job whose status changed, with the status it had before.
     status_changes: broadcast::Sender<(DownloadJob, JobStatus)>,
+    /// Each import, with the tracks it put in the library.
+    arrivals: broadcast::Sender<Arrived>,
+}
+
+/// An import that just happened: the job, and the tracks it wrote (library-relative).
+#[derive(Debug, Clone)]
+pub struct Arrived {
+    pub job: DownloadJob,
+    pub files: Vec<String>,
 }
 
 impl Default for Downloads {
@@ -65,6 +74,7 @@ impl Default for Downloads {
             slots: AtomicUsize::new(0),
             slot_freed: Notify::new(),
             status_changes: broadcast::channel(64).0,
+            arrivals: broadcast::channel(64).0,
         }
     }
 }
@@ -144,12 +154,18 @@ impl Downloads {
             slots: AtomicUsize::new(0),
             slot_freed: Notify::new(),
             status_changes: broadcast::channel(64).0,
+            arrivals: broadcast::channel(64).0,
         }
     }
 
     /// Jobs whose status changes from now on, with their status before.
     pub fn status_changes(&self) -> broadcast::Receiver<(DownloadJob, JobStatus)> {
         self.status_changes.subscribe()
+    }
+
+    /// Imports from now on, each with the tracks it wrote.
+    pub fn arrivals(&self) -> broadcast::Receiver<Arrived> {
+        self.arrivals.subscribe()
     }
 
     /// How many jobs may download at once; `None` means no limit.
@@ -352,10 +368,27 @@ impl Downloads {
             entry.job.status = JobStatus::Imported;
             entry.job.imported_to = Some(folder.to_owned());
             entry.job.imported_at = Some(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
-            entry.checked = None;
-            (entry.job.clone(), before)
+            // What the import wrote, from the plan it carried out.
+            let files = entry.checked.take().map_or_else(Vec::new, |checked| {
+                checked.plan.tracks.into_iter().filter(|t| !t.skip).map(|t| t.destination).collect()
+            });
+            (entry.job.clone(), before, files)
         });
         self.changed();
+        if let Some((job, before, files)) = changed {
+            let _ = self.status_changes.send((job.clone(), before));
+            let _ = self.arrivals.send(Arrived { job, files });
+        }
+    }
+
+    /// Give job `id` status `status` as if it had got there by itself, for tests elsewhere.
+    #[cfg(test)]
+    pub(crate) fn set_status(&self, id: &str, status: JobStatus) {
+        let changed = self.lock().iter_mut().find(|e| e.job.id == id).map(|entry| {
+            let before = entry.job.status;
+            entry.job.status = status;
+            (entry.job.clone(), before)
+        });
         if let Some(change) = changed {
             let _ = self.status_changes.send(change);
         }
@@ -987,33 +1020,71 @@ pub async fn resume_one(State(app): State<AppState>, user: CurrentUser, UrlPath(
     if app.downloads.get(&id).is_some_and(|job| crate::hunts::looks_after(&app, &job)) {
         return error(StatusCode::CONFLICT, "hunting", "Its album hunt is on it.");
     }
-    let restarted = {
-        let mut jobs = app.downloads.lock();
-        let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref()))
-        else {
-            return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
-        };
-        if !matches!(entry.job.status, JobStatus::Failed | JobStatus::Cancelled) {
-            return error(StatusCode::CONFLICT, "not-stopped", "That download is already running or finished.");
-        }
-        for file in &mut entry.job.files {
-            if file.status != FileStatus::Done {
-                file.status = FileStatus::Waiting;
-                file.error = None;
-                file.place_in_queue = None;
-            }
-        }
-        entry.job.status = JobStatus::Queued;
-        entry.job.refresh();
-        let (cancel, cancel_rx) = watch::channel(false);
-        entry.cancel = cancel;
-        (entry.job.clone(), cancel_rx)
+    let visible = app.downloads.lock().iter().any(|e| e.job.id == id && user.can_see(e.job.requested_by.as_deref()));
+    if !visible {
+        return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    }
+    let Some(restarted) = app.downloads.restart(&id) else {
+        return error(StatusCode::CONFLICT, "not-stopped", "That download is already running or finished.");
     };
-    app.downloads.changed();
     let (job, cancel_rx) = restarted;
     tracing::info!(%id, by = %user.username, "download resumed");
     start(&app, client, &job, cancel_rx);
     Json(job).into_response()
+}
+
+impl Downloads {
+    /// Set stopped or failed job `id` going again: finished files are kept, the rest
+    /// wait their turn. `None` unless it was stopped or failed.
+    pub(crate) fn restart(&self, id: &str) -> Option<(DownloadJob, watch::Receiver<bool>)> {
+        let restarted = {
+            let mut jobs = self.lock();
+            let entry = jobs.iter_mut().find(|e| e.job.id == id)?;
+            if !matches!(entry.job.status, JobStatus::Failed | JobStatus::Cancelled) {
+                return None;
+            }
+            for file in &mut entry.job.files {
+                if file.status != FileStatus::Done {
+                    file.status = FileStatus::Waiting;
+                    file.error = None;
+                    file.place_in_queue = None;
+                }
+            }
+            entry.job.status = JobStatus::Queued;
+            entry.job.refresh();
+            let (cancel, cancel_rx) = watch::channel(false);
+            entry.cancel = cancel;
+            (entry.job.clone(), cancel_rx)
+        };
+        self.changed();
+        Some(restarted)
+    }
+}
+
+/// Start failed download `id` again from the same person, as delune itself: the same
+/// guards as Resume (Soulseek, not a fetch, not an album hunt's, whoever started it may
+/// still download and is under their limit). Whether it started.
+pub(crate) fn resume_by_itself(app: &AppState, id: &str) -> Result<(), &'static str> {
+    let client = app.soulseek.clone().ok_or("soulseek-not-configured")?;
+    let job = app.downloads.get(id).ok_or("gone")?;
+    if job.status != JobStatus::Failed {
+        return Err("not-failed");
+    }
+    if is_external(&job) || job.hunt_id.is_some() {
+        return Err("not-plain");
+    }
+    let Some(owner) = job.requested_by.as_deref() else { return Err("no-owner") };
+    if !app.accounts.person(owner).is_some_and(|p| p.permissions.download) {
+        return Err("not-allowed");
+    }
+    // Starting a stopped download again counts like a new one, as when its owner does it.
+    if crate::quotas::refusal(app, owner, true).is_some() {
+        return Err("quota");
+    }
+    let (job, cancel_rx) = app.downloads.restart(id).ok_or("not-failed")?;
+    tracing::info!(%id, "download resumed by itself: its sharer is back");
+    start(app, client, &job, cancel_rx);
+    Ok(())
 }
 
 /// `POST /api/v1/downloads/{id}/another-source`: search for the same release again and

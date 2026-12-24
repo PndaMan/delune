@@ -19,7 +19,8 @@ pub fn fold(s: &str) -> String {
             // go the same way as precomposed ones.
             c if is_combining_mark(c) => {}
             c if c.is_alphanumeric() => {
-                for lower in c.to_lowercase() {
+                // "İ" lowercases to an "i" and a separate dot.
+                for lower in c.to_lowercase().filter(|&l| !is_combining_mark(l)) {
                     push_folded(&mut out, lower);
                 }
             }
@@ -239,6 +240,7 @@ mod tests {
         assert_eq!(fold("AC/DC"), "ac dc");
         assert_eq!(fold("Motörhead"), "motorhead");
         assert_eq!(fold("Straße"), "strasse");
+        assert_eq!(fold("İbrahim Tatlıses"), "ibrahim tatlises");
         assert!(has_accents("Beyoncé") && !has_accents("Beyonce"));
     }
 
@@ -258,6 +260,8 @@ mod tests {
         assert!(!same_word("1", "2"));
         assert!(!same_word("ii", "iii"));
         assert!(!same_word("intro", "outro"));
+        assert!(!same_word("morrissey", "morrison"), "nine letters allow two typos, not three");
+        assert!(!same_word("1980", "1980s"), "a number isn't a word with a typo");
     }
 
     #[test]
@@ -271,5 +275,16 @@ mod tests {
         assert!(similarity("Love Song", "Love Gun") < 0.6);
         assert!(similarity("Time", "Money") < 0.01);
         assert!(similarity("", "x") < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_closest_name_scores_highest() {
+        let rumours = |typed| similarity(typed, "Fleetwood Mac Rumours");
+        assert!(rumours("Rumours Fleetwood Mac") > 0.99, "word order doesn't matter");
+        assert!((0.9..0.99).contains(&rumours("Fleetwood Mac Rumors")), "a typo is close, not the same");
+        assert!((0.75..0.85).contains(&rumours("Fleetwood Rumours")), "a missing word counts against it");
+        assert!(rumours("Fleetwood Mac Tusk") < 0.7);
+        // An extra word doesn't take the place of one that matches.
+        assert!(similarity("Queen Live at Wembley", "Live at Wembley") > 0.8);
     }
 }

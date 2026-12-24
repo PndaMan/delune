@@ -373,6 +373,10 @@ export type Diagnostics = {
    */
   checked_at: number
   version: string
+  /**
+   * The git commit the server was deployed from, when it knows.
+   */
+  commit: string | null
   checks: Array<DiagnosticCheck>
 }
 
@@ -767,7 +771,15 @@ export type FreeOffer = {
 
 export type FreeSource = "internet-archive" | "bandcamp"
 
-export type Health = { name: string; version: string; status: HealthStatus }
+export type Health = {
+  name: string
+  version: string
+  /**
+   * The git commit the server was deployed from, when it knows.
+   */
+  commit: string | null
+  status: HealthStatus
+}
 
 export type HealthCopy = {
   /**
@@ -1165,6 +1177,14 @@ export type LibraryMatch = {
    * The album's page in Navidrome's web app, to play it there, when its address is known.
    */
   navidrome_link: string | null
+}
+
+export type LibraryOptions = {
+  /**
+   * Split albums delune's imports made join, and blank tags fill in, without asking.
+   * Off (the default, also when nothing was ever saved): they're only flagged.
+   */
+  auto_fix: boolean
 }
 
 export type LibrarySplits = {

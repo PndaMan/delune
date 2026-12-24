@@ -328,7 +328,7 @@ pub fn start(app: &AppState) {
         let mut every = tokio::time::interval(Duration::from_secs(10 * 60));
         loop {
             every.tick().await;
-            let local = jiff::Zoned::now();
+            let local = jiff::ZonedDateTime::now();
             let minute = u32::try_from(local.hour()).unwrap_or(0) * 60 + u32::try_from(local.minute()).unwrap_or(0);
             if minute >= 6 * 60 {
                 continue;

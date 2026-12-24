@@ -9,6 +9,8 @@ import Foundation
 struct Health: Codable, Sendable, Equatable {
     var name: String
     var version: String
+    /// Nil from servers that don't know, or are older than this.
+    var commit: String?
     var status: String
 }
 

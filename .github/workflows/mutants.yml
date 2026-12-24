@@ -1,0 +1,68 @@
+name: Planted bugs
+
+# Plants small bugs in the lines a pull request changes (cargo-mutants) and lists the ones no test notices in the
+# run's summary. Advice only: it never fails the pull request.
+#
+# Always on ubuntu-latest, never on orca: planted bugs run for real, and one in the code that moves or deletes
+# files belongs on a machine that is thrown away. RUSTFLAGS stays unset, since a planted bug often leaves a warning
+# behind and -D warnings would then stop it from building.
+
+on:
+  pull_request:
+    paths:
+      - crates/**/*.rs
+      - .github/workflows/mutants.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    name: Planted bugs (advice)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The merge commit and its parents: the first one is the branch the pull request goes into.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-mutants --locked --version 27.1.0
+      - name: Plant bugs in the changed lines
+        run: |
+          # delune-server embeds the web build; an empty page is enough for its tests.
+          mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+          git diff HEAD^1 HEAD -- 'crates/*.rs' > "$RUNNER_TEMP/pr.diff"
+          code=0
+          timeout --signal=INT --kill-after=30s 14m \
+            cargo mutants --in-place --in-diff "$RUNNER_TEMP/pr.diff" -o "$RUNNER_TEMP" || code=$?
+          echo "MUTANTS_EXIT=$code" >> "$GITHUB_ENV"
+      - name: Write the summary
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/mutants.out"
+          count() { if [ -f "$out/$1.txt" ]; then wc -l < "$out/$1.txt"; else echo 0; fi; }
+          {
+            echo "### Planted bugs in the changed lines"
+            echo
+            echo "$(count missed) not noticed by any test, $(count caught) caught."
+            case "${MUTANTS_EXIT:-none}" in
+              0 | 2 | 3) ;;
+              124) echo "Stopped after 14 minutes, so some weren't tried." ;;
+              *) echo "The run didn't finish (exit ${MUTANTS_EXIT:-none}); see its log." ;;
+            esac
+            if [ -s "$out/missed.txt" ]; then
+              echo
+              sed 's/.*/- `&`/' "$out/missed.txt"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

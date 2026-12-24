@@ -16,6 +16,8 @@ use crate::{EntityKind, Provider, Quality};
 pub struct Health {
     pub name: String,
     pub version: String,
+    /// The git commit the server was deployed from, when it knows.
+    pub commit: Option<String>,
     pub status: HealthStatus,
 }
 
@@ -2070,6 +2072,8 @@ pub struct Diagnostics {
     /// Unix seconds.
     pub checked_at: u64,
     pub version: String,
+    /// The git commit the server was deployed from, when it knows.
+    pub commit: Option<String>,
     pub checks: Vec<DiagnosticCheck>,
 }
 
@@ -2370,6 +2374,17 @@ impl Default for AutomationSettings {
             preferred_quality: PreferredQuality::Highest,
         }
     }
+}
+
+/// `GET/PUT /api/v1/library/options`: how the library looks after itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryOptions {
+    /// Split albums delune's imports made join, and blank tags fill in, without asking.
+    /// Off (the default, also when nothing was ever saved): they're only flagged.
+    #[serde(default)]
+    pub auto_fix: bool,
 }
 
 /// Which complete copy album hunts take first.
