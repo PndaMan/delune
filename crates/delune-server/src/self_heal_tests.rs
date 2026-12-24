@@ -13,7 +13,7 @@ use axum::extract::Query;
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
-use delune_core::api::{DownloadJob, JobStatus, NotificationKind};
+use delune_core::api::{DownloadJob, FileStatus, JobStatus, NotificationKind};
 use delune_library::album_tags;
 use delune_library::testing::flac;
 use futures_util::future::BoxFuture;
@@ -228,7 +228,8 @@ async fn deezer() -> String {
     async fn search(Query(query): Query<Vec<(String, String)>>) -> Json<Value> {
         let q = query.iter().find(|(k, _)| k == "q").map(|(_, v)| v.clone()).unwrap_or_default();
         let album = if q.contains("Untrue") {
-            json!({ "id": 1, "title": "Untrue", "artist": { "name": "Burial" }, "nb_tracks": 2 })
+            // Listed under the name the files give; its record names the artist alone.
+            json!({ "id": 1, "title": "Untrue", "artist": { "name": "Burial feat. Kode9" }, "nb_tracks": 2 })
         } else {
             json!({ "id": 2, "title": "Rounds", "artist": { "name": "Four Tet" }, "nb_tracks": 2 })
         };
@@ -263,18 +264,31 @@ fn tags(path: &Path) -> delune_library::inspect::Tags {
 
 #[tokio::test]
 async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() {
+    const GUEST: &str = "Burial feat. Kode9";
     let world = world(Some(deezer().await));
     let root = world.library.clone();
-    // No year, one placeholder title, one real title, and no album artist while the
-    // tracks' artists differ (a fix by hand would set one; this never does).
+    // No year, one placeholder title, one real title, and an album artist naming a guest
+    // (a fix by hand would replace it with Deezer's; this never touches a value).
     let untrue = root.join("Burial/Untrue");
     flac(
         &untrue.join("01.flac"),
-        &[("ALBUM", "Untrue"), ("ARTIST", "Burial"), ("TRACKNUMBER", "1"), ("TITLE", "Track 1")],
+        &[
+            ("ALBUM", "Untrue"),
+            ("ALBUMARTIST", GUEST),
+            ("ARTIST", "Burial"),
+            ("TRACKNUMBER", "1"),
+            ("TITLE", "Track 1"),
+        ],
     );
     flac(
         &untrue.join("02.flac"),
-        &[("ALBUM", "Untrue"), ("ARTIST", "Burial & Kode9"), ("TRACKNUMBER", "2"), ("TITLE", "Untitled")],
+        &[
+            ("ALBUM", "Untrue"),
+            ("ALBUMARTIST", GUEST),
+            ("ARTIST", "Burial"),
+            ("TRACKNUMBER", "2"),
+            ("TITLE", "Untitled"),
+        ],
     );
     // A year and titles that Deezer disagrees with: kept as they are.
     let rounds = root.join("Four Tet/Rounds");
@@ -292,7 +306,11 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     let album = album.unwrap_or_else(|| panic!("not surveyed: {albums:?}"));
     let proposal = crate::tag_fixer::propose(&world.app, album).await.expect("Deezer has it");
     let blanks = crate::tag_fixer::blanks_only(proposal.clone()).unwrap_or_else(|| panic!("{:?}", proposal.finding()));
-    assert_eq!(blanks.finding().changes.len(), 2, "{:?}", blanks.finding());
+    assert!(
+        proposal.finding().changes.iter().any(|c| c.field == delune_core::api::TagField::AlbumArtist),
+        "a fix by hand would"
+    );
+    assert_eq!(blanks.finding().changes.len(), 2, "the year and one title: {:?}", blanks.finding());
 
     let ran = self_heal::fill_blanks(&world.app).await;
     let filled = batches(&ran);
@@ -301,11 +319,10 @@ async fn blanks_fill_in_by_themselves_and_nothing_with_a_value_is_overwritten() 
     assert_eq!((one.year, two.year), (Some(2007), Some(2007)), "the blank year");
     assert_eq!(one.title.as_deref(), Some("Archangel"), "the placeholder title");
     assert_eq!(two.title.as_deref(), Some("Untitled"), "a real title stays");
-    assert_eq!((one.album_artist, two.album_artist), (None, None), "never an album artist");
-    assert_eq!(two.artist.as_deref(), Some("Burial & Kode9"));
+    assert_eq!((one.album_artist.as_deref(), two.album_artist.as_deref()), (Some(GUEST), Some(GUEST)), "kept");
     assert_eq!(bytes_of(&rounds), rounds_before, "a year and titles that are there stay");
     let batch = delune_library::trash::batches(&root).into_iter().find(|b| b.id == filled[0]).unwrap();
-    assert_eq!(batch.label.as_deref(), Some("Filled in Untrue by Burial"));
+    assert_eq!(batch.label.as_deref(), Some(format!("Filled in Untrue by {GUEST}").as_str()));
 
     // Undo, twice; and it isn't filled again by itself.
     for _ in 0..2 {
@@ -349,14 +366,29 @@ fn script(online: &[Option<bool>], back: &[Option<bool>]) -> Script {
     }
 }
 
+/// A plain download from "peer" whose first song arrived and whose second failed.
 fn failed(app: &AppState, id: &str) {
+    let file = |name: &str, status: &str| {
+        json!({ "path": format!("Music\\Album\\{name}"), "name": name, "size": 10, "status": status,
+                "bytes": if status == "done" { 10 } else { 0 }, "place_in_queue": null,
+                "error": if status == "failed" { json!("peer went offline") } else { json!(null) } })
+    };
     let job: DownloadJob = serde_json::from_value(json!({
         "id": id, "username": "peer", "folder": "Music\\Album", "title": "Album", "parent": null,
-        "created_at": 1, "status": "failed", "files": [], "bytes": 0, "total_bytes": 0, "review": "waiting",
-        "requested_by": "sam",
+        "created_at": 1, "status": "failed", "files": [file("01.flac", "done"), file("02.flac", "failed")],
+        "bytes": 10, "total_bytes": 20, "review": "waiting", "requested_by": "sam",
     }))
     .unwrap();
     app.downloads.insert_checked(job, None);
+}
+
+/// Started again from the same person: queued, the song that arrived kept, the one that
+/// failed waiting its turn with its error cleared.
+fn assert_requeued(app: &AppState, id: &str) {
+    let job = app.downloads.get(id).unwrap();
+    assert_eq!(job.status, JobStatus::Queued, "{job:?}");
+    let files: Vec<_> = job.files.iter().map(|f| (f.name.as_str(), f.status, f.error.is_some())).collect();
+    assert_eq!(files, [("01.flac", FileStatus::Done, false), ("02.flac", FileStatus::Waiting, false)]);
 }
 
 /// Resumes as delune would, counting each time.
@@ -387,7 +419,7 @@ async fn a_failed_download_resumes_only_once_its_sharer_is_back() {
     let sharer = script(&[Some(false)], &[Some(false), None, Some(true)]);
     assert_eq!(self_heal::resume_when_back(app, "offline", &sharer, &resume, true).await, "resumed");
     assert_eq!((count.load(Ordering::SeqCst), sharer.waits.load(Ordering::SeqCst)), (1, 3));
-    assert_ne!(app.downloads.get("offline").unwrap().status, JobStatus::Failed, "started again");
+    assert_requeued(app, "offline");
     assert_eq!(app.self_heal.resume_of(app, "offline").unwrap().tries, 1);
     assert!(app.self_heal.resumed_before(app, "offline"), "failing again isn't news to its owner");
 
@@ -448,5 +480,5 @@ async fn watching_failures_picks_up_plain_downloads_as_they_fail() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    assert_ne!(app.downloads.get("j").unwrap().status, JobStatus::Failed, "started again");
+    assert_requeued(app, "j");
 }
