@@ -7,7 +7,7 @@
 #   Rust   cargo fmt, clippy and doc with warnings as errors, and web/src/lib/api.generated.ts is
 #          up to date
 #   Web    typecheck, lint, tests, and web/bun.lock wasn't rewritten by accident
-#   iOS    the Python checks in ios/scripts
+#   iOS    the Python checks in scripts/ios and ios/scripts/screens.py
 # Tests in Rust and Swift stay in CI: they take too long for every push.
 #
 # The commit is checked out in a folder of its own, so uncommitted edits don't count and builds stay warm
@@ -77,11 +77,13 @@ check_commit() {
     shell=(nix --extra-experimental-features "nix-command flakes" develop "$tree" --command env)
   fi
 
-  if touched '^ios/'; then
+  if touched '^(ios/|scripts/ios/|web/src/lib/api\.generated\.ts$)'; then
     local script
-    for script in ios/scripts/check_*.py; do
+    for script in scripts/ios/check_*.py; do
       if [[ -f $script ]]; then check "$script" python3 "$script"; fi
     done
+  fi
+  if touched '^ios/'; then
     if [[ -f ios/scripts/screens.py ]]; then
       check "every screen is listed" python3 ios/scripts/screens.py check
     fi

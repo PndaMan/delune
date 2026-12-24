@@ -1,5 +1,6 @@
 # Checks on the iOS app that need no Swift: a few seconds on Linux, so a mistake shows before a Mac is even
-# queued (ios.yml). Each step also runs by itself from the repo root.
+# queued (ios.yml). Each step also runs by itself from the repo root, and Claude's pre-push hook runs them. The
+# scripts are in scripts/ios, outside ios/, so changing one doesn't start a Mac.
 name: iOS checks
 
 on:
@@ -25,5 +26,5 @@ jobs:
           persist-credentials: false
       - name: No key path that breaks #expect
         run: |
-          python3 ios/scripts/check_expects.py --self-test
-          python3 ios/scripts/check_expects.py
+          python3 scripts/ios/check_expects.py --self-test
+          python3 scripts/ios/check_expects.py

@@ -69,8 +69,6 @@ demo too.
 - The `simulator` job (pull requests, pushes to `feat/ios-*`, *Run workflow* with `test`) builds once for the
   iOS 26 simulator, runs the unit tests, and saves a demo-mode screenshot of each screen as the
   `ios-screenshots` artifact.
-- `ios-checks.yml` runs on every pull request, in seconds: `python3 ios/scripts/check_expects.py` finds a
-  key path inside `#expect` that the Mac won't compile.
 - `ios-signed.yml` (manual) signs with an App Store Connect API key through automatic signing. It needs
   these repository secrets:
 
