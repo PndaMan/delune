@@ -53,19 +53,22 @@ private let stillsFolder = ProcessInfo.processInfo.environment["STILLS_OUT"].map
             let started = ContinuousClock.now
             let (image, settled) = await Self.draw(screen, light: light, in: scene)
             let file = folder.appending(path: "\(name).png")
-            #expect(!Self.isBlank(image), "\(name) drew nothing")
+            let blank = Self.isBlank(image)
+            #expect(!blank, "\(name) drew nothing")
             saves.append(Task.detached {
                 guard let png = image.pngData() else { throw CocoaError(.fileWriteUnknown) }
                 try png.write(to: file)
             })
             let took = started.duration(to: .now) / .seconds(1)
-            times.append(String(format: "%.1f s  ", took) + name + (settled ? "" : ", still moving"))
+            times.append(String(format: "%.1f s  ", took) + name + (settled ? "" : ", still moving") + (blank ? ", BLANK" : "") + Self.note)
         }
         for save in saves { try await save.value }
         try times.joined(separator: "\n").write(to: folder.appending(path: "times.txt"), atomically: true, encoding: .utf8)
     }
 
     // MARK: One screen
+
+    private static var note = ""
 
     private static func draw(_ screen: String, light: Bool, in scene: UIWindowScene) async -> (image: UIImage, settled: Bool) {
         // What a launch does: fresh models, then the screen's own arguments, then the window.
@@ -82,8 +85,12 @@ private let stillsFolder = ProcessInfo.processInfo.environment["STILLS_OUT"].map
         window.makeKeyAndVisible()
         AppModel.shared.becameActive()
 
+        let t0 = ContinuousClock.now
+        note = ""
         let settled = await settle(scene)
+        let t1 = ContinuousClock.now
         let image = picture(of: scene, scale: scene.screen.scale)
+        note += String(format: " settle %.2f picture %.2f", t0.duration(to: t1) / .seconds(1), t1.duration(to: .now) / .seconds(1))
 
         // Gone before the next one starts, so its last `onDisappear` can't touch the next one's models.
         window.rootViewController?.dismiss(animated: false)
@@ -108,7 +115,9 @@ private let stillsFolder = ProcessInfo.processInfo.environment["STILLS_OUT"].map
             }
             let since = quietSince ?? .now
             quietSince = since
+            let p0 = ContinuousClock.now
             let now = picture(of: scene, scale: 1).cgImage?.dataProvider?.data as Data?
+            note += String(format: " [%.2f %.2f]", started.duration(to: p0) / .seconds(1), p0.duration(to: .now) / .seconds(1))
             if let now, now == last { return true }
             if since.duration(to: .now) > .seconds(1) { return false }
             last = now

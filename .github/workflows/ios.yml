@@ -221,7 +221,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'test') ||
       startsWith(github.ref, 'refs/heads/feat/ios')
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 80
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
       # Screens StillsTests draws, as the app opens them with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift). Each one
@@ -317,7 +317,7 @@ jobs:
         run: |
           set -o pipefail
           time xcrun simctl bootstatus "$SIM" -b >/dev/null
-          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+          xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
       - name: Stills
         if: needs.changes.outputs.screens != ''
@@ -333,7 +333,7 @@ jobs:
           echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
           xcrun simctl ui "$SIM" appearance dark
           status=0
-          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+          xcodebuild test-without-building -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
             -only-testing:DeluneTests/StillsTests || status=$?
           cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
@@ -341,13 +341,22 @@ jobs:
           got=$(find "$TEST_RUNNER_STILLS_OUT" -name '*.png' | wc -l)
           ((got == want)) || { echo "::error::Drew $got of $want screens"; exit 1; }
           exit "$status"
+      # TEMPORARY: every screen from the display, once, kept in a cache to compare against.
+      - name: TEMP restore every real shot
+        if: always()
+        id: base
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: base
+          key: temp-real-shots-1
       - name: Real screenshots
-        if: needs.changes.outputs.real != ''
+        if: always() && steps.base.outputs.cache-hit != 'true'
         env:
           SHOOT: ${{ needs.changes.outputs.real }}
         run: |
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          SHOOT="$SCREENS $(printf '%s-light ' $LIGHT_SCREENS)"
           mkdir -p shots
           xcrun simctl ui "$SIM" appearance dark
           xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
@@ -367,6 +376,17 @@ jobs:
             pgrep -qf "Delune.app/Delune" || echo "::warning::$name: the app wasn't running"
           done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
+          mkdir -p base && cp shots/*-real.png base/
+      - name: TEMP keep every real shot
+        if: always() && steps.base.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: base
+          key: temp-real-shots-1
+      - name: TEMP compare
+        if: always()
+        run: |
+          cp -n base/*-real.png shots/ || true
           swiftc -O -parse-as-library ios/scripts/compare-stills.swift -o "$RUNNER_TEMP/compare-stills"
           "$RUNNER_TEMP/compare-stills" shots
       - name: Crash reports
