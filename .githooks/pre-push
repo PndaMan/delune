@@ -80,9 +80,11 @@ check_commit() {
   if touched '^ios/'; then
     local script
     for script in ios/scripts/check_*.py; do
-      [[ -f $script ]] && check "$script" python3 "$script"
+      if [[ -f $script ]]; then check "$script" python3 "$script"; fi
     done
-    check "every screen is listed" python3 ios/scripts/screens.py check
+    if [[ -f ios/scripts/screens.py ]]; then
+      check "every screen is listed" python3 ios/scripts/screens.py check
+    fi
   fi
   if touched '^web/'; then
     check "bun.lock" bash -c lock_is_wanted
