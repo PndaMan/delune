@@ -59,6 +59,17 @@ fn full_set() -> Values {
 }
 
 #[test]
+fn a_new_version_replaces_the_old_one_in_any_case_and_leaves_other_fields() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("01.flac");
+    flac(&file, &[("TITLE", "Shine On"), ("AlbumVersion", "Old Edition"), ("MOOD", "Slow")]);
+    harmonise(tmp.path(), std::slice::from_ref(&file), &full_set(), "1-0").unwrap();
+    assert_eq!(read(&file).unwrap().values.get(&Field::Version), Some(&vec!["50th Anniversary".to_owned()]));
+    let mood = with_vorbis(&file, |tag| tag.get("MOOD").map(str::to_owned)).flatten();
+    assert_eq!(mood.as_deref(), Some("Slow"));
+}
+
+#[test]
 fn every_format_keeps_the_whole_set() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();

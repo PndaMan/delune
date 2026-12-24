@@ -88,7 +88,7 @@ enum Opened {
     Flac(FlacFile),
     Vorbis(VorbisFile),
     Opus(OpusFile),
-    Mpeg(MpegFile),
+    Mpeg(Box<MpegFile>),
     Mp4(Mp4File),
 }
 
@@ -103,7 +103,9 @@ fn open(path: &Path) -> Result<Opened, String> {
         Some(FileType::Flac) => Opened::Flac(FlacFile::read_from(&mut file, options).map_err(|e| e.to_string())?),
         Some(FileType::Vorbis) => Opened::Vorbis(VorbisFile::read_from(&mut file, options).map_err(|e| e.to_string())?),
         Some(FileType::Opus) => Opened::Opus(OpusFile::read_from(&mut file, options).map_err(|e| e.to_string())?),
-        Some(FileType::Mpeg) => Opened::Mpeg(MpegFile::read_from(&mut file, options).map_err(|e| e.to_string())?),
+        Some(FileType::Mpeg) => {
+            Opened::Mpeg(Box::new(MpegFile::read_from(&mut file, options).map_err(|e| e.to_string())?))
+        }
         Some(FileType::Mp4) => Opened::Mp4(Mp4File::read_from(&mut file, options).map_err(|e| e.to_string())?),
         _ => return Err("delune doesn't keep ratings in this kind of file".into()),
     };
