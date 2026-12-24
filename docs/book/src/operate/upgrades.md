@@ -56,5 +56,8 @@ for Docker or your service manager to restart.
 
 ```sh
 curl -s http://127.0.0.1:7474/api/v1/health
-# {"name":"delune","version":"0.1.0","status":"ok"}
+# {"name":"delune","version":"0.1.0","commit":"564744c5af0c37d1258c48e2e49f4a2c22b7ab6d","status":"ok"}
 ```
+
+`commit` is what the server was deployed from. The NixOS module fills it in; elsewhere
+it's null, unless `DELUNE_COMMIT_FILE` names a file holding the commit.
