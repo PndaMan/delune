@@ -11,7 +11,7 @@ struct DemoListener: SongListener {
         case .identifyNone:
             return .noMatch
         case .identifyFailed:
-            return .failed(.notSetUp)
+            return .failed(.unreachable, code: "SHError 202")
         case .identifyOwned:
             return .match(DemoFixtures.identifiedSong(DemoCatalogue.kidA, track: "Idioteque", daysAgo: 0))
         default:
