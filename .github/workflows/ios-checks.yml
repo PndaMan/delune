@@ -28,3 +28,8 @@ jobs:
         run: |
           python3 scripts/ios/check_expects.py --self-test
           python3 scripts/ios/check_expects.py
+      # Always, not only for ios/: a change to the server's types can break the app too.
+      - name: The app's fields match the server's
+        run: |
+          python3 scripts/ios/check_fields.py --self-test
+          python3 scripts/ios/check_fields.py
