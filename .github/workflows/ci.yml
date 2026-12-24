@@ -152,6 +152,11 @@ jobs:
       - uses: actions/checkout@v5
       - run: node --test .github/scripts/tf-feedback-encrypted.test.mjs
       - run: shellcheck scripts/tf-feedback-fetch.sh
+      # Quick iPhone checks that need no Mac. They sit here because this job is short and always on Ubuntu.
+      - name: The iPhone app can read the server's types
+        run: |
+          python3 scripts/test-ios-api.py
+          python3 scripts/check-ios-api.py --verbose
 
   macos:
     name: macOS
