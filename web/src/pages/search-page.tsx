@@ -34,7 +34,7 @@ import { useHiddenUsers } from "@/lib/hidden-users"
 import { useMe } from "@/lib/session"
 import { SearchContext, useAccentColour, useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
-import { type HuntRequest, huntRequest } from "@/lib/hunts"
+import { type HuntRequest, huntRequest, soulseekEmpty } from "@/lib/hunts"
 import { type AlbumHit, useMusicSearch } from "@/lib/music"
 import { artistOfAlbums, namedArtist, narrowTo, trackHits } from "@/lib/search-kinds"
 import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
@@ -401,7 +401,7 @@ function Results({
             {resolved ? (
               <>
                 <ResolvedHeading link={resolved} />
-                {resolved.kind !== "playlist" && !bestCopy && search.status === "done" && search.candidates.length === 0 && (
+                {resolved.kind !== "playlist" && !bestCopy && soulseekEmpty(search) && (
                   <FetchWithCommand link={resolved} url={query} />
                 )}
                 {resolved.kind !== "playlist" && <StatusLine search={search} visible={visible.length} query={query} />}
@@ -419,7 +419,7 @@ function Results({
                 album={bestCopy}
                 variant="default"
                 className="mt-6 w-fit"
-                soulseekEmpty={search.status === "done" && search.candidates.length === 0}
+                soulseekEmpty={soulseekEmpty(search)}
               />
             )}
           </div>

@@ -44,6 +44,40 @@ struct GetAbilities: Equatable, Sendable {
     }
 }
 
+/// Where a fetch with the downloader is, for the page that started it. The server imports some by
+/// itself, so a page can go from fetching to in the library with no Review between.
+enum FetchStatus: Equatable, Sendable {
+    case going, inReview, inLibrary, missed
+    /// Stopped by someone: it can be asked for again.
+    case stopped
+
+    /// `job` as the downloads list has it; nil just after starting, before the list does.
+    init(_ job: DownloadJob?) {
+        switch job?.status {
+        case .ready: self = .inReview
+        case .imported: self = .inLibrary
+        case .failed: self = .missed
+        case .cancelled: self = .stopped
+        case .queued, .downloading, .unknown, nil: self = .going
+        }
+    }
+
+    /// Words for a page that only says where it is, or nil when the button should be back.
+    func label(going: String) -> String? {
+        switch self {
+        case .going: going
+        case .inReview: "In Review"
+        case .inLibrary: "In your library"
+        case .missed, .stopped: nil
+        }
+    }
+}
+
+extension DownloadsModel {
+    /// Where download `id` is, as a fetch the page started.
+    func fetchStatus(_ id: String) -> FetchStatus { FetchStatus(job(id: id)) }
+}
+
 extension AppModel {
     /// What this person may do to get an album (`GetAbilities`).
     var getting: GetAbilities { GetAbilities(me) }

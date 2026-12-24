@@ -43,6 +43,10 @@ struct SongView: View {
         }
         .findDestination($finding)
         .task(id: song) { await load() }
+        // Cancelled, or taken off the list: it can be fetched again.
+        .onChange(of: songJob == nil || FetchStatus(songJob) == .stopped) { _, gone in
+            if gone { songJobID = nil }
+        }
     }
 
     private func load() async {
@@ -198,14 +202,19 @@ struct SongView: View {
     @ViewBuilder
     private var songStatus: some View {
         if songJobID != nil, let name = app.getting.fetchWith {
-            if let job = songJob, job.status == .ready {
-                Button { Router.shared.openReview(job.id) } label: {
+            switch FetchStatus(songJob) {
+            case .inReview:
+                Button { if let songJobID { Router.shared.openReview(songJobID) } } label: {
                     StatusLine(text: "In Review", systemImage: "tray", color: .statusGood, role: .body)
                 }
                 .buttonStyle(.plain)
-            } else if let job = songJob, job.status == .failed {
-                ReasonLine(reason: PlainReason.line(job.error, downloader: name) ?? "\(name) couldn't find it")
-            } else {
+            case .inLibrary:
+                StatusLine(text: "In your library", systemImage: "checkmark.circle", color: .statusGood, role: .body)
+            case .missed:
+                ReasonLine(reason: PlainReason.line(songJob?.error, downloader: name) ?? "\(name) couldn't find it")
+            case .stopped:
+                EmptyView()
+            case .going:
                 StatusLine(text: "Fetching with \(name)", spinning: true, role: .body)
             }
         }

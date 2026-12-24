@@ -60,6 +60,15 @@ final class AppModel {
         connection.app = self
     }
 
+    #if DEBUG
+    /// One of its own, for a test to show a page with: the shared one stays as it was.
+    init(client: any DeluneAPI, me: Me) {
+        phase = .ready
+        self.client = client
+        self.me = me
+    }
+    #endif
+
     var permissions: Permissions? { me?.permissions }
     /// Approve requests and other people's downloads, and see everyone's.
     var canApprove: Bool { me?.permissions.approve ?? false }
