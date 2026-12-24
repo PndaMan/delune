@@ -120,22 +120,22 @@ pub fn title_key(title: &str) -> String {
             b'[' => ']',
             _ => '}',
         };
-        let Some(len) = rest[open + 1..].find(close) else {
-            rest = &rest[open + 1..];
+        let group = &rest[open + 1..];
+        let Some((inner, after)) = group.split_once(close) else {
+            rest = group;
             continue;
         };
-        let inner = &rest[open + 1..open + 1 + len];
         if !is_label(&fold(inner).split_whitespace().map(str::to_owned).collect::<Vec<_>>()) {
             kept.push(' ');
             // A bracket within: look at that one by itself, "(Live (Deluxe Edition))".
             if inner.contains(['(', '[', '{']) {
-                rest = &rest[open + 1..];
+                rest = group;
                 continue;
             }
             kept.push_str(inner);
         }
         kept.push(' ');
-        rest = &rest[open + 1 + len + 1..];
+        rest = after;
     }
     kept.push_str(rest);
 
@@ -222,6 +222,8 @@ mod tests {
         assert!(same(("Burial", "Untrue (2007)"), ("Burial", "Untrue")));
         assert!(same(("Daft Punk", "Discovery (20th Anniversary Edition)"), ("Daft Punk", "Discovery")));
         assert!(same(("Mitski", "Puberty 2 [Explicit]"), ("Mitski", "Puberty 2")));
+        assert!(same(("Miles Davis", "Kind of Blue [24bit 96kHz]"), ("Miles Davis", "Kind of Blue")));
+        assert!(same(("Miles Davis", "Kind of Blue [24bit]"), ("Miles Davis", "Kind of Blue")));
         assert!(same(("Nirvana", "Bleach (Live (Deluxe Edition))"), ("Nirvana", "Bleach (Live)")));
     }
 
@@ -248,6 +250,21 @@ mod tests {
         assert!(!same(("Various", "Vol. 1"), ("Various", "Vol. 2")));
         assert!(!same(("Nas", "Illmatic (Part 1)"), ("Nas", "Illmatic (Part 2)")));
         assert!(!same(("Bonobo", "Black Sands"), ("Bonobo", "Black Sands Remixed")));
+        assert!(!same(("New Order", "Blue Monday"), ("New Order", "Blue Monday (12inch Version)")));
+    }
+
+    #[test]
+    fn names_made_of_joining_words_are_kept() {
+        assert!(same(("FT Island", "Five Treasure Box"), ("FTISLAND", "Five Treasure Box")));
+        assert!(!same(("The", "Demo"), ("", "Demo")));
+        assert_eq!(artist_key("The"), "the");
+        assert_ne!(artist_key("FT Island"), artist_key("Island"));
+    }
+
+    #[test]
+    fn a_bracket_that_never_closes_is_ignored() {
+        assert!(same(("Oasis", "(What's the Story Morning Glory?"), ("Oasis", "(What's the Story) Morning Glory?")));
+        assert!(same(("Pixies", "Doolittle [Live (Deluxe Edition)"), ("Pixies", "Doolittle (Live)")));
     }
 
     #[test]
@@ -271,6 +288,7 @@ mod tests {
     fn titles_that_are_only_a_label_keep_it() {
         assert_eq!(title_key("EP"), "ep");
         assert_eq!(title_key("Single"), "single");
+        assert_eq!(title_key("Single EP"), "single");
         assert!(!same(("Mount Kimbie", "EP"), ("Mount Kimbie", "EP 2")));
         assert_eq!(title_key("1989"), "1989");
     }
