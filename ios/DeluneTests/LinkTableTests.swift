@@ -77,6 +77,18 @@ import Testing
             == .album(AlbumHit(title: "Untitled", artist: "")))
     }
 
+    /// Every link a widget opens is in the table, and lands where it says.
+    @Test func widgetLinksAreInTheTable() {
+        let links = Set(Self.table.links.map(\.link))
+        for link in [DeluneLink.radar, DeluneLink.upgrades] {
+            #expect(links.contains(link.absoluteString), "\(link)")
+        }
+        #expect(Destination.from(link: DeluneLink.radar.absoluteString) == .radar)
+        #expect(Destination.from(link: DeluneLink.upgrades.absoluteString) == .upgrades)
+        #expect(Destination.from(link: DeluneLink.review.absoluteString) == .review)
+        #expect(Destination.from(link: DeluneLink.downloads.absoluteString) == .tab(.downloads))
+    }
+
     @Test func sharedCopyLinksOpenTheAlbumOverItsOwner() {
         let link = Destination.from(link: "/soulseek/users/crate.digger?copy=Music%5CBurial%5CUntrue")
         #expect(link == .soulseek(.copy("crate.digger", folder: "Music\\Burial\\Untrue")))

@@ -51,6 +51,8 @@
     { "route": null, "link": "/notifications", "ios": "inbox" },
     { "route": null, "link": "/wishlist", "ios": "wishlist" },
     { "route": null, "link": "/requests", "ios": "requests" },
-    { "route": null, "link": "delune://open/album/Japanese%20Breakfast/Be%20the%20Cowboy", "ios": "album" }
+    { "route": null, "link": "delune://open/album/Japanese%20Breakfast/Be%20the%20Cowboy", "ios": "album" },
+    { "route": null, "link": "delune://open/radar", "ios": "radar" },
+    { "route": null, "link": "delune://open/settings/library", "ios": "upgrades" }
   ]
 }

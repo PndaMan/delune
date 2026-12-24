@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -273,9 +274,13 @@ struct RecentWidgetView: View {
             .widgetURL(albums.first?.link)
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Recently added")
-                    .font(WidgetStyle.plex(16, .semibold))
-                    .foregroundStyle(WidgetStyle.ink)
+                HStack {
+                    Text("Recently added")
+                        .font(WidgetStyle.plex(16, .semibold))
+                        .foregroundStyle(WidgetStyle.ink)
+                    Spacer(minLength: 0)
+                    WidgetRefreshButton()
+                }
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(albums) { album in
                         Link(destination: album.link ?? DeluneLink.explore) {
@@ -307,6 +312,174 @@ struct RecentWidgetView: View {
     }
 }
 
+// MARK: - New from an artist you follow
+
+/// The newest release from someone followed: cover to the edges, the artist's photo, the day it
+/// came out, and Get (a link: it opens the album in the app, where the session lives).
+struct FollowedNewWidgetView: View {
+    var entry: SnapshotEntry
+
+    var body: some View {
+        if entry.linked, entry.snapshot.signedIn, let album = entry.snapshot.followedNew {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    WidgetAvatar(data: entry.image(album.artistImage), name: album.artist ?? album.title)
+                        .frame(width: 44, height: 44)
+                    Spacer(minLength: 4)
+                    if let released = album.released {
+                        Text(WidgetDay.label(released, now: entry.date))
+                            .font(WidgetStyle.plex(13.5, .semibold))
+                            .lineLimit(1)
+                            .shadow(color: .black.opacity(0.4), radius: 4)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(album.artist ?? album.title)
+                            .font(WidgetStyle.plex(15, .semibold))
+                            .lineLimit(1)
+                        if album.artist != nil {
+                            Text(album.title)
+                                .font(WidgetStyle.plex(13.5))
+                                .opacity(0.8)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Link(destination: album.link ?? DeluneLink.radar) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 34, height: 34)
+                            .background(.black.opacity(0.35), in: Circle())
+                            .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .accessibilityLabel("Get \(album.title)")
+                    .padding(.trailing, -4)
+                    .padding(.bottom, -4)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .widgetURL(DeluneLink.radar)
+        } else {
+            Group {
+                if entry.linked {
+                    WidgetMessage(text: entry.snapshot.signedIn ? "Nothing new" : "Not signed in",
+                                  symbol: "person.crop.circle", family: .systemSmall)
+                } else {
+                    WidgetMessage.openApp(.systemSmall)
+                }
+            }
+            .widgetURL(DeluneLink.radar)
+        }
+    }
+
+    /// The cover fills the widget, darkened at the top and bottom for the words.
+    @ViewBuilder
+    static func background(_ entry: SnapshotEntry) -> some View {
+        if entry.linked, entry.snapshot.signedIn, let album = entry.snapshot.followedNew,
+           let data = entry.image(album.image), let image = UIImage(data: data) {
+            ZStack {
+                Image(uiImage: image)
+                    .resizable()
+                    .widgetAccentedRenderingMode(.accentedDesaturated)
+                    .scaledToFill()
+                LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.35),
+                                       .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        } else if entry.linked, entry.snapshot.signedIn, entry.snapshot.followedNew != nil {
+            LinearGradient(colors: [WidgetStyle.brand(entry.snapshot.accent).opacity(0.85), Color(white: 0.08)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            WidgetSky()
+        }
+    }
+}
+
+// MARK: - Out this week
+
+/// Followed artists' releases from the last seven days: four covers in a row.
+struct OutThisWeekWidgetView: View {
+    var entry: SnapshotEntry
+
+    var body: some View {
+        let albums = Array(entry.snapshot.outThisWeek(asOf: entry.date).prefix(4))
+        if !entry.linked {
+            WidgetMessage.openApp(.systemMedium)
+                .widgetURL(DeluneLink.radar)
+        } else if !entry.snapshot.signedIn {
+            WidgetMessage(text: "Not signed in", symbol: "calendar", family: .systemMedium)
+                .widgetURL(DeluneLink.radar)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Out this week")
+                        .font(WidgetStyle.plex(16, .semibold))
+                        .foregroundStyle(WidgetStyle.ink)
+                    Spacer(minLength: 0)
+                    WidgetRefreshButton()
+                }
+                if albums.isEmpty {
+                    Text("Nothing yet")
+                        .font(WidgetStyle.plex(14, .medium))
+                        .foregroundStyle(WidgetStyle.inkSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(albums) { album in
+                            Link(destination: album.link ?? DeluneLink.radar) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    WidgetCover(data: entry.image(album.image), cornerRadius: 9)
+                                    Text(album.artist ?? album.title)
+                                        .font(WidgetStyle.plex(12.5))
+                                        .foregroundStyle(WidgetStyle.inkSecondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .accessibilityLabel([album.title, album.artist].compactMap { $0 }.joined(separator: ", "))
+                        }
+                        ForEach(albums.count..<4, id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .widgetURL(DeluneLink.radar)
+        }
+    }
+}
+
+// MARK: - Upgrades
+
+/// On the Lock Screen: how many library albums a better copy could replace.
+struct UpgradesAccessoryView: View {
+    var entry: SnapshotEntry
+
+    private var count: Int? { entry.linked && entry.snapshot.signedIn ? entry.snapshot.upgrades : nil }
+
+    var body: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Image(systemName: "arrow.up.circle")
+                    .font(.system(size: count == nil ? 24 : 15, weight: .semibold))
+                if let count {
+                    Text(count > 999 ? "999+" : "\(count)")
+                        .font(WidgetStyle.plex(count > 99 ? 15 : 18, .bold))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                }
+            }
+            .widgetAccentable()
+        }
+        .widgetURL(DeluneLink.upgrades)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count.map { "\($0) upgrades" } ?? "Upgrades")
+    }
+}
+
 // MARK: - Identify
 
 /// One tap into listening, on the Lock Screen.
@@ -323,6 +496,68 @@ struct IdentifyAccessoryView: View {
 }
 
 // MARK: - Bits
+
+/// Asks the app for fresh data without leaving the Home Screen (`RefreshWidgetsIntent`).
+struct WidgetRefreshButton: View {
+    var body: some View {
+        Button(intent: RefreshWidgetsIntent()) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(WidgetStyle.inkSecondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Refresh")
+        .padding(.vertical, -6)
+        .padding(.trailing, -6)
+    }
+}
+
+/// An artist's photo in a circle, or their initial.
+struct WidgetAvatar: View {
+    var data: Data?
+    var name: String
+
+    var body: some View {
+        Group {
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .widgetAccentedRenderingMode(.accentedDesaturated)
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color.white.opacity(0.22)
+                    Text(name.prefix(1).uppercased())
+                        .font(WidgetStyle.plex(18, .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+    }
+}
+
+/// A release day in a word or two: "Today", "Yesterday", "Tuesday", "12 Dec"; "Friday" or
+/// "3 Jan" ahead.
+enum WidgetDay {
+    static func label(_ day: Date, now: Date, calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: day)).day ?? 0
+        func style(_ calendar: Calendar) -> Date.FormatStyle {
+            Date.FormatStyle(locale: calendar.locale ?? .current, calendar: calendar, timeZone: calendar.timeZone)
+        }
+        switch days {
+        case 0: return "Today"
+        case -1: return "Yesterday"
+        case 1: return "Tomorrow"
+        case -6 ... -2, 2...6: return day.formatted(style(calendar).weekday(.wide))
+        default: return day.formatted(style(calendar).day().month(.abbreviated))
+        }
+    }
+}
 
 /// When there's nothing to show: a glyph and a few words, quiet.
 struct WidgetMessage: View {

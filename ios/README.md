@@ -59,6 +59,7 @@ demo too.
 - `Shared/` (built into the app and the widgets): the widget snapshot and its App Group store, `delune://open`
   links, the widgets' faces and the Identify intent. `Widgets/` is the extension: Home and Lock Screen widgets
   and the Identify control. The app writes the snapshot (`App/WidgetPublisher`); widgets never call the server.
+  Refresh (`Shared/RefreshIntent`) runs in the app, woken in the background, so the token never leaves it.
 
 ## CI
 
