@@ -19,7 +19,8 @@ pub fn fold(s: &str) -> String {
             // go the same way as precomposed ones.
             c if is_combining_mark(c) => {}
             c if c.is_alphanumeric() => {
-                for lower in c.to_lowercase() {
+                // "İ" lowercases to an "i" and a separate dot.
+                for lower in c.to_lowercase().filter(|&l| !is_combining_mark(l)) {
                     push_folded(&mut out, lower);
                 }
             }
@@ -239,6 +240,7 @@ mod tests {
         assert_eq!(fold("AC/DC"), "ac dc");
         assert_eq!(fold("Motörhead"), "motorhead");
         assert_eq!(fold("Straße"), "strasse");
+        assert_eq!(fold("İbrahim Tatlıses"), "ibrahim tatlises");
         assert!(has_accents("Beyoncé") && !has_accents("Beyonce"));
     }
 
