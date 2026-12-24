@@ -13,6 +13,11 @@
 //!   times in two days. What it downloads still goes to Review, or imports itself only
 //!   as it would have anyway (ADR 0005).
 //!
+//! The first two change files, so they wait for an admin to turn on **Fix on its own**
+//! in Settings > Library ([`LibraryOptions::auto_fix`], off by default). While it's
+//! off, splits and blanks are only flagged in Library health, as before. Resuming a
+//! download doesn't touch the library, so it always runs.
+//!
 //! Each runs as delune itself, through the same library jobs and guards as the fix by
 //! hand: one job at a time, the exact dry run or nothing, every changed tag kept in a
 //! trash batch first, so Undo in Recent changes puts it back (and doing it twice
@@ -26,7 +31,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use delune_core::api::{JobStatus, LibraryJobKind, NotificationKind, Permissions};
+use axum::Json;
+use axum::extract::State;
+use axum::response::{IntoResponse, Response};
+use delune_core::api::{JobStatus, LibraryJobKind, LibraryOptions, NotificationKind, Permissions};
 use delune_library::album_tags::{self, Field};
 use delune_library::merge::title_key;
 use delune_library::{splits, tagcheck, trash};
@@ -44,6 +52,8 @@ use crate::library_jobs::{self, Item, Need, Outcome, Plan};
 pub const SYSTEM: &str = "\u{0}delune";
 /// Where what this remembers is kept.
 const SAVED: &str = "self-heal";
+/// Where [`LibraryOptions`] are kept.
+const OPTIONS: &str = "library-options";
 /// Where the origin marker is kept: the tracks delune imported since this started.
 const MARKER: &str = "self-heal-imported";
 /// Imported tracks remembered at most; the oldest go first.
@@ -138,6 +148,8 @@ pub struct SelfHeal {
     watching: Mutex<HashSet<String>>,
     /// How the last pass ended.
     last: Mutex<Option<Ran>>,
+    /// The saved [`LibraryOptions`], once read.
+    options: Mutex<Option<LibraryOptions>>,
 }
 
 impl SelfHeal {
@@ -162,6 +174,21 @@ impl SelfHeal {
             app.db.save(MARKER, &*marker);
         }
         out
+    }
+
+    /// The library options in force.
+    #[must_use]
+    pub fn options(&self, app: &AppState) -> LibraryOptions {
+        *self
+            .options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(|| app.db.load(OPTIONS).unwrap_or_default())
+    }
+
+    /// Whether fixes that change files may run by themselves.
+    fn may_fix(&self, app: &AppState) -> bool {
+        self.options(app).auto_fix
     }
 
     /// How the last pass ended.
@@ -353,6 +380,10 @@ pub async fn join_new_splits(app: &AppState) -> Ran {
 }
 
 async fn join_pass(app: &AppState) -> Ran {
+    // Off: the split stays for Library health to show.
+    if !app.self_heal.may_fix(app) {
+        return Ran::Done { batches: Vec::new(), left: Vec::new() };
+    }
     let Some(root) = app.library.library_dir.clone() else {
         return Ran::Done { batches: Vec::new(), left: Vec::new() };
     };
@@ -463,6 +494,10 @@ pub async fn fill_blanks(app: &AppState) -> Ran {
 }
 
 async fn fill_pass(app: &AppState) -> Ran {
+    // Off: blanks stay for Tags and covers to show.
+    if !app.self_heal.may_fix(app) {
+        return Ran::Done { batches: Vec::new(), left: Vec::new() };
+    }
     let Some(root) = app.library.library_dir.clone() else {
         return Ran::Done { batches: Vec::new(), left: Vec::new() };
     };
@@ -521,6 +556,52 @@ async fn fill_pass(app: &AppState) -> Ran {
         }
     }
     Ran::Done { batches, left }
+}
+
+// MARK: Settings
+
+/// `GET /api/v1/library/options`
+#[utoipa::path(
+    get,
+    operation_id = "self_heal_get_options",
+    path = "/api/v1/library/options",
+    tag = "settings",
+    responses(
+        (status = 200, description = "OK", body = LibraryOptions),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn get_options(State(app): State<AppState>, _user: CurrentUser) -> Json<LibraryOptions> {
+    Json(app.self_heal.options(&app))
+}
+
+/// `PUT /api/v1/library/options`
+#[utoipa::path(
+    put,
+    operation_id = "self_heal_set_options",
+    path = "/api/v1/library/options",
+    tag = "settings",
+    request_body = LibraryOptions,
+    responses(
+        (status = 200, description = "OK", body = LibraryOptions),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn set_options(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(options): Json<LibraryOptions>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "change library settings") {
+        return denied;
+    }
+    let before = app.self_heal.options(&app);
+    *app.self_heal.options.lock().unwrap_or_else(PoisonError::into_inner) = Some(options);
+    crate::audit::settings_changed(&user.username, "library", &before, &options);
+    app.db.save(OPTIONS, &options);
+    crate::events::changed(&app, crate::events::Topic::Settings);
+    Json(options).into_response()
 }
 
 // MARK: Failed downloads

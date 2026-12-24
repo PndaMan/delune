@@ -155,6 +155,7 @@ fn main() {
         WishlistItem,
         WishlistRequest,
         AutomationSettings,
+        LibraryOptions,
         ExternalMode,
         ExternalSource,
         ExternalSourceUpdate,

@@ -264,6 +264,11 @@ struct ImportOptions: Codable, Sendable, Equatable {
     var embedCover: Bool
 }
 
+/// Whether split albums and blank tags fix themselves. Off unless an admin turns it on.
+struct LibraryOptions: Codable, Sendable, Equatable {
+    var autoFix: Bool
+}
+
 struct SourceInfo: Decodable, Sendable, Equatable, Identifiable {
     var provider: String
     var name: String
@@ -552,6 +557,12 @@ extension DeluneAPI {
 
     func setImportOptions(_ options: ImportOptions) async throws -> ImportOptions {
         try await send("PUT", "/import-options", body: options)
+    }
+
+    func libraryOptions() async throws -> LibraryOptions { try await get("/library/options") }
+
+    func setLibraryOptions(_ options: LibraryOptions) async throws -> LibraryOptions {
+        try await send("PUT", "/library/options", body: options)
     }
 
     func sources() async throws -> [SourceInfo] { try await get("/sources") }

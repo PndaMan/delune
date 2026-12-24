@@ -69,6 +69,8 @@ import Testing
         #expect(try await api.pairCode(server: nil).code.isEmpty == false)
         _ = try await api.automation()
         _ = try await api.importOptions()
+        #expect(try await api.libraryOptions() == LibraryOptions(autoFix: false), "off unless an admin turns it on")
+        #expect(try await api.setLibraryOptions(LibraryOptions(autoFix: true)).autoFix)
         _ = try await api.alertSettings()
     }
 
