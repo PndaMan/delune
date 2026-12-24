@@ -37,6 +37,11 @@ be merged, however good it is otherwise.
 5. **Both clients use the API.** No feature exists only in the web UI or only in the
    TUI because of a shortcut around the server.
 
+## Before you push
+
+`scripts/check-before-push.sh` runs the quick checks CI would fail on, only for the parts you changed.
+Claude Code sessions run it before each `git push`; its header shows how to make it a git hook.
+
 ## Code style
 
 **Rust**
