@@ -9,19 +9,24 @@ jobs:
   lab:
     runs-on: macos-26
     timeout-minutes: 25
+    env:
+      JOBS: accessibility.axassetsd activityawardsd activitysharingd addressbooksyncd amsaccountsd amsengagementd ap.adprivacyd ap.promotedcontentd appconduitd appleaccountd appstored apsd askpermissiond AssetCacheLocatorService assetsd assetsd.nebulad assetsubscriptiond assistant_cdmd assistant_service assistantd avatarsd biomed biomesyncd brook.brookcompaniond businessservicesd calaccessd carkitd cdpd chronod ClipServices.clipserviced cloudd cloudphotod communicationtrustd companionappd contacts.postersyncd contactsd corespeechd dataaccess.dataaccessd diagnosticextensionsd email.maild eventkitsyncd familycircled financed findmy.findmylocated finhealthd fitcore fitnesscoachingd fitnessintelligenced followupd gamed generativeexperiencesd geoanalyticsd geod healthappd healthd homed homeeventsd icloudmailagent identityservicesd ids_simd intelligenceplatformd itunescloudd itunesstored jetpackassetd knowledgeconstructiond MapKit.SnapshotService Maps.mapssyncd mediaanalysisd medialibraryd mobileassetd modelcatalogd modelmanagerd nanoprefsyncd nanoprefsyncd.2 nanoregistryd nanoregistrylaunchd nanotimekitcompaniond navd newsd NPKCompanionAgent pairedsyncd parsec-fbf parsecd passd peopled photoanalysisd rapportd remindd remotemanagementd replicatord revisiond routined SafariBookmarksSyncAgent ScreenTimeAgent searchd sharingd siri.context.service siriactionsd siriinferenced siriknowledged sirittsd sleepd sociallayerd spotlightknowledged spotlightknowledged.updater StatusKitAgent suggestd swcd syncdefaultsd textunderstandingd translationd triald tvremoted UsageTrackingAgent videosubscriptionsd voicebankingd wcd weatherd WebBookmarks.webbookmarksd
     steps:
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)"
-          xcrun simctl help boot || true
-          xcrun simctl list devices available | grep -E "^--|iPhone 17"
-          SIM=$(xcrun simctl list devices available | grep "iPhone 17 Pro (" | tail -1 | grep -oE "[0-9A-F-]{36}")
-          load() { sysctl -n vm.loadavg; }
-          ls /Applications | grep Xcode; df -h / | tail -1; load
-          date "+%T boot"; xcrun simctl boot "$SIM"; date "+%T returned"; xcrun simctl bootstatus "$SIM" >/dev/null; date "+%T booted"
-          for i in $(seq 12); do echo "$(date +%T) $(load) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<7{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 12; done
-          xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | sort -k3 | awk '{printf "%s ", $3}'; echo
-          echo "running: $(xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | wc -l) of $(xcrun simctl spawn "$SIM" launchctl list | wc -l)"
-          xcrun simctl shutdown "$SIM"; date "+%T shut"
-          date "+%T second boot"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null; date "+%T booted"
-          for i in $(seq 6); do echo "$(date +%T) $(load) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<7{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 10; done
-          ls "$(xcrun simctl list runtimes -j | python3 -c 'import json,sys;print([r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if "iOS" in r["name"]][-1])')/System/Library/LaunchDaemons" | tr '\n' ' '
+          top5() { ps -Ao %cpu,comm -r | awk 'NR>1&&NR<8{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}'; }
+          try() {
+            echo "=== $1"; name=$1; shift
+            SIM=$(xcrun simctl list devices available | grep "$name (" | tail -1 | grep -oE "[0-9A-F-]{36}")
+            off=(); for j in "$@"; do off+=("--disabledJob=com.apple.$j"); done
+            sysctl -n vm.loadavg
+            date "+%T boot"; xcrun simctl boot "$SIM" "${off[@]}"; date "+%T returned"; xcrun simctl bootstatus "$SIM" | grep -v isTerminal=NO | tail -2; date "+%T booted"
+            for i in 1 2 3 4 5 6; do echo "$(date +%T) $(sysctl -n vm.loadavg) $(top5)"; sleep 10; done
+            date "+%T launch Settings"; xcrun simctl launch "$SIM" com.apple.Preferences; date "+%T launched"; sleep 5
+            xcrun simctl io "$SIM" screenshot /tmp/a.png; ls -l /tmp/a.png; date "+%T shot"
+            echo "running: $(xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | wc -l)"
+            xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"{printf "%s ", $3}'; echo
+            xcrun simctl shutdown "$SIM"; sleep 20
+          }
+          try "iPhone 17 Pro" $JOBS
+          try "iPhone 17 Pro Max" $JOBS PosterBoard
