@@ -1,0 +1,28 @@
+1.9 s  opt-a1-start
+1.6 s  opt-a1-working
+1.6 s  opt-a1-done
+2.3 s  opt-a2-start
+1.4 s  opt-a2-working
+1.5 s  opt-a2-done
+1.4 s  opt-a3-start
+1.5 s  opt-a3-working
+1.6 s  opt-a3-done
+2.4 s  opt-a0-start
+2.6 s  opt-a0-working, still moving
+2.5 s  opt-b0-start
+1.8 s  opt-b0-working
+2.2 s  opt-b0-done
+3.0 s  opt-b1-start
+2.5 s  opt-b1-working, still moving
+2.2 s  opt-b1-done
+2.5 s  opt-b2-start
+2.8 s  opt-b2-working, still moving
+2.8 s  opt-b2-done
+2.2 s  opt-b3-start
+2.7 s  opt-b3-working, still moving
+1.6 s  opt-b3-done
+2.3 s  library-duplicates-partial, still moving
+2.1 s  library-tags
+2.0 s  artist, still moving
+1.7 s  follows
+1.5 s  review-detail
