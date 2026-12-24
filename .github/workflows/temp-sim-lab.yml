@@ -1,0 +1,27 @@
+# TEMPORARY, never merged: how a simulator boots on GitHub's Macs.
+name: temp sim lab
+on:
+  push:
+    branches: [feat/ios-stills]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)"
+          xcrun simctl help boot || true
+          xcrun simctl list devices available | grep -E "^--|iPhone 17"
+          SIM=$(xcrun simctl list devices available | grep "iPhone 17 Pro (" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          load() { sysctl -n vm.loadavg; }
+          ls /Applications | grep Xcode; df -h / | tail -1; load
+          date "+%T boot"; xcrun simctl boot "$SIM"; date "+%T returned"; xcrun simctl bootstatus "$SIM" >/dev/null; date "+%T booted"
+          for i in $(seq 12); do echo "$(date +%T) $(load) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<7{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 12; done
+          xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | sort -k3 | awk '{printf "%s ", $3}'; echo
+          echo "running: $(xcrun simctl spawn "$SIM" launchctl list | awk '$1!="-"' | wc -l) of $(xcrun simctl spawn "$SIM" launchctl list | wc -l)"
+          xcrun simctl shutdown "$SIM"; date "+%T shut"
+          date "+%T second boot"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null; date "+%T booted"
+          for i in $(seq 6); do echo "$(date +%T) $(load) $(ps -Ao %cpu,comm -r | awk 'NR>1&&NR<7{n=split($0,a,"/"); printf "%s %s; ", $1, a[n]}')"; sleep 10; done
+          ls "$(xcrun simctl list runtimes -j | python3 -c 'import json,sys;print([r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if "iOS" in r["name"]][-1])')/System/Library/LaunchDaemons" | tr '\n' ' '
