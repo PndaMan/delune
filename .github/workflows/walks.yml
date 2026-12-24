@@ -173,6 +173,12 @@ jobs:
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
       - name: Wait for the server
         run: |
+          # The first launch after install is slow (font registration, caches), so throw one away.
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
+          # XCUITest waits for animations to end before each tap; the placeholder rows' shimmer never does.
+          xcrun simctl spawn "$SIM" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          xcrun simctl install "$SIM" "$DD/Build/Products/Debug-iphonesimulator/Delune.app"
+          xcrun simctl launch "$SIM" com.pndaman.delune -demo >/dev/null
           pid=$(cat "$RUNNER_TEMP/serve.pid")
           for _ in $(seq 900); do
             [[ -f "$WALKS/walk.env" ]] && break
@@ -198,9 +204,6 @@ jobs:
           for walk in "${walks[@]}"; do only+=("-only-testing:DeluneWalks/DeluneWalks/$walk"); done
           # The empty library is a server of its own.
           [[ "$STATE" == all ]] && only=("-skip-testing:DeluneWalks/DeluneWalks/testEmptyLibrary")
-          xcrun simctl bootstatus "$SIM" -b >/dev/null
-          # XCUITest waits for animations to end before each tap; the placeholder rows' shimmer never does.
-          xcrun simctl spawn "$SIM" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           mkdir -p out
           status=0
           xcodebuild test-without-building -project ios/Delune.xcodeproj -scheme DeluneWalks -configuration Debug \
@@ -222,7 +225,7 @@ jobs:
           python3 ios/walks/collect.py "$RUNNER_TEMP/walks.xcresult" "$WALKS" out "$GITHUB_STEP_SUMMARY"
           python3 ios/walks/server.py "$WALKS" --stop
           cat out/summary.md
-          du -sh out
+          du -sh out/* | sort -h | tail -n 15
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

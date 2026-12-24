@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 
@@ -55,7 +56,8 @@ def compact(tree):
         said = found and re.findall(r"(?:identifier|label|value|title): .*", found[2])
         if said and (not out or out[-1] != f"{found[1]} {said[0]}"):
             out.append(f"{found[1]} {said[0]}")
-    return "\n".join(out[:90])
+    # A sheet comes after what's under it, and the keyboard's keys say nothing.
+    return "\n".join([line for line in out if not line.startswith("Key ")][-90:])
 
 
 def show_failures(out, failures):
@@ -66,6 +68,15 @@ def show_failures(out, failures):
             print(f"::group::{walk}, {tree.stem}")
             print(compact(tree.read_text(errors="replace")))
             print("::endgroup::")
+
+
+def catalogue_load(log):
+    """How hard the stub catalogue was asked: delune spaces its questions, so a busy minute makes search wait."""
+    if not log.exists():
+        return ""
+    minutes = Counter(re.findall(r" (\d\d:\d\d):\d\d\] \"GET /", log.read_text(errors="replace")))
+    busiest = minutes.most_common(1)
+    return f"The catalogue was asked {sum(minutes.values())} times, {busiest[0][1]} in its busiest minute." if busiest else ""
 
 
 def redact(out, data):
@@ -105,6 +116,7 @@ def main():
             walk = re.sub(r"^-\[\w+ (\w+)\]$", r"\1", t["walk"])
             over = " ⚠️" if t["seconds"] > t["budget"] else ""
             lines.append(f"| {walk} | {t['what']} | {t['seconds']:.1f} s{over} | {t['budget']:.0f} s | {t['ended']} |")
+    lines += ["", catalogue_load(data / "logs" / "catalogue.log")]
     (out / "timings.json").write_text(json.dumps(timings, indent=2))
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     logs = data / "logs"

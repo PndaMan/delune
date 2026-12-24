@@ -14,7 +14,7 @@ class Walk: XCTestCase {
         app.launchEnvironment["DELUNE_WALK_SERVER"] = server.base.absoluteString
         app.launchEnvironment["DELUNE_WALK_TOKEN"] = server.token
         app.launch()
-        XCTAssertTrue(app.buttons["Profile"].firstMatch.waitForExistence(timeout: 30), "The app didn't open signed in")
+        XCTAssertTrue(up(app.buttons["Profile"].firstMatch, 30), "The app didn't open signed in")
         step("opened")
     }
 
@@ -52,6 +52,16 @@ class Walk: XCTestCase {
     }
 
     // MARK: Looking
+
+    /// Whether `element` comes up in time. XCTest's own `waitForExistence` always takes a second or more.
+    func up(_ element: XCUIElement, _ seconds: TimeInterval) -> Bool {
+        let started = Date()
+        while !element.exists {
+            if Date().timeIntervalSince(started) > seconds { return false }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        return true
+    }
 
     /// Anything whose label holds `text`.
     func showing(_ text: String) -> XCUIElement {
@@ -125,19 +135,25 @@ class Walk: XCTestCase {
     func openLibrary() {
         app.buttons["Profile"].firstMatch.tap()
         let library = button("Library")
+        XCTAssertTrue(up(app.navigationBars["Profile"], 10), "Profile didn't open")
         XCTAssertTrue(reach(library), "Profile has no Library row")
         library.tap()
-        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10), "Library didn't open")
+        if !up(app.navigationBars["Library"], 5) {
+            // The first tap can land while the list is still gliding, which only stops it.
+            step("library-again")
+            library.tap()
+        }
+        XCTAssertTrue(up(app.navigationBars["Library"], 10), "Library didn't open")
     }
 
     /// Search, with `words` typed.
     func type(_ words: String) {
         let tab = app.tabBars.buttons["Search"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "No Search tab")
+        XCTAssertTrue(up(tab, 10), "No Search tab")
         tab.tap()
         let field = app.searchFields.firstMatch
-        if !field.waitForExistence(timeout: 5) { tab.tap() }
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "No search field")
+        if !up(field, 5) { tab.tap() }
+        XCTAssertTrue(up(field, 5), "No search field")
         field.tap()
         field.typeText(words)
     }
