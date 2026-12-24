@@ -21,7 +21,7 @@ enum DownloadsRoute: Hashable, Sendable {
 @MainActor
 @Observable
 final class DownloadsNavigation {
-    static let shared = DownloadsNavigation()
+    @OnePerLaunch static var shared = DownloadsNavigation()
     /// Downloads' own pages and Search's (an album opened from a row stays in this tab).
     var path = NavigationPath()
     /// The download whose sheet is open.

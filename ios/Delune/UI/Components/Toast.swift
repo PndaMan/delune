@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class Toasts {
-    static let shared = Toasts()
+    @OnePerLaunch static var shared = Toasts()
 
     struct Item: Identifiable, Equatable {
         enum Tone { case info, error }

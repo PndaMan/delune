@@ -78,7 +78,7 @@ extension View {
 /// per-row query, and readable at once so a row's tap and marks follow the last answer.
 @MainActor @Observable
 final class LibraryHoldings {
-    static let shared = LibraryHoldings()
+    @OnePerLaunch static var shared = LibraryHoldings()
     private(set) var found: [String: LibraryHolding] = [:]
     @ObservationIgnored private var asked: [String: Date] = [:]
 

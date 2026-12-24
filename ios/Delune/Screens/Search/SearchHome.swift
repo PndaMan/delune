@@ -34,7 +34,7 @@ struct SearchHome: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .task {
                 guard DemoMode.screen == .searchIdentified else { return }
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await DemoMode.pause(.milliseconds(600))
                 proxy.scrollTo("identified", anchor: .top)
             }
         }

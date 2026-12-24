@@ -19,7 +19,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class Starts {
-    static let shared = Starts()
+    @OnePerLaunch static var shared = Starts()
 
     /// Ids on their way to the server.
     private(set) var pending: Set<String> = []

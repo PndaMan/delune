@@ -99,21 +99,21 @@ struct SearchView: View {
         guard let screen = DemoMode.screen else { return }
         switch screen {
         case .searchTypeahead:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             model.text = "radiohead"
         case .searchRunning:
             submit(DemoFixtures.demoSlowQuery)
         case .searchCleared:
             // Results, then the field's clear button: Search's home again.
             submit("radiohead ok computer")
-            try? await Task.sleep(for: .seconds(2))
+            try? await DemoMode.pause(.seconds(2))
             model.text = ""
         case .playlistImport:
             submit(DemoFixtures.demoPlaylistLink)
         case .searchOwned:
             // Just the Soulseek copies, each marked as in the library.
             submit(DemoFixtures.demoOwnedQuery)
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await DemoMode.pause(.milliseconds(500))
             model.kind = .albums
         case .searchOwnedAll:
             // Everything for an album the library has: its cover, the strip and the copies marked.
@@ -121,7 +121,7 @@ struct SearchView: View {
         case .releaseSheet:
             submit("radiohead ok computer")
             for _ in 0..<40 where model.visible.isEmpty {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await DemoMode.pause(.milliseconds(100))
             }
             if let first = model.visible.first { path = [.release(first)] }
         case .releaseRepeat:
@@ -129,41 +129,41 @@ struct SearchView: View {
             submit(DemoFixtures.demoOwnedQuery)
             let wanted = { (c: Candidate) in c.tier == .lossless && c.audioFiles == DemoCatalogue.kidA.tracks.count }
             for _ in 0..<40 where !model.visible.contains(where: wanted) {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await DemoMode.pause(.milliseconds(100))
             }
             if let copy = model.visible.first(where: wanted) { path = [.release(copy)] }
         case .album, .albumOwned, .albumAsk:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             // Kid A is in the library (Play in Navidrome); a listener asks for OK Computer.
             let album = DemoMode.screen == .albumOwned ? DemoCatalogue.kidA : DemoCatalogue.okComputer
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
         case .albumHuntSheet:
             // Its hunt waits with nothing to pick: the status opens the sheet over the album.
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             let album = DemoCatalogue.musicHasTheRight
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await DemoMode.pause(.seconds(1.5))
             HuntSheets.shared.open = app.hunts.hunt(id: "hunt-boc")
         case .artist:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             path = [.artist("Radiohead")]
         case .radar, .radarEmpty:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             path = [.radar]
         case .stats, .statsForbidden:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             path = [.stats]
         case .song:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             let album = DemoCatalogue.okComputer
             path = [.song(SongRef(title: album.tracks[4], artist: album.artist, album: album.title, year: album.year, cover: album.cover,
                                   durationSecs: Double(album.lengths[4]), deezerId: 3_135_554))]
         case .hiddenPeople:
             submit("radiohead ok computer")
             for _ in 0..<40 where model.visible.count < 3 {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await DemoMode.pause(.milliseconds(100))
             }
             for candidate in model.visible.prefix(2) { model.setHidden(candidate.username, true) }
         case .linkBandcamp:
@@ -171,7 +171,7 @@ struct SearchView: View {
         case .linkSoundcloud:
             submit(DemoFixtures.demoSoundcloudLink)
         case .artistFailed:
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await DemoMode.pause(.milliseconds(300))
             path = [.artist("Radiohead")]
         default:
             break

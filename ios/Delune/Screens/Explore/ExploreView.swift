@@ -18,7 +18,7 @@ enum ExploreRoute: Hashable, Sendable {
 @MainActor
 @Observable
 final class ExploreNavigation {
-    static let shared = ExploreNavigation()
+    @OnePerLaunch static var shared = ExploreNavigation()
     var path = NavigationPath()
 }
 
@@ -179,7 +179,7 @@ struct ExploreView: View {
         guard let screen = DemoMode.screen, screen == .pick || screen == .pickDismissed || screen == .exploreShelf else {
             return
         }
-        try? await Task.sleep(for: .milliseconds(400))
+        try? await DemoMode.pause(.milliseconds(400))
         if screen == .exploreShelf {
             if let shelf = model.shelves.first { navigation.path.append(ExploreRoute.shelf(shelf.id, shelf.title)) }
         } else if let hero = model.hero {

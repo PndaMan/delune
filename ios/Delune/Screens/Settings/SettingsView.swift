@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class SettingsNavigation {
-    static let shared = SettingsNavigation()
+    @OnePerLaunch static var shared = SettingsNavigation()
     var path = NavigationPath()
 
     /// Back to Profile's top.

@@ -8,8 +8,10 @@
 #     take that spot. The AltStore source is also kept on a rolling `ios-altstore` release, whose URL never
 #     changes: https://github.com/<repo>/releases/download/ios-altstore/altstore-source.json
 #   - The simulator job (pull requests, pushes to feat/ios-* branches, nightly, and Run workflow > mode: test)
-#     builds once for the iOS 26 simulator, runs the unit tests, then launches the app in demo mode once per
-#     screen (`-demo -demo-screen <name>`) and saves screenshots as the `ios-screenshots` artifact.
+#     builds once for the iOS 26 simulator, runs the unit tests, then draws every demo screen in one run of
+#     the app (`StillsTests`) and saves them as the `ios-screenshots` artifact: <screen>.png, and
+#     <screen>-light.png in Blue hour. A few (REAL_SCREENS) are also photographed from the simulator's
+#     display, one launch each (`-demo -demo-screen <name>`), as <screen>-real.png.
 #   - Pull requests always start this workflow, but a cheap Linux `changes` job skips every other job unless
 #     the iOS app's inputs changed (ios/, this file, docs/assets/logo.svg for the icon). The app's models and
 #     demo fixtures are Swift under ios/, so server changes don't affect it. Skipped jobs count as passed, so
@@ -62,6 +64,7 @@ jobs:
       ios: ${{ steps.pick.outputs.ios }}
       screens: ${{ steps.pick.outputs.screens }}
       light: ${{ steps.pick.outputs.light }}
+      real: ${{ steps.pick.outputs.real }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,11 +224,14 @@ jobs:
     timeout-minutes: 40
     env:
       DD: ${{ github.workspace }}/ios/.dd-sim
-      # Screens the app opens with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift). Each one
+      # Screens StillsTests draws, as the app opens them with `-demo-screen` (DemoScreen in ios/Delune/Demo/DemoMode.swift). Each one
       # needs an entry in ios/screens.json, the source files it's drawn from; the `changes` job checks.
       SCREENS: people person person-readonly people-defaults invite invite-done reset-password server-settings server-settings-locked server-settings-readonly account-sources services library-hub library-duplicates library-mixed-quality library-tags library-storage library-splits library-split library-unplayed library-duplicates-partial library-fixing explore explore-album explore-album-not-for-me explore-shelf explore-needs-plays explore-needs-sign-in explore-library explore-empty explore-outdated profile-explore profile search search-results downloads review soulseek soulseek-messages soulseek-conversation soulseek-rooms soulseek-room soulseek-uploads soulseek-user settings inbox inbox-empty wishlist history components cover-states search-home search-typeahead search-running search-cleared release-sheet search-results-owned search-owned-all release-repeat album album-owned album-ask artist radar stats playlist-import downloads-empty review-empty requests sign-in pairing review-detail review-deleted download-sheet hunt-free hunt-found hunt-missed hunt-running hunt-tried downloads-listener hunt-listener appearance downloads-offline history-empty wishlist-failed search-nothing search-fixed search-failed soulseek-offline stats-forbidden radar-empty artist-failed upgrades concert-city artist-concerts diary diary-album add-music add-music-failed add-music-copy-failed sign-in-expired playlist-import-listener playlists playlist playlist-missing devices file-naming transfer-settings sharing-settings follows bandcamp ready-to-check imported-album review-playing review-spectrogram song hidden-people link-bandcamp link-soundcloud identify identify-match identify-owned identify-none identify-failed search-identified widgets search-listener search-fetch-with album-hunt-sheet account-linked other-sources health-offline message-failed pair-phone listenbrainz-token diary-note artist-in-downloads
       # The same app in Blue hour (`-demo-appearance light`), saved as <screen>-light.png.
       LIGHT_SCREENS: explore explore-album profile soulseek search-home search-results downloads review settings appearance inbox album release-sheet sign-in identify-match
+      # Also photographed from the display, status bar and all, as <screen>-real.png (`-light` for Blue
+      # hour): each tab, a sheet, glass over content, the keyboard and a system alert, to check the stills against.
+      REAL_SCREENS: explore downloads soulseek search-home profile inbox release-repeat search-typeahead soulseek-conversation identify-match explore-light
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -280,28 +286,66 @@ jobs:
           echo "SIM=$SIM" >> "$GITHUB_ENV"
           # Boot in the background: the build below takes longer than booting.
           xcrun simctl boot "$SIM" || true
+      - name: Date the sources by their content
+        run: |
+          # Xcode decides what to rebuild from file dates and inodes, and a checkout makes both new, so
+          # the restored DerivedData never helped. A date made from the content is the same in every
+          # run until the file changes.
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          python3 - <<'PY'
+          import hashlib, os
+          for root, dirs, files in os.walk("ios"):
+              dirs[:] = [d for d in dirs if d != ".dd-sim"]
+              for name in files:
+                  path = os.path.join(root, name)
+                  digest = hashlib.sha256(open(path, "rb").read()).digest()
+                  date = 1_000_000_000 + int.from_bytes(digest[:4], "big") % 500_000_000
+                  os.utime(path, (date, date))
+          PY
       - name: Build for the simulator
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild build-for-testing -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+          xcodebuild build-for-testing -showBuildTimingSummary -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/build.log" 2>&1 ||
+            { grep -E "error:" -A5 "$RUNNER_TEMP/build.log" | head -100; tail -n 40 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -cE "^SwiftCompile " "$RUNNER_TEMP/build.log" || true
+          sed -n '/Build Timing Summary/,$p' "$RUNNER_TEMP/build.log"
       - name: Unit tests
         working-directory: ios
         run: |
           set -o pipefail
-          xcrun simctl bootstatus "$SIM" -b >/dev/null
+          time xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
             -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO
-      - name: Screenshots
+      - name: Stills
         if: needs.changes.outputs.screens != ''
+        working-directory: ios
         env:
-          # The screens this run shoots: all of them, or on a pull request those whose files changed.
-          SHOOT: ${{ needs.changes.outputs.screens }}
-          SHOOT_LIGHT: ${{ needs.changes.outputs.light }}
+          # The screens this run draws: all of them, or on a pull request those whose files changed.
+          # xcodebuild hands TEST_RUNNER_ variables to the app the tests run in.
+          TEST_RUNNER_DELUNE_DEMO: "1"
+          TEST_RUNNER_STILLS_OUT: ${{ github.workspace }}/shots
+          TEST_RUNNER_STILLS: ${{ needs.changes.outputs.screens }}
+          TEST_RUNNER_STILLS_LIGHT: ${{ needs.changes.outputs.light }}
         run: |
-          echo "Shooting $(wc -w <<<"$SHOOT") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$SHOOT_LIGHT") light"
+          echo "Drawing $(wc -w <<<"$TEST_RUNNER_STILLS") of $(wc -w <<<"$SCREENS") screens, $(wc -w <<<"$TEST_RUNNER_STILLS_LIGHT") light"
+          xcrun simctl ui "$SIM" appearance dark
+          status=0
+          xcodebuild test-without-building -quiet -project Delune.xcodeproj -scheme Delune -configuration Debug \
+            -destination "id=$SIM" -derivedDataPath "$DD" -parallel-testing-enabled NO \
+            -only-testing:DeluneTests/StillsTests || status=$?
+          cat "$TEST_RUNNER_STILLS_OUT/times.txt" || true
+          want=$(($(wc -w <<<"$TEST_RUNNER_STILLS $TEST_RUNNER_STILLS_LIGHT")))
+          got=$(find "$TEST_RUNNER_STILLS_OUT" -name '*.png' | wc -l)
+          ((got == want)) || { echo "::error::Drew $got of $want screens"; exit 1; }
+          exit "$status"
+      - name: Real screenshots
+        if: needs.changes.outputs.real != ''
+        env:
+          SHOOT: ${{ needs.changes.outputs.real }}
+        run: |
           APP="$DD/Build/Products/Debug-iphonesimulator/Delune.app"
           BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
@@ -312,27 +356,22 @@ jobs:
           # The first launch after install is slow (font registration, caches), so throw one away.
           xcrun simctl launch "$SIM" "$BUNDLE" -demo >/dev/null
           sleep 10
-          for screen in $SHOOT; do
-            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" >/dev/null
+          for name in $SHOOT; do
+            args=(-demo -demo-screen "${name%-light}")
+            if [[ "$name" == *-light ]]; then args+=(-demo-appearance light); fi
+            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" "${args[@]}" >/dev/null
             # Demo data arrives in about a second; the search stream finishes in about three.
             sleep 6
-            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen.png"
-            # A blank shot is a crash or a hang: say which, and keep a sample of a hang.
-            PID=$(pgrep -f "Delune.app/Delune" | head -n1 || true)
-            if [[ -z "$PID" ]]; then
-              echo "::warning::$screen: the app wasn't running"
-            elif [[ "$screen" == explore-album-not-for-me ]]; then
-              sample "$PID" 3 -file "shots/$screen.sample.txt" >/dev/null 2>&1 || true
-            fi
-          done
-          for screen in $SHOOT_LIGHT; do
-            xcrun simctl launch --terminate-running-process "$SIM" "$BUNDLE" -demo -demo-screen "$screen" -demo-appearance light >/dev/null
-            sleep 6
-            xcrun simctl io "$SIM" screenshot --type=png "shots/$screen-light.png"
+            xcrun simctl io "$SIM" screenshot --type=png "shots/$name-real.png"
+            # A blank shot is a crash or a hang.
+            pgrep -qf "Delune.app/Delune" || echo "::warning::$name: the app wasn't running"
           done
           xcrun simctl terminate "$SIM" "$BUNDLE" || true
-          cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
-          ls -l shots
+          swiftc -O -parse-as-library ios/scripts/compare-stills.swift -o "$RUNNER_TEMP/compare-stills"
+          "$RUNNER_TEMP/compare-stills" shots
+      - name: Crash reports
+        if: failure()
+        run: mkdir -p shots && cp ~/Library/Logs/DiagnosticReports/Delune* shots/ 2>/dev/null || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

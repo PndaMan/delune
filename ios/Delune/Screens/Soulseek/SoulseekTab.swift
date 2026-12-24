@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class SoulseekNavigation {
-    static let shared = SoulseekNavigation()
+    @OnePerLaunch static var shared = SoulseekNavigation()
     var path = NavigationPath()
 }
 
@@ -26,7 +26,7 @@ struct SoulseekTab: View {
 @MainActor
 @Observable
 final class SharingLive {
-    static let shared = SharingLive()
+    @OnePerLaunch static var shared = SharingLive()
 
     /// The two settings both screens show with the same controls (`SharingSwitchRows`).
     static let keys = ["enabled", "slots"]

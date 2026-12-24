@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class SplitAlbumsModel {
-    static let shared = SplitAlbumsModel()
+    @OnePerLaunch static var shared = SplitAlbumsModel()
 
     private(set) var report: LibrarySplits?
     private(set) var error: String?

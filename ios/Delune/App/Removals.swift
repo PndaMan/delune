@@ -17,7 +17,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class Removals {
-    static let shared = Removals()
+    @OnePerLaunch static var shared = Removals()
 
     /// Ids on their way out. Refreshes leave these out, so a list fetched just before the delete
     /// can't bring the row back.

@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 @Observable
 final class AppModel {
-    static let shared = AppModel()
+    @OnePerLaunch static var shared = AppModel()
 
     enum Phase: Equatable {
         case pairing

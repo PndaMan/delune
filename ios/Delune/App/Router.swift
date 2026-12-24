@@ -254,7 +254,7 @@ enum SoulseekLink: Equatable, Sendable {
 @MainActor
 @Observable
 final class Router {
-    static let shared = Router()
+    @OnePerLaunch static var shared = Router()
 
     var tab: AppTab = .explore
     /// The sheet showing over the tabs, if any.

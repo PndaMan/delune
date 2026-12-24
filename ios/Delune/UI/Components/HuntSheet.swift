@@ -53,7 +53,7 @@ private struct HuntPresenter: ViewModifier {
 @MainActor
 @Observable
 final class HuntSheets {
-    static let shared = HuntSheets()
+    @OnePerLaunch static var shared = HuntSheets()
 
     /// The hunt whose sheet is open.
     var open: Hunt?

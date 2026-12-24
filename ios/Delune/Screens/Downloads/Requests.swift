@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class RequestsModel {
-    static let shared = RequestsModel()
+    @OnePerLaunch static var shared = RequestsModel()
 
     private(set) var requests: [MusicRequest] = []
     private(set) var loaded = false

@@ -11,27 +11,34 @@ enum DemoMode {
             || info.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }()
 
+    /// The launch arguments. CI draws every screen in one process (`StillsTests`), so debug builds let
+    /// it hand over the next screen's; set only between screens.
+    #if DEBUG
+    nonisolated(unsafe) static var arguments = ProcessInfo.processInfo.arguments
+    #else
+    static let arguments = ProcessInfo.processInfo.arguments
+    #endif
+
     /// `-demo-appearance light` (or `dark`) forces Blue hour (or Night) so CI can photograph both;
     /// without it the demo follows the phone.
-    static let appearance: AppearanceChoice = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-demo-appearance"), i + 1 < args.count else { return .standard }
-        switch args[i + 1] {
+    static var appearance: AppearanceChoice {
+        guard let name = argument(after: "-demo-appearance") else { return .standard }
+        switch name {
         case "light": return AppearanceChoice(theme: .blueHour, accent: .moon)
         case "dark": return AppearanceChoice(theme: .night, accent: .moon)
-        default: return ThemeChoice(rawValue: args[i + 1]).map { AppearanceChoice(theme: $0, accent: .moon) } ?? .standard
+        default: return ThemeChoice(rawValue: name).map { AppearanceChoice(theme: $0, accent: .moon) } ?? .standard
         }
-    }()
+    }
 
     /// The screen named after `-demo-screen`, if any. The hunt sheet's states (`huntSheets`) open
     /// the way `hunt-free` does.
-    static let screen: DemoScreen? = {
-        guard isOn, let name = screenName else { return nil }
+    static var screen: DemoScreen? {
+        guard isOn, let name = argument(after: "-demo-screen") else { return nil }
         return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
-    }()
+    }
 
     /// The hunt whose sheet `-demo-screen` opens over Downloads, for the hunt sheet's states.
-    static let huntSheet: String? = screenName.flatMap { huntSheets[$0] }
+    static var huntSheet: String? { argument(after: "-demo-screen").flatMap { huntSheets[$0] } }
 
     /// `-demo-screen` names for the hunt sheet in one state each, and the demo hunt it shows: copies
     /// to pick from, the downloader's miss, a download under way, and copies tried for many reasons.
@@ -40,15 +47,41 @@ enum DemoMode {
         "hunt-tried": "hunt-untrue",
     ]
 
-    private static let screenName: String? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-demo-screen"), i + 1 < args.count else { return nil }
-        return args[i + 1]
-    }()
+    private static func argument(after flag: String) -> String? {
+        guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+        return arguments[i + 1]
+    }
+
+    // MARK: Waiting
+
+    /// What the demo is still waiting to do: a pretend answer on its way, or the tap a screen makes
+    /// for its own picture. A picture is ready once this has been quiet for a moment.
+    static let waits = DemoWaits()
+
+    /// `Task.sleep` for the demo's own steps, counted in `waits`.
+    static func pause(_ time: Duration) async throws {
+        waits.begin()
+        defer { waits.end() }
+        try await Task.sleep(for: time)
+    }
 }
 
-/// Screens CI photographs, one launch each (see `.github/workflows/ios.yml`, job `screenshots`).
-/// To add one: add a case, handle it in `Router.openDemoScreen(_:)`, and list it in the workflow.
+/// How many demo steps are under way, and when that last changed.
+final class DemoWaits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var underWay = 0
+    private var changed = ContinuousClock.now
+
+    func begin() { lock.withLock { underWay += 1; changed = .now } }
+    func end() { lock.withLock { underWay -= 1; changed = .now } }
+
+    /// Nothing under way, and nothing started or ended for `time`.
+    func quiet(for time: Duration) -> Bool { lock.withLock { underWay == 0 && changed.duration(to: .now) >= time } }
+}
+
+/// Screens CI photographs (`StillsTests`, and SCREENS in `.github/workflows/ios.yml`).
+/// To add one: add a case, handle it in `Router.openDemoScreen(_:)`, and list it in the workflow and
+/// `ios/screens.json`. A step the screen takes by itself waits with `DemoMode.pause`, not `Task.sleep`.
 enum DemoScreen: String, CaseIterable, Sendable {
     case search
     case searchResults = "search-results"

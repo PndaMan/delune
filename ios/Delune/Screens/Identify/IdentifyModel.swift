@@ -255,7 +255,7 @@ enum AlbumLookup {
 @MainActor
 @Observable
 final class IdentifyHistory {
-    static let shared = IdentifyHistory()
+    @OnePerLaunch static var shared = IdentifyHistory()
     static let limit = 30
     private static let key = "delune.identified"
 

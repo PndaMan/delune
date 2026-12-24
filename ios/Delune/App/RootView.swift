@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// The whole app under a window: what `DeluneApp` opens, and what `StillsTests` draws.
+struct AppRoot: View {
+    let app: AppModel
+    let router: Router
+
+    var body: some View {
+        RootView()
+            .environment(app)
+            .environment(router)
+            // Toasts sit just above the tab bar; sheets host their own (`glassSheet`).
+            .toastHost(bottomInset: Spacing.clearance / 2)
+    }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router

@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class AddMusicModel {
-    static let shared = AddMusicModel()
+    @OnePerLaunch static var shared = AddMusicModel()
 
     struct Sending: Equatable {
         var name: String

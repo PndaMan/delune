@@ -165,7 +165,7 @@ enum FollowTarget: Equatable, Sendable {
 @MainActor
 @Observable
 final class FollowsModel {
-    static let shared = FollowsModel()
+    @OnePerLaunch static var shared = FollowsModel()
 
     private(set) var artists: [Follow] = []
     private(set) var albums: [AlbumFollow] = []

@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class LibraryJobs {
-    static let shared = LibraryJobs()
+    @OnePerLaunch static var shared = LibraryJobs()
 
     var server = ServerRoute.app
     /// Findings, albums or batches a job is working on.

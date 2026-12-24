@@ -103,7 +103,7 @@ private struct NotForMeHost: ViewModifier {
             }
             .task {
                 guard DemoMode.screen == .pickDismissed, !notForMe, let pick else { return }
-                try? await Task.sleep(for: .milliseconds(900))
+                try? await DemoMode.pause(.milliseconds(900))
                 await model.dismiss(pick)
             }
             .onDisappear { leaving?.cancel() }
