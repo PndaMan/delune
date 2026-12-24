@@ -157,6 +157,10 @@ jobs:
         run: |
           python3 scripts/test-ios-api.py
           python3 scripts/check-ios-api.py --verbose
+      - name: No test check the iPhone build refuses
+        run: |
+          python3 scripts/test-swift-tests.py
+          python3 scripts/check-swift-tests.py
 
   macos:
     name: macOS
