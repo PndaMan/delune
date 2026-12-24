@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(MetricKit)
 import MetricKit
+#endif
 
 /// A crash or hang, small enough to travel with a report.
 struct ReportCrash: Codable, Sendable, Equatable {
@@ -17,6 +19,7 @@ struct ReportCrash: Codable, Sendable, Equatable {
     var frames: [String]
 }
 
+#if canImport(MetricKit)
 /// Gets the crashes and hangs iOS saw. It hands them over once, usually at the next launch.
 final class CrashWatcher: NSObject, MXMetricManagerSubscriber, Sendable {
     private let found: @Sendable (ReportCrash) -> Void
@@ -57,6 +60,7 @@ final class CrashWatcher: NSObject, MXMetricManagerSubscriber, Sendable {
         return nil
     }
 }
+#endif
 
 /// The one thread worth sending from MetricKit's call stack tree.
 struct CallStack {

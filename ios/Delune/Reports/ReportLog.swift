@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 import Synchronization
 
 // What a problem report is made of. This folder imports nothing from the rest of the app, so another
@@ -40,7 +42,9 @@ final class ReportLog: Sendable {
     }
 
     private let state = Mutex(State())
+    #if canImport(os)
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "app", category: "report")
+    #endif
 
     /// The fixed words in the server's paths. Any other part of a path (an id, a name, a word missing here)
     /// is logged as `*`.
@@ -164,7 +168,9 @@ final class ReportLog: Sendable {
         let line = [event.kind.rawValue, event.method, event.name, event.status.map(String.init), event.ms.map { "\($0) ms" }, event.code]
             .compactMap { $0 }.joined(separator: " ")
         // Public because there's nothing private in it.
+        #if canImport(os)
         if event.kind == .error { logger.error("\(line, privacy: .public)") } else { logger.info("\(line, privacy: .public)") }
+        #endif
     }
 
     /// The name of an enum's case without what it holds: `.song(ref)` is `song`.

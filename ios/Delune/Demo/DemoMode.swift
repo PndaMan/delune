@@ -4,34 +4,45 @@ import Foundation
 /// fixtures instead of a server, with no network and nothing saved. `-demo-screen <name>` opens a
 /// screen straight away, which is how CI takes its screenshots.
 enum DemoMode {
-    static let isOn: Bool = {
-        let info = ProcessInfo.processInfo
-        return info.arguments.contains("-demo") || info.environment["DELUNE_DEMO"] == "1"
+    #if DEBUG
+    /// CI draws every screen in one process (`StillsTests`), so debug builds let it hand over the next
+    /// launch's arguments, and shorten the demo's waits. Set only between screens.
+    nonisolated(unsafe) static var arguments = ProcessInfo.processInfo.arguments
+    nonisolated(unsafe) static var pace = 1.0
+    static var isOn: Bool { arguments.contains("-demo") || environmentSaysSo }
+    #else
+    static let arguments = ProcessInfo.processInfo.arguments
+    static let pace = 1.0
+    static let isOn = arguments.contains("-demo") || environmentSaysSo
+    #endif
+
+    private static let environmentSaysSo: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["DELUNE_DEMO"] == "1"
             // Xcode previews get the demo too, so components show real-looking covers.
-            || info.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+            || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }()
 
     /// `-demo-appearance light` (or `dark`) forces Blue hour (or Night) so CI can photograph both;
     /// without it the demo follows the phone.
-    static let appearance: AppearanceChoice = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-demo-appearance"), i + 1 < args.count else { return .standard }
-        switch args[i + 1] {
+    static var appearance: AppearanceChoice {
+        guard let name = argument(after: "-demo-appearance") else { return .standard }
+        switch name {
         case "light": return AppearanceChoice(theme: .blueHour, accent: .moon)
         case "dark": return AppearanceChoice(theme: .night, accent: .moon)
-        default: return ThemeChoice(rawValue: args[i + 1]).map { AppearanceChoice(theme: $0, accent: .moon) } ?? .standard
+        default: return ThemeChoice(rawValue: name).map { AppearanceChoice(theme: $0, accent: .moon) } ?? .standard
         }
-    }()
+    }
 
     /// The screen named after `-demo-screen`, if any. The hunt sheet's states (`huntSheets`) open
     /// the way `hunt-free` does.
-    static let screen: DemoScreen? = {
-        guard isOn, let name = screenName else { return nil }
+    static var screen: DemoScreen? {
+        guard isOn, let name = argument(after: "-demo-screen") else { return nil }
         return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
-    }()
+    }
 
     /// The hunt whose sheet `-demo-screen` opens over Downloads, for the hunt sheet's states.
-    static let huntSheet: String? = screenName.flatMap { huntSheets[$0] }
+    static var huntSheet: String? { argument(after: "-demo-screen").flatMap { huntSheets[$0] } }
 
     /// `-demo-screen` names for the hunt sheet in one state each, and the demo hunt it shows: copies
     /// to pick from, the downloader's miss, a download under way, and copies tried for many reasons.
@@ -40,15 +51,47 @@ enum DemoMode {
         "hunt-tried": "hunt-untrue",
     ]
 
-    private static let screenName: String? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-demo-screen"), i + 1 < args.count else { return nil }
-        return args[i + 1]
-    }()
+    private static func argument(after flag: String) -> String? {
+        guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+        return arguments[i + 1]
+    }
+
+    // MARK: Waiting
+
+    /// What the demo is still waiting to do: a pretend answer on its way, or the tap a screen makes
+    /// for its own picture. A picture is ready once this has been quiet for a moment.
+    static let waits = DemoWaits()
+
+    /// `Task.sleep` for the demo's own steps, counted in `waits`.
+    static func pause(_ time: Duration) async throws {
+        waits.begin()
+        defer { waits.end() }
+        try await Task.sleep(for: time * pace)
+    }
+
+    /// Waits for what a step needs (loaded data, mostly), four seconds at most.
+    @MainActor
+    static func wait(until ready: () -> Bool) async {
+        for _ in 0..<40 where !ready() { try? await pause(.milliseconds(100)) }
+    }
 }
 
-/// Screens CI photographs, one launch each (see `.github/workflows/ios.yml`, job `screenshots`).
-/// To add one: add a case, handle it in `Router.openDemoScreen(_:)`, and list it in the workflow.
+/// How many demo steps are under way, and when that last changed.
+final class DemoWaits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var underWay = 0
+    private var changed = ContinuousClock.now
+
+    func begin() { lock.withLock { underWay += 1; changed = .now } }
+    func end() { lock.withLock { underWay -= 1; changed = .now } }
+
+    /// Nothing under way, and nothing started or ended for `time`.
+    func quiet(for time: Duration) -> Bool { lock.withLock { underWay == 0 && changed.duration(to: .now) >= time } }
+}
+
+/// Screens CI photographs (`StillsTests`, and SCREENS in `.github/workflows/ios.yml`).
+/// To add one: add a case, handle it in `Router.openDemoScreen(_:)`, and list it in the workflow and
+/// `ios/screens.json`. A step the screen takes by itself waits with `DemoMode.pause`, not `Task.sleep`.
 enum DemoScreen: String, CaseIterable, Sendable {
     case search
     case searchResults = "search-results"

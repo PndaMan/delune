@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(UIKit)
 import SwiftUI
 import UIKit
+#endif
 
 /// What `POST /reports` takes.
 struct NewReport: Codable, Sendable, Equatable {
@@ -27,9 +29,17 @@ struct ReportApp: Codable, Sendable, Equatable {
     @MainActor static let current = ReportApp(
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
-        system: "iOS \(UIDevice.current.systemVersion)",
+        system: system,
         device: model
     )
+
+    @MainActor private static var system: String {
+        #if canImport(UIKit)
+        "iOS \(UIDevice.current.systemVersion)"
+        #else
+        ProcessInfo.processInfo.operatingSystemVersionString
+        #endif
+    }
 
     /// `iPhone17,1`.
     private static var model: String {
@@ -75,12 +85,22 @@ final class Reports {
     private var host: Host?
     private var limit = ReportLimit()
     private var flushing = false
+    #if canImport(MetricKit)
     private var watcher: CrashWatcher?
+    #endif
 
     private static let mostWaiting = 5
     private static let oldest: TimeInterval = 7 * 24 * 60 * 60
 
-    init(log: ReportLog = .shared, folder: URL = .applicationSupportDirectory.appending(path: "Reports"), host: Host? = nil) {
+    nonisolated static var kept: URL {
+        #if canImport(UIKit)
+        .applicationSupportDirectory.appending(path: "Reports")
+        #else
+        .temporaryDirectory.appending(path: "Reports")
+        #endif
+    }
+
+    init(log: ReportLog = .shared, folder: URL = Reports.kept, host: Host? = nil) {
         self.log = log
         self.folder = folder
         self.host = host
@@ -89,6 +109,7 @@ final class Reports {
     /// `automatic`: send a report for each screenshot.
     func start(automatic: Bool = Reports.isTestBuild, _ host: Host) {
         self.host = host
+        #if canImport(UIKit) && canImport(MetricKit)
         watcher = CrashWatcher { [weak self] crash in
             Task { @MainActor in self?.lastCrash = crash }
         }
@@ -98,6 +119,7 @@ final class Reports {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenshotTaken() }
         }
+        #endif
     }
 
     /// A TestFlight or debug build. App Store builds have another receipt; ad hoc and sideloaded ones carry
@@ -204,10 +226,16 @@ final class Reports {
             return
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #if canImport(UIKit)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        let options: Data.WritingOptions = .atomic
+        #endif
+        try? data.write(to: file, options: options)
     }
 }
 
+#if canImport(UIKit)
 extension View {
     /// Names this screen in problem reports. A fixed name, never what's on it.
     func reportScreen(_ name: String) -> some View {
@@ -238,3 +266,4 @@ private struct ReportedSheet: ViewModifier {
             }
     }
 }
+#endif

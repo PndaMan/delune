@@ -31,6 +31,17 @@ open Delune.xcodeproj
 
 The bundle id comes from the `DELUNE_BUNDLE_ID` build setting (default `com.pndaman.delune`).
 
+## Test without a Mac
+
+```sh
+docker run --rm -v "$PWD/ios:/ios:ro" -v delune-logic:/build -w /ios swift:6.3-noble \
+  swift test --no-parallel --quiet --scratch-path /build
+```
+
+`Package.swift` builds the app's logic where the files are and runs `DeluneTests` against it, on any machine
+with Docker, in under a minute. A test that needs a real iPhone framework sits behind `#if canImport(...)` and
+runs on the Mac only. `Linux/StandIns.swift` covers the few phone things the logic touches (haptics, animation).
+
 ## Demo mode
 
 Launch with `-demo` (or the environment variable `DELUNE_DEMO=1`) and the app runs against built-in
@@ -45,7 +56,10 @@ demo too.
   `DemoFixtures.routes`, e.g. `route("GET", "/soulseek/rooms/:name") { .ok(...) }`. `DeluneTests` checks
   that each fixture decodes.
 - **Adding a screenshot:** add a case to `DemoScreen`, open it in `Router.openDemoScreen(_:)`, and add its
-  name to `SCREENS` in `.github/workflows/ios.yml`.
+  name to `SCREENS` in `.github/workflows/ios.yml` and to `ios/screens.json`. If the screen taps something
+  for itself, wait with `DemoMode.pause` or `DemoMode.wait`, so the picture waits too.
+- CI draws every screen in one run of the app (`DeluneTests/StillsTests.swift`), so a model the whole app
+  shares is `@OnePerLaunch static var shared`, not `static let`: each picture then starts with a fresh one.
 
 ## Layout
 
@@ -70,9 +84,12 @@ demo too.
 - `ios.yml` builds an unsigned Release IPA for every change under `ios/` (artifact `Delune-unsigned`).
   Tags `ios-vX.Y.Z` publish a release with the IPA and an AltStore source, never marked "latest" so the
   server's install script keeps finding server releases.
+- The `ios-logic` job runs the tests above on Linux first; a broken one stops the run before a Mac starts.
 - The `simulator` job (pull requests, pushes to `feat/ios-*`, *Run workflow* with `test`) builds once for the
-  iOS 26 simulator, runs the unit tests, and saves a demo-mode screenshot of each screen as the
-  `ios-screenshots` artifact.
+  iOS 26 simulator, runs the unit tests, and saves a demo-mode picture of each screen as the
+  `ios-screenshots` artifact: `<screen>.png`, `<screen>-light.png`, and for the few in `REAL_SCREENS`
+  `<screen>-real.png`, photographed from the display with the status bar and keyboard. A pull request
+  draws only the screens its files touch (`ios/screens.json`).
 - `ios-signed.yml` (manual) signs with an App Store Connect API key through automatic signing. It needs
   these repository secrets:
 

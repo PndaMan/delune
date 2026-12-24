@@ -1,18 +1,4 @@
-import Observation
 import SwiftUI
-
-/// Profile's navigation, so links and demo screenshots can push into it. Settings and Soulseek
-/// both push here, so the path holds either kind of route. It outlives the sheet: the avatar
-/// opens Profile where it was left, and only a link (or signing out) starts it again at the top.
-@MainActor
-@Observable
-final class SettingsNavigation {
-    static let shared = SettingsNavigation()
-    var path = NavigationPath()
-
-    /// Back to Profile's top.
-    func reset() { path = NavigationPath() }
-}
 
 /// Profile: who you are, the albums Explore listens to and what you keep, then Settings as
 /// `SettingsOutline` orders them: yours, then getting music, the library, Soulseek and the server

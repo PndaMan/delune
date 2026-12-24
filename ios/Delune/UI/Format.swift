@@ -1,5 +1,7 @@
 import Foundation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 enum Format {
     /// "0.3.0 (564744c)"
@@ -72,5 +74,30 @@ extension Candidate {
         if let qualityLabel { return qualityLabel }
         guard let quality else { return "Unknown quality" }
         return quality.codec.rawValue.uppercased()
+    }
+}
+
+extension Format {
+    /// "3 h ago", "2 days ago".
+    static func ago(_ unix: Int64) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(unix))
+        if Date().timeIntervalSince(date) < 60 { return "Just now" }
+        return date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
+    }
+}
+
+extension QualityTier {
+    /// The tier a share folder's label suggests: hi-res for 24-bit or high rates, lossless for
+    /// FLAC/ALAC/WAV/AIFF/APE/WV, lossy otherwise, unknown without one.
+    init(label: String?) {
+        guard let label, !label.isEmpty else { self = .unknown; return }
+        let upper = label.uppercased()
+        if upper.contains("24/") || upper.range(of: #"/(88|96|176|192)"#, options: .regularExpression) != nil {
+            self = .hiRes
+        } else if ["FLAC", "ALAC", "WAV", "AIFF", "APE", "WV"].contains(where: { upper.hasPrefix($0) }) {
+            self = .lossless
+        } else {
+            self = .lossy
+        }
     }
 }

@@ -77,7 +77,7 @@ struct ReleaseView: View {
             }
         }
         if DemoMode.screen == .releaseRepeat {
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await DemoMode.pause(.milliseconds(600))
             confirmThenDownload()
         }
     }

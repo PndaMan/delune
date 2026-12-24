@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// The tabs, in order, then Search as the round button. Review lives in Downloads (Ready to
 /// check); Profile and settings open from the avatar in the top bar.
@@ -254,7 +257,7 @@ enum SoulseekLink: Equatable, Sendable {
 @MainActor
 @Observable
 final class Router {
-    static let shared = Router()
+    @OnePerLaunch static var shared = Router()
 
     var tab: AppTab = .explore {
         didSet { if tab != oldValue { ReportLog.shared.opened(screen: tab.rawValue) } }
@@ -506,6 +509,7 @@ final class Router {
         tab = .search
     }
 
+    #if canImport(SwiftUI)
     /// `-demo-screen <name>`: open that screen at launch (CI screenshots).
     func openDemoScreen(_ screen: DemoScreen) {
         switch screen {
@@ -601,4 +605,5 @@ final class Router {
             go(.artist("Burial"))
         }
     }
+    #endif
 }

@@ -1,14 +1,6 @@
 import Observation
 import SwiftUI
 
-/// The Soulseek tab's navigation, so links and demo screenshots can push into it.
-@MainActor
-@Observable
-final class SoulseekNavigation {
-    static let shared = SoulseekNavigation()
-    var path = NavigationPath()
-}
-
 /// The Soulseek tab: its own stack with Soulseek at the root.
 struct SoulseekTab: View {
     @State private var navigation = SoulseekNavigation.shared
@@ -26,7 +18,7 @@ struct SoulseekTab: View {
 @MainActor
 @Observable
 final class SharingLive {
-    static let shared = SharingLive()
+    @OnePerLaunch static var shared = SharingLive()
 
     /// The two settings both screens show with the same controls (`SharingSwitchRows`).
     static let keys = ["enabled", "slots"]

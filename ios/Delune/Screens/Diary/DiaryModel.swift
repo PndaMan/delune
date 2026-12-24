@@ -7,7 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class DiaryModel {
-    static let shared = DiaryModel()
+    @OnePerLaunch static var shared = DiaryModel()
 
     private(set) var diary: Diary?
     private(set) var loaded = false

@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Library fixes on the phone, the way Downloads starts a hunt: the rows go to Fixing at once, the
 /// server runs the fix as a job, and the person may leave the screen. When the job ends a toast
@@ -11,7 +14,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class LibraryJobs {
-    static let shared = LibraryJobs()
+    @OnePerLaunch static var shared = LibraryJobs()
 
     var server = ServerRoute.app
     /// Findings, albums or batches a job is working on.

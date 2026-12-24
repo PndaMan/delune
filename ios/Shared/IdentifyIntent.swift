@@ -1,5 +1,6 @@
-import AppIntents
 import Foundation
+#if canImport(AppIntents)
+    import AppIntents
 
 /// Opens delune already listening for the song that's playing. Runs from the Control Center and
 /// Lock Screen control, the Action button, Siri and Shortcuts. Built into the app and the widget
@@ -17,6 +18,7 @@ struct OpenIdentifyIntent: AppIntent {
         return .result()
     }
 }
+#endif
 
 /// Carries an Identify request from the intent to the app's router, which may not be set up yet
 /// when the system launches the app to run the intent.

@@ -1,5 +1,8 @@
+import Foundation
 import Observation
-import SwiftUI
+#if canImport(SwiftUI)
+    import SwiftUI
+#endif
 
 /// Every delete works the same way (web: lib/removal.ts): the row leaves at once, comes back if
 /// the server says no, and one error toast says why. A 404 counts as done: it was already gone.
@@ -17,7 +20,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class Removals {
-    static let shared = Removals()
+    @OnePerLaunch static var shared = Removals()
 
     /// Ids on their way out. Refreshes leave these out, so a list fetched just before the delete
     /// can't bring the row back.
@@ -119,6 +122,7 @@ extension Removals {
     }
 }
 
+#if canImport(SwiftUI)
 /// A failed delete is an error toast now, like every other failure (simplicity audit S26). The
 /// modifier stays so the layers that attached it don't change; it adds nothing.
 struct RemovalFailureAlert: ViewModifier {
@@ -132,3 +136,4 @@ extension View {
         modifier(RemovalFailureAlert(enabled: enabled))
     }
 }
+#endif
