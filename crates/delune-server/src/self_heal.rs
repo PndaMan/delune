@@ -521,9 +521,20 @@ async fn fill_pass(app: &AppState) -> Ran {
         .filter(|a| app.db.looked_up::<bool>(&asked_key(a), ASK_AGAIN_AFTER).is_none())
         .take(LOOKUPS_PER_NIGHT);
     let (mut batches, mut left) = (Vec::new(), Vec::new());
+    let mut missed = 0;
     for album in wanted.collect::<Vec<_>>() {
         let asked = asked_key(&album);
-        let Some(proposal) = crate::tag_fixer::propose(app, album).await.and_then(crate::tag_fixer::blanks_only) else {
+        let Ok(proposal) = crate::tag_fixer::propose(app, album).await else {
+            // Not an answer about the album, so nothing to remember: it's asked about next time.
+            missed += 1;
+            if missed >= crate::tag_fixer::GIVE_UP_AFTER {
+                left.push("unreachable: Couldn't reach Deezer.".to_owned());
+                break;
+            }
+            continue;
+        };
+        missed = 0;
+        let Some(proposal) = proposal.and_then(crate::tag_fixer::blanks_only) else {
             app.db.remember_lookup(&asked, &true);
             continue;
         };

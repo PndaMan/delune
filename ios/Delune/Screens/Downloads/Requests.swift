@@ -116,9 +116,9 @@ struct RequestRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s) {
-            // Cover and words open the album, pushed in Downloads; Approve keeps its own taps.
+            // Cover and words open the album; Approve keeps its own taps.
             Button {
-                DownloadsNavigation.shared.openAlbum(title: request.title, artist: request.artist)
+                request.open()
             } label: {
                 about
             }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Hunt, HuntAttempt } from "@/lib/api.generated"
-import { canFetch, fetchLeads, fetchWithName, huntLabel, huntRequest, plainMissed } from "@/lib/hunts"
+import { canFetch, fetchLeads, fetchWithName, huntLabel, huntRequest, plainMissed, soulseekEmpty } from "@/lib/hunts"
 import { placeholderHunt } from "@/lib/hunt-starts"
 
 const attempt = (patch: Partial<HuntAttempt>): HuntAttempt => ({
@@ -61,6 +61,13 @@ describe("Fetch with the outside downloader", () => {
     expect(fetchLeads(undefined, true)).toBe(true)
     expect(fetchLeads(undefined, false)).toBe(false)
     expect(fetchLeads({ ...base, status: "watching" }, false)).toBe(true)
+  })
+
+  test("Soulseek has nothing when it couldn't be asked, too", () => {
+    expect(soulseekEmpty({ status: "done", candidates: [] })).toBe(true)
+    expect(soulseekEmpty({ status: "failed", candidates: [] })).toBe(true)
+    expect(soulseekEmpty({ status: "running", candidates: [] })).toBe(false)
+    expect(soulseekEmpty({ status: "failed", candidates: [1] })).toBe(false)
   })
 
   test("a new hunt can go straight to the downloader", () => {

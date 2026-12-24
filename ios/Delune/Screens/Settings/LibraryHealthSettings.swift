@@ -635,16 +635,13 @@ struct PersonStorageRow: View {
     @State private var row: PersonStorage?
 
     var body: some View {
-        Group {
-            if let row {
-                SettingsValue(title: "Storage", value: row.bytes > 0 ? Format.bytes(row.bytes) : "Nothing yet")
+        // Always a row: a list never runs `.task` for a group with none.
+        SettingsValue(title: "Storage", value: row.map { $0.bytes > 0 ? Format.bytes($0.bytes) : "Nothing yet" } ?? "")
+            .task {
+                let storage = try? await app.api { try await $0.libraryStorage() }
+                row = storage?.people.first { $0.username == username } ?? storage.map { _ in
+                    PersonStorage(username: username, bytes: 0, albums: 0)
+                }
             }
-        }
-        .task {
-            let storage = try? await app.api { try await $0.libraryStorage() }
-            row = storage?.people.first { $0.username == username } ?? storage.map { _ in
-                PersonStorage(username: username, bytes: 0, albums: 0)
-            }
-        }
     }
 }

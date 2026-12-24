@@ -47,16 +47,16 @@ struct BandcampOfferButton: View {
     @Environment(AppModel.self) private var app
     @State private var offer: BandcampOffer?
     @State private var working = false
-    @State private var fetching = false
+    @State private var startedID: String?
     @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             if let offer {
                 if offer.owned, let purchase = offer.purchase {
-                    if fetching {
+                    if let startedID, let status = app.downloads.fetchStatus(startedID).label(going: "Downloading") {
                         // It went: a status where the button was, here, not another tab.
-                        Label("Downloading", systemImage: "checkmark")
+                        Label(status, systemImage: "checkmark")
                             .foregroundStyle(.ink)
                             .padding(.horizontal, Spacing.m)
                             .padding(.vertical, Spacing.xs)
@@ -103,8 +103,8 @@ struct BandcampOfferButton: View {
         Task {
             defer { working = false }
             do {
-                _ = try await app.api { try await $0.downloadPurchase(purchase) }
-                withAnimation(.smooth) { fetching = true }
+                let job = try await app.api { try await $0.downloadPurchase(purchase) }
+                withAnimation(.smooth) { startedID = job.id }
                 Haptics.success()
             } catch {
                 self.error = error.localizedDescription
@@ -122,8 +122,13 @@ struct SoundcloudTrackActions: View {
     @State private var detail: SoundcloudTrackDetail?
     @State private var source: ExternalSource?
     @State private var working = false
-    @State private var fetching = false
+    @State private var startedID: String?
     @State private var error: String?
+
+    /// Where its fetch is, once started here; nil brings the button back.
+    private var status: String? {
+        startedID.flatMap { app.downloads.fetchStatus($0).label(going: "Fetching for review") }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -135,14 +140,14 @@ struct SoundcloudTrackActions: View {
                                 if working {
                                     InlineSpinner(.small)
                                 } else {
-                                    Image(systemName: fetching ? "checkmark" : "arrow.down.to.line")
+                                    Image(systemName: status == nil ? "arrow.down.to.line" : "checkmark")
                                 }
-                                Text(fetching ? "Fetching for review" : "Free download")
+                                Text(status ?? "Free download")
                             }
                             .foregroundStyle(.ink)
                         }
                         .buttonStyle(.glass)
-                        .disabled(working || fetching)
+                        .disabled(working || status != nil)
                     } else if let address = URL(string: free) {
                         Link(destination: address) {
                             Label("Free download", systemImage: "arrow.down.to.line")
@@ -193,8 +198,8 @@ struct SoundcloudTrackActions: View {
         Task {
             defer { working = false }
             do {
-                _ = try await app.api { try await $0.fetchWithCommand(url: free, title: title, artist: artist) }
-                withAnimation(.smooth) { fetching = true }
+                let job = try await app.api { try await $0.fetchWithCommand(url: free, title: title, artist: artist) }
+                withAnimation(.smooth) { startedID = job.id }
                 Haptics.success()
             } catch {
                 self.error = error.localizedDescription
@@ -218,20 +223,21 @@ struct FetchWithCommandButton: View {
     @State private var startedID: String?
     @State private var error: String?
 
-    /// The downloader's job for this link, while it's on its way or waiting in Review.
-    private var fetching: Bool {
-        guard let source else { return false }
-        return app.downloads.jobs.contains { job in
-            (job.id == startedID || (job.username == source.displayName && job.title == title))
-                && [.queued, .downloading, .ready].contains(job.status)
-        }
+    /// Where the downloader's job for this link is; nil when there's none, or it can go again.
+    private func status(_ source: ExternalSource) -> String? {
+        let going = "Fetching with \(source.displayName)"
+        // Just started: the list hasn't heard of it yet.
+        if let startedID, app.downloads.job(id: startedID) == nil { return going }
+        return app.downloads.jobs
+            .filter { $0.id == startedID || ($0.username == source.displayName && $0.title == title) }
+            .compactMap { FetchStatus($0).label(going: going) }.first
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             if let source, source.ready {
-                if fetching || startedID != nil && app.downloads.job(id: startedID ?? "") == nil {
-                    Label("Fetching with \(source.displayName)", systemImage: "checkmark")
+                if let status = status(source) {
+                    Label(status, systemImage: "checkmark")
                         .foregroundStyle(.ink)
                         .padding(.horizontal, Spacing.m)
                         .padding(.vertical, Spacing.xs)

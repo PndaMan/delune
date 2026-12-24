@@ -76,6 +76,10 @@ export function canFetch(hunt: Hunt | undefined): boolean {
   return hunt.status === "watching" || hunt.status === "needs-pick"
 }
 
+/** Soulseek has no copy: nobody shares it, or it couldn't be asked (no account, no connection). (iOS: SearchModel) */
+export const soulseekEmpty = (search: { status: string; candidates: readonly unknown[] }) =>
+  (search.status === "done" || search.status === "failed") && search.candidates.length === 0
+
 /** Fetch with is the main button when Soulseek has nothing: no copy found, or a hunt waiting with nothing to pick. */
 export function fetchLeads(hunt: Hunt | undefined, soulseekEmpty: boolean): boolean {
   if (!hunt) return soulseekEmpty

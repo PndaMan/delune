@@ -94,13 +94,15 @@ struct SharingControls: View {
             VStack(spacing: 0) {
                 SharingSwitchRows(inList: false) { router.go(.settingsSection(.connections)) }
             }
+            .loadsSharing()
         }
     }
 }
 
 /// Sharing on or off and the upload slots, the same on the tab and in Settings › Sharing, from
 /// one `SharingLive`. With no music folder there's nothing to share: the way to choose one
-/// stands where the switch would be. A failed load says why instead of vanishing.
+/// stands where the switch would be. A failed load says why instead of vanishing. The page around
+/// it loads them (`loadsSharing`): until then there are no rows here to start a load.
 struct SharingSwitchRows: View {
     /// Each part its own list row (Settings); otherwise stacked with a hairline (the tab).
     var inList = true
@@ -138,16 +140,6 @@ struct SharingSwitchRows: View {
                     .modifier(SharingRow(inList: inList))
             }
         }
-        .task { await live.load(app) }
-        .onTopic(["sharing"]) { await live.load(app) }
-        .task(id: slots) {
-            guard let wanted = slots, wanted != live.slots else { return }
-            // Waits for the stepper to settle, so one save goes for several taps.
-            try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
-            await live.save(app, ["slots": .int(Int64(wanted))])
-            slots = nil
-        }
     }
 
     private var sharingSwitch: some View {
@@ -176,6 +168,30 @@ struct SharingSwitchRows: View {
         }
         .padding(.vertical, Spacing.xs)
         .disabled(!live.enabled)
+        .task(id: slots) {
+            guard let wanted = slots, wanted != live.slots else { return }
+            // Waits for the stepper to settle, so one save goes for several taps.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await live.save(app, ["slots": .int(Int64(wanted))])
+            slots = nil
+        }
+    }
+}
+
+extension View {
+    /// Loads `SharingLive`, and again when sharing changes. On something that's always there: a list
+    /// never runs `.task` for a group with no rows.
+    func loadsSharing() -> some View { modifier(LoadsSharing()) }
+}
+
+private struct LoadsSharing: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .task { await SharingLive.shared.load(app) }
+            .onTopic(["sharing"]) { await SharingLive.shared.load(app) }
     }
 }
 

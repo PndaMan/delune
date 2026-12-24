@@ -2988,6 +2988,10 @@ export type Upgrades = {
    * Unix seconds the last whole walk finished; none before the first.
    */
   checked_at: number | null
+  /**
+   * How far the first walk has got, while the list only covers part of the library.
+   */
+  progress: CheckProgress | null
 }
 
 export type Upload = {
