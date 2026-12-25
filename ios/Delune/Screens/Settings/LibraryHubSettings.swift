@@ -56,7 +56,7 @@ struct LibraryHubSettings: View {
         .toolbar {
             if app.canDelete, !model.outdated {
                 ToolbarItem(placement: .topBarTrailing) {
-                    CheckAgainButton(checking: !model.unanswered && checks?.checking != false) {
+                    CheckAgainButton(checking: !model.unanswered && checks?.checking == true) {
                         Task { await model.load(again: true) }
                     }
                 }
@@ -89,9 +89,13 @@ struct LibraryHubSettings: View {
                     .font(.glyph(.rowTitle))
                     .foregroundStyle(.inkSecondary)
                     .frame(width: 26)
-                Text(title).font(.plex(.rowTitle)).foregroundStyle(.ink)
-                Spacer(minLength: Spacing.xs)
-                CheckLightMark(light: light)
+                AdaptiveRow(alignment: .center, spacing: Spacing.xs) {
+                    Text(title)
+                        .font(.plex(.rowTitle))
+                        .foregroundStyle(.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CheckLightMark(light: light)
+                }
             }
             .padding(.vertical, Spacing.s)
             .contentShape(Rectangle())
@@ -122,7 +126,8 @@ struct LibraryHubSettings: View {
         .buttonStyle(.glassProminent)
         .tint(.brand)
         .controlSize(.large)
-        .disabled(running)
+        // Not `disabled`: grey on grey can't be read.
+        .allowsHitTesting(!running)
         .padding(.vertical, Spacing.xs)
     }
 

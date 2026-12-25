@@ -73,7 +73,7 @@ extension DemoFixtures {
 
     /// One check as Library's page hears of it. `read`: how much of the library, while it's being read.
     private static func check(_ found: Int, read: Double? = nil, of total: Int = 1512, checked: Bool = true, error: String? = nil) -> String {
-        let progress = read.map { #"{"done":\#(Int($0 * Double(total))),"total":\#(total)}"# } ?? "null"
+        let progress = read.map { #"{"done":\#(Int(($0 * Double(total)).rounded(.up))),"total":\#(total)}"# } ?? "null"
         let at = read == nil && checked ? "1765900000" : "null"
         return #"{"found":\#(found),"checking":\#(read != nil),"progress":\#(progress),"checked_at":\#(at),"error":\#(error.map { #""\#($0)""# } ?? "null")}"#
     }

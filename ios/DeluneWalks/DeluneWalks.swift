@@ -211,6 +211,11 @@ final class DeluneWalks: Walk {
     func testG_FailingServer() async throws {
         open(try WalkServer(.failing))
         openLibrary()
+        for page in lit {
+            let said = await wait(15) { light(page.title) == .failed }
+            XCTAssertNotNil(said, "\(page.title)'s light on a broken server: \(light(page.title))")
+        }
+        step("failing-lights")
         for page in pages {
             let row = button(page.title)
             guard up(row, 5), reach(row) else { continue }
@@ -239,6 +244,12 @@ final class DeluneWalks: Walk {
         let server = try WalkServer(.older)
         open(server)
         openLibrary()
+        for page in lit {
+            let quiet = await wait(15) { light(page.title) == .none }
+            XCTAssertNotNil(quiet, "\(page.title)'s light on a server that has none: \(light(page.title))")
+        }
+        XCTAssertFalse(showing("Fix all").exists, "Fix all is offered by a server that can't")
+        step("older-lights")
         for page in pages {
             let row = button(page.title)
             guard up(row, 5), reach(row) else { continue }

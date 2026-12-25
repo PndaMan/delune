@@ -41,7 +41,7 @@ enum DemoMode {
         return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
     }
 
-    /// Whether the screen is drawn at the largest accessibility text size.
+    /// Whether `StillsTests` draws the screen at the largest accessibility text size.
     static var largestText: Bool { screen == .libraryHubLargeText }
 
     /// The hunt whose sheet `-demo-screen` opens over Downloads, for the hunt sheet's states.
