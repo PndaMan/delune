@@ -13,7 +13,8 @@ struct LibraryDiaryRow: View {
     private var model: DiaryModel { DiaryModel.shared }
 
     var body: some View {
-        Group {
+        // A stack, not a Group: an empty Group is no view at all, so its task would never start.
+        VStack(spacing: 0) {
             if let found {
                 HStack(spacing: Spacing.s) {
                     AlbumStars(album: found, size: 24) { rating in rate(rating) }
