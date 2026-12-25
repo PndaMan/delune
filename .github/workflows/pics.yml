@@ -114,7 +114,7 @@ jobs:
         working-directory: ios
         env:
           TEST_RUNNER_STILLS: library-hub library-hub-reading library-hub-clear library-hub-failed library-hub-fixing library-hub-broken library-hub-older library-hub-member library-hub-large-text library-duplicates library-tags
-          TEST_RUNNER_STILLS_LIGHT: "library-hub library-hub-reading library-hub-failed"
+          TEST_RUNNER_STILLS_LIGHT: "library-hub library-hub-reading library-hub-failed library-hub-fixing library-hub-large-text"
         run: |
           export TEST_RUNNER_STILLS_OUT="$GITHUB_WORKSPACE/shots"
           xcrun simctl ui "$SIM" appearance dark
