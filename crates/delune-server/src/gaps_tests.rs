@@ -407,6 +407,7 @@ async fn a_song_fetched_by_itself_is_not_fetched_again() {
     assert_eq!(house.get(&house.admin).await.0, StatusCode::ACCEPTED);
     let songs = house.songs(&house.admin).await;
     assert_eq!(songs.songs[3].state, Getting);
+    assert_eq!(songs.getting, Some(SongsOnTheWay { done: 0, of: 2 }), "counted together");
     assert!(matches!(songs.songs[1].state, Waiting | Getting), "{:?}", states(&songs));
     let (status, body) = house.call("POST", "/api/v1/external/fetch", &house.admin, &one).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("on-its-way")), "{body}");

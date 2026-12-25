@@ -146,7 +146,7 @@ impl Gaps {
             if asked.songs.is_disjoint(coming) {
                 asked.songs.clear();
             }
-            asked.songs.extend(songs);
+            asked.songs.extend(songs.iter().chain(coming));
             asked.not_found.retain(|s| !songs.contains(s));
             if queued {
                 asked.queued.extend(songs);

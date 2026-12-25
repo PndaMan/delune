@@ -739,7 +739,10 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
 /// nothing for it to do: the library has them all, or something else is getting them.
 async fn still_missing(app: &AppState, hunt: &Hunt) -> Option<Hunt> {
     let (status, message) = match crate::gaps::left_for(app, hunt).await {
-        crate::gaps::Left::Songs(tracks) => return app.hunts.update(&hunt.id, |h| h.tracks = tracks),
+        crate::gaps::Left::Songs(left) => {
+            // Any it was given meanwhile stay.
+            return app.hunts.update(&hunt.id, |h| h.tracks.retain(|t| left.contains(t) || !hunt.tracks.contains(t)));
+        }
         crate::gaps::Left::Nothing => (HuntStatus::Done, prep::IN_LIBRARY),
         // It looks again on the wishlist's schedule, in case they don't arrive.
         crate::gaps::Left::Coming => (HuntStatus::Watching, "Already on their way"),
