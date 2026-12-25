@@ -41,8 +41,8 @@ pub fn is_safe(relative: &str) -> bool {
     safe(relative).is_ok()
 }
 
-/// In a batch: files a fix added to the library (such as a new cover), one per line,
-/// which undoing the batch takes away again.
+/// In a batch: files a fix added to the library (such as a new cover), one `path\tsize`
+/// per line, which undoing the batch takes away again.
 const ADDED: &str = ".delune-added";
 
 /// Note that `batch` added `relative` (a new file in the library).
@@ -51,8 +51,8 @@ const ADDED: &str = ".delune-added";
 ///
 /// When the note can't be written.
 pub fn record_added(root: &Path, batch: &str, relative: &str) -> io::Result<()> {
-    safe(relative)?;
-    note(root, batch, ADDED, relative)
+    let size = fs::metadata(root.join(safe(relative)?))?.len();
+    note(root, batch, ADDED, &format!("{relative}\t{size}"))
 }
 
 /// Add `line` to batch `batch`'s record `record` (a `.delune-` name).
@@ -70,8 +70,14 @@ pub(crate) fn notes(root: &Path, batch: &str, record: &str) -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-fn added(root: &Path, batch: &str) -> Vec<String> {
-    notes(root, batch, ADDED).into_iter().filter(|l| safe(l).is_ok()).collect()
+/// What a batch added, with each file's size then (batches from before sizes were noted have none).
+fn added(root: &Path, batch: &str) -> Vec<(String, Option<u64>)> {
+    let notes = notes(root, batch, ADDED).into_iter();
+    let files = notes.map(|line| match line.rsplit_once('\t').map(|(path, size)| (path.to_owned(), size.parse())) {
+        Some((path, Ok(size))) => (path, Some(size)),
+        _ => (line, None),
+    });
+    files.filter(|(path, _)| safe(path).is_ok()).collect()
 }
 
 fn prepare(root: &Path) -> io::Result<PathBuf> {
@@ -229,9 +235,10 @@ pub fn restore(root: &Path, batch: &str) -> io::Result<Vec<String>> {
     let base = root.join(DIR).join(batch);
     let mut left = Vec::new();
     // What the batch added goes first, so what it replaced can take its place again.
-    for relative in added(root, batch) {
+    // Someone's own file that took its name since stays.
+    for (relative, size) in added(root, batch) {
         let path = root.join(&relative);
-        if path.is_file() {
+        if fs::metadata(&path).is_ok_and(|m| m.is_file() && size.is_none_or(|size| m.len() == size)) {
             let _ = fs::remove_file(path);
         }
     }
@@ -322,7 +329,7 @@ fn changes(root: &Path, batch: &str) -> Vec<Change> {
     retagged.sort();
     retagged.dedup();
     out.extend(retagged.into_iter().map(|path| Change { kind: "retagged".into(), path, to: None }));
-    out.extend(added(root, batch).into_iter().map(|path| Change { kind: "added".into(), path, to: None }));
+    out.extend(added(root, batch).into_iter().map(|(path, _)| Change { kind: "added".into(), path, to: None }));
     out
 }
 
@@ -492,6 +499,24 @@ mod tests {
             assert!(root.join(album).join("02.flac").exists() && !root.join(album).join("03.flac").exists());
             assert!(!root.join(album).join("cover.jpg").exists());
         }
+    }
+
+    #[test]
+    fn a_file_someone_put_in_an_added_ones_place_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for (name, now, stays) in [("cover.jpg", "their own", true), ("cover.png", "art", false)] {
+            fs::write(root.join(name), "art").unwrap();
+            record_added(root, "100-0", name).unwrap();
+            fs::write(root.join(name), now).unwrap();
+            assert!(restore(root, "100-0").unwrap().is_empty());
+            assert_eq!(root.join(name).exists(), stays, "{name}");
+        }
+        // Noted before sizes were.
+        fs::write(root.join("cover.png"), "art").unwrap();
+        note(root, "100-1", ADDED, "cover.png").unwrap();
+        restore(root, "100-1").unwrap();
+        assert!(!root.join("cover.png").exists());
     }
 
     #[test]
