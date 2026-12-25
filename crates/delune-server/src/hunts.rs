@@ -2448,6 +2448,43 @@ mod tests {
         assert_eq!(pick(&[folder("m", "@@m\\Animals", WHOLE, MP3)], None), None, "never lossy");
     }
 
+    /// Only the missing files are downloaded, for the album they're missing from; a song
+    /// nobody has is said to be missing still, and with nobody at all the hunt waits.
+    #[tokio::test]
+    async fn a_hunt_for_missing_songs_downloads_nothing_else() {
+        // A Soulseek that's never online, with a password nobody chose.
+        let mut secret = [0u8; 16];
+        getrandom::fill(&mut secret).unwrap();
+        let mut config = delune_soulseek::Config::new("nobody", hex::encode(secret));
+        config.server = "127.0.0.1:9".into();
+        let app = AppState { soulseek: Some(delune_soulseek::Client::start(config)), ..AppState::default() };
+        let album = delune_core::api::TargetAlbum { artist: "Pink Floyd".into(), album: "Animals".into() };
+        let mut h = hunt(ANIMALS);
+        h.only_missing = true;
+        h.target_album = Some(album);
+        h.tracks = vec![h.tracks[1].clone(), h.tracks[4].clone()];
+        app.hunts.insert(h.clone());
+
+        start_missing(&app, &h, &[], PreferredQuality::Highest).await;
+        let waiting = app.hunts.get("h1").unwrap();
+        assert_eq!(waiting.status, HuntStatus::Watching);
+        assert!(waiting.options.is_empty() && waiting.download_id.is_none());
+
+        // Someone with the first four songs: "Dogs", and not the last.
+        let some = folder("cd", "@@c\\Animals", &WHOLE[..4], CD);
+        start_missing(&app, &h, &[some], PreferredQuality::Highest).await;
+        let started = app.hunts.get("h1").unwrap();
+        assert_eq!(started.status, HuntStatus::Downloading);
+        assert_eq!(
+            started.tracks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+            ["Dogs"],
+            "all it's checked for"
+        );
+        let job = app.downloads.get(&started.download_id.unwrap()).unwrap();
+        assert_eq!(job.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["02 - Dogs.flac"]);
+        assert!(looks_after(&app, &job));
+    }
+
     #[test]
     fn a_hunt_never_settles_for_lossy() {
         let h = hunt(ANIMALS);
