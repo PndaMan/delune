@@ -399,10 +399,10 @@ async fn make_all(progress: &Progress, root: &Path, fixes: Vec<Fix>, by: &str) -
         return Err(why);
     }
     tracing::info!(%by, fixed = done.fixed, skipped = done.skipped, %batch, "fixed everything the checks found");
-    done.batch = Some(batch);
     library_health::after_change_in(&app, &touched);
     for folder in &kept {
-        crate::finishing::cover_folder(&app, &root.join(folder)).await;
+        crate::finishing::cover_folder(&app, root, folder, &batch).await;
     }
+    done.batch = Some(batch);
     Ok(done)
 }

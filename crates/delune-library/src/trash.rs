@@ -51,17 +51,27 @@ const ADDED: &str = ".delune-added";
 ///
 /// When the note can't be written.
 pub fn record_added(root: &Path, batch: &str, relative: &str) -> io::Result<()> {
-    use std::io::Write as _;
     safe(relative)?;
+    note(root, batch, ADDED, relative)
+}
+
+/// Add `line` to batch `batch`'s record `record` (a `.delune-` name).
+pub(crate) fn note(root: &Path, batch: &str, record: &str, line: &str) -> io::Result<()> {
+    use std::io::Write as _;
     let dir = prepare(root)?.join(batch);
     fs::create_dir_all(&dir)?;
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(ADDED))?;
-    writeln!(file, "{relative}")
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(record))?;
+    writeln!(file, "{line}")
+}
+
+/// The lines of batch `batch`'s record `record`, oldest first.
+pub(crate) fn notes(root: &Path, batch: &str, record: &str) -> Vec<String> {
+    let text = fs::read_to_string(root.join(DIR).join(batch).join(record)).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
 }
 
 fn added(root: &Path, batch: &str) -> Vec<String> {
-    let text = fs::read_to_string(root.join(DIR).join(batch).join(ADDED)).unwrap_or_default();
-    text.lines().filter(|l| safe(l).is_ok()).map(str::to_owned).collect()
+    notes(root, batch, ADDED).into_iter().filter(|l| safe(l).is_ok()).collect()
 }
 
 fn prepare(root: &Path) -> io::Result<PathBuf> {

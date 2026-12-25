@@ -922,6 +922,21 @@ async fn fix_all_fixes_what_it_says_around_one_that_fails_and_goes_back_with_one
     // Two held twice, a folder split, a tag split and an album with no year. The page can count more: the same album
     // twice in the lists, or ones Deezer dates.
     assert!(ids.len() >= 5, "{before}");
+    // Tidying puts the folder's cover in its tracks.
+    let cover = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR a cover of its own";
+    for half in ["Phoebe  Bridgers/Punisher", "Phoebe Bridgers/Punisher"] {
+        std::fs::write(world.library.join(half).join("cover.png"), cover).unwrap();
+    }
+    let holding = || {
+        let songs = ["Phoebe  Bridgers/Punisher/02 - Kyoto.flac", "Phoebe Bridgers/Punisher/02 - Kyoto.flac"]
+            .into_iter()
+            .chain([
+                "Phoebe  Bridgers/Punisher/01 - Garden Song.flac",
+                "Phoebe Bridgers/Punisher/01 - Garden Song.flac",
+            ]);
+        let bytes = songs.filter_map(|song| std::fs::read(world.library.join(song)).ok());
+        bytes.filter(|b| b.windows(cover.len()).any(|w| w == cover)).count()
+    };
     let read = |name: &str| std::fs::read(world.library.join(name)).unwrap();
     let year = read("Nobody/Untagged 0/01.flac");
 
@@ -957,6 +972,7 @@ async fn fix_all_fixes_what_it_says_around_one_that_fails_and_goes_back_with_one
     let halves = ["Phoebe  Bridgers/Punisher", "Phoebe Bridgers/Punisher"].map(|f| world.library.join(f).exists());
     assert_eq!(halves.iter().filter(|here| **here).count(), 1, "one album, in one folder");
     assert_ne!(read("Nobody/Untagged 0/01.flac"), year, "it has its year now");
+    assert_eq!(holding(), 2, "both songs carry the cover");
 
     let after = world.lights(&world.admin).await;
     assert_eq!(found(&after)[..2], [0, 1], "only the split album that changed is left: {after}");
@@ -969,6 +985,7 @@ async fn fix_all_fixes_what_it_says_around_one_that_fails_and_goes_back_with_one
     assert_eq!(world.ended(&world.admin, &undo).await["left"], json!([]));
     assert!(world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
     assert!(world.library.join("Phoebe  Bridgers/Punisher/02 - Kyoto.flac").exists());
+    assert_eq!(holding(), 0, "the covers it put in are out again");
     let back = world.lights(&world.admin).await;
     assert_eq!(found(&back)[..3], found(&before)[..3], "{back}");
 }

@@ -532,8 +532,10 @@ pub(crate) async fn fix_now(
     tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
     if fixes.done.fixed > 0 {
         crate::library_health::after_change_in(&app, &fixes.folders);
-        for kept in &fixes.kept {
-            crate::finishing::cover_folder(&app, &root.join(kept)).await;
+        if let Some(batch) = &fixes.done.batch {
+            for kept in &fixes.kept {
+                crate::finishing::cover_folder(&app, &root, kept, batch).await;
+            }
         }
     }
     Ok(fixes.done)

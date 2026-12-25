@@ -107,10 +107,12 @@ async fn ensure_cover(app: &AppState, folder: &Path, album: &AlbumName, brought:
     }
 }
 
-/// Make sure an album folder in the library has a cover, and that its tracks carry it.
+/// Make sure an album folder (`folder`, in the library at `root`) has a cover, and that its
+/// tracks carry it, as part of `batch`, so undoing that takes them away again.
 /// The album's name comes from its tracks' tags, or the folder names.
-pub(crate) async fn cover_folder(app: &AppState, folder: &Path) {
-    let dir = folder.to_path_buf();
+pub(crate) async fn cover_folder(app: &AppState, root: &Path, folder: &str, batch: &str) {
+    let at = root.join(folder);
+    let (folder, dir) = (at.as_path(), at.clone());
     let found = tokio::task::spawn_blocking(move || {
         let tracks: Vec<PathBuf> = std::fs::read_dir(&dir)
             .map(|entries| {
@@ -118,10 +120,10 @@ pub(crate) async fn cover_folder(app: &AppState, folder: &Path) {
             })
             .unwrap_or_default();
         let identity = tracks.first().and_then(|t| delune_library::tidy::identity(t).ok());
-        (tracks, identity)
+        (tracks, identity, cover_in(&dir).is_some())
     })
     .await;
-    let Ok((tracks, identity)) = found else { return };
+    let Ok((tracks, identity, had_cover)) = found else { return };
     if tracks.is_empty() {
         return;
     }
@@ -134,9 +136,17 @@ pub(crate) async fn cover_folder(app: &AppState, folder: &Path) {
         title: identity.and_then(|i| i.album).unwrap_or_else(|| folder_name(folder)),
     };
     let Some(cover) = ensure_cover(app, folder, &album, None).await else { return };
+    let (root, batch) = (root.to_path_buf(), batch.to_owned());
     let _ = tokio::task::spawn_blocking(move || {
+        if !had_cover
+            && let Ok(added) = cover.strip_prefix(&root)
+            && let Err(error) =
+                delune_library::trash::record_added(&root, &batch, &added.to_string_lossy().replace('\\', "/"))
+        {
+            tracing::warn!(%error, path = %cover.display(), "undoing this fix won't take its cover away");
+        }
         for track in tracks {
-            if let Err(error) = extras::embed_cover(&track, &cover) {
+            if let Err(error) = extras::embed_cover_in(&root, &batch, &track, &cover) {
                 tracing::debug!(%error, path = %track.display(), "couldn't embed artwork");
             }
         }
