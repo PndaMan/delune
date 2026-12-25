@@ -38,15 +38,6 @@ import Testing
         #expect(CheckPhase.of(old, error: nil) == .ready(failed: nil))
     }
 
-    #if canImport(SwiftUI)
-    @Test func theHubCountsOnlyAFinishedCheck() throws {
-        let running = try tags(#"{"albums": 0, "unmatched": 0, "findings": [], "checking": true}"#)
-        #expect(LibraryHubSettings.count(running) { $0.findings.count } == nil)
-        let done = try tags(#"{"albums": 1, "unmatched": 0, "findings": [], "checking": false, "checked_at": 1}"#)
-        #expect(LibraryHubSettings.count(done) { $0.findings.count } == "0")
-    }
-    #endif
-
     // MARK: - Album rows
 
     private func album(_ route: SearchRoute) -> AlbumHit? {

@@ -51,6 +51,7 @@ let app = [
     "Screens/Settings/CheckPhase.swift",
     "Screens/Settings/ConnectionDraft.swift",
     "Screens/Settings/ExternalDraft.swift",
+    "Screens/Settings/LibraryChecksModel.swift",
     "Screens/Settings/LibraryJobs.swift",
     "Screens/Settings/SettingsAccess.swift",
     "Screens/Settings/SettingsNavigation.swift",

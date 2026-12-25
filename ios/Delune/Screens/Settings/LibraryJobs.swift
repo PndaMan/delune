@@ -91,9 +91,14 @@ final class LibraryJobs {
         Toasts.shared.show(Self.message(job), action: ("Undo", { [weak self] in self?.undo(batch) }))
     }
 
-    /// "Kept the best copy of Kid A by Radiohead", or "Tidied 12 albums" for several.
+    /// "Kept the best copy of Kid A by Radiohead", or "Tidied 12 albums" for several. Fix all says how
+    /// many it left alone.
     static func message(_ job: LibraryJob) -> String {
-        job.fixed > 1 ? "Tidied \(Format.plural(job.fixed, "album"))" : job.label
+        if job.kind == "fix-all", job.fixed + job.skipped > 1 {
+            let all = Format.plural(job.fixed + job.skipped, "album")
+            return job.skipped > 0 ? "Fixed \(job.fixed) of \(all)" : "Fixed \(all)"
+        }
+        return job.fixed > 1 ? "Tidied \(Format.plural(job.fixed, "album"))" : job.label
     }
 
     /// Demo screens: rows that are fixing, without a server.

@@ -1059,6 +1059,56 @@ export type JobFile = {
 
 export type JobStatus = "queued" | "downloading" | "ready" | "failed" | "cancelled" | "imported"
 
+export type LibraryCheck = {
+  /**
+   * How many its page lists. Until the first check is done, how many it has found so far.
+   */
+  found: number
+  checking: boolean
+  /**
+   * How far the running check has got.
+   */
+  progress: CheckProgress | null
+  /**
+   * When a check last finished, in seconds since 1970. None before that, so `found` 0 isn't "nothing to fix".
+   */
+  checked_at: number | null
+  /**
+   * Why the last check failed, when it did; `found` is from the one before.
+   */
+  error: string | null
+}
+
+export type LibraryChecks = {
+  albums: number | null
+  duplicates: LibraryCheck | null
+  split_albums: LibraryCheck | null
+  mixed_quality: LibraryCheck | null
+  tags: LibraryCheck | null
+  /**
+   * What `POST /library/fix-all` would fix now, by finding: one per album, and nothing that's only flagged, can't be
+   * fixed, isn't this person's to fix or is being fixed already.
+   */
+  fixable: Array<string>
+  /**
+   * Albums nobody has played.
+   */
+  unplayed: number | null
+  /**
+   * Albums a better copy could replace.
+   */
+  upgrades: number | null
+  library_bytes: number | null
+  /**
+   * The last few fixes, newest first.
+   */
+  changes: Array<RecentChange>
+  /**
+   * Findings left out because someone chose to ignore them.
+   */
+  ignored: number
+}
+
 export type LibraryHealth = {
   albums: number
   tracks: number
@@ -1147,6 +1197,7 @@ export type LibraryJobKind =
   | "split-fix"
   | "split-fix-all"
   | "tidy"
+  | "fix-all"
   | "tag-fix"
   | "unplayed-remove"
   | "unplayed-undo"
@@ -1933,6 +1984,18 @@ export type RecentAlbum = {
    * Unix seconds.
    */
   added_at: number | null
+}
+
+export type RecentChange = {
+  /**
+   * `POST /library/trash/{id}/restore` undoes it.
+   */
+  id: string
+  /**
+   * Seconds since 1970.
+   */
+  created_at: number
+  label: string | null
 }
 
 export type ReportApp = {

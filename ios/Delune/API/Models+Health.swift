@@ -187,6 +187,46 @@ struct CheckProgress: Codable, Sendable, Equatable {
     var checkedText: String { "\(done.formatted()) of \(total.formatted()) checked" }
 }
 
+// MARK: - At a glance
+
+/// How one check stands, without its list. Until the first is done, `found` is how many so far.
+struct LibraryCheck: Decodable, Sendable, Equatable, BackgroundCheck {
+    var found: Int
+    var checking: Bool?
+    var progress: CheckProgress?
+    var checkedAt: Int64?
+    var error: String?
+}
+
+/// A fix that can be undone, without its files.
+struct RecentChange: Decodable, Sendable, Equatable, Identifiable {
+    var id: String
+    var createdAt: Int64
+    var label: String?
+}
+
+/// `GET /library/checks`: Library's own page. What someone may not see, or isn't known yet, is nil.
+struct LibraryChecks: Decodable, Sendable, Equatable {
+    var albums: Int?
+    var duplicates: LibraryCheck?
+    var splitAlbums: LibraryCheck?
+    var mixedQuality: LibraryCheck?
+    var tags: LibraryCheck?
+    /// What Fix all fixes, one id each.
+    @Lossy var fixable: [String]
+    var unplayed: Int?
+    var upgrades: Int?
+    var libraryBytes: Int64?
+    /// The last few fixes, newest first.
+    @Lossy var changes: [RecentChange]
+    /// Findings someone chose to ignore, left out.
+    var ignored: Int?
+
+    /// The four lights, those someone may see.
+    var lights: [LibraryCheck] { [duplicates, splitAlbums, mixedQuality, tags].compactMap { $0 } }
+    var checking: Bool { lights.contains { $0.checking == true } }
+}
+
 // MARK: - Split albums
 
 /// An album-level tag the Split albums check compares.
@@ -408,9 +448,14 @@ extension DeluneAPI {
         try await send("POST", "/library/health/fix-all", body: FixAllBody(ids: ids, confirm: true))
     }
 
-    /// Tidy all: duplicates and split albums (tag splits for admins), one job, one Undo.
-    func tidyAll(_ ids: [String]) async throws -> LibraryJob {
-        try await send("POST", "/library/tidy", body: FixAllBody(ids: ids, confirm: true))
+    /// How every check stands. `again`: start them all afresh.
+    func libraryChecks(again: Bool = false) async throws -> LibraryChecks {
+        try await send(again ? "POST" : "GET", again ? "/library/checks/run" : "/library/checks")
+    }
+
+    /// Everything the checks can fix, as one job with one Undo. One that can't be fixed is left alone.
+    func fixLibrary(_ ids: [String]) async throws -> LibraryJob {
+        try await send("POST", "/library/fix-all", body: FixAllBody(ids: ids, confirm: true))
     }
 
     func libraryJob(_ id: String) async throws -> LibraryJob { try await get("/library/jobs/\(Self.pathPart(id))") }

@@ -68,6 +68,13 @@ folder for three things:
 
 Tracks imported into an album you already have get the same treatment automatically.
 
+On the iPhone, **Library** in your profile shows every check with its own light: how many it
+found, a tick when it looked and there's nothing, a ring while it's still reading, and
+**Failed** when it couldn't look (Deezer out of reach, or the music folder). **Fix all** comes
+up once they're done. It fixes duplicates, split albums, and tags and covers in one go, one
+fix per album, and only what it can fix: mixed quality is only pointed out. An album that
+can't be fixed is left alone and the rest still are. One **Undo** puts everything back.
+
 These fixes never delete anything:
 
 - Whatever a fix takes out goes to `.delune-trash` in the music folder, which Navidrome

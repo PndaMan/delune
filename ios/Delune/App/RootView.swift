@@ -11,6 +11,16 @@ struct AppRoot: View {
             .environment(router)
             // Toasts sit just above the tab bar; sheets host their own (`glassSheet`).
             .toastHost(bottomInset: Spacing.clearance / 2)
+            .modifier(LargestText(on: DemoMode.largestText))
+    }
+}
+
+/// The demo's screens at the largest text size, whatever the phone's own is.
+private struct LargestText: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.dynamicTypeSize(.accessibility5) } else { content }
     }
 }
 

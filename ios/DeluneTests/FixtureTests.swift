@@ -26,6 +26,17 @@ import Testing
         #expect(health.partial.isEmpty)
     }
 
+    @Test func theLightsRead() throws {
+        let checks = try decode(LibraryChecks.self, "library-checks.json")
+        #expect(checks.lights.count == 4)
+        #expect(!checks.checking)
+        #expect(checks.duplicates?.found == 1)
+        #expect(checks.duplicates?.checkedAt != nil)
+        #expect(checks.tags?.error != nil, "the server's test has no Deezer to ask")
+        #expect(checks.fixable.count == 2)
+        #expect(checks.libraryBytes != nil)
+    }
+
     @Test func tagsAndCoversRead() throws {
         let tags = try decode(LibraryTags.self, "library-tags.json")
         #expect(tags.checkedAt != nil)

@@ -78,6 +78,11 @@ extension DemoFixtures {
             // Searches and asks, but doesn't download: Ask for N albums where Get would be.
             Me(username: "priya", admin: false, permissions: Permissions(search: true, request: true), role: .custom, quota: .none,
                albumsToday: 0, active: 0, canImport: false, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)
+        case .libraryHubMember:
+            // Looks after people, and may not delete: nothing to check or fix.
+            Me(username: "jonah", admin: false, permissions: Permissions(search: true, request: true, people: true), role: .custom,
+               quota: .none, albumsToday: 0, active: 0, canImport: false, mode: .navidrome, preferences: demoPreferences, avatar: nil,
+               token: nil)
         case .personReadOnly, .serverSettingsReadOnly:
             Me(username: "jonah", admin: false, permissions: Role.manager.permissions!, role: .manager, quota: .none,
                albumsToday: 0, active: 0, canImport: true, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil)
