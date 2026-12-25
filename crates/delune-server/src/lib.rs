@@ -310,6 +310,7 @@ impl AppState {
         let sharing = Arc::new(sharing::Sharing::open(&db, &config.data_dir));
         let wishlist = Arc::new(wishlist::Wishlist::open(&db));
         let hunts = Arc::new(hunts::Hunts::open(&db));
+        let gaps = Arc::new(gaps::Gaps::open(&db));
         let totals = Arc::new(sharing::Totals::open(&db));
         let automation = Arc::new(automation::Automation::open(&db));
         let finishing = Arc::new(finishing::Finishing::open(&db));
@@ -355,6 +356,7 @@ impl AppState {
             sharing,
             wishlist,
             hunts,
+            gaps,
             mirrors: Arc::new(mirrors::Mirrors::open(&db)),
             totals,
             automation,

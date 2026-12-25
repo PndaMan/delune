@@ -22,6 +22,8 @@ struct AlbumView: View {
     @State private var wished = false
     /// Find on Soulseek: the results push over this page.
     @State private var finding: String?
+    /// The missing song it's for, if it is.
+    @State private var findingGap: SongGap?
     @Environment(\.openURL) private var openURL
 
     private var title: String { held?.library.album ?? info?.title ?? album.title }
@@ -104,7 +106,7 @@ struct AlbumView: View {
                 }
             }
         }
-        .findDestination($finding)
+        .findDestination($finding, gap: findingGap)
         .task { await FollowsModel.shared.refreshIfStale() }
         .task { await load() }
         .task(id: watching) { await follow() }
@@ -261,26 +263,31 @@ struct AlbumView: View {
         .padding(.top, Spacing.m)
     }
 
-    /// A song, which opens its page; its other actions are a long press away.
+    /// A song, which opens its page; its other actions are a long press away. One the album lacks goes into
+    /// it however it's got, and one on its way isn't offered again.
     private func row(_ track: AlbumTrack, state: SongState = .have, percent: Int? = nil) -> some View {
-        NavigationLink(value: SearchRoute.song(song(track))) {
+        let lacking = state != .have && state != .unknown
+        let gap = TargetAlbum(held?.library).flatMap { lacking ? SongGap(album: $0, title: track.title) : nil }
+        return NavigationLink(value: SearchRoute.song(song(track, gap: gap))) {
             AlbumSongRow(track: track, albumArtist: artist, state: state, percent: percent)
         }
         .buttonStyle(.row)
         .contextMenu {
-            if app.canSearch {
+            if app.canSearch, state.canBeFetched {
                 Button {
+                    findingGap = gap
                     finding = "\(track.artist ?? artist) \(track.title)"
                 } label: {
                     Label("Find this song", systemImage: "magnifyingglass")
                 }
             }
             // The song's own link, not the album's: a song searched as an album isn't found.
-            if let name = app.getting.fetchWith, let deezerId = track.deezerId {
+            if let name = app.getting.fetchWith, let deezerId = track.deezerId, state.canBeFetched {
                 Button {
                     let (title, by) = (track.title, track.artist ?? (artist.isEmpty ? nil : artist))
                     Task {
-                        if await SongFetch.start(app, deezerId: deezerId, title: title, artist: by) != nil {
+                        if await SongFetch.start(app, deezerId: deezerId, title: title, artist: by, joins: gap?.album) != nil {
+                            watching += 1
                             Toasts.shared.show("Fetching with \(name)",
                                                action: ("See", { Router.shared.go(.tab(.downloads)) }))
                         }
@@ -292,10 +299,10 @@ struct AlbumView: View {
         }
     }
 
-    private func song(_ track: AlbumTrack) -> SongRef {
+    private func song(_ track: AlbumTrack, gap: SongGap?) -> SongRef {
         SongRef(title: track.title, artist: track.artist ?? (artist.isEmpty ? nil : artist), album: title,
                 year: year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs,
-                deezerId: track.deezerId)
+                deezerId: track.deezerId, gap: gap)
     }
 
     // MARK: Actions
@@ -316,8 +323,7 @@ struct AlbumView: View {
             if huntsHere || asksHere {
                 BestCopyButton(artist: artist, album: title, year: year, cover: info?.cover ?? album.cover)
             } else if playLink != nil || songs.offer != .none {
-                AlbumActions(play: playLink.map { link in { openURL(link) } }, offer: songs.offer,
-                             settled: held?.tracklist != .looking, get: getMissing)
+                AlbumActions(play: playLink.map { link in { openURL(link) } }, offer: songs.offer, get: getMissing)
             } else if owned, app.canSearch {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -337,6 +343,7 @@ struct AlbumView: View {
     }
 
     private func find() {
+        findingGap = nil
         finding = query
     }
 
@@ -369,13 +376,12 @@ struct AlbumView: View {
     }
 }
 
-/// Play, and Get beside it while songs are missing: Get leads, then turns into the count, then goes.
+/// Play, and Get beside it while songs are missing: Get leads, then turns into the count, then goes. Play
+/// leads until something is known to be missing, so a whole album's never changes.
 struct AlbumActions: View {
     /// Nil when Navidrome's address isn't known.
     var play: (() -> Void)?
     let offer: AlbumSongs.Offer
-    /// Whether anything is missing is known, so Play may lead.
-    var settled = true
     let get: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -385,7 +391,7 @@ struct AlbumActions: View {
         GlassEffectContainer(spacing: Spacing.xs) {
             layout {
                 if let play {
-                    if offer == .none, settled {
+                    if offer == .none {
                         Button(action: play) { label("Play", "play.fill").foregroundStyle(Color.onBrand) }
                             .buttonStyle(.glassProminent)
                     } else {
@@ -416,7 +422,6 @@ struct AlbumActions: View {
             .controlSize(.large)
         }
         .animation(.smooth, value: offer)
-        .animation(.smooth, value: settled)
     }
 
     private func label(_ title: String, _ systemImage: String) -> some View {

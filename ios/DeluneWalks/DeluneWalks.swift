@@ -207,14 +207,15 @@ final class DeluneWalks: Walk {
         XCTAssertFalse(showing("Fetching with Walker").exists, "The fetch is \(ended), and the song's page still says it's fetching")
     }
 
-    /// An album with songs missing, opened from its artist: Get fetches them, each once, and the album ends whole.
+    /// An album with songs missing, opened from its artist: one is fetched from its own row, Get fetches the rest,
+    /// each once, and the album ends whole.
     /// One the library has all of offers nothing, though the catalogue also sells it with bonus songs.
     func testK_GetMissingSongs() async throws {
         let (artist, album, whole) = ("Pell Ottoway", "Tin Roof Weather", "Kitchen Radio")
-        let missing = ["Low Pressure", "Barometer"]
+        let (missing, alone) = (["Low Pressure", "Barometer"], "Puddle Light")
         let server = try WalkServer()
         let before = try await server.navidromeAlbums(named: album)
-        XCTAssertEqual(before.map(\.songs), [7], "The library should start with seven of its nine songs")
+        XCTAssertEqual(before.map(\.songs), [6], "The library should start with six of its nine songs")
 
         open(server)
         // The first suggestion is the words as typed; the artist has capitals.
@@ -235,14 +236,29 @@ final class DeluneWalks: Walk {
 
         guard openAlbum(album) else { return }
         let opened = Date()
-        let counted = up(showing("7 of 9 songs"), 15)
+        let counted = up(showing("6 of 9 songs"), 15)
         record("Songs missing", seconds: Date().timeIntervalSince(opened), budget: 15, ended: counted ? "counted" : "never")
         step("gaps")
-        XCTAssertTrue(counted, "The page doesn't say that two of nine songs are missing")
+        XCTAssertTrue(counted, "The page doesn't say that three of nine songs are missing")
         for (place, song) in zip([4, 8], missing) {
             XCTAssertTrue(songRow(song, place).exists, "The tracklist doesn't have \(song) in its place")
         }
+
+        // One from its own row. The downloader names another edition, and it still counts here.
+        let row = songRow(alone, 6)
+        guard app.buttons["Get 3 missing"].firstMatch.exists, reach(row) else { return XCTFail("Nothing gets the missing songs") }
+        row.press(forDuration: 1.2)
+        let fetch = app.buttons["Fetch with Walker"].firstMatch
+        guard up(fetch, 5) else { return XCTFail("\(alone) can't be fetched from its album") }
+        fetch.tap()
+        let asked = Date()
+        let one = up(showing("7 of 9 songs"), 60)
+        record("Fetch \(alone)", seconds: Date().timeIntervalSince(asked), budget: 60, ended: one ? "joined" : "never")
+        step("one-by-hand")
+        XCTAssertTrue(one, "\(alone) was fetched from its row, and the album doesn't count it")
+
         let get = app.buttons["Get 2 missing"].firstMatch
+        for _ in 0..<3 where !(get.exists && get.isHittable) { app.swipeDown() }
         guard up(get, 5) else { return XCTFail("Nothing gets the missing songs") }
         // Twice, as a thumb does.
         get.tap()
@@ -262,8 +278,8 @@ final class DeluneWalks: Walk {
         step("whole-now")
         XCTAssertNotNil(settled, "The album is whole, and its page still counts songs")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get '")).firstMatch.exists, "Get is still there")
-        let fetched = try await server.downloads().filter { missing.contains($0.title) }
-        XCTAssertEqual(fetched.count, missing.count, "Two taps fetched \(fetched.map(\.title))")
+        let fetched = try await server.downloads().filter { (missing + [alone]).contains($0.title) }
+        XCTAssertEqual(fetched.count, 3, "Three songs, fetched as \(fetched.map(\.title))")
     }
 
     /// A server that answers 502: every page says so, with Try again, and none loads for ever.

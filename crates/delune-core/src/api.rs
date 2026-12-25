@@ -557,11 +557,12 @@ pub struct DownloadJob {
 }
 
 impl DownloadJob {
-    /// Recompute `status` and byte totals from the files.
+    /// Recompute `status` and byte totals from the files. A fetch that's still running has
+    /// none yet, and keeps its status.
     pub fn refresh(&mut self) {
         self.bytes = self.files.iter().map(|f| f.bytes).sum();
         self.total_bytes = self.files.iter().map(|f| f.size).sum();
-        if matches!(self.status, JobStatus::Cancelled | JobStatus::Imported) {
+        if matches!(self.status, JobStatus::Cancelled | JobStatus::Imported) || self.files.is_empty() {
             return;
         }
         let all = |pred: fn(FileStatus) -> bool| self.files.iter().all(|f| pred(f.status));

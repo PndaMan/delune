@@ -410,6 +410,25 @@ pub fn find_existing(
     Some(ExistingAlbum { folder, album_artist: album_artist.to_owned(), album: album.to_owned(), year, tracks })
 }
 
+/// How many tracks the album in `dir` has, when its files say themselves that it's all there:
+/// every one states how many tracks its disc (or the whole album) has, they agree, and that
+/// many are there, with no disc missing.
+#[must_use]
+pub fn whole_by_its_tags(dir: &Path) -> Option<usize> {
+    let files = crate::album_tags::audio_in(dir);
+    let mut discs: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+    let mut disc_total = 1;
+    for file in &files {
+        let tags = inspect::inspect(file).ok()?.tags;
+        discs.entry(tags.disc.unwrap_or(1)).or_default().push(usize::try_from(tags.track_total?).ok()?);
+        disc_total = disc_total.max(tags.disc_total.unwrap_or(1));
+    }
+    let each_disc = discs.values().all(|totals| totals.iter().all(|t| *t == totals.len()));
+    let the_album = discs.values().flatten().all(|t| *t == files.len());
+    let every_disc = u32::try_from(discs.len()).is_ok_and(|n| n >= disc_total);
+    (!files.is_empty() && every_disc && (each_disc || the_album)).then_some(files.len())
+}
+
 /// Whether a tracklist can number this album: one disc, and it covers what's there.
 #[must_use]
 pub fn usable(tracklist: &[ListedTrack], existing: &ExistingAlbum) -> bool {
@@ -511,5 +530,31 @@ mod tests {
         let found = find_existing(root.path(), &template, &options, "Fred again", "USB", Some(2026), None).unwrap();
         assert_eq!(found.folder, "Fred again._/USB (2025)");
         assert_eq!(found.tracks.len(), 5);
+    }
+
+    #[test]
+    fn an_album_is_whole_when_all_its_files_say_so() {
+        let dir = std::env::temp_dir().join(format!("delune-whole-{}", std::process::id()));
+        let whole = |files: &[(&str, &str, Option<&str>, Option<&str>)]| {
+            let _ = std::fs::remove_dir_all(&dir);
+            for (i, (disc, track, total, discs)) in files.iter().enumerate() {
+                let mut tags = vec![("DISCNUMBER", *disc), ("TRACKNUMBER", *track)];
+                tags.extend(total.map(|t| ("TRACKTOTAL", t)));
+                tags.extend(discs.map(|t| ("DISCTOTAL", t)));
+                crate::testing::flac(&dir.join(format!("{i}.flac")), &tags);
+            }
+            whole_by_its_tags(&dir)
+        };
+        assert_eq!(whole(&[("1", "1", Some("2"), None), ("1", "2", Some("2"), None)]), Some(2));
+        assert_eq!(whole(&[("1", "1", Some("3"), None), ("1", "2", Some("3"), None)]), None, "there are more");
+        assert_eq!(whole(&[("1", "1", Some("2"), None), ("1", "2", None, None)]), None, "one doesn't say");
+        let two = Some("2");
+        assert_eq!(whole(&[("1", "1", two, two), ("1", "2", two, two)]), None, "the second disc is missing");
+        let discs = [("1", "1", two, two), ("1", "2", two, two), ("2", "1", Some("1"), two)];
+        assert_eq!(whole(&discs), Some(3), "each disc has its own count");
+        let of_the_album = [("1", "1", Some("3"), two), ("1", "2", Some("3"), two), ("2", "1", Some("3"), two)];
+        assert_eq!(whole(&of_the_album), Some(3), "or they count the album");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(whole_by_its_tags(&dir), None);
     }
 }

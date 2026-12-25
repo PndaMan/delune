@@ -18,6 +18,8 @@ struct BestCopyButton: View {
     var fetchInline = true
     /// The line under it for a start that didn't go. A page with a status line of its own says false.
     var showsReason = true
+    /// The library album the copy goes into, when it has part of it.
+    var joins: TargetAlbum? = nil
 
     @Environment(AppModel.self) private var app
     @State private var quality: MinQuality = .lossless
@@ -128,7 +130,7 @@ struct BestCopyButton: View {
         var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: quality)
         request.again = again
         // Got again: the copy goes into the library's album, not beside it.
-        if again { request.targetAlbum = TargetAlbum(artist: artist, album: album) }
+        request.targetAlbum = joins ?? (again ? TargetAlbum(artist: artist, album: album) : nil)
         Task {
             do {
                 _ = try await app.hunts.start(request)
@@ -177,6 +179,8 @@ struct FetchWithMenuItem: View {
     var cover: String? = nil
     /// "Fetch the album with <name>", on a page that can also fetch one song.
     var namesAlbum = false
+    /// The library album it goes into, when it has part of it.
+    var joins: TargetAlbum? = nil
 
     @Environment(AppModel.self) private var app
 
@@ -184,7 +188,7 @@ struct FetchWithMenuItem: View {
         let hunt = app.hunts.hunt(artist: artist, album: album)
         if let name = app.getting.fetchWith, !artist.isEmpty, GetAbilities.canFetch(hunt) {
             Button {
-                app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover)
+                app.hunts.fetchWith(artist: artist, album: album, year: year, cover: cover, joins: joins)
             } label: {
                 let title = GetAbilities.fetchTitle(name, hunt: hunt)
                 Label(namesAlbum && title.hasPrefix("Fetch with") ? "Fetch the album with \(name)" : title,
@@ -420,9 +424,14 @@ extension Hunt {
 enum SongFetch {
     /// Starts it; the job, or nil with the reason shown as a toast.
     @discardableResult
-    static func start(_ app: AppModel, deezerId: Int64, title: String, artist: String?) async -> DownloadJob? {
+    /// `joins`: the library album that lacks it.
+    static func start(
+        _ app: AppModel, deezerId: Int64, title: String, artist: String?, joins: TargetAlbum? = nil
+    ) async -> DownloadJob? {
         do {
-            let job = try await app.api { try await $0.fetchTrack(deezerId: deezerId, title: title, artist: artist) }
+            let job = try await app.api {
+                try await $0.fetchTrack(deezerId: deezerId, title: title, artist: artist, joins: joins)
+            }
             Haptics.success()
             await app.downloads.refresh()
             return job

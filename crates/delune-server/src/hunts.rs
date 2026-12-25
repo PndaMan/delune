@@ -138,6 +138,12 @@ impl Hunts {
         self.lock().push(hunt);
     }
 
+    /// Every search waits while this is held, for tests.
+    #[cfg(test)]
+    pub(crate) async fn hold_searches(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.searching.acquire_many(u32::try_from(SEARCHING_AT_ONCE).unwrap()).await.unwrap()
+    }
+
     #[must_use]
     pub fn get(&self, id: &str) -> Option<Hunt> {
         self.lock().iter().find(|h| h.id == id).cloned()
@@ -729,38 +735,39 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     });
 }
 
-/// Hunt `hunt`, after only what its library album lacks, as that is now; `None` when it's
-/// over because the library has them all.
+/// Hunt `hunt`, after only what its library album lacks, as that is now; `None` when there's
+/// nothing for it to do: the library has them all, or something else is getting them.
 async fn still_missing(app: &AppState, hunt: &Hunt) -> Option<Hunt> {
-    let Some(target) = &hunt.target_album else { return Some(hunt.clone()) };
-    let library = crate::library::lookup(app, Some(&target.artist), &target.album, None).await;
-    if library.state != delune_core::api::LibraryState::InLibrary {
-        return Some(hunt.clone());
-    }
-    let tracks = crate::gaps::lacking(&library, &hunt.tracks);
-    let done = tracks.is_empty();
-    let updated = app.hunts.update(&hunt.id, |h| {
-        h.tracks = if done { std::mem::take(&mut h.tracks) } else { tracks };
-        if done {
-            h.status = HuntStatus::Done;
-            h.message = Some(prep::IN_LIBRARY.into());
+    let (status, message) = match crate::gaps::left_for(app, hunt).await {
+        crate::gaps::Left::Songs(tracks) => return app.hunts.update(&hunt.id, |h| h.tracks = tracks),
+        crate::gaps::Left::Nothing => (HuntStatus::Done, prep::IN_LIBRARY),
+        // It looks again on the wishlist's schedule, in case they don't arrive.
+        crate::gaps::Left::Coming => (HuntStatus::Watching, "Already on their way"),
+    };
+    app.hunts.update(&hunt.id, |h| {
+        // Stopped, or got a copy, meanwhile: that stands.
+        if matches!(h.status, HuntStatus::Searching | HuntStatus::Watching) {
+            h.status = status;
+            h.message = Some(message.into());
         }
     });
-    if done {
-        changed(app);
-        return None;
-    }
-    updated
+    changed(app);
+    None
 }
 
 /// Download the songs `hunt`'s album lacks from whoever has the most of them; any nobody
 /// has are said to be missing still. With none at all it waits, like any hunt.
 async fn start_missing(app: &AppState, hunt: &Hunt, candidates: &[Candidate], preferred: PreferredQuality) {
+    // Some may have come, or been asked for another way, during the search.
+    let Some(hunt) = &still_missing(app, hunt).await else { return };
     let have = match &hunt.target_album {
         Some(target) => crate::library::lookup(app, Some(&target.artist), &target.album, None).await.quality,
         None => None,
     };
     let id = hunt.id.as_str();
+    if app.hunts.get(id).is_none_or(|h| !active(h.status) || resume_download(app, &h)) {
+        return;
+    }
     if let Some((best, found)) = choose_missing(hunt, candidates, &tried(hunt), have, preferred) {
         if let Some(target) = &hunt.target_album {
             app.gaps.not_found(target, hunt.tracks.iter().filter(|t| !found.contains(t)));
@@ -1581,12 +1588,14 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
-/// Get only `tracks`, what the library's `target` lacks, for `username`.
+/// Get only `tracks`, what the library's `target` lacks and nothing else is getting, for
+/// `username`. Always a hunt of its own: an earlier one may have the rest in Review.
 pub(crate) fn hunt_missing(
     app: &AppState,
     username: &str,
     target: &delune_core::api::TargetAlbum,
     tracks: Vec<HuntTrack>,
+    new_album: bool,
 ) -> Result<Hunt, Box<Response>> {
     let request = HuntRequest {
         artist: target.artist.clone(),
@@ -1601,7 +1610,7 @@ pub(crate) fn hunt_missing(
         via: HuntVia::Soulseek,
         target_album: Some(target.clone()),
     };
-    let (_, hunt) = add_hunt(app, username, request, true)?;
+    let (_, hunt) = add_hunt(app, username, request, Some(OnlyMissing { new_album }))?;
     launch(app, &hunt.id);
     changed(app);
     Ok(hunt)
@@ -1609,14 +1618,21 @@ pub(crate) fn hunt_missing(
 
 /// Make a hunt from a request, or return the one already going for that album.
 pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(bool, Hunt), Box<Response>> {
-    add_hunt(app, username, request, false)
+    add_hunt(app, username, request, None)
+}
+
+/// A hunt after only what a library album lacks.
+#[derive(Clone, Copy)]
+struct OnlyMissing {
+    /// Whether it counts towards the day's albums: the album's first does.
+    new_album: bool,
 }
 
 fn add_hunt(
     app: &AppState,
     username: &str,
     request: HuntRequest,
-    only_missing: bool,
+    only_missing: Option<OnlyMissing>,
 ) -> Result<(bool, Hunt), Box<Response>> {
     let (artist, album) = (request.artist.trim().to_owned(), request.album.trim().to_owned());
     if artist.is_empty() || album.is_empty() {
@@ -1628,14 +1644,18 @@ fn add_hunt(
     let same = |h: &&Hunt| {
         h.requested_by == username
             && active(h.status)
-            && h.only_missing == only_missing
+            && !h.only_missing
             && h.artist.eq_ignore_ascii_case(&artist)
             && h.album.eq_ignore_ascii_case(&album)
     };
-    if let Some(existing) = items.iter().find(same) {
+    if only_missing.is_none()
+        && let Some(existing) = items.iter().find(same)
+    {
         return Ok((false, existing.clone()));
     }
-    if let Some(message) = crate::quotas::refusal_with(app, username, &jobs, &items, true) {
+    if let Some(message) =
+        crate::quotas::refusal_with(app, username, &jobs, &items, only_missing.is_none_or(|m| m.new_album))
+    {
         return Err(Box::new(crate::quotas::response(&message)));
     }
     if items.iter().filter(|h| h.requested_by == username && active(h.status)).count() >= MAX_ACTIVE {
@@ -1671,7 +1691,7 @@ fn add_hunt(
         fallback_tried: false,
         kept_options: Vec::new(),
         target_album: request.target_album,
-        only_missing,
+        only_missing: only_missing.is_some(),
     };
     items.push(hunt.clone());
     app.hunts.save(&items);

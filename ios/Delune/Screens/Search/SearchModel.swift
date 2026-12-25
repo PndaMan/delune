@@ -86,6 +86,8 @@ final class SearchModel {
     var openSong: SongRef?
     /// A copy to open as itself, where a tap opens the library's album (a copy row's long-press).
     var openCopy: Candidate?
+    /// The song of a library album this search is to fill in.
+    var gap: SongGap?
 
     /// A copy's download waiting on "Download anyway".
     var repeatDownload: RepeatDownload?

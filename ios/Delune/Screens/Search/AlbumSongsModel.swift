@@ -51,6 +51,16 @@ enum SongState: String, Codable, Sendable {
     }
 }
 
+extension SongState {
+    /// Fetching it by hand makes sense: it isn't on its way already.
+    var canBeFetched: Bool {
+        switch self {
+        case .have, .missing, .notFound, .unknown: true
+        case .waiting, .getting, .here, .added, .inReview: false
+        }
+    }
+}
+
 struct SongsOnTheWay: Codable, Sendable, Equatable {
     var done: Int
     var of: Int

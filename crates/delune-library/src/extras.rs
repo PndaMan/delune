@@ -47,7 +47,8 @@ fn tag_of(file: &mut lofty::file::TaggedFile) -> &mut Tag {
 pub struct AlbumTags {
     pub track: Option<u32>,
     pub disc: Option<u32>,
-    /// How many tracks the track's disc has.
+    /// How many tracks the track's disc has. A file that names more keeps its word: part of
+    /// the album wasn't downloaded.
     pub track_total: Option<u32>,
 }
 
@@ -65,7 +66,7 @@ pub fn write_album_tags(audio: &Path, tags: &AlbumTags) -> Result<(), String> {
     if let Some(disc) = tags.disc {
         tag.set_disk(disc);
     }
-    if let Some(total) = tags.track_total {
+    if let Some(total) = tags.track_total.filter(|t| tag.track_total().is_none_or(|own| own < *t)) {
         tag.set_track_total(total);
     }
     file.save_to_path(audio, WriteOptions::default()).map_err(|e| e.to_string())
@@ -147,6 +148,19 @@ mod tests {
     #[test]
     fn strips_lrc_timings() {
         assert_eq!(strip_timestamps("[00:01.00]Hello\n[00:02.50][00:05.00]World"), "Hello\nWorld");
+    }
+
+    #[test]
+    fn a_file_that_names_more_tracks_keeps_its_word() {
+        let dir = std::env::temp_dir().join(format!("delune-totals-{}", std::process::id()));
+        for (total, written) in [(None, 7), (Some("5"), 7), (Some("9"), 9)] {
+            let file = dir.join("01 Song.flac");
+            let total: Vec<_> = total.map(|t| ("TRACKTOTAL", t)).into_iter().collect();
+            crate::testing::flac(&file, &total);
+            write_album_tags(&file, &AlbumTags { track_total: Some(7), ..AlbumTags::default() }).unwrap();
+            assert_eq!(crate::inspect::inspect(&file).unwrap().tags.track_total, Some(written));
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

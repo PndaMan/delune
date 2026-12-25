@@ -12,10 +12,12 @@
 //! it. Either way they join this album, and wait in Review when they would anyway.
 //!
 //! How each song is doing is read from the downloads and hunts themselves, whoever
-//! started them, so nobody fetches a song that's already on its way.
+//! started them, so nobody fetches a song that's already on its way. What nobody had is
+//! kept over a restart, and so are the songs waiting for the outside downloader, which
+//! then didn't arrive: like any fetch a restart stops, they're for someone to ask again.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -29,11 +31,12 @@ use delune_core::api::{
     LibraryMatch, LibraryState, LibraryTrack, SongState, SongsOnTheWay, TargetAlbum, TracklistState,
 };
 use delune_library::album_check::{self, ExpectedTrack, OfferedTrack};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts::CurrentUser;
 use crate::explore::sources::{self, ListedSong, Listing};
+use crate::store::Database;
 
 /// After a lookup that couldn't reach the catalogue, the next waits this long.
 const RETRY_AFTER: Duration = Duration::from_secs(2 * 60);
@@ -43,14 +46,23 @@ const ADDED_FOR: u64 = 10 * 60;
 const MISSED_FOR: u64 = 24 * 60 * 60;
 /// How often a fetch under way is looked at before the next song's turn.
 const LOOK_EVERY: Duration = Duration::from_millis(400);
+/// How long an album's files are taken at their word before they're read again.
+const FILES_FRESH: Duration = Duration::from_secs(10 * 60);
+/// Where what was asked for is saved.
+const SAVED: &str = "gaps";
 
-/// Albums whose missing songs were asked for since delune started.
+/// Albums whose missing songs were asked for.
 #[derive(Debug, Default)]
 pub struct Gaps {
+    store: Option<Arc<Database>>,
     /// One press at a time, so two never start the same song.
     pressing: tokio::sync::Mutex<()>,
     asked: Mutex<HashMap<String, Asked>>,
+    /// The outside downloader's turn at each album: one of its songs at a time.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     lookups: Mutex<Lookups>,
+    /// How many songs an album has by its files' own word, and when they were read.
+    stated: Mutex<HashMap<String, (Instant, Option<usize>)>>,
 }
 
 #[derive(Debug, Default)]
@@ -60,12 +72,20 @@ struct Lookups {
 }
 
 /// The last time an album's missing songs were asked for.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Asked {
+    /// When this last changed.
+    at: u64,
     songs: HashSet<Place>,
-    /// The ones the outside downloader hasn't got to yet.
+    /// The ones the outside downloader hasn't finished with.
     queued: HashSet<Place>,
     not_found: HashSet<Place>,
+}
+
+impl Asked {
+    fn old(&self) -> bool {
+        self.queued.is_empty() && now().saturating_sub(self.at) >= MISSED_FOR
+    }
 }
 
 /// A song's disc and number.
@@ -92,12 +112,58 @@ fn same_album(a: &TargetAlbum, b: &TargetAlbum) -> bool {
 }
 
 impl Gaps {
+    /// What was asked for before a restart. Whatever the outside downloader hadn't finished
+    /// didn't arrive.
+    #[must_use]
+    pub fn open(db: &Arc<Database>) -> Self {
+        let mut asked: HashMap<String, Asked> = db.load(SAVED).unwrap_or_default();
+        for album in asked.values_mut() {
+            let stopped = std::mem::take(&mut album.queued);
+            album.not_found.extend(stopped);
+        }
+        Self { store: Some(db.clone()), asked: Mutex::new(asked), ..Self::default() }
+    }
+
     fn asked(&self, album: &TargetAlbum) -> Asked {
-        lock(&self.asked).get(&key(album)).cloned().unwrap_or_default()
+        lock(&self.asked).get(&key(album)).filter(|a| !a.old()).cloned().unwrap_or_default()
     }
 
     fn change(&self, album: &TargetAlbum, change: impl FnOnce(&mut Asked)) {
-        change(lock(&self.asked).entry(key(album)).or_default());
+        let mut asked = lock(&self.asked);
+        asked.retain(|_, a| !a.old());
+        let album = asked.entry(key(album)).or_default();
+        change(album);
+        album.at = now();
+        if let Some(db) = &self.store {
+            db.save(SAVED, &*asked);
+        }
+    }
+
+    /// `songs` of `album` are being got: by the outside downloader in its turn when
+    /// `queued`. They count together with any still `coming`.
+    fn ask(&self, album: &TargetAlbum, songs: &HashSet<Place>, coming: &HashSet<Place>, queued: bool) {
+        self.change(album, |asked| {
+            if asked.songs.is_disjoint(coming) {
+                asked.songs.clear();
+            }
+            asked.songs.extend(songs);
+            asked.not_found.retain(|s| !songs.contains(s));
+            if queued {
+                asked.queued.extend(songs);
+            }
+        });
+    }
+
+    /// The outside downloader's turn at `album`, to wait for.
+    fn turn(&self, album: &TargetAlbum) -> Arc<tokio::sync::Mutex<()>> {
+        let mut turns = lock(&self.turns);
+        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+        turns.entry(key(album)).or_default().clone()
+    }
+
+    /// Nobody presses, and nothing else is fetched for an album, while this is held.
+    pub(crate) async fn hold(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.pressing.lock().await
     }
 
     /// Nobody had these songs of `album`.
@@ -134,19 +200,42 @@ fn owned(tracks: &[LibraryTrack]) -> Vec<OfferedTrack> {
         .collect()
 }
 
+fn to_expected(t: &HuntTrack) -> ExpectedTrack {
+    ExpectedTrack { disc: t.disc.max(1), position: t.position, title: t.title.clone(), duration_secs: t.duration_secs }
+}
+
 /// Which of `tracks` the library's copy lacks.
-pub(crate) fn lacking(library: &LibraryMatch, tracks: &[HuntTrack]) -> Vec<HuntTrack> {
-    let wanted: Vec<ExpectedTrack> = tracks
-        .iter()
-        .map(|t| ExpectedTrack {
-            disc: t.disc.max(1),
-            position: t.position,
-            title: t.title.clone(),
-            duration_secs: t.duration_secs,
-        })
-        .collect();
+fn lacking(library: &LibraryMatch, tracks: &[HuntTrack]) -> Vec<HuntTrack> {
+    let wanted: Vec<ExpectedTrack> = tracks.iter().map(to_expected).collect();
     let have = album_check::pair(&wanted, &owned(&library.tracks));
     tracks.iter().zip(have).filter(|(_, have)| have.is_none()).map(|(t, _)| t.clone()).collect()
+}
+
+/// What's left for a hunt after only what its library album lacks.
+pub(crate) enum Left {
+    /// The library has them all.
+    Nothing,
+    /// Something else is getting them, or they wait in Review.
+    Coming,
+    Songs(Vec<HuntTrack>),
+}
+
+/// What `hunt` still has to get: what the library lacks that no other hunt or download has.
+pub(crate) async fn left_for(app: &AppState, hunt: &Hunt) -> Left {
+    let Some(target) = &hunt.target_album else { return Left::Songs(hunt.tracks.clone()) };
+    let library = crate::library::lookup(app, Some(&target.artist), &target.album, None).await;
+    let lacking =
+        if library.state == LibraryState::InLibrary { lacking(&library, &hunt.tracks) } else { hunt.tracks.clone() };
+    if lacking.is_empty() {
+        return Left::Nothing;
+    }
+    let others = Progress::of(app, target, &lacking.iter().map(to_expected).collect::<Vec<_>>(), Some(&hunt.id));
+    let left: Vec<HuntTrack> = (0..)
+        .zip(lacking)
+        .filter(|(i, t)| to_get(others.state(*i, (t.disc, t.position), false).0))
+        .map(|(_, t)| t)
+        .collect();
+    if left.is_empty() { Left::Coming } else { Left::Songs(left) }
 }
 
 /// The songs of the edition the library has, going by which listing its songs fit best:
@@ -174,6 +263,41 @@ fn edition<'a>(library: &[LibraryTrack], listings: &'a [Listing]) -> Option<Vec<
         })
         .min_by_key(|(fit, _)| *fit)
         .map(|(_, songs)| songs)
+}
+
+/// How many of the listed songs count, given which the library has (`have`). A listing can
+/// end in songs only a later edition has, with nothing to mark them as extras. When all
+/// that's missing is at the end, and the files say themselves that they're the whole album,
+/// it is.
+async fn counted(app: &AppState, album: &TargetAlbum, have: &[Option<usize>], in_library: usize) -> usize {
+    let end = have.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+    let only_the_end = end < have.len() && have[..end].iter().all(Option::is_some);
+    if only_the_end && stated(app, album, in_library).await == Some(in_library) { end } else { have.len() }
+}
+
+/// How many songs `album` has by its files' own word, when they agree and are all there.
+async fn stated(app: &AppState, album: &TargetAlbum, in_library: usize) -> Option<usize> {
+    let root = app.library.library_dir.clone()?;
+    // Read again as soon as a song joins.
+    let key = format!("{}\u{1f}{in_library}", key(album));
+    {
+        let mut read = lock(&app.gaps.stated);
+        read.retain(|_, (at, _)| at.elapsed() < FILES_FRESH);
+        if let Some((_, stated)) = read.get(&key) {
+            return *stated;
+        }
+    }
+    let ((template, options), album) = (app.naming.current(), album.clone());
+    let stated = tokio::task::spawn_blocking(move || {
+        use delune_library::merge;
+        let found = merge::find_existing(&root, &template, &options, &album.artist, &album.album, None, None)?;
+        merge::whole_by_its_tags(&root.join(found.folder))
+    })
+    .await
+    .ok()
+    .flatten();
+    lock(&app.gaps.stated).insert(key, (Instant::now(), stated));
+    stated
 }
 
 /// `album`'s listings, from what's kept, else looked up in the background.
@@ -214,6 +338,16 @@ fn look_up(app: &AppState, album: &TargetAlbum) -> bool {
 // ---------------------------------------------------------------------------------
 // How each song is doing
 
+/// A song that getting the missing ones is for: not here, and not coming either.
+const fn to_get(state: SongState) -> bool {
+    matches!(state, SongState::Missing | SongState::NotFound)
+}
+
+/// A song on its way.
+const fn on_its_way(state: SongState) -> bool {
+    matches!(state, SongState::Waiting | SongState::Getting | SongState::Here)
+}
+
 /// A library album as its page shows it.
 struct Look {
     library: LibraryMatch,
@@ -222,6 +356,12 @@ struct Look {
     /// The songs to get if someone asks now.
     wanted: Vec<ListedSong>,
     getting: Option<SongsOnTheWay>,
+}
+
+impl Look {
+    fn coming(&self) -> HashSet<Place> {
+        self.songs.iter().filter(|s| on_its_way(s.state)).map(|s| (s.disc, s.position)).collect()
+    }
 }
 
 async fn look(app: &AppState, artist: Option<&str>, album: &str) -> Look {
@@ -245,16 +385,19 @@ async fn look(app: &AppState, artist: Option<&str>, album: &str) -> Look {
     if songs.is_none() && tracklist == TracklistState::Known {
         tracklist = TracklistState::Unknown;
     }
-    let listed: Vec<ListedSong> = songs.unwrap_or_default().into_iter().cloned().collect();
-    let have = album_check::pair(&expected(&listed), &owned(&library.tracks));
-    let progress = Progress::of(app, &target, &listed);
+    let mut listed: Vec<ListedSong> = songs.unwrap_or_default().into_iter().cloned().collect();
+    let mut have = album_check::pair(&expected(&listed), &owned(&library.tracks));
+    let counted = counted(app, &target, &have, library.tracks.len()).await;
+    listed.truncate(counted);
+    have.truncate(counted);
+    let progress = Progress::of(app, &target, &expected(&listed), None);
 
     let mut wanted = Vec::new();
     let mut songs: Vec<AlbumSong> = Vec::with_capacity(listed.len());
     for (i, song) in listed.iter().enumerate() {
         let mine = have[i].map(|j| &library.tracks[j]);
         let (state, percent) = progress.state(i, place(song), mine.is_some());
-        if matches!(state, SongState::Missing | SongState::NotFound) {
+        if to_get(state) {
             wanted.push(song.clone());
         }
         songs.push(AlbumSong {
@@ -296,13 +439,18 @@ struct Progress {
 }
 
 impl Progress {
-    fn of(app: &AppState, target: &TargetAlbum, listed: &[ListedSong]) -> Self {
+    /// How `wanted` are doing for `target`, by everything but the hunt `except`.
+    fn of(app: &AppState, target: &TargetAlbum, wanted: &[ExpectedTrack], except: Option<&str>) -> Self {
         let mut hunted = HashMap::new();
+        // A hunt for the album itself names it only as its own.
+        let aim = |h: &Hunt| {
+            h.target_album.clone().unwrap_or_else(|| TargetAlbum { artist: h.artist.clone(), album: h.album.clone() })
+        };
         let hunts: Vec<Hunt> = app
             .hunts
             .snapshot()
             .into_iter()
-            .filter(|h| h.target_album.as_ref().is_some_and(|t| same_album(t, target)))
+            .filter(|h| except != Some(h.id.as_str()) && same_album(&aim(h), target))
             .collect();
         for hunt in &hunts {
             let busy = matches!(hunt.status, HuntStatus::Searching | HuntStatus::Downloading | HuntStatus::Checking);
@@ -312,17 +460,15 @@ impl Progress {
                 }
             }
         }
-        let wanted = expected(listed);
-        let mut jobs: Vec<Option<(DownloadJob, usize, bool)>> = vec![None; listed.len()];
+        let mut jobs: Vec<Option<(DownloadJob, usize, bool)>> = vec![None; wanted.len()];
         // Newest first.
         for job in app.downloads.list() {
             let its_hunt = job.hunt_id.as_ref().and_then(|id| hunts.iter().find(|h| &h.id == id));
-            let aimed = job.target_album.as_ref().or_else(|| its_hunt?.target_album.as_ref());
-            if !aimed.is_some_and(|t| same_album(t, target)) {
+            if !job.target_album.as_ref().map_or(its_hunt.is_some(), |t| same_album(t, target)) {
                 continue;
             }
             let settled = app.downloads.settled(&job);
-            for (i, file) in album_check::pair(&wanted, &songs_in(&job)).into_iter().enumerate() {
+            for (i, file) in album_check::pair(wanted, &songs_in(&job)).into_iter().enumerate() {
                 if let (Some(file), None) = (file, &jobs[i]) {
                     jobs[i] = Some((job.clone(), file, settled));
                 }
@@ -376,8 +522,8 @@ impl Progress {
 
     /// "1 of 3": of the songs asked for together, how many are here.
     fn getting(&self, songs: &[AlbumSong]) -> Option<SongsOnTheWay> {
-        let coming = |s: &&AlbumSong| matches!(s.state, SongState::Waiting | SongState::Getting | SongState::Here);
-        let coming: HashSet<Place> = songs.iter().filter(coming).map(|s| (s.disc, s.position)).collect();
+        let coming: HashSet<Place> =
+            songs.iter().filter(|s| on_its_way(s.state)).map(|s| (s.disc, s.position)).collect();
         // Nothing left to come but songs being checked still counts as on the way.
         if coming.is_empty() {
             return None;
@@ -520,22 +666,23 @@ pub async fn get_missing(
     let Some(mut source) = source(&app, &user) else {
         return error(StatusCode::CONFLICT, "no-source", "There's nowhere to get songs from yet.");
     };
-    // The last search for them, still waiting. The outside downloader goes next, once, for
-    // someone who may use it; then Soulseek again.
+    // Their last search, still waiting. The outside downloader goes next, once, for someone
+    // who may use it; then Soulseek again. Any other hunt keeps to the songs it has.
     let waiting = app.hunts.snapshot().into_iter().find(|h| {
         h.only_missing
             && h.status == HuntStatus::Watching
+            && h.requested_by == user.username
             && h.target_album.as_ref().is_some_and(|t| same_album(t, &target))
     });
     if waiting.as_ref().is_some_and(|h| !h.fallback_tried) && crate::external::may_fetch(&app, &user) {
         source = Source::Downloader;
     }
-    // Counted once for the album, however many songs.
-    if let Some(refused) = crate::quotas::refuse(&app, &user.username, waiting.is_none()) {
+    // Counted once for the album, however many songs or presses.
+    let new_album = !crate::quotas::had_today(&app, &user.username, &target);
+    if let Some(refused) = crate::quotas::refuse(&app, &user.username, new_album) {
         return refused;
     }
     let places: HashSet<Place> = now.wanted.iter().map(place).collect();
-    let asked = |queued| Asked { songs: places.clone(), queued, not_found: HashSet::new() };
     match source {
         Source::Downloader => {
             let base = crate::external::callback_base(&app, &headers);
@@ -549,7 +696,7 @@ pub async fn get_missing(
             if let Some(hunt) = &waiting {
                 app.hunts.update(&hunt.id, |h| h.fallback_tried = true);
             }
-            app.gaps.change(&target, |a| *a = asked(places.clone()));
+            app.gaps.ask(&target, &places, &now.coming(), true);
             spawn_fetches(&app, &user.username, &target, now.wanted, base, false);
         }
         Source::Soulseek => {
@@ -563,11 +710,11 @@ pub async fn get_missing(
                     duration_secs: s.duration_secs,
                 })
                 .collect();
-            app.gaps.change(&target, |a| *a = asked(HashSet::new()));
+            app.gaps.ask(&target, &places, &now.coming(), false);
             if let Some(hunt) = &waiting {
                 app.hunts.update(&hunt.id, |h| h.tracks = tracks);
                 crate::hunts::search_again(&app, &hunt.id);
-            } else if let Err(refused) = crate::hunts::hunt_missing(&app, &user.username, &target, tracks) {
+            } else if let Err(refused) = crate::hunts::hunt_missing(&app, &user.username, &target, tracks, new_album) {
                 return *refused;
             }
         }
@@ -582,34 +729,58 @@ pub async fn get_missing(
 pub(crate) async fn fetch_for(app: &AppState, hunt: &Hunt, limited: bool) {
     let Some(target) = &hunt.target_album else { return };
     let _one = app.gaps.pressing.lock().await;
-    let mut wanted = look(app, Some(&target.artist), &target.album).await.wanted;
+    let now = look(app, Some(&target.artist), &target.album).await;
+    let (coming, mut wanted) = (now.coming(), now.wanted);
     wanted.retain(|s| hunt.tracks.iter().any(|t| (t.disc, t.position) == place(s)));
     if wanted.is_empty() {
         return;
     }
-    app.gaps.change(target, |a| {
-        a.queued = wanted.iter().map(place).collect();
-        a.songs.extend(wanted.iter().map(place));
-        a.not_found.clear();
-    });
+    app.gaps.ask(target, &wanted.iter().map(place).collect(), &coming, true);
     let base = crate::server_settings::public_url(app).map(|url| url.trim_end_matches('/').to_owned());
     spawn_fetches(app, &hunt.requested_by, target, wanted, base, limited);
 }
 
-/// Nothing is queued any more once this is dropped, however the fetching ended.
+/// Songs queued for the outside downloader. Any still left when this is dropped, however the
+/// fetching ended, didn't arrive.
 struct Queue {
     app: AppState,
     target: TargetAlbum,
+    left: HashSet<Place>,
+}
+
+impl Queue {
+    /// `song` is over; not found, unless its download says how it is.
+    fn done(&mut self, song: Place, found: bool) {
+        self.left.remove(&song);
+        self.app.gaps.change(&self.target, |a| {
+            a.queued.remove(&song);
+            if !found {
+                a.not_found.insert(song);
+            }
+        });
+    }
+
+    /// Someone stopped it: the rest aren't wanted, so they're missing as before.
+    fn stop(mut self) {
+        let left = std::mem::take(&mut self.left);
+        self.app.gaps.change(&self.target, |a| a.queued.retain(|s| !left.contains(s)));
+    }
 }
 
 impl Drop for Queue {
     fn drop(&mut self) {
-        self.app.gaps.change(&self.target, |a| a.queued.clear());
+        if !self.left.is_empty() {
+            self.app.gaps.change(&self.target, |a| {
+                a.queued.retain(|s| !self.left.contains(s));
+                a.not_found.extend(&self.left);
+            });
+        }
     }
 }
 
 /// Fetch `songs`, queued already, with the outside downloader: one after another, each
-/// joining the album before the next is checked against it.
+/// joining the album before the next is checked against it. More songs of the same album
+/// wait until these are done.
 fn spawn_fetches(
     app: &AppState,
     username: &str,
@@ -618,39 +789,51 @@ fn spawn_fetches(
     base: Option<String>,
     limited: bool,
 ) {
-    let queue = Queue { app: app.clone(), target: target.clone() };
-    let username = username.to_owned();
+    let left = songs.iter().map(place).collect();
+    let mut queue = Queue { app: app.clone(), target: target.clone(), left };
+    let (app, target, username) = (app.clone(), target.clone(), username.to_owned());
     tokio::spawn(async move {
-        let Queue { app, target } = &queue;
+        let turn = app.gaps.turn(&target);
+        let _turn = turn.lock().await;
         for song in &songs {
-            // Someone may have fetched this one by hand meanwhile.
-            let still = look(app, Some(&target.artist), &target.album).await;
+            // It may have come another way meanwhile.
+            let still = look(&app, Some(&target.artist), &target.album).await;
             let waiting = |s: &AlbumSong| (s.disc, s.position) == place(song) && s.state == SongState::Waiting;
             if !still.songs.iter().any(waiting) {
+                queue.done(place(song), true);
                 continue;
             }
             let started = if limited && !app.external.take_fallback() {
                 Err("Over today's limit".to_owned())
             } else {
-                crate::external::fetch_missing(app, &username, song, target, base.as_deref()).await
+                crate::external::fetch_missing(&app, &username, song, &target, base.as_deref()).await
             };
-            app.gaps.change(target, |a| {
-                a.queued.remove(&place(song));
-                if started.is_err() {
-                    a.not_found.insert(place(song));
-                }
-            });
             match started {
                 Ok(job) => {
-                    // Stopped by hand: the rest aren't wanted either.
-                    if ended(app, &job.id).await == Some(JobStatus::Cancelled) {
-                        break;
+                    let ended = ended(&app, &job.id).await;
+                    queue.done(place(song), true);
+                    if ended == Some(JobStatus::Cancelled) {
+                        return queue.stop();
                     }
                 }
-                Err(reason) => tracing::info!(song = %song.title, %reason, "a missing song wasn't fetched"),
+                Err(reason) => {
+                    tracing::info!(song = %song.title, %reason, "a missing song wasn't fetched");
+                    queue.done(place(song), false);
+                }
             }
         }
     });
+}
+
+/// Why song `deezer_id` of `album` can't be fetched by itself now: it's on its way, or here
+/// and waiting in Review. Hold [`Gaps::hold`] from asking this until it's started.
+pub(crate) async fn already_coming(app: &AppState, album: &TargetAlbum, deezer_id: u64) -> Option<&'static str> {
+    let look = look(app, Some(&album.artist), &album.album).await;
+    match look.songs.iter().find(|s| s.deezer_id == Some(deezer_id))?.state {
+        SongState::InReview => Some("It's waiting in Review."),
+        state if on_its_way(state) => Some("It's already on its way."),
+        _ => None,
+    }
 }
 
 /// Waits until download `id` is over, and how it ended; `None` when it was removed.

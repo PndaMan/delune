@@ -44,6 +44,25 @@ struct AlbumSongsTests {
         #expect(album.offer == .none)
     }
 
+    /// A song got by itself goes into the album that lacks it; a whole copy, or another song, decides for itself.
+    @Test func aMissingSongFoundByHandJoinsItsAlbum() {
+        let album = TargetAlbum(artist: "Pell Ottoway", album: "Tin Roof Weather")
+        let gap = SongGap(album: album, title: "Low Pressure (feat. Orla Vanterpool)")
+        func files(_ names: String...) -> [CandidateFile] {
+            names.map { CandidateFile(path: "Other Edition\\\($0)", name: $0, size: 1, audio: true) }
+        }
+        #expect(gap.album(for: files("04 - Low Pressure.flac")) == album)
+        #expect(gap.album(for: files("Pell Ottoway - Low Pressure (feat. Orla Vanterpool).flac")) == album)
+        #expect(gap.album(for: files("08 - Barometer.flac")) == nil)
+        #expect(gap.album(for: files("04 - Low Pressure.flac", "08 - Barometer.flac")) == nil)
+    }
+
+    @Test func aSongOnItsWayIsNotOfferedAgain() {
+        let states: [SongState] = [.have, .missing, .waiting, .getting, .here, .added, .inReview, .notFound]
+        let offered = states.filter { $0.canBeFetched }
+        #expect(offered == [.have, .missing, .notFound])
+    }
+
     @Test func aRefusedPressGivesTheButtonBack() async {
         let model = AlbumSongsModel()
         await model.load { Self.album([.have, .missing]) }

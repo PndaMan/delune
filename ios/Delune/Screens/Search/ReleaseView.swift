@@ -5,6 +5,8 @@ import SwiftUI
 struct ReleaseView: View {
     let candidate: Candidate
     let context: String?
+    /// The song a library album lacks, when this was found looking for it.
+    var gap: SongGap? = nil
 
     @Environment(AppModel.self) private var app
     /// The search it came from, for hiding someone's results; none when pushed from elsewhere.
@@ -378,7 +380,7 @@ struct ReleaseView: View {
         // Only songs the library's album is missing: they go into that album.
         let missingPaths = Set(missing.map(\.path))
         let onlyMissing = fillsIn > 0 && !picked.isEmpty && picked.allSatisfy { missingPaths.contains($0.path) }
-        let target = onlyMissing ? TargetAlbum(holding) : nil
+        let target = gap?.album(for: picked) ?? (onlyMissing ? TargetAlbum(holding) : nil)
         Task {
             defer { starting = false }
             do {

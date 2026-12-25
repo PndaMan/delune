@@ -21,8 +21,8 @@ struct SearchDestination: View {
 
     var body: some View {
         switch route {
-        case .release(let candidate, let context):
-            zoomed(ReleaseView(candidate: candidate, context: context ?? model?.searchedFor ?? model?.query), candidate.zoomID)
+        case .release(let candidate, let context, let gap):
+            zoomed(ReleaseView(candidate: candidate, context: context ?? model?.searchedFor ?? model?.query, gap: gap), candidate.zoomID)
         case .album(let album): zoomed(AlbumView(album: album), album.zoomID)
         case .artist(let name): ArtistView(name: name)
         case .radar: RadarView()
@@ -52,14 +52,16 @@ extension View {
 
     /// "Find on Soulseek" from a page: the results push here, in this stack, and the Search tab
     /// keeps its own search (Apple Music's "See All" and Spotify's "Search in…" push in place).
-    func findDestination(_ query: Binding<String?>) -> some View {
-        navigationDestination(item: query) { FindResultsPage(query: $0) }
+    /// With `gap`, the song found goes into the album that lacks it.
+    func findDestination(_ query: Binding<String?>, gap: SongGap? = nil) -> some View {
+        navigationDestination(item: query) { FindResultsPage(query: $0, gap: gap) }
     }
 }
 
 /// Soulseek's results for some words, pushed over the page that asked, with a search of its own.
 struct FindResultsPage: View {
     let query: String
+    var gap: SongGap? = nil
     @State private var model = SearchModel()
     /// A song's page, from a song row's menu.
     @State private var song: SongRef?
@@ -95,8 +97,9 @@ struct FindResultsPage: View {
             model.openCopy = nil
             copy = opened
         }
-        .navigationDestination(item: $copy) { ReleaseView(candidate: $0, context: model.searchedFor ?? model.query) }
+        .navigationDestination(item: $copy) { ReleaseView(candidate: $0, context: model.searchedFor ?? model.query, gap: gap) }
         .task {
+            model.gap = gap
             if model.status == .idle { model.submit(query) }
         }
     }

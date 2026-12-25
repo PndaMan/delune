@@ -24,7 +24,7 @@ run on main saves, so a pull request compiles only delune's own crates; one that
 | G | A server that answers 502: every page says so, with Try again |
 | H | A slow server: the same pages, a few seconds more |
 | I | A server without the newest endpoints |
-| K | Gets an album's missing songs with its one button: one album, whole, nothing fetched twice |
+| K | Gets one of an album's missing songs from its row and the rest with the one button: one album, whole, nothing fetched twice |
 | Empty | A library with nothing to fix |
 
 Identify isn't here: ShazamKit needs a microphone and Shazam's own catalogue, and a simulator has neither.

@@ -825,7 +825,7 @@ fn refuse_in_open_mode(app: &AppState) -> Option<Response> {
         (status = 201, description = "Fetching", body = delune_core::api::DownloadJob),
         (status = 400, description = "Not a web address", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
-        (status = 409, description = "No downloader is set up", body = delune_core::api::ApiError),
+        (status = 409, description = "No downloader is set up, or the song is on its way", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -896,6 +896,17 @@ pub async fn fetch(
         Ok(target) => target.or(album_of_song),
         Err(refused) => return *refused,
     };
+
+    // A song an album lacks may be on its way already, with the rest of them.
+    let mut _one = None;
+    if request.target_album.is_some()
+        && let (Some(target), Some(song)) = (&target, request.deezer_track_id)
+    {
+        _one = Some(app.gaps.hold().await);
+        if let Some(reason) = crate::gaps::already_coming(&app, target, song).await {
+            return error(StatusCode::CONFLICT, "on-its-way", reason);
+        }
+    }
 
     let (job, cancelled) =
         crate::downloads::begin_external(&app, &settings.name, title, request.artist.as_deref(), &user.username);
