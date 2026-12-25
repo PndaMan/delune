@@ -28,7 +28,7 @@ extension APIClient {
         automation avatar avatars bandcamp batch chat check city classify clear concerts connect cover \
         decision defaults detect devices diagnostics diary digest dismiss download downloads events explore \
         external favourites fetch files finish fix fix-all folder follows free get health history hunts \
-        ignore image import import-options jobs lastfm library listenbrainz lyrics messages music naming \
+        ignore image import import-options jobs lastfm library listenbrainz lyrics messages missing music naming \
         navidrome navidrome-admin notifications options pair pair-codes password pause-all permissions pick \
         picks picture playlists port preferences preview prioritise purchases quota radar rating read recent \
         refresh release reports requests rescan restore resume retry review role rooms saved search seeds \
