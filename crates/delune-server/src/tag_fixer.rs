@@ -306,7 +306,12 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let checked = background::answer(app, pick, force, move |app| survey(app, root.clone())).await;
+    start_check(app, root, force);
+    // Its list comes whole, so a quick first check is waited for, not only what it finds first.
+    if pick(app).snapshot().value.is_none() {
+        pick(app).settled(background::FIRST_WAIT).await;
+    }
+    let checked = pick(app).snapshot();
     let check = checked.value.unwrap_or_default();
     let (at, unreachable) = check.standing(checked.at);
     Json(LibraryTags {
