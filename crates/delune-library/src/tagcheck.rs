@@ -340,25 +340,26 @@ pub fn look(root: &Path, dir: &Path) -> Option<Album> {
 /// Every album with something to fix, and how many albums were looked at.
 #[must_use]
 pub fn survey(root: &Path) -> (usize, Vec<Album>) {
-    survey_with(root, &|_, _| {})
-}
-
-/// [`survey`], telling `progress` how many album folders it has read of how many.
-#[must_use]
-pub fn survey_with(root: &Path, progress: &dyn Fn(usize, usize)) -> (usize, Vec<Album>) {
-    let dirs = album_dirs(root);
-    let total = dirs.len();
     let mut looked = 0;
     let mut out = Vec::new();
-    for (read, dir) in dirs.into_iter().enumerate() {
-        progress(read, total);
-        let Some(album) = look(root, &dir) else { continue };
-        looked += 1;
-        if album.needs_anything() {
-            out.push(album);
+    each(root, &mut |_, album| {
+        looked += usize::from(album.is_some());
+        out.extend(album.filter(Album::needs_anything));
+        true
+    });
+    (looked, out)
+}
+
+/// Looks every album folder over, one after another. `see` hears how many there are, and each one as it's read (`None`
+/// for a folder with no tracks), and says whether to go on.
+pub fn each(root: &Path, see: &mut dyn FnMut(usize, Option<Album>) -> bool) {
+    let dirs = album_dirs(root);
+    let total = dirs.len();
+    for dir in dirs {
+        if !see(total, look(root, &dir)) {
+            break;
         }
     }
-    (looked, out)
 }
 
 /// Make `changes` to the album `album` describes (and save `cover`, its bytes and file

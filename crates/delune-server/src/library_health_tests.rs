@@ -209,8 +209,16 @@ async fn deezer(down: &Arc<AtomicBool>) -> (crate::explore::Endpoints, Arc<Atomi
         count.fetch_add(1, SeqCst);
         let up = !down.load(SeqCst);
         async move {
-            let album =
-                json!({ "id": 1, "title": "Untagged", "artist": { "name": "Nobody" }, "release_date": "2006-03-01" });
+            // It knows every "Untagged" by Nobody, whichever number it has.
+            let asked = url::Url::parse(&format!("http://deezer{uri}")).unwrap();
+            let query = asked.query_pairs().find(|(name, _)| name == "q").map(|(_, q)| q.into_owned());
+            let title = query.as_deref().and_then(|q| q.split("album:\"").nth(1)).map(|t| t.trim_end_matches('"'));
+            let title = title.filter(|t| t.starts_with("Untagged")).unwrap_or("Untagged");
+            let mut album =
+                json!({ "id": 1, "title": title, "artist": { "name": "Nobody" }, "release_date": "2006-03-01" });
+            if title.ends_with("cover 0") {
+                album["cover_xl"] = json!("https://cdn-images.dzcdn.net/images/cover/x/1000x1000.png");
+            }
             let answer = if uri.path().starts_with("/search") { json!({ "data": [album] }) } else { album };
             up.then_some(axum::Json(answer)).ok_or(StatusCode::BAD_GATEWAY)
         }
@@ -257,6 +265,7 @@ async fn a_tags_check_deezer_drops_out_of_keeps_what_the_last_one_found() {
     assert_eq!(first["error"], Value::Null);
 
     down.store(true, SeqCst);
+    undated(&world, "Nobody", "Untagged since", 1);
     world.call("POST", "/api/v1/library/tags/check", &world.admin, None).await;
     let second = world.checked("/api/v1/library/tags", &world.admin).await;
     assert_eq!(second["error"], "Couldn't reach Deezer.");
@@ -994,17 +1003,211 @@ async fn a_check_that_couldnt_be_done_says_so_and_settles() {
     assert_eq!(world.lights(&world.admin).await["duplicates"]["error"], Value::Null);
 }
 
-/// "Nothing to fix" is only said once every album that needs something was looked up, not the first forty.
+/// `count` albums by `artist` with no year, "`title` 0" and on.
+fn undated(world: &World, artist: &str, title: &str, count: u32) {
+    for n in 0..count {
+        let title = format!("{title} {n}");
+        let tags = [("ALBUM", title.as_str()), ("ALBUMARTIST", artist), ("TITLE", "One"), ("TRACKNUMBER", "1")];
+        delune_library::testing::flac(&world.library.join(format!("{artist}/{title}/01.flac")), &tags);
+    }
+}
+
+fn ids(list: &Value) -> Vec<Value> {
+    list.as_array().unwrap().iter().map(|f| f.get("id").unwrap_or(f).clone()).collect()
+}
+
+/// Thirty albums to fix behind forty-five that Deezer doesn't know: the light, its page and Fix all say thirty, and
+/// then there are none.
 #[tokio::test]
-async fn tags_look_past_albums_deezer_doesnt_know() {
+async fn tags_and_covers_counts_the_whole_library_and_fix_all_ends_it() {
     let (endpoints, _) = deezer(&Arc::default()).await;
     let world = world(Some(endpoints));
-    for n in 0..45 {
-        let title = format!("Nobody Knows {n}");
-        let tags = [("ALBUM", title.as_str()), ("ALBUMARTIST", "Aardvark"), ("TITLE", "One"), ("TRACKNUMBER", "1")];
-        delune_library::testing::flac(&world.library.join(format!("Aardvark/{title}/01.flac")), &tags);
+    undated(&world, "Aardvark", "Nobody Knows", 45);
+    undated(&world, "Nobody", "Untagged", 30);
+    let lights = world.lights(&world.admin).await;
+    assert_eq!(lights["tags"]["found"], 30, "{lights}");
+    let page = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(
+        (ids(&page["findings"]).len(), &page["unmatched"]),
+        (30, &json!(47)),
+        "and the two every library here has"
+    );
+    assert_eq!(ids(&lights["fixable"]).len(), 30, "{lights}");
+
+    let request = json!({ "ids": lights["fixable"], "confirm": true });
+    let (status, started, text) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(request)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{text}");
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!((&done["fixed"], &done["skipped"]), (&json!(30), &json!(0)), "{done}");
+    let after = world.lights(&world.admin).await;
+    assert_eq!((&after["tags"]["found"], &after["tags"]["error"]), (&json!(0), &Value::Null), "{after}");
+    assert!(after["tags"]["checked_at"].is_u64());
+    assert_eq!(after["fixable"], json!([]));
+}
+
+/// What Deezer said is kept: looking again asks nothing, a changed album asks only about itself, and a check that lost
+/// Deezer or the server half way carries on where it was.
+#[tokio::test]
+async fn a_tags_check_only_asks_about_albums_it_hasnt_asked_about() {
+    let down = Arc::new(AtomicBool::new(false));
+    let (endpoints, asked) = deezer(&down).await;
+    let mut world = world(Some(endpoints));
+    // With the two every library here has, five it doesn't know.
+    undated(&world, "Aardvark", "Nobody Knows", 3);
+    undated(&world, "Nobody", "Untagged", 10);
+    assert_eq!(world.lights(&world.admin).await["tags"]["found"], 10);
+    // An album it knows takes a search and its record; one it doesn't, two searches.
+    assert_eq!(asked.swap(0, SeqCst), 30);
+
+    let retag = |name: &str, title: &str| {
+        let tags = [("ALBUM", title), ("ALBUMARTIST", "Nobody"), ("TITLE", "Another"), ("TRACKNUMBER", "1")];
+        delune_library::testing::flac(&world.library.join(name), &tags);
+    };
+    retag("Nobody/Untagged 3/01.flac", "Untagged 3");
+    world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
+    assert_eq!(world.lights(&world.admin).await["tags"]["found"], 10);
+    assert_eq!(asked.load(SeqCst), 0, "a song's title says nothing new about the album");
+    retag("Nobody/Untagged 3/01.flac", "Untagged Three");
+    world.app.library_health.changed();
+    assert_eq!(world.lights(&world.admin).await["tags"]["found"], 10);
+    assert_eq!(asked.swap(0, SeqCst), 2, "another name does");
+
+    // Deezer goes away with six albums still to ask about, and the server starts again.
+    down.store(true, SeqCst);
+    undated(&world, "Nobody", "Untagged later", 6);
+    world.app.library_health = Arc::default();
+    let lights = world.lights(&world.admin).await;
+    assert_eq!(
+        (&lights["tags"]["found"], &lights["tags"]["error"]),
+        (&json!(10), &json!("Couldn't reach Deezer.")),
+        "what's known stays: {lights}"
+    );
+    down.store(false, SeqCst);
+    asked.store(0, SeqCst);
+    world.app.library_health = Arc::default();
+    let lights = world.lights(&world.admin).await;
+    assert_eq!((&lights["tags"]["found"], &lights["tags"]["error"]), (&json!(16), &Value::Null), "{lights}");
+    assert_eq!(asked.load(SeqCst), 12, "only the six");
+}
+
+/// The first check's ring is work done, and what it has found so far shows.
+#[tokio::test]
+async fn a_first_tags_check_moves_to_the_end_and_counts_as_it_goes() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    undated(&world, "Nobody", "Untagged", 60);
+    let mut seen = Vec::new();
+    loop {
+        let (_, lights, _) = world.call("GET", "/api/v1/library/checks", &world.admin, None).await;
+        if lights["tags"]["checking"] != true {
+            break;
+        }
+        if let Some(done) = lights["tags"]["progress"]["done"].as_u64() {
+            assert_eq!(lights["tags"]["progress"]["total"], 62);
+            seen.push((done, lights["tags"]["found"].as_u64().unwrap()));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    untagged(&world, 0);
-    let tags = world.checked("/api/v1/library/tags", &world.admin).await;
-    assert_eq!(tags["findings"].as_array().map(Vec::len), Some(1), "{tags}");
+    seen.dedup();
+    assert!(seen.is_sorted() && seen.iter().any(|(done, found)| (2..60).contains(done) && *found > 0), "{seen:?}");
+}
+
+/// Fix all does the albums named and no others, both things an album needs, and nothing when none is named.
+#[tokio::test]
+async fn fix_all_does_exactly_the_albums_named_whole() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    std::fs::remove_dir_all(world.library.join("Four Tet")).unwrap();
+    undated(&world, "Nobody", "Untagged", 3);
+    // One of them is in two folders as well, and one has guests, no album artist and nobody who knows it.
+    let tags = [("ALBUM", "Untagged 0"), ("ALBUMARTIST", "Nobody"), ("TITLE", "Two"), ("TRACKNUMBER", "2")];
+    delune_library::testing::flac(&world.library.join("Nobody/Untagged  0/02.flac"), &tags);
+    for (n, artist) in [("1", "Aardvark"), ("2", "Aardvark feat. Burial")] {
+        let tags = [("ALBUM", "Nobody Knows"), ("ARTIST", artist), ("TITLE", n), ("TRACKNUMBER", n), ("DATE", "2001")];
+        delune_library::testing::flac(&world.library.join(format!("Aardvark/Nobody Knows/0{n}.flac")), &tags);
+    }
+    let lights = world.lights(&world.admin).await;
+    assert_eq!(found(&lights)[1], 2, "{lights}");
+    assert_eq!(
+        ids(&lights["fixable"]).len(),
+        3,
+        "an album in both lists counts once, and one with no fix not: {lights}"
+    );
+    let splits = world.checked("/api/v1/library/splits", &world.admin).await;
+    let blocked: Vec<_> = splits["findings"].as_array().unwrap().iter().filter(|f| !f["blocked"].is_null()).collect();
+    assert_eq!((blocked.len(), &blocked[0]["blocked"]), (1, &json!("no-album-artist")), "{splits}");
+    let (status, _, _) = world
+        .call(
+            "POST",
+            "/api/v1/library/splits/fix",
+            &world.admin,
+            Some(json!({ "id": blocked[0]["id"], "confirm": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    for none in [json!({ "confirm": true }), json!({ "ids": [], "confirm": true })] {
+        let (status, _, _) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(none)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "no names isn't every album");
+    }
+    // A fourth turns up after the dialog opened: it isn't in what they said yes to.
+    undated(&world, "Nobody", "Untagged late", 1);
+    world.app.library_health.changed();
+    let _ = world.lights(&world.admin).await;
+    let request = json!({ "ids": lights["fixable"], "confirm": true });
+    let (_, started, _) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(request)).await;
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!((&done["fixed"], &done["skipped"]), (&json!(3), &json!(0)), "{done}");
+    let after = world.lights(&world.admin).await;
+    assert_eq!(found(&after)[1..], [1, 0, 1], "made one album and dated in one go: {after}");
+    assert_eq!(ids(&after["fixable"]).len(), 1, "the late one");
+
+    let undo = format!("/api/v1/library/trash/{}/restore", done["batch"].as_str().unwrap());
+    let (_, undo, _) = world.call("POST", &undo, &world.admin, None).await;
+    assert_eq!(world.ended(&world.admin, &undo).await["left"], json!([]));
+    assert_eq!(found(&world.lights(&world.admin).await)[1..], [2, 0, 5], "and back, tags and folders");
+}
+
+/// Tags and covers' own page fixes its list as one job: the tags of an album that's split too, and not the split.
+#[tokio::test]
+async fn fix_all_from_the_tags_page_leaves_the_rest_of_the_album() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    undated(&world, "Nobody", "Untagged", 2);
+    let tags = [("ALBUM", "Untagged 0"), ("ALBUMARTIST", "Nobody"), ("TITLE", "Two"), ("TRACKNUMBER", "2")];
+    delune_library::testing::flac(&world.library.join("Nobody/Untagged  0/02.flac"), &tags);
+    let before = world.lights(&world.admin).await;
+    let page = world.checked("/api/v1/library/tags", &world.admin).await;
+    let request = json!({ "ids": ids(&page["findings"]), "confirm": true });
+    let (_, started, text) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(request)).await;
+    let done = world.ended(&world.admin, &started).await;
+    assert_eq!(done["skipped"], 0, "{text} {done}");
+    let after = world.lights(&world.admin).await;
+    assert_eq!((found(&after)[1], found(&after)[3]), (found(&before)[1], 0), "{after}");
+}
+
+/// What can't be fixed isn't counted by Fix all: a cover that's no better isn't offered again, and a fix that failed not
+/// until someone checks again.
+#[tokio::test]
+async fn fix_all_doesnt_count_what_it_couldnt_fix() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    undated(&world, "Nobody", "Untagged cover", 1);
+    undated(&world, "Nobody", "Untagged", 1);
+    let page = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(page["findings"].as_array().unwrap().iter().filter(|f| f["cover"].is_string()).count(), 1, "{page}");
+
+    let check = crate::tag_fixer::pick(&world.app).snapshot().value.unwrap();
+    let covered = check.proposals().iter().find(|p| p.finding().cover.is_some()).unwrap();
+    crate::tag_fixer::without_cover(&world.app, covered.album());
+    world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
+    let lights = world.lights(&world.admin).await;
+    let page = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(lights["tags"]["found"], 2, "it still has no year");
+    assert!(page["findings"].as_array().unwrap().iter().all(|f| f["cover"].is_null()), "{page}");
+
+    world.app.library_health.leave(lights["fixable"][0].as_str().unwrap());
+    assert_eq!(ids(&world.lights(&world.admin).await["fixable"]), [lights["fixable"][1].clone()]);
+    world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
+    assert_eq!(world.lights(&world.admin).await["fixable"], lights["fixable"]);
 }

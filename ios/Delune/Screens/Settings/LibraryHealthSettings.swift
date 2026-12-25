@@ -298,8 +298,18 @@ struct TagsSettings: View {
         }
     }
 
-    /// Each album is a job of its own (its cover comes from Deezer); the server runs them in turn.
+    /// Several are one job with one Undo, as many as there are. An older server takes them one at a time.
     private func fix(_ findings: [TagFinding]) {
+        guard findings.count > 1 else { return fixEach(findings) }
+        let ids = findings.map(\.id)
+        jobs.run(ids) { try await $0.fixLibrary(ids) } done: { job in
+            if job.skipped == 0 { tags?.findings.removeAll { ids.contains($0.id) } } else { Task { await load() } }
+        } failed: { error in
+            if error.needsNewerServer { fixEach(findings) }
+        }
+    }
+
+    private func fixEach(_ findings: [TagFinding]) {
         for finding in findings {
             jobs.run([finding.id], toast: findings.count == 1) { try await $0.fixTags(finding.id) } done: { _ in
                 tags?.findings.removeAll { $0.id == finding.id }

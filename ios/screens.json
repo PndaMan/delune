@@ -44,6 +44,7 @@
     "library-storage": ["@settings-all"],
     "library-splits": ["@settings-all", "ios/Delune/Screens/Library/"],
     "library-split": ["@settings-all", "ios/Delune/Screens/Library/"],
+    "library-split-guests": ["@settings-all", "ios/Delune/Screens/Library/"],
     "library-unplayed": ["@settings-all"],
     "library-duplicates-partial": ["@settings-all"],
     "library-fixing": ["@settings-all"],

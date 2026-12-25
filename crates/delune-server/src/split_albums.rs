@@ -65,6 +65,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             splits::Blocked::OtherAlbum => SplitBlocked::OtherAlbum,
             splits::Blocked::Copies => SplitBlocked::Copies,
             splits::Blocked::TooBig => SplitBlocked::TooBig,
+            splits::Blocked::NoAlbumArtist => SplitBlocked::NoAlbumArtist,
         }),
         changes: f
             .changes

@@ -45,15 +45,15 @@ export function LibraryTagsPanel() {
     void client.invalidateQueries({ queryKey: ["library", "health"] })
   }
   const all = useMutation({
-    mutationFn: async (findings: TagFinding[]) => {
-      let done = 0
-      for (const finding of findings) {
-        await fixOne(finding.id)
-        done += 1
-      }
-      return done
-    },
-    onSuccess: (done) => toast(`Fixed ${plural(done, "album")}`),
+    // One job with one Undo: an album that can't be fixed doesn't stop the rest.
+    mutationFn: (findings: TagFinding[]) =>
+      runJob("POST", "/library/fix-all", { ids: findings.map((f) => f.id), confirm: true }),
+    onSuccess: (job) =>
+      toast(
+        job.skipped
+          ? `Fixed ${job.fixed} of ${plural(job.fixed + job.skipped, "album")}`
+          : `Fixed ${plural(job.fixed, "album")}`,
+      ),
     onError: (e) => toast(errorText(e), "error"),
     onSettled: refresh,
   })

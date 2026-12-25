@@ -339,7 +339,7 @@ pub fn start(app: &AppState) {
                     rebuild(&app, &person);
                 }
             }
-            app.db.forget_lookups(sources::KEEP_FOR);
+            app.db.forget_lookups(None, sources::KEEP_FOR);
         }
     });
 }

@@ -169,7 +169,9 @@ extension DemoFixtures {
         let first = #"{"id":"wywh","artist":"Pink Floyd","album":"Wish You Were Here 50 [Explicit]","folders":["\#(wywh)"],"tracks":9,"pieces":3,"differs":["date","year","release-id"],"blocked":null,"changes":[\#(changes)]}"#
         let second = #"{"id":"kid-a","artist":"Radiohead","album":"Kid A Mnesia","folders":["Radiohead/Kid A Mnesia"],"tracks":34,"pieces":2,"differs":["album","date"],"blocked":"other-album","changes":[]}"#
         let folders = #"{"id":"punisher","artist":"Phoebe Bridgers","album":"Punisher","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Disc 2]"],"tracks":11,"pieces":2,"differs":[],"blocked":null,"changes":[],"kind":"folders"}"#
-        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(folders),\#(second)],"checking":false,"checked_at":1765900000}"#
+        // Guests in the artist and no album artist: nothing here makes it one album.
+        let guests = #"{"id":"donda","artist":"Kanye West","album":"Donda","folders":["Kanye West/Donda (2021)"],"tracks":27,"pieces":14,"differs":[],"blocked":"no-album-artist","changes":[]}"#
+        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(folders),\#(second),\#(guests)],"checking":false,"checked_at":1765900000}"#
     }
 
     static var libraryTagsJSON: String {

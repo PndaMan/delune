@@ -50,6 +50,8 @@ pub struct LastScan {
     pub(crate) unplayed: std::sync::Mutex<Option<crate::unplayed::Found>>,
     /// Held while that look runs.
     pub(crate) finding: tokio::sync::Mutex<()>,
+    /// What Fix all couldn't fix, by finding id: not offered again until the checks are run again by hand.
+    left: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Counts changes to the library, so a measure or look that started before one
     /// isn't kept as current.
     pub(crate) changes: std::sync::atomic::AtomicU64,
@@ -58,6 +60,25 @@ pub struct LastScan {
 impl LastScan {
     pub(crate) fn changes(&self) -> u64 {
         self.changes.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn left_alone(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<String>> {
+        self.left.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Fix all couldn't fix finding `id`.
+    pub(crate) fn leave(&self, id: &str) {
+        self.left_alone().insert(id.to_owned());
+    }
+
+    /// The findings Fix all couldn't fix.
+    pub(crate) fn left(&self) -> std::collections::HashSet<String> {
+        self.left_alone().clone()
+    }
+
+    /// Offer them again.
+    pub(crate) fn forget_left(&self) {
+        self.left_alone().clear();
     }
 
     /// The library changed: each check runs again when next asked for.

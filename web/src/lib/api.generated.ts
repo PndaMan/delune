@@ -2767,7 +2767,7 @@ export type SpeedSchedule = {
   time_zone: string
 }
 
-export type SplitBlocked = "other-album" | "copies" | "too-big"
+export type SplitBlocked = "other-album" | "copies" | "too-big" | "no-album-artist"
 
 export type SplitFileChange = {
   /**

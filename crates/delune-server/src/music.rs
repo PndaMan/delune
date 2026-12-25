@@ -52,7 +52,7 @@ pub struct LyricsParams {
 
 /// Deezer allows about 50 requests every 5 seconds from one address, and answers
 /// more with a quota error. Every request delune makes waits its turn this far apart.
-const DEEZER_GAP: Duration = Duration::from_millis(110);
+const DEEZER_GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 110 });
 /// Times a request is tried when Deezer is over quota, busy or unreachable.
 const DEEZER_TRIES: u32 = 4;
 /// Wait before the second try, doubling after; quotas reset every five seconds.
@@ -61,8 +61,25 @@ const DEEZER_BACKOFF: Duration = if cfg!(test) { Duration::from_millis(5) } else
 /// When the next request to Deezer may go.
 static DEEZER_NEXT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
+tokio::task_local! {
+    /// Set around work nobody is waiting for: see [`unhurried`].
+    static UNHURRIED: ();
+}
+
+/// Run `work` letting everyone else ask Deezer first: it takes a turn only when nobody is waiting for one, so a search
+/// is never behind it by more than the one request already on its way.
+pub(crate) async fn unhurried<T>(work: impl std::future::Future<Output = T>) -> T {
+    UNHURRIED.scope((), work).await
+}
+
 /// Wait for this process's next turn to ask Deezer.
 pub(crate) async fn deezer_turn() {
+    if UNHURRIED.try_with(|()| ()).is_ok() {
+        while !deezer_turn_within(Duration::ZERO).await {
+            tokio::time::sleep(DEEZER_GAP / 2).await;
+        }
+        return;
+    }
     let wait = {
         let mut next = DEEZER_NEXT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
@@ -355,16 +372,18 @@ pub(crate) async fn find_album(
     artist: Option<&str>,
     title: &str,
 ) -> Option<(Value, Option<Value>, Vec<AlbumTrack>)> {
-    find_album_checked(app, artist, title).await.ok().flatten()
+    let (best, full, tracks) = find_album_checked(app, artist, title).await.ok().flatten()?;
+    Some((best, full.ok().flatten(), tracks))
 }
 
 /// [`find_album`], telling "Deezer has no such album" (`Ok(None)`) from "Deezer
-/// couldn't be asked" (`Err`).
+/// couldn't be asked" (`Err`), and the same for its record.
+#[allow(clippy::type_complexity, reason = "find_album's, with why there's no record")]
 pub(crate) async fn find_album_checked(
     app: &AppState,
     artist: Option<&str>,
     title: &str,
-) -> Result<Option<(Value, Option<Value>, Vec<AlbumTrack>)>, Unreachable> {
+) -> Result<Option<(Value, Result<Option<Value>, Unreachable>, Vec<AlbumTrack>)>, Unreachable> {
     // Deezer's field query finds nothing for some artists, so plain words are the fallback.
     let mut queries = Vec::new();
     if let Some(artist) = artist {
@@ -411,10 +430,11 @@ pub(crate) async fn find_album_checked(
     }
     let Some(best) = best else { return Ok(None) };
     let id = best.get("id").and_then(Value::as_u64).unwrap_or(0).to_string();
-    let full = deezer(app, &format!("/album/{id}"), &[]).await;
+    let full = deezer_checked(app, &format!("/album/{id}"), &[]).await;
     let tracks = full
         .as_ref()
-        .and_then(|v| v.pointer("/tracks/data")?.as_array())
+        .ok()
+        .and_then(|v| v.as_ref()?.pointer("/tracks/data")?.as_array())
         .map(|items| {
             items
                 .iter()
@@ -740,6 +760,21 @@ mod tests {
             deezer_turn().await;
         }
         assert!(started.elapsed() >= DEEZER_GAP * 3, "{:?}", started.elapsed());
+    }
+
+    /// A check of the whole library doesn't hold up what someone is waiting for.
+    #[tokio::test]
+    async fn unhurried_requests_let_everyone_else_go_first() {
+        let went = std::sync::Mutex::new(0);
+        let turn = || async {
+            deezer_turn().await;
+            let mut went = went.lock().unwrap();
+            *went += 1;
+            *went
+        };
+        let searches = futures_util::future::join_all((0..40).map(|_| turn()));
+        let (_, check) = tokio::join!(searches, unhurried(turn()));
+        assert_eq!(check, 41, "after everyone who was waiting");
     }
 
     #[test]

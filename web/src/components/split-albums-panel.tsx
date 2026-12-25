@@ -42,6 +42,7 @@ const BLOCKED: Record<NonNullable<SplitFinding["blocked"]>, string> = {
   "other-album": "Another album's tracks are in here.",
   copies: "Some tracks are here twice. Duplicates sorts it.",
   "too-big": "Too many tracks to fix at once.",
+  "no-album-artist": "No album artist. Tags and covers looks it up.",
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
@@ -223,7 +224,9 @@ function SplitRow({
               ? plural(finding.folders.length, "folder")
               : finding.kind === "mixed"
                 ? finding.folders[0]
-                : listTags(finding.differs)}
+                : finding.blocked === "no-album-artist"
+                  ? TAG_NAME["album-artist"]
+                  : listTags(finding.differs)}
           </p>
         </button>
         <ChevronDown

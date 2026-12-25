@@ -107,6 +107,15 @@ private final class LightsServer: DeluneAPI, @unchecked Sendable {
         #expect(model.light(\.duplicates) == .found(3))
     }
 
+    @Test func fixAllFixesWhatItAskedAbout() async {
+        let model = model(LightsServer([json([done, done, done, done], fixable: 12), json([done, done, done, done], fixable: 14)]))
+        await model.load()
+        model.ask()
+        await model.load()
+        #expect(model.fixable.count == 14)
+        #expect(model.asking.count == 12, "a check that ended while the question was up doesn't add to the answer")
+    }
+
     @Test func aServerThatStopsAnsweringSaysSoAndComesBack() async {
         let broken = APIClient.failure(status: 502, data: Data("<html>".utf8))
         let model = model(LightsServer([.failure(broken), json([done, done, done, done], fixable: 1)]))

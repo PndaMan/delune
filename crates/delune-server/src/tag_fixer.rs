@@ -5,8 +5,14 @@
 //! was shown: the old tags are kept in a trash batch and a replaced cover goes to the
 //! trash, so undoing the batch puts the album back as it was.
 //!
+//! The whole library is checked, each album once: what Deezer says about it is kept, so
+//! the next check asks only about albums it hasn't seen.
+//!
 //! Blanks fill in by themselves too (see [`crate::self_heal`]): only `blanks_only`
 //! of a fix, applied the same way, so the same trash batch undoes it.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use axum::{
     Json,
@@ -18,6 +24,7 @@ use delune_core::api::{
     ApiError, CoverProblem, LibraryJob, LibraryJobKind, LibraryTags, TagChange, TagField, TagFinding, TagFixRequest,
 };
 use delune_library::tagcheck::{self, Album, Change};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::AppState;
@@ -26,10 +33,16 @@ use crate::background::{self, Background};
 use crate::library_health::{after_change_in, count, error};
 use crate::library_jobs::{self, Done, Failed, Need, Plan};
 use crate::music::Unreachable;
+use crate::store::Database;
 
-/// Albums looked up per check that finds something, so one check doesn't keep Deezer busy
-/// for long. The rest come up once these are fixed.
-const LOOKUPS_PER_CHECK: usize = 40;
+/// What Deezer said about an album isn't asked again for this long, in seconds: whether it knows it hardly changes.
+const ASK_AGAIN_AFTER: u64 = 30 * 24 * 60 * 60;
+/// An older answer is kept this long, for when Deezer can't be reached.
+const KEPT_FOR: u64 = 2 * ASK_AGAIN_AFTER;
+/// Albums read ahead of the one being looked up.
+const READ_AHEAD: usize = 64;
+/// Between telling how many were found so far.
+const TELL_EVERY: Duration = Duration::from_secs(1);
 /// Albums in a row Deezer couldn't be asked about before a check stops asking. Each was
 /// already tried several times.
 pub(crate) const GIVE_UP_AFTER: u32 = 2;
@@ -56,47 +69,95 @@ fn names_guest(artist: &str) -> bool {
     [" feat. ", " feat ", " ft. ", " featuring "].iter().any(|w| lower.contains(w))
 }
 
+/// What Deezer says about an album, as far as a fix can use it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Listing {
+    year: Option<String>,
+    artist: Option<String>,
+    /// Each track's number and title.
+    tracks: Vec<(u32, String)>,
+    cover: Option<String>,
+}
+
+/// Where the answer about `album` is kept. Deezer is only ever asked for its artist and title, so whatever else changes
+/// in its files, the answer stands.
+fn answer_key(album: &Album) -> String {
+    format!("{}{}\u{1f}{}", Database::ALBUM_LOOKUPS, album.artist, album.album)
+}
+
+/// What Deezer said about `album` (`None` inside: it doesn't know it), when that's no older than `max_age` seconds.
+#[allow(clippy::option_option, reason = "not asked, not known and known are three answers")]
+fn answered(app: &AppState, album: &Album, max_age: u64) -> Option<Option<Listing>> {
+    app.db.looked_up(&answer_key(album), max_age)
+}
+
+/// Ask Deezer about `album`, behind everyone who's waiting for an answer, and keep what it says. `Err` when it couldn't
+/// be asked, which says nothing about the album.
+async fn ask(app: &AppState, album: &Album) -> Result<Option<Listing>, Unreachable> {
+    let found = crate::music::unhurried(crate::music::find_album_checked(app, Some(&album.artist), &album.album));
+    let listing = match found.await? {
+        None => None,
+        Some((best, full, tracks)) => {
+            let full = full?.unwrap_or_else(|| best.clone());
+            let artist = full.pointer("/artist/name").and_then(Value::as_str).map(str::trim);
+            Some(Listing {
+                year: year_of(&full).or_else(|| year_of(&best)),
+                artist: artist.filter(|a| !a.is_empty()).map(str::to_owned),
+                tracks: tracks.into_iter().map(|t| (t.position, t.title.trim().to_owned())).collect(),
+                cover: full
+                    .get("cover_xl")
+                    .or_else(|| best.get("cover_xl"))
+                    .and_then(Value::as_str)
+                    .filter(|src| crate::artwork::is_allowed_image(src))
+                    .map(str::to_owned),
+            })
+        }
+    };
+    app.db.remember_lookup(&answer_key(album), &listing);
+    Ok(listing)
+}
+
 /// What Deezer says `album` should have, limited to what's missing or wrong. `Err` when
 /// Deezer couldn't be asked, which says nothing about the album.
 pub(crate) async fn propose(app: &AppState, album: Album) -> Result<Option<Proposal>, Unreachable> {
-    let Some((best, full, listed)) = crate::music::find_album_checked(app, Some(&album.artist), &album.album).await?
-    else {
-        return Ok(None);
+    let listing = match answered(app, &album, ASK_AGAIN_AFTER) {
+        Some(known) => known,
+        None => ask(app, &album).await?,
     };
-    let whole = full.is_some();
-    let full = full.unwrap_or_else(|| best.clone());
+    Ok(listing.and_then(|listing| offer(album, &listing)))
+}
+
+/// The fix `listing` makes for `album`, if there's anything in it the album lacks.
+fn offer(album: Album, listing: &Listing) -> Option<Proposal> {
     let mut changes = Vec::new();
     let mut shown = Vec::new();
 
     if album.year.is_none()
-        && let Some(year) = year_of(&full).or_else(|| year_of(&best))
+        && let Some(year) = &listing.year
     {
         shown.push(TagChange { field: TagField::Year, file: None, from: None, to: year.clone() });
-        changes.push(Change::Year(year));
+        changes.push(Change::Year(year.clone()));
     }
     if album.album_artist_wrong
-        && let Some(name) = full.pointer("/artist/name").and_then(Value::as_str).map(str::trim)
-        && !name.is_empty()
+        && let Some(name) = &listing.artist
         && !names_guest(name)
-        && album.album_artist.as_deref() != Some(name)
+        && album.album_artist.as_ref() != Some(name)
     {
         shown.push(TagChange {
             field: TagField::AlbumArtist,
             file: None,
             from: album.album_artist.clone(),
-            to: name.to_owned(),
+            to: name.clone(),
         });
-        changes.push(Change::AlbumArtist(name.to_owned()));
+        changes.push(Change::AlbumArtist(name.clone()));
     }
     // Titles by track number, only when Deezer lists the same tracks on one disc.
     let one_disc = album.tracks.iter().all(|t| t.disc.unwrap_or(1) <= 1);
-    if one_disc && listed.len() == album.tracks.len() {
+    if one_disc && listing.tracks.len() == album.tracks.len() {
         for track in album.tracks.iter().filter(|t| t.generic_title) {
             let Some(number) = track.track else { continue };
-            let Some(title) = listed.iter().find(|l| l.position == number).map(|l| l.title.trim().to_owned()) else {
-                continue;
-            };
-            if tagcheck::is_generic_title(Some(&title)) {
+            let Some((_, title)) = listing.tracks.iter().find(|(position, _)| *position == number) else { continue };
+            if tagcheck::is_generic_title(Some(title)) {
                 continue;
             }
             shown.push(TagChange {
@@ -105,17 +166,12 @@ pub(crate) async fn propose(app: &AppState, album: Album) -> Result<Option<Propo
                 from: track.title.clone(),
                 to: title.clone(),
             });
-            changes.push(Change::Title(track.file.clone(), title));
+            changes.push(Change::Title(track.file.clone(), title.clone()));
         }
     }
-    let cover_src = album
-        .cover
-        .and(full.get("cover_xl").or_else(|| best.get("cover_xl")).and_then(Value::as_str))
-        .filter(|src| crate::artwork::is_allowed_image(src))
-        .map(str::to_owned);
+    let cover_src = album.cover.and(listing.cover.clone());
     if changes.is_empty() && cover_src.is_none() {
-        // Found, but its record (the year, the songs) didn't come.
-        return if whole { Ok(None) } else { Err(Unreachable) };
+        return None;
     }
     let finding = TagFinding {
         id: album.id.clone(),
@@ -129,7 +185,7 @@ pub(crate) async fn propose(app: &AppState, album: Album) -> Result<Option<Propo
         cover: cover_src.as_deref().map(crate::artwork::proxy),
         changes: shown,
     };
-    Ok(Some(Proposal { album, changes, cover_src, finding }))
+    Some(Proposal { album, changes, cover_src, finding })
 }
 
 impl Proposal {
@@ -195,46 +251,46 @@ pub(crate) fn pick(app: &AppState) -> &Background<TagsCheck> {
     &app.library_health.tags
 }
 
-/// Read the library and look up what needs it.
-async fn survey(app: AppState, root: std::path::PathBuf) -> Result<TagsCheck, String> {
-    let reading = app.clone();
-    let (albums, needing) = tokio::task::spawn_blocking(move || {
+/// Read the library and look up every album that needs something. Each answer is kept, so a check only asks about what's
+/// new to it, and one cut short (Deezer gone, a restart) carries on where it stopped.
+async fn survey(app: AppState, root: PathBuf) -> Result<TagsCheck, String> {
+    let (send, mut read) = tokio::sync::mpsc::channel(READ_AHEAD);
+    let reading = tokio::task::spawn_blocking(move || {
         background::readable(&root)?;
-        // An album is done once it's looked up too, the slow part: those still to come are kept back.
-        let ahead = |total: usize| total.saturating_sub(LOOKUPS_PER_CHECK);
-        Ok(tagcheck::survey_with(&root, &|done, total| pick(&reading).progress(done.min(ahead(total)), total)))
-    })
-    .await
-    .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))?;
-    let mut before = pick(&app).snapshot().value.map(|check| check.proposals).unwrap_or_default();
-    let mut check = TagsCheck { albums, ..TagsCheck::default() };
-    let mut missed = 0;
-    let asking = needing.len().min(LOOKUPS_PER_CHECK);
-    for (n, album) in needing.into_iter().enumerate() {
-        // Past that only while there's nothing to show: "Nothing to fix" is said once they were all asked about.
-        if n >= LOOKUPS_PER_CHECK && !check.proposals.is_empty() {
-            break;
-        }
-        pick(&app).progress(albums.saturating_sub(asking.saturating_sub(n)), albums);
-        let id = album.id.clone();
-        let asked = if missed < GIVE_UP_AFTER { propose(&app, album).await } else { Err(Unreachable) };
-        match asked {
-            Ok(Some(proposal)) => {
-                missed = 0;
-                check.proposals.push(proposal);
-            }
-            Ok(None) => {
-                missed = 0;
-                check.unmatched += 1;
-            }
-            Err(Unreachable) => {
+        tagcheck::each(&root, &mut |total, album| send.blocking_send((total, album)).is_ok());
+        Ok(())
+    });
+    let mut check = TagsCheck::default();
+    let (mut done, mut missed, mut told) = (0, 0, None::<Instant>);
+    while let Some((total, album)) = read.recv().await {
+        check.albums += usize::from(album.is_some());
+        if let Some(album) = album.filter(Album::needs_anything) {
+            let known = answered(&app, &album, ASK_AGAIN_AFTER);
+            let listing = match known {
+                Some(known) => Some(known),
+                None if missed < GIVE_UP_AFTER => ask(&app, &album).await.ok().inspect(|_| missed = 0),
+                None => None,
+            };
+            if listing.is_none() {
                 missed += 1;
                 check.unreachable = true;
-                // What the last check found for it still stands.
-                check.proposals.extend(before.iter().position(|p| p.album.id == id).map(|i| before.swap_remove(i)));
+            }
+            // What it said before still stands.
+            match listing.or_else(|| answered(&app, &album, KEPT_FOR)) {
+                Some(Some(listing)) => check.proposals.extend(offer(album, &listing)),
+                Some(None) => check.unmatched += 1,
+                None => {}
             }
         }
+        done += 1;
+        pick(&app).progress(done, total);
+        if !check.proposals.is_empty() && told.is_none_or(|at| at.elapsed() >= TELL_EVERY) {
+            told = Some(Instant::now());
+            pick(&app).partial(check.clone());
+        }
     }
+    reading.await.unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))?;
+    app.db.forget_lookups(Some(Database::ALBUM_LOOKUPS), KEPT_FOR);
     Ok(check)
 }
 
@@ -298,21 +354,30 @@ pub async fn recheck(State(app): State<AppState>, user: CurrentUser) -> Response
     report(&app, &user, true).await
 }
 
-/// The cover at `src` (a Deezer image), when it really is a bigger image.
-async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Option<(Vec<u8>, &'static str)> {
-    let response = app.music_http.get(src).send().await.ok()?.error_for_status().ok()?;
+/// An image's bytes and file extension.
+type Cover = (Vec<u8>, &'static str);
+
+/// The cover at `src` (a Deezer image), when it really is a bigger image. `Err` when it couldn't be fetched just now.
+async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Result<Option<Cover>, Unreachable> {
+    let response = app.music_http.get(src).send().await.map_err(|_| Unreachable)?;
+    if response.status().is_server_error() || response.status() == StatusCode::TOO_MANY_REQUESTS {
+        return Err(Unreachable);
+    }
+    if !response.status().is_success() {
+        return Ok(None);
+    }
     let ext = match response.headers().get("content-type").and_then(|v| v.to_str().ok()) {
         Some("image/png") => "png",
         Some("image/webp") => "webp",
         Some("image/jpeg" | "image/jpg") => "jpg",
-        _ => return None,
+        _ => return Ok(None),
     };
     if response.content_length().is_some_and(|n| n > MAX_COVER_BYTES as u64) {
-        return None;
+        return Ok(None);
     }
-    let bytes = response.bytes().await.ok()?;
-    let (w, h) = tagcheck::image_size(&bytes)?;
-    (bytes.len() <= MAX_COVER_BYTES && w.max(h) > current.unwrap_or(0)).then(|| (bytes.to_vec(), ext))
+    let bytes = response.bytes().await.map_err(|_| Unreachable)?;
+    let bigger = tagcheck::image_size(&bytes).is_some_and(|(w, h)| w.max(h) > current.unwrap_or(0));
+    Ok((bytes.len() <= MAX_COVER_BYTES && bigger).then(|| (bytes.to_vec(), ext)))
 }
 
 /// `POST /api/v1/library/tags/fix`: apply one fix from the last check, exactly as it
@@ -361,8 +426,14 @@ pub(crate) async fn apply_in(
 ) -> Result<tagcheck::Applied, Failed> {
     let cover = match &proposal.cover_src {
         Some(src) => match fetch_cover(app, src, proposal.album.cover_size).await {
-            Some(cover) => Some(cover),
-            None => return Err(Failed::new("no-cover", "Couldn't fetch the new cover. Nothing changed.")),
+            Ok(Some(cover)) => Some(cover),
+            Ok(None) => {
+                without_cover(app, &proposal.album);
+                return Err(Failed::new("no-cover", "Deezer's cover isn't any better. Nothing changed."));
+            }
+            Err(Unreachable) => {
+                return Err(Failed::new("unreachable", "Couldn't fetch the new cover. Nothing changed."));
+            }
         },
         None => None,
     };
@@ -404,6 +475,20 @@ pub(crate) async fn apply(
     tracing::info!(%by, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
     after_change_in(app, std::slice::from_ref(&proposal.finding.folder));
     Ok(Done { fixed: 1, batch: Some(batch), ..Done::default() })
+}
+
+/// Deezer's cover for `album` is no use, so it isn't offered again: only what else there is to fix.
+pub(crate) fn without_cover(app: &AppState, album: &Album) {
+    let Some(Some(mut listing)) = answered(app, album, KEPT_FOR) else { return };
+    listing.cover = None;
+    app.db.remember_lookup(&answer_key(album), &listing);
+    pick(app).update(|check| {
+        let Some(at) = check.proposals.iter().position(|p| p.album.id == album.id) else { return };
+        match offer(album.clone(), &listing) {
+            Some(rest) => check.proposals[at] = rest,
+            None => drop(check.proposals.remove(at)),
+        }
+    });
 }
 
 /// `id`'s fix is made: it leaves the last check.

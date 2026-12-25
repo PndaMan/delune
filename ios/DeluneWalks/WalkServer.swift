@@ -8,6 +8,8 @@ struct WalkServer: Sendable {
     let navidrome: URL
     /// Who asks Navidrome, as the query its Subsonic API takes.
     let listener: String
+    /// Albums library.py gave no year, no cover, a tiny one, numbers for titles or no album artist.
+    let untagged: Int
 
     /// How the server behaves: each is the same delune behind its own port (ios/walks/proxy.py).
     enum Mood: String {
@@ -36,6 +38,7 @@ struct WalkServer: Sendable {
         token = try value("WALK_TOKEN")
         navidrome = try address("WALK_NAVIDROME_URL")
         listener = try value("WALK_NAVIDROME_TOKEN")
+        untagged = Int(try value("WALK_UNTAGGED")) ?? 0
     }
 
     private func json(_ request: URLRequest) async throws -> Any {

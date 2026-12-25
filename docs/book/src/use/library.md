@@ -75,6 +75,11 @@ up once they're done. It fixes duplicates, split albums, and tags and covers in 
 fix per album, and only what it can fix: mixed quality is only pointed out. An album that
 can't be fixed is left alone and the rest still are. One **Undo** puts everything back.
 
+**Tags and covers** looks every album that lacks something up on Deezer, one at a time and
+behind anything you search for yourself. On a big library the first look takes a minute or
+so. delune keeps each answer for a month, so later looks only ask about albums that are new
+or renamed, and one that lost Deezer carries on where it stopped.
+
 These fixes never delete anything:
 
 - Whatever a fix takes out goes to `.delune-trash` in the music folder, which Navidrome

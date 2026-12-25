@@ -263,7 +263,7 @@ enum AlbumTag: String, Decodable, Sendable {
 }
 
 enum SplitBlocked: String, Decodable, Sendable {
-    case otherAlbum = "other-album", copies, tooBig = "too-big", unknown
+    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", unknown
     init(from decoder: any Decoder) throws {
         self = SplitBlocked(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -273,6 +273,7 @@ enum SplitBlocked: String, Decodable, Sendable {
         case .otherAlbum: "Another album's tracks are in here."
         case .copies: "Some tracks are here twice. Duplicates sorts it."
         case .tooBig: "Too many tracks to fix at once."
+        case .noAlbumArtist: "No album artist. Tags and covers looks it up."
         case .unknown: "Can't be fixed here."
         }
     }
@@ -353,6 +354,8 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         switch kind {
         case .folders: "In \(Format.plural(folders.count, "folder"))"
         case .mixed: "Another album's tracks inside"
+        // The tags agree on having none, so the server lists nothing.
+        case .tags where blocked == .noAlbumArtist: "Album artist"
         case .tags, .unknown: differs.map(\.label).joined(separator: ", ")
         }
     }
@@ -461,12 +464,13 @@ extension DeluneAPI {
     func libraryJob(_ id: String) async throws -> LibraryJob { try await get("/library/jobs/\(Self.pathPart(id))") }
 
     /// The job once it's no longer running, asking less often the longer it runs. A failed job
-    /// throws its reason, with its code.
-    func jobEnded(_ job: LibraryJob) async throws -> LibraryJob {
+    /// throws its reason, with its code. `running` hears how it's going.
+    func jobEnded(_ job: LibraryJob, running: @Sendable (LibraryJob) async -> Void = { _ in }) async throws -> LibraryJob {
         var now = job
         var wait = 0.3
         var misses = 0
         while now.isRunning {
+            await running(now)
             try await Task.sleep(for: .seconds(wait))
             wait = min(wait * 1.5, 3)
             do {

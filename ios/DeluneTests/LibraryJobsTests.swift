@@ -41,6 +41,7 @@ private final class FixServer: DeluneAPI, @unchecked Sendable {
 private final class Seen {
     var done = false
     var code: String?
+    var progress: [CheckProgress?] = []
 }
 
 /// Library fixes: the row goes to Fixing before the server answers, the job's end clears it, and
@@ -86,6 +87,18 @@ private final class Seen {
         let job = try await ServerRoute(client: FixServer()).api { try await $0.jobEnded(try await $0.restoreTrash("batch-1")) }
         #expect(job.state == .done)
         #expect(job.left.isEmpty)
+    }
+
+    @Test func aRunningJobSaysHowFarItHasGot() async throws {
+        let json = DemoFixtures.job("fix-all", "Fixing 12 albums", state: "running")
+            .replacingOccurrences(of: #""progress":null"#, with: #""progress":{"done":5,"total":12}"#)
+        let job = try APIClient.decoder.decode(LibraryJob.self, from: Data(json.utf8))
+        let seen = Seen()
+        let ended = try await ServerRoute(client: FixServer()).api { api in
+            try await api.jobEnded(job) { job in await MainActor.run { seen.progress.append(job.progress) } }
+        }
+        #expect(ended.state == .done)
+        #expect(seen.progress == [CheckProgress(done: 5, total: 12)])
     }
 
     @Test func afterAFixTheNextSplitShows() {

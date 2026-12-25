@@ -146,6 +146,7 @@ enum DemoScreen: String, CaseIterable, Sendable {
          libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
          libraryTags = "library-tags",
          libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
+         librarySplitGuests = "library-split-guests",
          libraryUnplayed = "library-unplayed",
          // Duplicates while its first check reads the library, and a row that's fixing.
          libraryDuplicatesPartial = "library-duplicates-partial", libraryFixing = "library-fixing"

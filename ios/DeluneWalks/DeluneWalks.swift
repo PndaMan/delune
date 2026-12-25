@@ -27,7 +27,7 @@ final class DeluneWalks: Walk {
         Page(title: "Mixed quality", empty: "Every album is one quality", path: "/library/health", list: "findings", field: "album",
              kinds: ["mixed-quality"], budget: 45),
         Page(title: "Split albums", empty: "No split albums", path: "/library/splits", list: "findings", field: "album", budget: 45),
-        // It looks up to 40 albums up in the catalogue, spaced out so Deezer doesn't refuse them.
+        // It looks every broken album up in the catalogue, spaced out so Deezer doesn't refuse them.
         Page(title: "Tags and covers", empty: "Nothing to fix", path: "/library/tags", list: "findings", field: "album", budget: 75),
         Page(title: "Never played", empty: "Everything gets played", path: "/library/unplayed", list: "albums", field: "album", budget: 30),
         Page(title: "Storage", empty: "Nothing yet", path: "/library/storage", list: "biggest", field: "album", budget: 30),
@@ -263,7 +263,7 @@ final class DeluneWalks: Walk {
     /// Library says how each check went without opening one, and the numbers are the server's. An album fixed or ignored
     /// on a check's own page turns its light down by one, and Fix all fixes exactly what it says, with one Undo.
     /// After walk A, which wants the library as it was made.
-    func testK_LibraryLights() async throws {
+    func testL_LibraryLights() async throws {
         let server = try WalkServer()
         open(server)
         openLibrary()
@@ -283,14 +283,15 @@ final class DeluneWalks: Walk {
             XCTAssertGreaterThan(rows, 0, "The server found nothing for \(page.title), so this library doesn't test it")
             XCTAssertEqual(found[page.title], rows, "\(page.title)'s light isn't what the server found")
         }
+        XCTAssertEqual(found["Tags and covers"], server.untagged, "Tags and covers didn't find every album library.py broke")
 
-        // A light opens its page, with that many albums on it.
-        let splits = try await server.names("/library/splits", "findings", "album")
-        button("Split albums").tap()
-        XCTAssertTrue(up(app.navigationBars["Split albums"], 10), "Split albums didn't open")
-        let unseen = await scrollPast(splits)
-        step("split-albums")
-        XCTAssertEqual(unseen, [], "Split albums says \(splits.count), and doesn't list these")
+        // A light opens its page, with that many albums on it: the longest list, down to its end.
+        let untagged = try await server.names("/library/tags", "findings", "album")
+        button("Tags and covers").tap()
+        XCTAssertTrue(up(app.navigationBars["Tags and covers"], 10), "Tags and covers didn't open")
+        let unseen = await scrollPast(untagged)
+        step("tags-and-covers")
+        XCTAssertEqual(unseen, [], "Tags and covers says \(untagged.count), and doesn't list these")
         backToLibrary()
 
         // Fixing one, then ignoring one, on its own page.
@@ -323,6 +324,9 @@ final class DeluneWalks: Walk {
         step("fix-all")
         app.buttons["Fix all"].firstMatch.tap()
         let fixing = Date()
+        let counting = NSPredicate(format: "label BEGINSWITH 'Fixing ' AND label ENDSWITH ' of \(count)'")
+        XCTAssertTrue(up(app.buttons.matching(counting).firstMatch, 30), "It doesn't say how far Fix all has got")
+        step("fixing")
         let done = await wait(180) { showing("Undo Fixed \(count) albums").exists || app.buttons["Undo"].exists }
         record("Fix all \(count)", seconds: Date().timeIntervalSince(fixing), budget: 180, ended: done == nil ? "never" : "done")
         step("fixed")
@@ -334,12 +338,18 @@ final class DeluneWalks: Walk {
         let again = app.buttons["Check again"].firstMatch
         _ = await wait(90) { again.isEnabled }
         again.tap()
+        let reading = await wait(15) { light("Tags and covers") == .checking }
+        XCTAssertNotNil(reading, "Check again doesn't start Tags and covers")
         step("checking-again")
-        let twice = await settled("Duplicates", 120)
-        let split = await settled("Split albums", 120)
+        // Everything library.py broke in these three can be fixed, so a tick is the only right answer.
+        for page in lit where page.title != "Mixed quality" {
+            let left = await settled(page.title, 120)
+            XCTAssertEqual(left, 0, "Fix all left some of \(page.title)")
+            let rows = try await server.count(page.path, page.list, kinds: page.kinds)
+            XCTAssertEqual(left, rows, "\(page.title)'s light isn't what the server found")
+        }
         step("checked-again")
-        XCTAssertEqual(twice, 0, "Fix all left duplicates")
-        XCTAssertLessThan(split ?? .max, splits.count, "Fix all left the split albums")
+        XCTAssertFalse(fixAll.exists, "Fix all is offered with nothing left to fix")
     }
 
     /// A library with one album: pages say there's nothing, rather than nothing at all.

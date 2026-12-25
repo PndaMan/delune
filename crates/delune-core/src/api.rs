@@ -3478,6 +3478,8 @@ pub enum SplitBlocked {
     Copies,
     /// Too many tracks for one fix.
     TooBig,
+    /// No album artist, and guests in the artist: Tags and covers looks it up.
+    NoAlbumArtist,
 }
 
 /// An album Navidrome shows as several, because its tracks disagree on album tags.
@@ -3635,8 +3637,8 @@ pub struct LibraryJobs {
 }
 
 /// `POST /api/v1/library/health/fix-all`, `/library/splits/fix-all`, `/library/tidy` and `/library/fix-all`:
-/// fix these findings from the last checks (none named: every one listed) as one job
-/// with one trash batch.
+/// fix these findings from the last checks (none named: every one listed, except for
+/// `/library/fix-all`, where none is none) as one job with one trash batch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

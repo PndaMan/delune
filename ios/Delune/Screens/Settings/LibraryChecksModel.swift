@@ -126,6 +126,11 @@ final class LibraryChecksModel {
         return outdated && check == nil ? .off : .of(check, again: again, unanswered: unanswered)
     }
 
+    /// The albums Fix all asked about: exactly those are fixed, whatever a check finds while the question is up.
+    private(set) var asking: [String] = []
+
+    func ask() { asking = fixable }
+
     /// Fix all's findings, once every light has settled: none before, and none when nothing can be fixed.
     var fixable: [String] {
         guard let checks, !unanswered, !outdated else { return [] }

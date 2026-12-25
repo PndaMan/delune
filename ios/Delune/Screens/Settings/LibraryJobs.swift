@@ -21,10 +21,14 @@ final class LibraryJobs {
     private(set) var fixing: Set<String> = []
     /// Why a fix didn't go, by finding id. Cleared when it's tried again.
     private(set) var reasons: [String: String] = [:]
+    /// How far a running job has got, by its first id.
+    private var running: [String: CheckProgress] = [:]
     /// Counts jobs that ended, so screens showing the library read it again.
     private(set) var ended = 0
 
     func isFixing(_ id: String) -> Bool { fixing.contains(id) }
+    /// How far the job started with `id` first has got, once the server says.
+    func progress(_ id: String) -> CheckProgress? { running[id] }
     func reason(_ id: String) -> String? { reasons[id] }
     func clear(_ id: String) { reasons[id] = nil }
 
@@ -48,9 +52,12 @@ final class LibraryJobs {
         let server = server
         return Task { @MainActor in
             do {
-                let job = try await server.api { api in try await api.jobEnded(try await start(api)) }
+                let job = try await server.api { api in
+                    try await api.jobEnded(try await start(api)) { job in await self.follow(ids.first, job.progress) }
+                }
                 withAnimation(.smooth) {
                     self.fixing.subtract(ids)
+                    self.follow(ids.first, nil)
                     done(job)
                 }
                 self.ended += 1
@@ -61,6 +68,7 @@ final class LibraryJobs {
                 let error = APIError.from(error)
                 withAnimation(.smooth) {
                     self.fixing.subtract(ids)
+                    self.follow(ids.first, nil)
                     for id in ids { self.reasons[id] = APIError.message(error) }
                     failed(error)
                 }
@@ -69,6 +77,10 @@ final class LibraryJobs {
                 return nil
             }
         }
+    }
+
+    private func follow(_ id: String?, _ progress: CheckProgress?) {
+        if let id { running[id] = progress }
     }
 
     /// Puts a job's changes back. Undoing twice is harmless: the second changes nothing.
@@ -102,7 +114,8 @@ final class LibraryJobs {
     }
 
     /// Demo screens: rows that are fixing, without a server.
-    func pretend(_ ids: [String]) {
+    func pretend(_ ids: [String], _ progress: CheckProgress? = nil) {
         fixing.formUnion(ids)
+        follow(ids.first, progress)
     }
 }

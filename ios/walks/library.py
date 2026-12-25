@@ -54,6 +54,7 @@ class Maker:
         self.albums = []  # the catalogue
         self.songs = 0
         self.dirs = 0
+        self.untagged = 0  # albums whose tags or cover the catalogue can put right
         self.covers = {
             size: [audio.png(size, tuple(self.rng.randrange(40, 200) for _ in range(3))) for _ in range(24)]
             for size in (600, 200)
@@ -149,6 +150,7 @@ def build(root, albums, songs):
         options = {"kind": kind}
         # Problems, a few percent of each, as a library that grew over years has.
         problem = i % 100
+        m.untagged += 12 <= problem < 21
         if problem < 4 and count > 3:
             missing = set(rng.sample(range(1, count + 1), rng.randrange(1, max(2, count // 3))))
             options["only"] = [n for n in range(1, count + 1) if n not in missing]
@@ -189,7 +191,7 @@ def main():
         shutil.rmtree(root)
     root.mkdir(parents=True)
     m = build(root, args.albums, args.songs)
-    Path(args.catalogue).write_text(json.dumps({"albums": m.albums}))
+    Path(args.catalogue).write_text(json.dumps({"albums": m.albums, "untagged": m.untagged}))
     print(f"{m.dirs} album folders, {m.songs} songs in {time.time() - started:.1f} s", file=sys.stderr)
 
 

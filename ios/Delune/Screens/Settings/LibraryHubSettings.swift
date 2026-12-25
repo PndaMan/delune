@@ -72,9 +72,9 @@ struct LibraryHubSettings: View {
         .onChange(of: jobs.ended) { Task { await model.load() } }
         .pollWhileChecking(checks?.checking == true) { await model.load() }
         .reloadOnReconnect(failed: model.unanswered) { Task { await model.load() } }
-        .confirmationDialog("Fix \(Format.plural(model.fixable.count, "album"))?", isPresented: $confirming,
+        .confirmationDialog("Fix \(Format.plural(model.asking.count, "album"))?", isPresented: $confirming,
                             titleVisibility: .visible) {
-            Button(model.fixable.count == 1 ? "Fix" : "Fix all", action: fix)
+            Button(model.asking.count == 1 ? "Fix" : "Fix all", action: fix)
         }
     }
 
@@ -110,11 +110,16 @@ struct LibraryHubSettings: View {
 
     private var fixAll: some View {
         let running = jobs.isFixing(LibraryChecksModel.fixAllID)
+        let fixing = jobs.progress(LibraryChecksModel.fixAllID).map { "Fixing \($0.done.formatted()) of \($0.total.formatted())" }
         let count = model.fixable.count
-        return Button { confirming = true } label: {
+        return Button {
+            model.ask()
+            confirming = true
+        } label: {
             HStack(spacing: Spacing.xs) {
                 if running { InlineSpinner(.small, tint: .onBrand) }
-                Text(running ? "Fixing" : count == 1 ? "Fix 1 album" : "Fix all \(count.formatted())")
+                Text(running ? fixing ?? "Fixing" : count == 1 ? "Fix 1 album" : "Fix all \(count.formatted())")
+                    .monospacedDigit()
             }
             .font(.plex(.rowTitle, weight: .semibold))
             .foregroundStyle(Color.onBrand)
@@ -128,9 +133,9 @@ struct LibraryHubSettings: View {
         .padding(.vertical, Spacing.xs)
     }
 
-    /// Exactly the ones counted, as one job with one Undo.
+    /// Exactly the ones asked about, as one job with one Undo.
     private func fix() {
-        let ids = model.fixable
+        let ids = model.asking
         jobs.run([LibraryChecksModel.fixAllID] + ids) { try await $0.fixLibrary(ids) } failed: { error in
             Toasts.shared.error(APIError.message(error))
         }
