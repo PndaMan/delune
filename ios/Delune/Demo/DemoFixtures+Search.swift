@@ -105,7 +105,7 @@ extension DemoFixtures {
 
     /// The album whose gaps the screens show.
     static var gapsAlbum: DemoAlbum {
-        [.albumLong, .albumGapsLargest].contains(DemoMode.screen) ? DemoCatalogue.dragon : DemoCatalogue.inRainbows
+        DemoMode.screen == .albumLong ? DemoCatalogue.dragon : DemoCatalogue.inRainbows
     }
 
     /// Songs 3, 6 and 10 are missing, on their way or just added; or, looking still, not known to be missing.
@@ -120,8 +120,8 @@ extension DemoFixtures {
             case (.getting, 0?): (.here, nil)
             case (.getting, 1?): (.getting, 62)
             case (.getting, _): (.waiting, nil)
-            case (.notFound, 0?): (.added, nil)
-            case (.notFound, 1?): (.inReview, nil)
+            case (.notFound, 0?): (.inReview, nil)
+            case (.notFound, 2?): (.added, nil)
             case (let stage, _): (stage, nil)
             }
             guard state != .unknown else { return nil }
