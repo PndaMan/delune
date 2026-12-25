@@ -435,43 +435,18 @@ async fn a_waiting_hunt_leaves_a_song_that_came_another_way() {
     assert_eq!(house.app.hunts.get("h1").unwrap().status, HuntStatus::Done);
 }
 
-/// The only listing ends in songs of a later edition, and nothing marks them. An album whose
-/// files say it's whole is; one whose files say there's more isn't, nor one with a gap.
+/// Songs missing from the end are gaps like any other. The files' track totals can't be asked: importing part of an album
+/// writes how many arrived.
 #[tokio::test]
-async fn an_album_whose_files_say_it_is_whole_lacks_nothing() {
+async fn songs_missing_from_the_end_are_missing() {
     use SongState::{Have, Missing};
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let library = |tracks: &[(u32, &str)]| {
-        let mut house = House::new();
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("delune-gaps-{}-{n}", std::process::id()));
-        for (n, total) in tracks {
-            let title = SONGS[usize::try_from(*n - 1).unwrap()];
-            delune_library::testing::flac(
-                &root.join(format!("Pell Ottoway/2008 - Kitchen Radio/0{n} - {title}.flac")),
-                &[
-                    ("TITLE", title),
-                    ("ARTIST", "Pell Ottoway"),
-                    ("ALBUM", "Kitchen Radio"),
-                    ("TRACKNUMBER", &n.to_string()),
-                    ("TRACKTOTAL", total),
-                ],
-            );
-        }
-        house.app.library = Arc::new(crate::review::LibrarySettings { library_dir: Some(root), ..Default::default() });
-        house.library_has(&tracks.iter().map(|(n, _)| *n).collect::<Vec<_>>());
-        house.catalogue_lists(&["Kettle On", "Morning Show", "Dishes", "Sign Off", "Late Show", "Encore"]);
-        house
-    };
-    let whole = library(&[(1, "4"), (2, "4"), (3, "4"), (4, "4")]);
-    assert_eq!(states(&whole.songs(&whole.admin).await), [Have; 4]);
-    let bigger = library(&[(1, "6"), (2, "6"), (3, "6"), (4, "6")]);
-    assert_eq!(states(&bigger.songs(&bigger.admin).await), [Have, Have, Have, Have, Missing, Missing]);
-    let unsure = library(&[(1, "4"), (2, "4"), (3, "4"), (4, "6")]);
-    assert_eq!(states(&unsure.songs(&unsure.admin).await), [Have, Have, Have, Have, Missing, Missing]);
-    let gap = library(&[(1, "3"), (2, "3"), (4, "3")]);
-    assert_eq!(states(&gap.songs(&gap.admin).await), [Have, Have, Missing, Have, Missing, Missing]);
-    for house in [whole, bigger, unsure, gap] {
-        let _ = std::fs::remove_dir_all(house.app.library.library_dir.as_ref().unwrap());
+    for (has, lacks) in [(3, 1), (1, 3)] {
+        let house = House::new();
+        house.catalogue_knows();
+        house.library_has(&(1..=has).collect::<Vec<_>>());
+        let states = states(&house.songs(&house.admin).await);
+        let (have, missing) = states.split_at(SONGS.len() - lacks);
+        assert_eq!(states.len(), SONGS.len());
+        assert!(have.iter().all(|s| *s == Have) && missing.iter().all(|s| *s == Missing), "{states:?}");
     }
 }
