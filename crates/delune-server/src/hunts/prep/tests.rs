@@ -57,7 +57,7 @@ async fn world() -> World {
         album: None,
         artist: None,
         year: None,
-        tracks: vec![LibraryTrack { title: "Archangel".into(), track: None, disc: None }],
+        tracks: vec![LibraryTrack { title: "Archangel".into(), track: None, disc: None, duration_secs: None }],
         quality_label: None,
         quality: None,
         navidrome_link: None,

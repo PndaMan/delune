@@ -64,8 +64,13 @@ pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) 
     for job in jobs.iter().filter(|j| j.requested_by.as_deref() == Some(username) && !is_upload(j)) {
         let live = !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled);
         if job.created_at >= since && live {
-            // A hunt's download is the hunt's album, even once the hunt is gone.
-            albums.insert(job.hunt_id.as_ref().map_or_else(|| format!("j:{}", job.id), |h| format!("h:{h}")));
+            // A hunt's download is the hunt's album, even once the hunt is gone. Songs fetched
+            // one by one for the same library album are that one album.
+            albums.insert(match (&job.hunt_id, &job.target_album) {
+                (Some(hunt), _) => format!("h:{hunt}"),
+                (None, Some(target)) => format!("t:{}|{}", target.artist, target.album),
+                (None, None) => format!("j:{}", job.id),
+            });
         }
         if job.hunt_id.is_none() && matches!(job.status, JobStatus::Queued | JobStatus::Downloading) {
             active += 1;
@@ -196,6 +201,7 @@ pub(crate) mod tests {
             fallback_tried: false,
             kept_options: Vec::new(),
             target_album: None,
+            only_missing: false,
         }
     }
 

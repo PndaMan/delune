@@ -484,7 +484,10 @@ async fn a_pick_the_library_already_has_is_got_again_only_when_asked() {
         album: Some(pick.album.clone()),
         artist: Some(pick.artist.clone()),
         year: None,
-        tracks: ["One", "Two"].iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+        tracks: ["One", "Two"]
+            .iter()
+            .map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None, duration_secs: None })
+            .collect(),
         quality_label: Some(flac.to_string()),
         quality: Some(flac),
         navidrome_link: None,

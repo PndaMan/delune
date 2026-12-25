@@ -541,7 +541,7 @@ final class Router {
         case .inbox, .inboxEmpty: go(.inbox)
         case .wishlist: go(.wishlist)
         case .history: go(.history)
-        case .searchOwned, .searchOwnedAll, .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .albumOwned, .albumAsk, .artist, .artistFollowing, .radar, .stats, .playlistImport: go(.tab(.search))
+        case .searchOwned, .searchOwnedAll, .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .albumOwned, .albumAsk, .albumGaps, .albumGetting, .albumAdded, .albumStuck, .albumLooking, .albumGapsListener, .albumOlder, .albumFailed, .albumLong, .albumGapsLargest, .artist, .artistFollowing, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
              .reviewDetail, .reviewDeleted, .downloadSheet, .huntFree, .downloadsListener, .huntListener, .addMusic, .addMusicFailed,
              .addMusicCopyFailed, .signInExpired: openLibraryDemoScreen(screen)

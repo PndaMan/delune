@@ -425,7 +425,7 @@ mod tests {
             album: Some("Twoism".into()),
             artist: None,
             year: None,
-            tracks: vec![LibraryTrack { title: "Sixtyniner".into(), track: Some(1), disc: None }],
+            tracks: vec![LibraryTrack { title: "Sixtyniner".into(), track: Some(1), disc: None, duration_secs: None }],
             quality_label: None,
             quality: None,
             navidrome_link: None,

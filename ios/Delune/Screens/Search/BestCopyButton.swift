@@ -377,15 +377,7 @@ struct HuntStatusIcon: View {
                 .font(.glyph(.body, weight: .semibold))
                 .foregroundStyle(.danger)
         } else if let progress {
-            ZStack {
-                Circle().stroke(Color.ink.opacity(0.15), lineWidth: 2.5)
-                Circle()
-                    .trim(from: 0, to: max(0.03, progress))
-                    .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.smooth, value: progress)
-            }
-            .frame(width: 18, height: 18)
+            FillRing(progress: progress, tint: .ink)
         } else if hunt.isBusy {
             InlineSpinner(.small, tint: .statusBusy)
         } else {

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// An album from Deezer's catalogue: what exists, not a file anyone shares yet. "Get best copy"
 /// has delune find, download and check the best complete copy; "Find on Soulseek" searches to
-/// pick one by hand (spec C1). The one album page wherever it's opened from (Apple Music): from an
+/// pick one by hand (spec C1). An album the library has shows its whole tracklist, the songs it lacks
+/// in their places, and one button that gets them. The one album page wherever it's opened from (Apple Music): from an
 /// Explore pick it also says what it's like and offers Not for me under ⋯.
 struct AlbumView: View {
     let album: AlbumHit
@@ -11,6 +12,10 @@ struct AlbumView: View {
 
     @Environment(AppModel.self) private var app
     @State private var info: AlbumInfo?
+    /// The library's album: its songs, and the ones it lacks. Nothing on an older server.
+    @State private var songs = AlbumSongsModel()
+    /// Counts up when something may have changed, to look again and follow it.
+    @State private var watching = 0
     @State private var loading = true
     /// Why the album couldn't be looked up: offline, the server broke, or an older server.
     @State private var loadError: APIError?
@@ -19,11 +24,14 @@ struct AlbumView: View {
     @State private var finding: String?
     @Environment(\.openURL) private var openURL
 
-    private var title: String { info?.title ?? album.title }
-    private var artist: String { info?.artist ?? album.artist }
+    private var title: String { held?.library.album ?? info?.title ?? album.title }
+    private var artist: String { held?.library.artist ?? info?.artist ?? album.artist }
+    /// What the library holds, once the server said.
+    private var held: AlbumSongs? { songs.owned }
+    private var year: Int? { info?.year ?? held?.library.year ?? album.year }
     private var query: String { "\(artist) \(title)".trimmingCharacters(in: .whitespaces) }
     /// The library has it: the server said so, or a hunt for it finished since the page loaded.
-    private var owned: Bool { info?.inLibrary?.inLibrary == true || app.hunts.finished(artist: artist, album: title) }
+    private var owned: Bool { held != nil || info?.inLibrary?.inLibrary == true || app.hunts.finished(artist: artist, album: title) }
 
     /// A pick that can be said no to: new releases aren't suggestions.
     private var dismissible: Pick? {
@@ -34,7 +42,7 @@ struct AlbumView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 0) {
                 hero
                 // Apple Music's order: the one action under the facts, above the tracks.
                 actions
@@ -44,7 +52,14 @@ struct AlbumView: View {
                         .padding(.top, Spacing.s)
                 }
                 tracks
+                if owned {
+                    // Your stars and the diary, for an album you can play.
+                    LibraryDiaryRow(artist: artist, album: title)
+                        .padding(.horizontal, Spacing.page)
+                        .padding(.top, Spacing.xl)
+                }
             }
+            .frame(maxWidth: .infinity)
             .padding(.bottom, Spacing.end)
             .opacity(notForMe ? 0.25 : 1)
             .scaleEffect(notForMe ? 0.98 : 1, anchor: .top)
@@ -69,7 +84,7 @@ struct AlbumView: View {
                         FollowMenuItems(artist: artist, album: (info?.tracks.isEmpty ?? true) ? nil : title)
                     }
                     if huntsHere, !fetchLeads {
-                        FetchWithMenuItem(artist: artist, album: title, year: info?.year ?? album.year,
+                        FetchWithMenuItem(artist: artist, album: title, year: year,
                                           cover: info?.cover ?? album.cover)
                     }
                     if app.canSearch, huntsHere || asksHere || playLink != nil {
@@ -92,6 +107,35 @@ struct AlbumView: View {
         .findDestination($finding)
         .task { await FollowsModel.shared.refreshIfStale() }
         .task { await load() }
+        .task(id: watching) { await follow() }
+        // Songs land, go to Review or miss whoever started them.
+        .onTopic(["downloads", "hunts"]) {
+            if held != nil, songs.nextLook == nil { watching += 1 }
+        }
+    }
+
+    /// The library's songs now, then again while the tracklist is looked up or songs are on their way.
+    private func follow() async {
+        let (artist, title) = (album.artist.isEmpty ? nil : album.artist, album.title)
+        while !Task.isCancelled {
+            await songs.load { try await app.api { try await $0.albumSongs(artist: artist, album: title) } }
+            guard let pause = songs.nextLook else { return }
+            try? await Task.sleep(for: pause)
+        }
+    }
+
+    private func getMissing() {
+        Task {
+            do {
+                try await songs.get { target in try await app.api { try await $0.getMissingSongs(target) } }
+                Haptics.success()
+                watching += 1
+            } catch {
+                Haptics.error()
+                let message = APIError.message(error)
+                Toasts.shared.error(PlainReason.line(message) ?? message)
+            }
+        }
     }
 
     private func load() async {
@@ -123,18 +167,19 @@ struct AlbumView: View {
     // MARK: Hero
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             CoverArt.album(info?.cover ?? album.cover, artist: album.artist, album: album.title, cornerRadius: Radius.xxl,
-                           state: app.coverState(artist: album.artist, album: album.title, inLibrary: owned))
+                           state: owned ? nil : app.coverState(artist: album.artist, album: album.title, inLibrary: false))
+                .frame(width: 248)
                 .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
-                .padding(.top, Spacing.s)
             Text(title)
                 .font(.plex(.title, weight: .bold))
                 .tracking(-0.8)
                 .foregroundStyle(.ink)
                 .lineLimit(3)
                 .minimumScaleFactor(0.75)
-                .padding(.top, Spacing.xl)
+                .multilineTextAlignment(.center)
+                .padding(.top, Spacing.l)
             if !artist.isEmpty {
                 NavigationLink(value: SearchRoute.artist(artist)) {
                     Text(artist)
@@ -147,16 +192,13 @@ struct AlbumView: View {
             }
             if facts != nil || owned {
                 factsLine
-                    .font(.plex(.body))
+                    .font(.plex(.detail))
                     .monospacedDigit()
                     .foregroundStyle(.inkSecondary)
+                    .multilineTextAlignment(.center)
                     .padding(.top, Spacing.xs)
             }
-            if owned {
-                // Your stars and the diary, for an album you can play.
-                LibraryDiaryRow(artist: artist, album: title)
-                    .padding(.top, Spacing.s)
-            } else if let pick, !pick.because.isEmpty {
+            if !owned, let pick, !pick.because.isEmpty {
                 // Why Explore picked it: "Similar to: OK Computer, Kid A", with their covers.
                 SimilarTo(titles: pick.because, seeds: ExploreModel.shared.seeds(for: pick))
                     .padding(.top, Spacing.s)
@@ -165,21 +207,30 @@ struct AlbumView: View {
         .padding(.horizontal, Spacing.page)
     }
 
-    /// "1997, 53 min", then the library's copy in green: "1997, 53 min, FLAC 16/44.1 ✓".
+    /// "1997, 53 min", and the library's copy in its colour: "1997, 53 min, FLAC 16/44.1". While songs are
+    /// missing, how many are there takes the length's place: "2007, FLAC 16/44.1, 7 of 10 songs".
     private var factsLine: Text {
-        var line = Text(facts ?? "")
-        if owned {
-            let have = info?.inLibrary?.qualityLabel ?? "In library"
-            line = Text("\(line)\(facts == nil ? "" : ", ")\(Text("\(have) \(Image(systemName: "checkmark.circle"))").foregroundStyle(Color.qualityLossless))")
+        guard owned else { return Text(facts ?? "") }
+        let quality = (held?.library.qualityLabel ?? info?.inLibrary?.qualityLabel).map {
+            Text($0).foregroundStyle(held?.library.quality.map { QualityTier($0).color } ?? .qualityLossless)
         }
-        return line
+        var parts: [Text] = []
+        if let held, !held.isWhole {
+            if let year { parts.append(Text(String(year))) }
+            if let quality { parts.append(quality) }
+            parts.append(Text("\(held.have) of \(held.songs.count) songs").foregroundStyle(Color.warning))
+        } else {
+            if let facts { parts.append(Text(facts)) }
+            parts.append(quality ?? Text("In library").foregroundStyle(Color.qualityLossless))
+        }
+        return parts.dropFirst().reduce(parts[0]) { Text("\($0), \($1)") }
     }
 
     /// "1997, 53 min"; the tracklist counts the tracks.
     private var facts: String? {
         var parts: [String] = []
-        if let year = info?.year ?? album.year { parts.append(String(year)) }
-        let seconds = info?.tracks.compactMap(\.durationSecs).reduce(0, +) ?? 0
+        if let year { parts.append(String(year)) }
+        let seconds = held?.seconds ?? info?.tracks.compactMap(\.durationSecs).reduce(0, +) ?? 0
         if seconds > 0 { parts.append(SearchFormat.length(seconds)) }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -189,59 +240,60 @@ struct AlbumView: View {
     @ViewBuilder
     private var tracks: some View {
         VStack(spacing: 0) {
-            if loading {
+            if let held, !held.songs.isEmpty {
+                ForEach(held.songs, id: \.self) { song in
+                    row(AlbumTrack(position: song.position, title: song.title, artist: song.artist,
+                                   durationSecs: song.durationSecs, deezerId: song.deezerId), state: song.state, percent: song.percent)
+                }
+            } else if loading {
                 SkeletonRows(count: 8, art: .number, inset: false)
             } else if let loadError, info == nil {
                 // Not an empty album: say what went wrong, with Try again when that could help.
                 ErrorState(loadError, retry: retryLoad)
             } else if let tracks = info?.tracks, !tracks.isEmpty {
-                ForEach(tracks, id: \.self) { track in
-                    NavigationLink(value: SearchRoute.song(song(track))) {
-                        TrackLine(number: track.position, title: track.title, duration: track.durationSecs) {
-                            if let other = track.artist, other != artist {
-                                Text(other)
-                                    .font(.plex(.footnote))
-                                    .foregroundStyle(.inkSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .buttonStyle(.row)
-                    .contextMenu {
-                        if app.canSearch {
-                            Button {
-                                finding = "\(track.artist ?? artist) \(track.title)"
-                            } label: {
-                                Label("Find this song", systemImage: "magnifyingglass")
-                            }
-                        }
-                        // The song's own link, not the album's: a song searched as an album isn't found.
-                        if let name = app.getting.fetchWith, let deezerId = track.deezerId {
-                            Button {
-                                let (title, by) = (track.title, track.artist ?? (artist.isEmpty ? nil : artist))
-                                Task {
-                                    if await SongFetch.start(app, deezerId: deezerId, title: title, artist: by) != nil {
-                                        Toasts.shared.show("Fetching with \(name)",
-                                                           action: ("See", { Router.shared.go(.tab(.downloads)) }))
-                                    }
-                                }
-                            } label: {
-                                Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
-                            }
-                        }
-                    }
-                }
+                ForEach(tracks, id: \.self) { track in row(track) }
             } else {
                 EmptyLine("No tracklist")
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.xl)
+        .padding(.top, Spacing.m)
+    }
+
+    /// A song, which opens its page; its other actions are a long press away.
+    private func row(_ track: AlbumTrack, state: SongState = .have, percent: Int? = nil) -> some View {
+        NavigationLink(value: SearchRoute.song(song(track))) {
+            AlbumSongRow(track: track, albumArtist: artist, state: state, percent: percent)
+        }
+        .buttonStyle(.row)
+        .contextMenu {
+            if app.canSearch {
+                Button {
+                    finding = "\(track.artist ?? artist) \(track.title)"
+                } label: {
+                    Label("Find this song", systemImage: "magnifyingglass")
+                }
+            }
+            // The song's own link, not the album's: a song searched as an album isn't found.
+            if let name = app.getting.fetchWith, let deezerId = track.deezerId {
+                Button {
+                    let (title, by) = (track.title, track.artist ?? (artist.isEmpty ? nil : artist))
+                    Task {
+                        if await SongFetch.start(app, deezerId: deezerId, title: title, artist: by) != nil {
+                            Toasts.shared.show("Fetching with \(name)",
+                                               action: ("See", { Router.shared.go(.tab(.downloads)) }))
+                        }
+                    }
+                } label: {
+                    Label("Fetch with \(name)", systemImage: "square.and.arrow.down")
+                }
+            }
+        }
     }
 
     private func song(_ track: AlbumTrack) -> SongRef {
         SongRef(title: track.title, artist: track.artist ?? (artist.isEmpty ? nil : artist), album: title,
-                year: info?.year ?? album.year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs,
+                year: year, cover: info?.cover ?? album.cover, durationSecs: track.durationSecs,
                 deezerId: track.deezerId)
     }
 
@@ -252,23 +304,19 @@ struct AlbumView: View {
     /// People who can ask but not download get Ask for it in its place, as in Explore.
     private var asksHere: Bool { !app.canHunt && app.canRequest && !owned && !artist.isEmpty }
     /// The library's copy in Navidrome, to play: Apple Music's Play, where Get best copy was.
-    private var playLink: URL? { owned ? info?.inLibrary?.navidromeLink.flatMap(URL.init(string:)) : nil }
+    private var playLink: URL? {
+        owned ? (held?.library.navidromeLink ?? info?.inLibrary?.navidromeLink).flatMap(URL.init(string:)) : nil
+    }
 
-    /// In the library already: Play in Navidrome, or Find on Soulseek in plain glass without a link.
+    /// In the library already: Play, and Get for the songs it lacks; or Find on Soulseek in plain glass
+    /// with neither.
     private var actions: some View {
         Group {
             if huntsHere || asksHere {
-                BestCopyButton(artist: artist, album: title, year: info?.year ?? album.year, cover: info?.cover ?? album.cover)
-            } else if let playLink {
-                Button {
-                    openURL(playLink)
-                } label: {
-                    Label("Play in Navidrome", systemImage: "play.fill")
-                        .font(.plex(.rowTitle, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+                BestCopyButton(artist: artist, album: title, year: year, cover: info?.cover ?? album.cover)
+            } else if playLink != nil || songs.offer != .none {
+                AlbumActions(play: playLink.map { link in { openURL(link) } }, offer: songs.offer,
+                             settled: held?.tracklist != .looking, get: getMissing)
             } else if owned, app.canSearch {
                 Button(action: find) {
                     Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -284,7 +332,7 @@ struct AlbumView: View {
             }
         }
         .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.group)
+        .padding(.top, Spacing.l)
     }
 
     private func find() {
@@ -300,6 +348,7 @@ struct AlbumView: View {
     private func reload() {
         loading = true
         loadError = nil
+        watching += 1
         Task { await load() }
     }
 
@@ -316,6 +365,138 @@ struct AlbumView: View {
                 Toasts.shared.error(APIError.message(error))
             }
         }
+    }
+}
+
+/// Play, and Get beside it while songs are missing: Get leads, then turns into the count, then goes.
+struct AlbumActions: View {
+    /// Nil when Navidrome's address isn't known.
+    var play: (() -> Void)?
+    let offer: AlbumSongs.Offer
+    /// Whether anything is missing is known, so Play may lead.
+    var settled = true
+    let get: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.xs)) : AnyLayout(HStackLayout(spacing: Spacing.xs))
+        GlassEffectContainer(spacing: Spacing.xs) {
+            layout {
+                if let play {
+                    if offer == .none, settled {
+                        Button(action: play) { label("Play", "play.fill").foregroundStyle(Color.onBrand) }
+                            .buttonStyle(.glassProminent)
+                    } else {
+                        Button(action: play) { label("Play", "play.fill").foregroundStyle(Color.ink) }
+                            .buttonStyle(.glass)
+                    }
+                }
+                switch offer {
+                case .none:
+                    EmptyView()
+                case .get(let count):
+                    Button(action: get) { label("Get \(count) missing", "arrow.down.to.line").foregroundStyle(Color.onBrand) }
+                        .buttonStyle(.glassProminent)
+                case .getting(let songs, let progress):
+                    Button { Router.shared.go(.tab(.downloads)) } label: {
+                        HStack(spacing: Spacing.xs) {
+                            FillRing(progress: progress)
+                            Text("\(songs.done) of \(songs.of)").monospacedDigit().lineLimit(1)
+                        }
+                        .font(.plex(.rowTitle, weight: .semibold))
+                        .foregroundStyle(Color.ink)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Getting songs, \(songs.done) of \(songs.of)")
+                }
+            }
+            .controlSize(.large)
+        }
+        .animation(.smooth, value: offer)
+        .animation(.smooth, value: settled)
+    }
+
+    private func label(_ title: String, _ systemImage: String) -> some View {
+        HStack(spacing: Spacing.xs) {
+            Image(systemName: systemImage)
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.plex(.rowTitle, weight: .semibold))
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// One song of an album: number, title, where it is when that's worth saying, length. One that isn't here
+/// is dimmed.
+struct AlbumSongRow: View {
+    let track: AlbumTrack
+    let albumArtist: String
+    var state = SongState.have
+    var percent: Int?
+
+    var body: some View {
+        HStack(spacing: Spacing.s) {
+            Text("\(track.position)")
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(.inkTertiary)
+                .frame(minWidth: 24, alignment: .trailing)
+            Text(track.title)
+                .font(.plex(.body))
+                .foregroundStyle(state.isHere ? Color.ink : Color.inkTertiary)
+                .lineLimit(1)
+            if let other = track.artist, other != albumArtist {
+                Text(other)
+                    .font(.plex(.footnote))
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Spacing.xs)
+            mark
+            Text(Format.trackTime(track.durationSecs))
+                .font(.plex(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(state.isHere ? Color.inkSecondary : Color.inkTertiary)
+                .lineLimit(1)
+                .frame(minWidth: 36, alignment: .trailing)
+        }
+        .padding(.vertical, Spacing.s)
+        .contentShape(Rectangle())
+        .animation(.smooth, value: state)
+    }
+
+    @ViewBuilder private var mark: some View {
+        switch state {
+        case .have, .unknown:
+            EmptyView()
+        case .missing:
+            Image(systemName: "arrow.down.to.line")
+                .font(.glyph(.detail, weight: .semibold))
+                .foregroundStyle(.warning)
+                .accessibilityLabel("Missing")
+        case .waiting:
+            Image(systemName: "clock").font(.glyph(.detail)).foregroundStyle(.inkTertiary)
+                .accessibilityLabel("Waiting")
+        case .getting:
+            if let percent {
+                FillRing(progress: Double(percent) / 100)
+            } else {
+                InlineSpinner(.small, tint: .brand).frame(width: 18, height: 18)
+            }
+        case .here, .added:
+            Image(systemName: "checkmark.circle.fill").font(.glyph(.detail)).foregroundStyle(.statusGood)
+                .accessibilityLabel("Added")
+        case .inReview:
+            words("In Review", .statusGood)
+        case .notFound:
+            words("Not found", .warning)
+        }
+    }
+
+    private func words(_ text: String, _ color: Color) -> some View {
+        Text(text).font(.plex(.footnote)).foregroundStyle(color).lineLimit(1).fixedSize()
     }
 }
 

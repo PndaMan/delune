@@ -26,6 +26,10 @@ extension DemoFixtures {
             searchRoute("GET", "/library/album") { request in
                 .ok(libraryHolding(artist: request.value("artist"), album: request.value("album") ?? ""))
             },
+            searchRoute("GET", "/library/album/songs") { request in
+                albumSongs(artist: request.value("artist"), album: request.value("album") ?? "")
+            },
+            searchRoute("POST", "/library/album/missing") { _ in .ok(gapsSongs(.getting)) },
             searchRoute("GET", "/radar") { _ in .ok(searchRadar) },
             searchRoute("GET", "/stats") { _ in .ok(searchStats) },
             searchRoute("GET", "/playlists/albums") { _ in .ok(searchPlaylist) },
@@ -77,6 +81,62 @@ extension DemoFixtures {
     }
 
     // MARK: Library
+
+    /// A library album's songs, as each screen shows them. Off those screens, the whole of what the demo library has.
+    private static func albumSongs(artist: String?, album: String) -> Response {
+        switch DemoMode.screen {
+        case .albumGaps, .albumGapsListener, .albumLong, .albumGapsLargest: return .ok(gapsSongs(.missing))
+        case .albumGetting: return .ok(gapsSongs(.getting))
+        case .albumAdded: return .ok(gapsSongs(.added))
+        case .albumStuck: return .ok(gapsSongs(.notFound))
+        case .albumLooking: return .ok(gapsSongs(.unknown))
+        case .albumOlder: return .failure(404, "not-in-demo", "")
+        case .albumFailed: return .failure(502, "bad-gateway", "")
+        default:
+            let holding = libraryHolding(artist: artist, album: album)
+            let match = DemoCatalogue.best(for: "\(artist ?? "") \(album)")
+            let songs = holding.tracks.enumerated().map {
+                AlbumSong(disc: 1, position: $0.offset + 1, title: $0.element.title, durationSecs: Double(match.seconds[$0.offset]),
+                          deezerId: Int64(3_135_550 + $0.offset), state: .have)
+            }
+            return .ok(AlbumSongs(library: holding, tracklist: .known, songs: songs, canGet: true, getting: nil))
+        }
+    }
+
+    /// The album whose gaps the screens show.
+    static var gapsAlbum: DemoAlbum {
+        [.albumLong, .albumGapsLargest].contains(DemoMode.screen) ? DemoCatalogue.dragon : DemoCatalogue.inRainbows
+    }
+
+    /// Songs 3, 6 and 10 are missing, on their way or just added; or, looking still, not known to be missing.
+    private static func gapsSongs(_ stage: SongState) -> AlbumSongs {
+        let album = gapsAlbum
+        let gaps = [3, 6, 10]
+        let listener = DemoMode.screen == .albumGapsListener
+        let songs: [AlbumSong] = zip(album.tracks, album.seconds).enumerated().compactMap { index, song in
+            let number = index + 1
+            let (state, percent): (SongState, Int?) = switch (stage, gaps.firstIndex(of: number)) {
+            case (_, nil): (.have, nil)
+            case (.getting, 0?): (.here, nil)
+            case (.getting, 1?): (.getting, 62)
+            case (.getting, _): (.waiting, nil)
+            case (.notFound, 0?): (.added, nil)
+            case (.notFound, 1?): (.inReview, nil)
+            case (let stage, _): (stage, nil)
+            }
+            guard state != .unknown else { return nil }
+            let long = DemoMode.screen == .albumLong && number % 3 == 0
+            return AlbumSong(disc: 1, position: number, title: long ? "\(song.0) (as Sung on the Last Night of the Barn Sessions)" : song.0,
+                             artist: long && number == 6 ? "Big Thief, Mat Davidson and Friends" : nil, durationSecs: Double(song.1),
+                             deezerId: Int64(3_135_550 + index), state: state, percent: percent)
+        }
+        let library = LibraryHolding(
+            state: "in-library", album: album.title, artist: album.artist, year: album.year, tracks: [], qualityLabel: "FLAC 16/44.1",
+            quality: Quality(codec: .flac, bitDepth: 16, sampleRate: 44_100, vbr: false),
+            navidromeLink: "https://music.example.com/app/#/album/gaps/show")
+        return AlbumSongs(library: library, tracklist: stage == .unknown ? .looking : .known, songs: songs, canGet: !listener,
+                          getting: stage == .getting ? SongsOnTheWay(done: 1, of: 3) : nil)
+    }
 
     static func libraryHolding(artist: String?, album: String) -> LibraryHolding {
         let match = DemoCatalogue.best(for: "\(artist ?? "") \(album)")

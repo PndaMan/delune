@@ -31,6 +31,9 @@ pub mod finishing;
 #[cfg(test)]
 mod follow_tests;
 pub mod free_flac;
+pub mod gaps;
+#[cfg(test)]
+mod gaps_tests;
 pub mod hunts;
 pub mod lastfm;
 pub mod library;
@@ -165,6 +168,8 @@ pub struct AppState {
     pub wishlist: Arc<wishlist::Wishlist>,
     /// Albums delune is getting the best complete copy of.
     pub hunts: Arc<hunts::Hunts>,
+    /// Library albums whose missing songs were asked for.
+    pub gaps: Arc<gaps::Gaps>,
     /// Pasted playlists made into Navidrome playlists.
     pub mirrors: Arc<mirrors::Mirrors>,
     pub totals: Arc<sharing::Totals>,
@@ -248,6 +253,7 @@ impl Default for AppState {
             sharing: Arc::default(),
             wishlist: Arc::default(),
             hunts: Arc::default(),
+            gaps: Arc::default(),
             mirrors: Arc::default(),
             totals: Arc::default(),
             automation: Arc::default(),
@@ -563,6 +569,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/downloads/{id}/files/{name}", get(review::play))
         .route("/api/v1/downloads/{id}/files/{name}/spectrogram", get(review::spectrogram))
         .route("/api/v1/library/album", get(library::album))
+        .route("/api/v1/library/album/songs", get(gaps::songs))
+        .route("/api/v1/library/album/missing", post(gaps::get_missing))
         .route("/api/v1/library/recent", get(stats::recent))
         .route("/api/v1/library/health", get(library_health::check))
         .route("/api/v1/library/health/check", post(library_health::recheck))

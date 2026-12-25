@@ -205,6 +205,39 @@ pub fn fill_in(missing: &[ExpectedTrack], offered: &[OfferedTrack], kept: Qualit
         .collect()
 }
 
+/// Which file each track is, as [`assess`] pairs them.
+#[must_use]
+pub fn pair(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Vec<Option<usize>> {
+    pair_with(expected, offered, true)
+}
+
+/// [`pair`], for tracks to fetch: never a file that's clearly another length.
+#[must_use]
+pub fn pair_to_fetch(expected: &[ExpectedTrack], offered: &[OfferedTrack]) -> Vec<Option<usize>> {
+    let fits = |track: &ExpectedTrack, j: &usize| !lengths_differ(track.duration_secs, offered[*j].duration_secs);
+    pair(expected, offered).into_iter().zip(expected).map(|(j, track)| j.filter(|j| fits(track, j))).collect()
+}
+
+/// Whether a title is marked, in brackets or after a dash, as an extra an album is sold
+/// with later: a bonus track, or another version of a song (live, demo, remix...).
+#[must_use]
+pub fn marked_as_extra(title: &str) -> bool {
+    let note = |text: &str| {
+        let words = delune_core::text::words(text);
+        words.iter().any(|w| w == "bonus") || version_of(&words).iter().any(|w| *w != "reprise")
+    };
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[']) {
+        let inner = &rest[open + 1..];
+        let close = inner.find([')', ']']).unwrap_or(inner.len());
+        if note(&inner[..close]) {
+            return true;
+        }
+        rest = &inner[close..];
+    }
+    title.rsplit_once(" - ").is_some_and(|(name, end)| !name.trim().is_empty() && note(end))
+}
+
 /// Pair each track with a file, as [`assess`] describes: `None` for a track no file is.
 fn pair_with(expected: &[ExpectedTrack], offered: &[OfferedTrack], near: bool) -> Vec<Option<usize>> {
     let discs = expected.iter().map(|t| t.disc).max().unwrap_or(1);

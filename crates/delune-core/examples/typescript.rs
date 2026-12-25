@@ -220,6 +220,7 @@ fn main() {
         MatchedBy,
         ResolvedTrack,
         LibraryMatch,
+        AlbumSongs,
         LibraryState,
         LibraryTrack,
         SearchEvent,

@@ -27,6 +27,9 @@
 //! that finds no usable copy hands its album over once, within a daily limit; what
 //! it fetches waits in Review, its track count checked.
 //!
+//! A hunt can also be for only the songs a library album lacks ([`crate::gaps`]): then the
+//! person with the most of them is asked for those files alone, and they join the album.
+//!
 //! Everything a hunt downloads still goes through Review (ADR 0005). Hunts are saved
 //! under the `hunts` key and pick up where they were after a restart.
 
@@ -321,6 +324,50 @@ pub fn choose<S: std::hash::BuildHasher>(
     Choice { best: None, options }
 }
 
+/// For a hunt after only the songs its album lacks: whoever has the most of them, lossless
+/// and at one quality, with just those files, and which songs they are. The album's own
+/// quality `have` comes first, so it doesn't end up mixed, then the preferred one.
+#[must_use]
+pub fn choose_missing<S: std::hash::BuildHasher>(
+    hunt: &Hunt,
+    candidates: &[Candidate],
+    tried: &HashSet<(String, String), S>,
+    have: Option<delune_core::Quality>,
+    preferred: PreferredQuality,
+) -> Option<(Candidate, Vec<HuntTrack>)> {
+    let wanted = expected(hunt);
+    let found = candidates
+        .iter()
+        .filter(|c| !tried.contains(&(c.username.clone(), c.folder.clone())))
+        .filter(|c| hunt.min_quality.at_least_lossless().accepts(QualityTier::of(c.quality)))
+        .filter_map(|c| {
+            let audio: Vec<_> = c.files.iter().filter(|f| f.audio).collect();
+            let picks: Vec<(usize, usize)> = album_check::pair_to_fetch(&wanted, &offered(c))
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, j)| Some((i, j?)))
+                .collect();
+            let files: Vec<_> = picks.iter().map(|&(_, j)| audio[j].clone()).collect();
+            let one_quality = album_check::same_quality(files.iter().filter_map(|f| f.quality));
+            if files.is_empty() || !one_quality {
+                return None;
+            }
+            let tracks: Vec<HuntTrack> = picks.iter().map(|&(i, _)| hunt.tracks[i].clone()).collect();
+            Some((Candidate { files, ..c.clone() }, tracks))
+        });
+    let like_the_rest = |c: &Candidate| {
+        have.zip(c.files.first().and_then(|f| f.quality)).is_some_and(|(a, b)| album_check::same_quality([a, b]))
+    };
+    let pref = |c: &Candidate| preferred.score(QualityTier::of(c.quality));
+    found.min_by(|(a, x), (b, y)| {
+        y.len()
+            .cmp(&x.len())
+            .then(like_the_rest(b).cmp(&like_the_rest(a)))
+            .then(pref(b).cmp(&pref(a)))
+            .then(Candidate::compare_in(a, b, 1))
+    })
+}
+
 /// When there's no FLAC at all: the best lossy copies, for someone to get anyway.
 /// Never started on their own. Most complete first, then the highest bitrate.
 #[must_use]
@@ -551,7 +598,13 @@ pub(crate) async fn search(
             break;
         }
         let joined = join_discs(found.clone());
-        if choose(hunt, &expected, &joined, &tried(hunt), preferred).best.is_some() {
+        let whole = if hunt.only_missing {
+            choose_missing(hunt, &joined, &tried(hunt), None, preferred)
+                .is_some_and(|(_, found)| found.len() == hunt.tracks.len())
+        } else {
+            choose(hunt, &expected, &joined, &tried(hunt), preferred).best.is_some()
+        };
+        if whole {
             break;
         }
         tracing::debug!(%query, found = found.len(), "no complete copy yet; searching more broadly");
@@ -579,7 +632,13 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
     if resume_download(app, &hunt) {
         return;
     }
-    let hunt = fill_tracklist(app, &hunt).await;
+    let hunt = if hunt.only_missing {
+        // Some may have come another way since.
+        let Some(hunt) = still_missing(app, &hunt).await else { return };
+        hunt
+    } else {
+        fill_tracklist(app, &hunt).await
+    };
 
     let candidates = if let Some(candidates) = app.hunts.recent(id).filter(|_| !wishlist) {
         candidates
@@ -633,6 +692,10 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         return;
     }
     let preferred = app.automation.preferred_quality();
+    if hunt.only_missing {
+        start_missing(app, &hunt, &candidates, preferred).await;
+        return;
+    }
     let choice = choose(&hunt, &expected(&hunt), &candidates, &tried(&hunt), preferred);
     if let Some(best) = choice.best {
         start_attempt(app, id, &best, false);
@@ -664,6 +727,62 @@ async fn search_and_start(app: &AppState, id: &str, wishlist: bool) {
         fall_back(&app, &id).await;
         look_for_free(&app, &id).await;
     });
+}
+
+/// Hunt `hunt`, after only what its library album lacks, as that is now; `None` when it's
+/// over because the library has them all.
+async fn still_missing(app: &AppState, hunt: &Hunt) -> Option<Hunt> {
+    let Some(target) = &hunt.target_album else { return Some(hunt.clone()) };
+    let library = crate::library::lookup(app, Some(&target.artist), &target.album, None).await;
+    if library.state != delune_core::api::LibraryState::InLibrary {
+        return Some(hunt.clone());
+    }
+    let tracks = crate::gaps::lacking(&library, &hunt.tracks);
+    let done = tracks.is_empty();
+    let updated = app.hunts.update(&hunt.id, |h| {
+        h.tracks = if done { std::mem::take(&mut h.tracks) } else { tracks };
+        if done {
+            h.status = HuntStatus::Done;
+            h.message = Some(prep::IN_LIBRARY.into());
+        }
+    });
+    if done {
+        changed(app);
+        return None;
+    }
+    updated
+}
+
+/// Download the songs `hunt`'s album lacks from whoever has the most of them; any nobody
+/// has are said to be missing still. With none at all it waits, like any hunt.
+async fn start_missing(app: &AppState, hunt: &Hunt, candidates: &[Candidate], preferred: PreferredQuality) {
+    let have = match &hunt.target_album {
+        Some(target) => crate::library::lookup(app, Some(&target.artist), &target.album, None).await.quality,
+        None => None,
+    };
+    let id = hunt.id.as_str();
+    if let Some((best, found)) = choose_missing(hunt, candidates, &tried(hunt), have, preferred) {
+        if let Some(target) = &hunt.target_album {
+            app.gaps.not_found(target, hunt.tracks.iter().filter(|t| !found.contains(t)));
+        }
+        app.hunts.update(id, |h| h.tracks = found);
+        start_attempt(app, id, &best, false);
+        return;
+    }
+    let no_flac = lossy_only(hunt, candidates);
+    let updated = app.hunts.update(id, |h| {
+        h.last_searched = Some(now());
+        h.status = HuntStatus::Watching;
+        h.download_id = None;
+        h.no_flac = no_flac;
+        h.message = (!no_flac).then(|| "Nobody is sharing the missing songs yet".into());
+    });
+    changed(app);
+    if let Some(hunt) = updated {
+        settled(app, &hunt);
+    }
+    let (app, id) = (app.clone(), id.to_owned());
+    tokio::spawn(async move { fall_back(&app, &id).await });
 }
 
 /// The hunt's current download is from the outside downloader.
@@ -700,6 +819,10 @@ pub(crate) async fn fall_back(app: &AppState, id: &str) {
     }
     // Someone handing it over by hand right now goes instead.
     let Some(_claim) = app.external.claim(id) else { return };
+    if hunt.only_missing {
+        crate::gaps::fetch_for(app, &hunt, true).await;
+        return;
+    }
     if let Err(NoFetch::Refused(_, _, reason)) = hand_over(app, id, false).await {
         tracing::info!(%id, %reason, "fallback fetch refused");
         app.hunts.update(id, |h| {
@@ -728,7 +851,7 @@ pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoF
         return Err(NoFetch::Refused(StatusCode::CONFLICT, "busy", "It's already being handed over.".to_owned()));
     };
     let Some(mut hunt) = app.hunts.get(id) else { return Err(NoFetch::Off) };
-    if hunt.deezer_id.is_none() {
+    if hunt.deezer_id.is_none() && !hunt.only_missing {
         hunt = fill_tracklist(app, &hunt).await;
     }
     let settings = app.external.settings();
@@ -749,6 +872,10 @@ pub(crate) async fn fetch_external(app: &AppState, id: &str) -> Result<Hunt, NoF
     });
     if let Some((status, code, reason)) = refusal {
         return Err(NoFetch::Refused(status, code, reason));
+    }
+    if hunt.only_missing {
+        crate::gaps::fetch_for(app, &hunt, false).await;
+        return app.hunts.get(id).ok_or(NoFetch::Off);
     }
     let result = hand_over(app, id, true).await;
     if result.is_err() {
@@ -1219,7 +1346,9 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         &hunt.requested_by,
         NotificationKind::ReviewReady,
         hunt.album.clone(),
-        Some(if faults.is_empty() {
+        Some(if faults.is_empty() && hunt.only_missing {
+            format!("{tracks} missing {}, ready for review", if tracks == 1 { "song" } else { "songs" })
+        } else if faults.is_empty() {
             format!("All {tracks} tracks, ready for review")
         } else if external {
             "Needs a look in Review".to_owned()
@@ -1452,8 +1581,43 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
 
+/// Get only `tracks`, what the library's `target` lacks, for `username`.
+pub(crate) fn hunt_missing(
+    app: &AppState,
+    username: &str,
+    target: &delune_core::api::TargetAlbum,
+    tracks: Vec<HuntTrack>,
+) -> Result<Hunt, Box<Response>> {
+    let request = HuntRequest {
+        artist: target.artist.clone(),
+        album: target.album.clone(),
+        year: None,
+        cover: None,
+        deezer_id: None,
+        tracks,
+        min_quality: delune_core::api::MinQuality::Lossless,
+        playlist: None,
+        again: true,
+        via: HuntVia::Soulseek,
+        target_album: Some(target.clone()),
+    };
+    let (_, hunt) = add_hunt(app, username, request, true)?;
+    launch(app, &hunt.id);
+    changed(app);
+    Ok(hunt)
+}
+
 /// Make a hunt from a request, or return the one already going for that album.
 pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) -> Result<(bool, Hunt), Box<Response>> {
+    add_hunt(app, username, request, false)
+}
+
+fn add_hunt(
+    app: &AppState,
+    username: &str,
+    request: HuntRequest,
+    only_missing: bool,
+) -> Result<(bool, Hunt), Box<Response>> {
     let (artist, album) = (request.artist.trim().to_owned(), request.album.trim().to_owned());
     if artist.is_empty() || album.is_empty() {
         return Err(Box::new(error(StatusCode::BAD_REQUEST, "no-album", "Say which album, and by whom.")));
@@ -1464,6 +1628,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
     let same = |h: &&Hunt| {
         h.requested_by == username
             && active(h.status)
+            && h.only_missing == only_missing
             && h.artist.eq_ignore_ascii_case(&artist)
             && h.album.eq_ignore_ascii_case(&album)
     };
@@ -1506,6 +1671,7 @@ pub(crate) fn create_hunt(app: &AppState, username: &str, request: HuntRequest) 
         fallback_tried: false,
         kept_options: Vec::new(),
         target_album: request.target_album,
+        only_missing,
     };
     items.push(hunt.clone());
     app.hunts.save(&items);
@@ -1797,19 +1963,23 @@ pub async fn retry(State(app): State<AppState>, user: CurrentUser, UrlPath(id): 
     {
         return refused;
     }
-    // Starting over: everyone may be asked again.
-    app.hunts.results.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-    let hunt = app.hunts.update(&id, |h| {
+    Json(search_again(&app, &id)).into_response()
+}
+
+/// Search for hunt `id` from the start: everyone may be asked again.
+pub(crate) fn search_again(app: &AppState, id: &str) -> Option<Hunt> {
+    app.hunts.results.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+    let hunt = app.hunts.update(id, |h| {
         h.status = HuntStatus::Searching;
         h.message = None;
         for attempt in &mut h.attempts {
             attempt.started_at = 0;
         }
     });
-    app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-    launch(&app, &id);
-    changed(&app);
-    Json(hunt).into_response()
+    app.hunts.notified.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+    launch(app, id);
+    changed(app);
+    hunt
 }
 
 /// The hunt, when `user` asked for it or is an admin: only they may act on a free
@@ -2017,6 +2187,7 @@ mod tests {
             fallback_tried: false,
             kept_options: Vec::new(),
             target_album: None,
+            only_missing: false,
         }
     }
 
@@ -2256,6 +2427,25 @@ mod tests {
         );
         assert!(choice.best.is_none());
         assert!(choice.options.is_empty());
+    }
+
+    /// After only the missing songs: whoever has the most of them, and only those files.
+    #[test]
+    fn missing_songs_come_alone_from_whoever_has_most() {
+        let mut h = hunt(ANIMALS);
+        h.tracks = vec![h.tracks[1].clone(), h.tracks[3].clone()];
+        let pick = |copies: &[Candidate], have| {
+            choose_missing(&h, copies, &HashSet::new(), have, PreferredQuality::Highest)
+                .map(|(c, found)| (c.username, c.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>(), found.len()))
+        };
+        let one = folder("one", "@@o\\Animals", &WHOLE[..3], HIRES);
+        let (cd, hires) = (folder("cd", "@@c\\Animals", WHOLE, CD), folder("hires", "@@h\\Animals", WHOLE, HIRES));
+        let both = vec!["02 - Dogs.flac".to_owned(), "04 - Sheep.flac".to_owned()];
+        assert_eq!(pick(&[one.clone(), cd.clone()], None), Some(("cd".into(), both.clone(), 2)));
+        assert_eq!(pick(&[hires.clone(), cd.clone()], Some(CD)), Some(("cd".into(), both.clone(), 2)), "like the rest");
+        assert_eq!(pick(&[cd, hires], None), Some(("hires".into(), both, 2)));
+        assert_eq!(pick(&[one], None), Some(("one".into(), vec!["02 - Dogs.flac".to_owned()], 1)), "some beat none");
+        assert_eq!(pick(&[folder("m", "@@m\\Animals", WHOLE, MP3)], None), None, "never lossy");
     }
 
     #[test]
@@ -2702,7 +2892,10 @@ mod tests {
             album: None,
             artist: None,
             year: None,
-            tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+            tracks: titles
+                .iter()
+                .map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None, duration_secs: None })
+                .collect(),
             quality_label: None,
             quality: None,
             navidrome_link: None,
