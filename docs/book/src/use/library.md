@@ -39,8 +39,8 @@ Album, artist and song names are links throughout the app.
 - **Album:** cover, tracklist and running time, whether it's in your library, **Find on
   Soulseek**, **Keep looking for it**, the Bandcamp price, and following the artist.
   In the iPhone app, an album your library has only part of shows the whole tracklist with
-  the missing songs dimmed, and **Get 3 missing** gets just those. They join the album. A
-  plain edition that's whole never counts bonus tracks as missing.
+  the missing songs dimmed, and **Get 3 missing** gets just those. They join the album.
+  Tracks marked as bonus, live or demo versions don't count as missing from a plain edition.
 - **Artist:** what your library has by them, their albums and singles (from Deezer),
   their SoundCloud, and **Follow artist**.
 - **Song:** where it's from, and its lyrics, verse by verse, with **Copy**.

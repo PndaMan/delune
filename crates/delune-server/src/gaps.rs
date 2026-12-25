@@ -46,8 +46,6 @@ const ADDED_FOR: u64 = 10 * 60;
 const MISSED_FOR: u64 = 24 * 60 * 60;
 /// How often a fetch under way is looked at before the next song's turn.
 const LOOK_EVERY: Duration = Duration::from_millis(400);
-/// How long an album's files are taken at their word before they're read again.
-const FILES_FRESH: Duration = Duration::from_secs(10 * 60);
 /// Where what was asked for is saved.
 const SAVED: &str = "gaps";
 
@@ -61,8 +59,6 @@ pub struct Gaps {
     /// The outside downloader's turn at each album: one of its songs at a time.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     lookups: Mutex<Lookups>,
-    /// How many songs an album has by its files' own word, and when they were read.
-    stated: Mutex<HashMap<String, (Instant, Option<usize>)>>,
 }
 
 #[derive(Debug, Default)]
@@ -265,41 +261,6 @@ fn edition<'a>(library: &[LibraryTrack], listings: &'a [Listing]) -> Option<Vec<
         .map(|(_, songs)| songs)
 }
 
-/// How many of the listed songs count, given which the library has (`have`). A listing can
-/// end in songs only a later edition has, with nothing to mark them as extras. When all
-/// that's missing is at the end, and the files say themselves that they're the whole album,
-/// it is.
-async fn counted(app: &AppState, album: &TargetAlbum, have: &[Option<usize>], in_library: usize) -> usize {
-    let end = have.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
-    let only_the_end = end < have.len() && have[..end].iter().all(Option::is_some);
-    if only_the_end && stated(app, album, in_library).await == Some(in_library) { end } else { have.len() }
-}
-
-/// How many songs `album` has by its files' own word, when they agree and are all there.
-async fn stated(app: &AppState, album: &TargetAlbum, in_library: usize) -> Option<usize> {
-    let root = app.library.library_dir.clone()?;
-    // Read again as soon as a song joins.
-    let key = format!("{}\u{1f}{in_library}", key(album));
-    {
-        let mut read = lock(&app.gaps.stated);
-        read.retain(|_, (at, _)| at.elapsed() < FILES_FRESH);
-        if let Some((_, stated)) = read.get(&key) {
-            return *stated;
-        }
-    }
-    let ((template, options), album) = (app.naming.current(), album.clone());
-    let stated = tokio::task::spawn_blocking(move || {
-        use delune_library::merge;
-        let found = merge::find_existing(&root, &template, &options, &album.artist, &album.album, None, None)?;
-        merge::whole_by_its_tags(&root.join(found.folder))
-    })
-    .await
-    .ok()
-    .flatten();
-    lock(&app.gaps.stated).insert(key, (Instant::now(), stated));
-    stated
-}
-
 /// `album`'s listings, from what's kept, else looked up in the background.
 fn listings(app: &AppState, album: &TargetAlbum) -> (TracklistState, Vec<Listing>) {
     match sources::kept_listings(app, &album.artist, &album.album) {
@@ -385,11 +346,8 @@ async fn look(app: &AppState, artist: Option<&str>, album: &str) -> Look {
     if songs.is_none() && tracklist == TracklistState::Known {
         tracklist = TracklistState::Unknown;
     }
-    let mut listed: Vec<ListedSong> = songs.unwrap_or_default().into_iter().cloned().collect();
-    let mut have = album_check::pair(&expected(&listed), &owned(&library.tracks));
-    let counted = counted(app, &target, &have, library.tracks.len()).await;
-    listed.truncate(counted);
-    have.truncate(counted);
+    let listed: Vec<ListedSong> = songs.unwrap_or_default().into_iter().cloned().collect();
+    let have = album_check::pair(&expected(&listed), &owned(&library.tracks));
     let progress = Progress::of(app, &target, &expected(&listed), None);
 
     let mut wanted = Vec::new();
