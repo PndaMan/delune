@@ -2924,15 +2924,13 @@ mod tests {
         let credentials = delune_navidrome::Credentials { username: "x".into(), password: "x".into() };
         let navidrome = delune_navidrome::Client::new("http://navidrome.invalid", credentials).ok();
         let app = AppState { navidrome, accounts, ..AppState::default() };
+        let track = |t: &&str| LibraryTrack { title: (*t).into(), track: None, disc: None, duration_secs: None };
         let has = |titles: &[&str]| LibraryMatch {
             state: if titles.is_empty() { LibraryState::NotInLibrary } else { LibraryState::InLibrary },
             album: None,
             artist: None,
             year: None,
-            tracks: titles
-                .iter()
-                .map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None, duration_secs: None })
-                .collect(),
+            tracks: titles.iter().map(track).collect(),
             quality_label: None,
             quality: None,
             navidrome_link: None,
