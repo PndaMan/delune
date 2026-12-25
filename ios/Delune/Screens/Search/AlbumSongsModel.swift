@@ -102,6 +102,8 @@ extension DeluneAPI {
 @MainActor @Observable
 final class AlbumSongsModel {
     private(set) var found: AlbumSongs?
+    /// The server answered, if only that it can't say.
+    private(set) var answered = false
     /// Asked for, and the server hasn't answered yet.
     private(set) var starting = false
     /// How long to wait before looking again; nil when nothing is happening.
@@ -124,7 +126,10 @@ final class AlbumSongsModel {
 
     func load(_ ask: () async throws -> AlbumSongs) async {
         looks += 1
-        guard let answer = try? await ask(), !Task.isCancelled, !starting else { return }
+        let answer = try? await ask()
+        guard !Task.isCancelled else { return }
+        answered = true
+        guard let answer, !starting else { return }
         if answer != found { found = answer }
     }
 

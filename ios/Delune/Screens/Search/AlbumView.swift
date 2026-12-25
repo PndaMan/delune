@@ -87,7 +87,7 @@ struct AlbumView: View {
                         FetchWithMenuItem(artist: artist, album: title, year: year,
                                           cover: info?.cover ?? album.cover)
                     }
-                    if app.canSearch, huntsHere || asksHere || playLink != nil {
+                    if app.canSearch, huntsHere || asksHere || playLink != nil || songs.offer != .none {
                         Divider()
                         Button(action: find) {
                             Label("Find on Soulseek", systemImage: "magnifyingglass")
@@ -110,7 +110,7 @@ struct AlbumView: View {
         .task(id: watching) { await follow() }
         // Songs land, go to Review or miss whoever started them.
         .onTopic(["downloads", "hunts"]) {
-            if held != nil, songs.nextLook == nil { watching += 1 }
+            if owned, songs.nextLook == nil { watching += 1 }
         }
     }
 
@@ -241,11 +241,12 @@ struct AlbumView: View {
     private var tracks: some View {
         VStack(spacing: 0) {
             if let held, !held.songs.isEmpty {
-                ForEach(held.songs, id: \.self) { song in
+                // By place in the list: a song stays the same row while it comes.
+                ForEach(Array(held.songs.enumerated()), id: \.offset) { _, song in
                     row(AlbumTrack(position: song.position, title: song.title, artist: song.artist,
                                    durationSecs: song.durationSecs, deezerId: song.deezerId), state: song.state, percent: song.percent)
                 }
-            } else if loading {
+            } else if loading || (owned && !songs.answered) {
                 SkeletonRows(count: 8, art: .number, inset: false)
             } else if let loadError, info == nil {
                 // Not an empty album: say what went wrong, with Try again when that could help.
