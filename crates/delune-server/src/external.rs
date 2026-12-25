@@ -825,7 +825,7 @@ fn refuse_in_open_mode(app: &AppState) -> Option<Response> {
         (status = 201, description = "Fetching", body = delune_core::api::DownloadJob),
         (status = 400, description = "Not a web address", body = delune_core::api::ApiError),
         (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
-        (status = 409, description = "No downloader is set up", body = delune_core::api::ApiError),
+        (status = 409, description = "No downloader is set up, or the song is on its way", body = delune_core::api::ApiError),
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
@@ -897,12 +897,69 @@ pub async fn fetch(
         Err(refused) => return *refused,
     };
 
+    // A song an album lacks may be on its way already, with the rest of them.
+    let mut _one = None;
+    if request.target_album.is_some()
+        && let (Some(target), Some(song)) = (&target, request.deezer_track_id)
+    {
+        _one = Some(app.gaps.hold().await);
+        if let Some(reason) = crate::gaps::already_coming(&app, target, song).await {
+            return error(StatusCode::CONFLICT, "on-its-way", reason);
+        }
+    }
+
     let (job, cancelled) =
         crate::downloads::begin_external(&app, &settings.name, title, request.artist.as_deref(), &user.username);
     let job = crate::downloads::aim(&app, &job.id, target).unwrap_or(job);
     tracing::info!(id = %job.id, by = %user.username, downloader = %settings.name, mode = ?settings.mode, track = meta.is_track(), "fetching with an outside downloader");
     spawn(&app, settings, &job, cancelled, url, meta, callback_base);
     (StatusCode::CREATED, Json(job)).into_response()
+}
+
+/// Whether `user` may hand things to the outside downloader, and it's set up.
+pub(crate) fn may_fetch(app: &AppState, user: &CurrentUser) -> bool {
+    shown_to(app, user).is_some_and(|downloader| downloader.ready)
+}
+
+/// Fetch one song from Deezer for a library album, on `username`'s behalf: what the
+/// album lacks ([`crate::gaps`]), once whoever asked was allowed to. `base` is where a
+/// webhook reaches delune ([`callback_base`]).
+///
+/// # Errors
+/// Why it didn't start, in a line.
+pub(crate) async fn fetch_missing(
+    app: &AppState,
+    username: &str,
+    song: &crate::explore::sources::ListedSong,
+    target: &delune_core::api::TargetAlbum,
+    base: Option<&str>,
+) -> Result<DownloadJob, String> {
+    let settings = app.external.settings();
+    if !ready(&settings) || app.accounts.mode() == delune_core::api::AuthMode::Open {
+        return Err("No downloader is set up.".to_owned());
+    }
+    let Some(id) = song.deezer_id else { return Err("It isn't on Deezer.".to_owned()) };
+    let request = FetchRequest {
+        url: String::new(),
+        title: song.title.clone(),
+        artist: song.artist.clone().or_else(|| Some(target.artist.clone())),
+        deezer_track_id: Some(id),
+        target_album: Some(target.clone()),
+    };
+    let meta = track_metadata(app, id, &request).await;
+    let url = meta.deezer_url().unwrap_or_default();
+    let callback_base = match settings.mode {
+        ExternalMode::Command => String::new(),
+        ExternalMode::Webhook => {
+            base.ok_or("Set delune's address under Server, so the downloader can call back.")?.to_owned()
+        }
+    };
+    let (job, cancelled) =
+        crate::downloads::begin_external(app, &settings.name, &request.title, request.artist.as_deref(), username);
+    let job = crate::downloads::aim(app, &job.id, request.target_album).unwrap_or(job);
+    tracing::info!(id = %job.id, by = %username, downloader = %settings.name, "fetching a song an album lacks");
+    spawn(app, settings, &job, cancelled, url, meta, callback_base);
+    Ok(job)
 }
 
 /// What's known about Deezer's song `id`: what the request says, and what Deezer
@@ -1016,7 +1073,8 @@ pub fn fetch_refusal(
     if hunt.download_id.is_some() || !waiting {
         return Some((StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy.".to_owned()));
     }
-    if hunt.deezer_id.is_none() {
+    // One after an album's missing songs hands those over, not the album.
+    if hunt.deezer_id.is_none() && !hunt.only_missing {
         return Some((
             StatusCode::CONFLICT,
             "not-on-deezer",
@@ -1071,7 +1129,7 @@ pub fn start_fallback(app: &AppState, hunt: &Hunt, meta: Metadata) -> Result<Dow
 
 /// Where a webhook downloader reaches delune: its public address, or the one this
 /// request came to.
-fn callback_base(app: &AppState, headers: &HeaderMap) -> Option<String> {
+pub(crate) fn callback_base(app: &AppState, headers: &HeaderMap) -> Option<String> {
     if let Some(url) = crate::server_settings::public_url(app) {
         return Some(url.trim_end_matches('/').to_owned());
     }

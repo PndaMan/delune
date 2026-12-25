@@ -319,7 +319,12 @@ mod tests {
                 album: Some("Twoism".into()),
                 artist: None,
                 year: None,
-                tracks: vec![LibraryTrack { title: "Sixtyniner".into(), track: Some(1), disc: None }],
+                tracks: vec![LibraryTrack {
+                    title: "Sixtyniner".into(),
+                    track: Some(1),
+                    disc: None,
+                    duration_secs: None,
+                }],
                 quality_label: Some("FLAC 16/44.1".into()),
                 quality: None,
                 navidrome_link: None,
@@ -633,6 +638,7 @@ mod tests {
             fallback_tried: false,
             kept_options: Vec::new(),
             target_album: None,
+            only_missing: false,
         }
     }
 

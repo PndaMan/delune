@@ -41,7 +41,7 @@ struct SongView: View {
                 }
             }
         }
-        .findDestination($finding)
+        .findDestination($finding, gap: song.gap)
         .task(id: song) { await load() }
         // Cancelled, or taken off the list: it can be fetched again.
         .onChange(of: songJob == nil || FetchStatus(songJob) == .stopped) { _, gone in
@@ -179,7 +179,7 @@ struct SongView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if hasAlbum, let artist = song.artist, let album = song.album {
                 BestCopyButton(artist: artist, album: album, year: song.year, cover: song.cover,
-                               fetchInline: false, showsReason: songJobID == nil)
+                               fetchInline: false, showsReason: songJobID == nil, joins: song.gap?.album)
             } else if let name = songFetchWith, songJobID == nil {
                 Button(action: fetchSong) {
                     HStack(spacing: Spacing.xs) {
@@ -233,7 +233,8 @@ struct SongView: View {
             }
         }
         if hasAlbum, let artist = song.artist, let album = song.album {
-            FetchWithMenuItem(artist: artist, album: album, year: song.year, cover: song.cover, namesAlbum: true)
+            FetchWithMenuItem(artist: artist, album: album, year: song.year, cover: song.cover, namesAlbum: true,
+                              joins: song.gap?.album)
         }
         if app.canSearch {
             Button(action: find) { Label("Find on Soulseek", systemImage: "magnifyingglass") }
@@ -250,7 +251,8 @@ struct SongView: View {
         fetchingSong = true
         Task {
             defer { fetchingSong = false }
-            if let job = await SongFetch.start(app, deezerId: deezerId, title: song.title, artist: song.artist) {
+            if let job = await SongFetch.start(app, deezerId: deezerId, title: song.title, artist: song.artist,
+                                               joins: song.gap?.album) {
                 withAnimation(.smooth) { songJobID = job.id }
             }
         }

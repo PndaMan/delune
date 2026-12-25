@@ -48,6 +48,8 @@ struct LibraryHolding: Codable, Sendable, Equatable {
     var qualityLabel: String?
     /// The library copy's quality (its weakest track), to compare with a copy to download.
     var quality: Quality? = nil
+    /// The album's page in Navidrome's web app, where it plays.
+    var navidromeLink: String? = nil
 
     var owned: Bool { state == "in-library" }
 }

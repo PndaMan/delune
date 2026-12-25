@@ -111,6 +111,8 @@ final class StillsTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
             rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active))
+        // A screen called "…-largest" is another one, at the largest text size.
+        if screen.hasSuffix("-largest") { window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
         window.makeKeyAndVisible()
         AppModel.shared.becameActive()
 

@@ -55,6 +55,20 @@ pub struct Downloads {
     status_changes: broadcast::Sender<(DownloadJob, JobStatus)>,
     /// Each import, with the tracks it put in the library.
     arrivals: broadcast::Sender<Arrived>,
+    /// Finished downloads being checked, and imported when they may be with nobody looking.
+    settling: Mutex<std::collections::HashSet<String>>,
+}
+
+/// A download is being checked, and maybe imported, until this is dropped.
+struct Settling<'a> {
+    downloads: &'a Downloads,
+    id: &'a str,
+}
+
+impl Drop for Settling<'_> {
+    fn drop(&mut self) {
+        self.downloads.settling.lock().unwrap_or_else(PoisonError::into_inner).remove(self.id);
+    }
 }
 
 /// An import that just happened: the job, and the tracks it wrote (library-relative).
@@ -75,6 +89,7 @@ impl Default for Downloads {
             slot_freed: Notify::new(),
             status_changes: broadcast::channel(64).0,
             arrivals: broadcast::channel(64).0,
+            settling: Mutex::default(),
         }
     }
 }
@@ -155,6 +170,25 @@ impl Downloads {
             slot_freed: Notify::new(),
             status_changes: broadcast::channel(64).0,
             arrivals: broadcast::channel(64).0,
+            settling: Mutex::default(),
+        }
+    }
+
+    fn settle<'a>(&'a self, id: &'a str) -> Settling<'a> {
+        self.settling.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned());
+        Settling { downloads: self, id }
+    }
+
+    /// Whether `job` is over as far as delune by itself goes: imported, failed, stopped, or
+    /// waiting for someone in Review.
+    pub(crate) fn settled(&self, job: &DownloadJob) -> bool {
+        match job.status {
+            JobStatus::Queued | JobStatus::Downloading => false,
+            JobStatus::Ready => {
+                matches!(job.review, ReviewState::Ready | ReviewState::Failed)
+                    && !self.settling.lock().unwrap_or_else(PoisonError::into_inner).contains(&job.id)
+            }
+            JobStatus::Imported | JobStatus::Failed | JobStatus::Cancelled => true,
         }
     }
 
@@ -801,6 +835,7 @@ fn start(app: &AppState, client: delune_soulseek::Client, job: &DownloadJob, can
         drop(held);
         let ready = downloads.review(&id).is_some_and(|(status, ..)| status == JobStatus::Ready);
         if ready {
+            let _settling = downloads.settle(&id);
             check_job(&app, &id, staging, context).await;
             if crate::hunts::checked(&app, &id).await {
                 crate::review::auto_import(&app, &id).await;
@@ -933,6 +968,7 @@ fn recheck(app: &AppState, job: &DownloadJob) {
     let (id, staging) = (job.id.clone(), staging_dir(&app.data_dir, &job.id));
     let app = app.clone();
     tokio::spawn(async move {
+        let _settling = app.downloads.settle(&id);
         check_job(&app, &id, staging, context).await;
         // Fetched jobs and restarts come through here too.
         if crate::hunts::checked(&app, &id).await {
@@ -1660,10 +1696,7 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
 /// The library album job `id` was started to fill in: its own, or its album hunt's.
 fn target_of(app: &AppState, id: &str) -> Option<delune_core::api::TargetAlbum> {
     let job = app.downloads.get(id)?;
-    job.target_album.or_else(|| {
-        let hunt = job.hunt_id?;
-        app.hunts.snapshot().into_iter().find(|h| h.id == hunt)?.target_album
-    })
+    job.target_album.or_else(|| app.hunts.get(&job.hunt_id?)?.target_album)
 }
 
 /// Join the library album the download was started for: its folder, its album tags and

@@ -637,6 +637,75 @@ pub async fn deezer_songs(app: &AppState, id: u64) -> Result<Vec<HuntTrack>, Unr
     .await
 }
 
+/// One listing of an album on Deezer, with its songs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Listing {
+    pub songs: Vec<ListedSong>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ListedSong {
+    pub disc: u32,
+    pub position: u32,
+    pub title: String,
+    pub artist: Option<String>,
+    pub duration_secs: Option<u32>,
+    pub deezer_id: Option<u64>,
+}
+
+/// Listings of one album read, at most: the likeliest, when Deezer has it many times over.
+const LISTINGS: usize = 4;
+
+fn listings_key(artist: &str, album: &str) -> String {
+    format!("dz-listings:{}|{}", artist.trim().to_lowercase(), album.trim().to_lowercase())
+}
+
+/// [`deezer_listings`], when they're kept from the last time. Asks nobody.
+#[must_use]
+pub fn kept_listings(app: &AppState, artist: &str, album: &str) -> Option<Vec<Listing>> {
+    app.db.looked_up(&listings_key(artist, album), KEEP_FOR)
+}
+
+/// Keep `listings` as if Deezer had answered them, for tests.
+#[cfg(test)]
+pub fn keep_listings(app: &AppState, artist: &str, album: &str, listings: &[Listing]) {
+    app.db.remember_lookup(&listings_key(artist, album), listings);
+}
+
+/// Every listing of an album on Deezer with its songs, the likeliest first; none when
+/// Deezer doesn't have it.
+pub async fn deezer_listings(app: &AppState, artist: &str, album: &str) -> Result<Vec<Listing>, Unreachable> {
+    kept(app, &listings_key(artist, album), || async {
+        let editions = crate::music::editions(app, Some(artist).filter(|a| !a.is_empty()), album);
+        let mut listings: Vec<Listing> = Vec::new();
+        for edition in editions.await.map_err(|_| Unreachable)?.iter().take(LISTINGS) {
+            let Some(id) = number(edition, "id") else { continue };
+            let found = deezer(app, &format!("/album/{id}/tracks"), &[("limit", "500")]).await?;
+            let items = found.as_ref().and_then(|f| f.get("data")?.as_array().cloned()).unwrap_or_default();
+            let small = |t: &Value, key: &str| number(t, key).and_then(|n| u32::try_from(n).ok());
+            let songs: Vec<ListedSong> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| {
+                    Some(ListedSong {
+                        disc: small(t, "disk_number").unwrap_or(1),
+                        position: small(t, "track_position").unwrap_or_else(|| u32::try_from(i + 1).unwrap_or(1)),
+                        title: text(t, "title")?,
+                        artist: t.pointer("/artist/name").and_then(Value::as_str).map(str::to_owned),
+                        duration_secs: small(t, "duration"),
+                        deezer_id: number(t, "id"),
+                    })
+                })
+                .collect();
+            if !songs.is_empty() {
+                listings.push(Listing { songs });
+            }
+        }
+        Ok(listings)
+    })
+    .await
+}
+
 /// A Deezer album's barcode and its tracks' ISRCs, when Deezer has them. Values
 /// that aren't plain codes are left out.
 pub async fn deezer_codes(app: &AppState, id: u64) -> (Option<String>, Vec<String>) {

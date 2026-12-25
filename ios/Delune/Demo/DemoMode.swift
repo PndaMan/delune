@@ -108,6 +108,12 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case searchFixed = "search-fixed"
     case coverStates = "cover-states"
     case searchHome = "search-home", searchTypeahead = "search-typeahead", searchRunning = "search-running", searchCleared = "search-cleared", releaseSheet = "release-sheet", searchOwned = "search-results-owned", searchOwnedAll = "search-owned-all", releaseRepeat = "release-repeat", album, albumOwned = "album-owned", albumAsk = "album-ask", artist, radar, stats, playlistImport = "playlist-import"
+    // A library album with songs missing (DemoFixtures+AlbumSongs.swift): before, during and after Get; what's
+    // left when one is in Review and one wasn't found; before the tracklist is known; someone who can't download;
+    // an older server, a broken one; long titles, and the largest text.
+    case albumGaps = "album-gaps", albumGetting = "album-getting", albumAdded = "album-added", albumStuck = "album-stuck",
+         albumLooking = "album-looking", albumGapsListener = "album-gaps-listener", albumOlder = "album-older",
+         albumFailed = "album-failed", albumLong = "album-long", albumGapsLargest = "album-gaps-largest"
     case downloadsEmpty = "downloads-empty", reviewEmpty = "review-empty", requests, profile, signIn = "sign-in", pairing
     case explore, exploreNeedsPlays = "explore-needs-plays", exploreNeedsSignIn = "explore-needs-sign-in",
          exploreLibrary = "explore-library", exploreEmpty = "explore-empty", exploreOutdated = "explore-outdated",
@@ -211,6 +217,7 @@ extension DemoScreen {
         case .historyEmpty, .searchNothing, .radarEmpty: .empty
         case .wishlistFailed: .broken(path: "/wishlist")
         case .artistFailed: .broken(path: "/music/artist")
+        case .albumFailed: .broken(path: "/music/album")
         case .statsForbidden: .forbidden(path: "/stats")
         case .healthOffline: .offline
         case .soulseekOffline, .searchFailed: .soulseekDown

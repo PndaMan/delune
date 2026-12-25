@@ -319,7 +319,12 @@ fn describe(album: &AlbumWithSongs) -> LibraryMatch {
         tracks: album
             .song
             .iter()
-            .map(|s| LibraryTrack { title: s.title.clone(), track: s.track, disc: s.disc_number })
+            .map(|s| LibraryTrack {
+                title: s.title.clone(),
+                track: s.track,
+                disc: s.disc_number,
+                duration_secs: s.duration,
+            })
             .collect(),
         quality_label: worst.map(|q| q.to_string()),
         quality: worst,
@@ -345,7 +350,10 @@ mod tests {
     fn library(state: LibraryState, titles: &[&str]) -> LibraryMatch {
         LibraryMatch {
             state,
-            tracks: titles.iter().map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None }).collect(),
+            tracks: titles
+                .iter()
+                .map(|t| LibraryTrack { title: (*t).into(), track: None, disc: None, duration_secs: None })
+                .collect(),
             ..unknown()
         }
     }
