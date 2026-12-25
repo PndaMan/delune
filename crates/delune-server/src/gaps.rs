@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_title_that_only_sounds_live_is_a_song() {
-        for title in ["Live Forever", "Demolition", "Sgt. Pepper (Reprise)", "Weird Fishes/Arpeggi", "Mix Tape"] {
+        for title in ["Live Lanterns", "Demolition Sale", "Captain Marrow (Reprise)", "Low Tide/Herons", "Mix Tape"] {
             assert!(!album_check::marked_as_extra(title), "{title}");
         }
         for title in ["Dishes (Live at the BBC)", "Dishes [Demo]", "Dishes - Acoustic", "Late Show (Bonus Track)"] {
