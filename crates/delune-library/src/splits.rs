@@ -47,6 +47,9 @@ pub enum Blocked {
     Copies,
     /// More tracks than one fix may change.
     TooBig,
+    /// No track names an album artist and the artists differ ("feat."), so the tags already agree: what it needs is an
+    /// album artist, which Tags and covers looks up.
+    NoAlbumArtist,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +202,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
         Some(Blocked::Copies)
     } else if changes.len() > MAX_FILES {
         Some(Blocked::TooBig)
+    } else if changes.is_empty() {
+        Some(Blocked::NoAlbumArtist)
     } else {
         None
     };
@@ -574,6 +579,19 @@ mod tests {
         flac(&dir.join("02.flac"), &[("ALBUM", "Kid A"), ("ALBUMARTIST", "Radiohead")]);
         let found = scan(root).findings.remove(0);
         assert_eq!(found.blocked, Some(Blocked::OtherAlbum));
+        assert!(matches!(apply(root, &found), Err(ApplyError::Blocked)));
+    }
+
+    /// Guests in the artist and no album artist: no tag here would make it one album, so no fix is offered that fails.
+    #[test]
+    fn an_album_split_by_its_guests_has_no_fix_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = root.join("Burial/Untrue");
+        flac(&dir.join("01.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Burial"), ("TRACKNUMBER", "1")]);
+        flac(&dir.join("02.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Burial feat. Four Tet"), ("TRACKNUMBER", "2")]);
+        let found = scan(root).findings.remove(0);
+        assert_eq!((found.blocked, found.changes.len()), (Some(Blocked::NoAlbumArtist), 0));
         assert!(matches!(apply(root, &found), Err(ApplyError::Blocked)));
     }
 

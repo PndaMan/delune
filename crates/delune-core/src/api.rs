@@ -3218,6 +3218,59 @@ pub struct LibraryHealth {
     pub partial: Vec<HealthFinding>,
 }
 
+/// How one library check stands, without its list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryCheck {
+    /// How many its page lists. Until the first check is done, how many it has found so far.
+    pub found: u32,
+    pub checking: bool,
+    /// How far the running check has got.
+    pub progress: Option<CheckProgress>,
+    /// When a check last finished, in seconds since 1970. None before that, so `found` 0 isn't "nothing to fix".
+    pub checked_at: Option<u64>,
+    /// Why the last check failed, when it did; `found` is from the one before.
+    pub error: Option<String>,
+}
+
+/// A trash batch without its files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RecentChange {
+    /// `POST /library/trash/{id}/restore` undoes it.
+    pub id: String,
+    /// Seconds since 1970.
+    pub created_at: u64,
+    pub label: Option<String>,
+}
+
+/// `GET /api/v1/library/checks`: Settings > Library at a glance, from the last checks. What someone may not see, or
+/// isn't known yet, is null.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LibraryChecks {
+    pub albums: Option<u32>,
+    pub duplicates: Option<LibraryCheck>,
+    pub split_albums: Option<LibraryCheck>,
+    pub mixed_quality: Option<LibraryCheck>,
+    pub tags: Option<LibraryCheck>,
+    /// What `POST /library/fix-all` would fix now, by finding: one per album, and nothing that's only flagged, can't be
+    /// fixed, isn't this person's to fix or is being fixed already.
+    pub fixable: Vec<String>,
+    /// Albums nobody has played.
+    pub unplayed: Option<u32>,
+    /// Albums a better copy could replace.
+    pub upgrades: Option<u32>,
+    pub library_bytes: Option<u64>,
+    /// The last few fixes, newest first.
+    pub changes: Vec<RecentChange>,
+    /// Findings left out because someone chose to ignore them.
+    pub ignored: u32,
+}
+
 /// `POST /api/v1/library/health/ignore`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -3429,6 +3482,8 @@ pub enum SplitBlocked {
     Copies,
     /// Too many tracks for one fix.
     TooBig,
+    /// No album artist, and guests in the artist: Tags and covers looks it up.
+    NoAlbumArtist,
 }
 
 /// An album Navidrome shows as several, because its tracks disagree on album tags.
@@ -3526,6 +3581,8 @@ pub enum LibraryJobKind {
     SplitFixAll,
     /// Every duplicate and split album at once.
     Tidy,
+    /// Everything the library checks can fix at once.
+    FixAll,
     TagFix,
     UnplayedRemove,
     UnplayedUndo,
@@ -3583,9 +3640,9 @@ pub struct LibraryJobs {
     pub jobs: Vec<LibraryJob>,
 }
 
-/// `POST /api/v1/library/health/fix-all`, `/library/splits/fix-all` and `/library/tidy`:
-/// fix these findings from the last checks (none named: every one listed) as one job
-/// with one trash batch.
+/// `POST /api/v1/library/health/fix-all`, `/library/splits/fix-all`, `/library/tidy` and `/library/fix-all`:
+/// fix these findings from the last checks (none named: every one listed, except for
+/// `/library/fix-all`, where none is none) as one job with one trash batch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -496,12 +496,13 @@ pub fn undo_tags(root: &Path, batch: &str) {
     }
 }
 
-/// Undo a batch: tags first, then the files it moved or put away.
+/// Undo a batch: covers and tags first, then the files it moved or put away.
 ///
 /// # Errors
 ///
 /// As for [`trash::restore`].
 pub fn undo(root: &Path, batch: &str) -> io::Result<Vec<String>> {
+    crate::extras::undo_covers(root, batch);
     undo_tags(root, batch);
     trash::restore(root, batch)
 }

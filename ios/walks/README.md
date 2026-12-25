@@ -4,7 +4,7 @@ The real iPhone app, in a simulator, against a real delune and Navidrome with a 
 XCUITest does what a person would and fails when a page takes too long, stops at a dead end or gets something wrong.
 Demo screenshots (`ios.yml`) can't catch those: their data is small, instant and always right.
 
-`.github/workflows/walks.yml` runs walks A to G and K on every pull request that touches the app or the server, and all of
+`.github/workflows/walks.yml` runs walks A to G, K and L on every pull request that touches the app or the server, and all of
 them every night on main. For one state, or another branch: *Actions > Walks > Run workflow*, or push to
 `walks/<name>`.
 
@@ -25,7 +25,8 @@ run on main saves, so a pull request compiles only delune's own crates; one that
 | H | A slow server: the same pages, a few seconds more |
 | I | A server without the newest endpoints |
 | K | Gets one of an album's missing songs from its row and the rest with the one button: one album, whole, nothing fetched twice |
-| Empty | A library with nothing to fix |
+| L | Library's lights: each check's count is the server's, and Tags and covers' is what `library.py` broke. Fixing or ignoring an album turns its light down, Fix all fixes what it says, and a new check finds nothing left |
+| Empty | A library with nothing to fix: every page says so, and every light is a tick |
 
 Identify isn't here: ShazamKit needs a microphone and Shazam's own catalogue, and a simulator has neither.
 Neither is anything over Soulseek, which would need a pretend network of peers.

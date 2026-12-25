@@ -208,11 +208,18 @@ impl Database {
         }
     }
 
-    /// Forget lookups older than `max_age` seconds.
-    pub fn forget_lookups(&self, max_age: u64) {
+    /// Forget lookups older than `max_age` seconds: those whose key starts with `prefix`, or without one, all but the
+    /// [`Self::ALBUM_LOOKUPS`], which are kept longer.
+    pub fn forget_lookups(&self, prefix: Option<&str>, max_age: u64) {
         let before = now().saturating_sub(i64::try_from(max_age).unwrap_or(i64::MAX));
-        let _ = self.lock().execute("DELETE FROM lookups WHERE fetched_at < ?1", params![before]);
+        let _ = self.lock().execute(
+            "DELETE FROM lookups WHERE fetched_at < ?1 AND (substr(key, 1, length(?2)) = ?2) = ?3",
+            params![before, prefix.unwrap_or(Self::ALBUM_LOOKUPS), prefix.is_some()],
+        );
     }
+
+    /// What every key of Tags and covers' answers about an album starts with (see `tag_fixer`).
+    pub const ALBUM_LOOKUPS: &str = "album-tags:";
 
     /// Bring in `<key>.json` files from before the database, once each.
     fn import_json_files(&self, data_dir: &Path) {
@@ -697,6 +704,20 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_lookups_keeps_the_albums_longer() {
+        let db = Database::in_memory();
+        let album = format!("{}x", Database::ALBUM_LOOKUPS);
+        for key in ["other", &album] {
+            db.remember_lookup(key, &1);
+        }
+        db.lock().execute("UPDATE lookups SET fetched_at = fetched_at - 100", []).unwrap();
+        db.forget_lookups(None, 50);
+        assert_eq!((db.looked_up::<u8>("other", 1000), db.looked_up::<u8>(&album, 1000)), (None, Some(1)));
+        db.forget_lookups(Some(Database::ALBUM_LOOKUPS), 50);
+        assert_eq!(db.looked_up::<u8>(&album, 1000), None);
     }
 
     #[test]

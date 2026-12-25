@@ -19,7 +19,9 @@ extension DemoFixtures {
             // Every fix answers at once with a job; the demo's are done already, with Undo.
             healthRoute("POST", "/library/health/fix") { _ in .json(job("health-fix", "Kept the best copy of Kid A by Radiohead")) },
             healthRoute("POST", "/library/health/fix-all") { _ in .json(job("health-fix-all", "Tidied 3 albums", fixed: 3)) },
-            healthRoute("POST", "/library/tidy") { _ in .json(job("tidy", "Tidied 4 albums", fixed: 4)) },
+            healthRoute("GET", "/library/checks") { _ in .json(checksJSON) },
+            healthRoute("POST", "/library/checks/run") { _ in .json(checksJSON) },
+            healthRoute("POST", "/library/fix-all") { _ in .json(job("fix-all", "Fixed 12 albums", fixed: 12)) },
             healthRoute("POST", "/library/trash/:id/restore") { _ in .json(job("trash-restore", "Undid it", batch: nil)) },
             healthRoute("GET", "/library/jobs/:id") { request in
                 .json(job("health-fix", "Kept the best copy of Kid A by Radiohead", id: request.segments[2], state: "done"))
@@ -69,7 +71,44 @@ extension DemoFixtures {
         return #"{"id":"\#(id)","key":"k-\#(id)","kind":"duplicate-tracks","folders":["\#(folder)"],"duplicates":[\#(pairs)],"files":\#(tracks.count * 2),"album":"\#(album)","album_artist":"\#(artist)","retag":0,"strays":[],"copies":[\#(copies.joined(separator: ","))]}"#
     }
 
-    /// Recent changes on the Library page, each with Undo.
+    /// One check as Library's page hears of it. `read`: how much of the library, while it's being read.
+    private static func check(_ found: Int, read: Double? = nil, of total: Int = 1512, checked: Bool = true, error: String? = nil) -> String {
+        let progress = read.map { #"{"done":\#(Int(($0 * Double(total)).rounded(.up))),"total":\#(total)}"# } ?? "null"
+        let at = read == nil && checked ? "1765900000" : "null"
+        return #"{"found":\#(found),"checking":\#(read != nil),"progress":\#(progress),"checked_at":\#(at),"error":\#(error.map { #""\#($0)""# } ?? "null")}"#
+    }
+
+    /// Library's lights: 12 to fix, or being read, or nothing to fix, or a check that couldn't be done.
+    private static var checksJSON: String {
+        let now = Int64(Date().timeIntervalSince1970)
+        func change(_ id: String, _ ago: Int64, _ label: String) -> String {
+            #"{"id":"\#(id)","created_at":\#(now - ago),"label":"\#(label)"}"#
+        }
+        var lights = [check(4), check(3), check(2), check(5)]
+        var fixable = 12
+        var changes = [change("batch-1", 3 * 3600, "Merged Blonde by Frank Ocean")]
+        switch DemoMode.screen {
+        case .libraryHubReading:
+            lights = [check(2, read: 0.42), check(3), check(0, read: 0.42), check(0, read: 0.18)]
+            fixable = 0
+        case .libraryHubClear:
+            lights = Array(repeating: check(0), count: 4)
+            fixable = 0
+            changes.insert(change("batch-3", 5, "Fixed 12 albums"), at: 0)
+        case .libraryHubFailed:
+            lights[3] = check(0, checked: false, error: "Couldn't reach Deezer.")
+            fixable = 7
+        case .libraryHubLargeText:
+            lights = [check(1204), check(3), check(0, read: 0.42), check(0, checked: false, error: "Couldn't reach Deezer.")]
+            changes = [change("batch-1", 3 * 3600, "Merged The Rise and Fall of Ziggy Stardust and the Spiders from Mars by David Bowie")]
+        default: break
+        }
+        let ids = (0..<fixable).map { #""fix-\#($0)""# }.joined(separator: ",")
+        let checks = zip(["duplicates", "split_albums", "mixed_quality", "tags"], lights).map { #""\#($0)":\#($1)"# }
+        return #"{"albums":1512,\#(checks.joined(separator: ",")),"fixable":[\#(ids)],"unplayed":214,"upgrades":37,"library_bytes":612000000000,"changes":[\#(changes.joined(separator: ","))],"ignored":0}"#
+    }
+
+    /// Recent changes in the library check's own answer, for a server without `/library/checks`.
     private static var trashJSON: String {
         let blonde = #"{"id":"batch-1","created_at":\#(Int64(Date().timeIntervalSince1970) - 3 * 3600),"label":"Merged Blonde by Frank Ocean","changes":[{"kind":"moved","path":"Frank Ocean/Blonde (Disc 2)/01 Nikes.flac","to":"Frank Ocean/Blonde (2016)/01 Nikes.flac"}]}"#
         let rainbows = #"{"id":"batch-2","created_at":\#(Int64(Date().timeIntervalSince1970) - 30 * 3600),"label":"Kept the best copy of In Rainbows by Radiohead","changes":[{"kind":"removed","path":"Radiohead/In Rainbows (2007)/01 15 Step.mp3","to":null}]}"#
@@ -130,7 +169,11 @@ extension DemoFixtures {
         let first = #"{"id":"wywh","artist":"Pink Floyd","album":"Wish You Were Here 50 [Explicit]","folders":["\#(wywh)"],"tracks":9,"pieces":3,"differs":["date","year","release-id"],"blocked":null,"changes":[\#(changes)]}"#
         let second = #"{"id":"kid-a","artist":"Radiohead","album":"Kid A Mnesia","folders":["Radiohead/Kid A Mnesia"],"tracks":34,"pieces":2,"differs":["album","date"],"blocked":"other-album","changes":[]}"#
         let folders = #"{"id":"punisher","artist":"Phoebe Bridgers","album":"Punisher","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Disc 2]"],"tracks":11,"pieces":2,"differs":[],"blocked":null,"changes":[],"kind":"folders"}"#
-        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(folders),\#(second)],"checking":false,"checked_at":1765900000}"#
+        // Guests in the artist and no album artist: nothing here makes it one album.
+        let guests = #"{"id":"donda","artist":"Kanye West","album":"Donda","folders":["Kanye West/Donda (2021)"],"tracks":27,"pieces":14,"differs":[],"blocked":"no-album-artist","changes":[]}"#
+        // Only on its own screen: Library's light says three.
+        let findings = [first, folders, second] + (DemoMode.screen == .librarySplitGuests ? [guests] : [])
+        return #"{"albums":412,"tracks":5120,"findings":[\#(findings.joined(separator: ","))],"checking":false,"checked_at":1765900000}"#
     }
 
     static var libraryTagsJSON: String {

@@ -1,205 +1,8 @@
 import SwiftUI
 
-// Profile › Library: the library's health on one page, with Tidy all at the top (iPhone Storage's
-// recommendations), a row per problem with its count, and Recent changes to undo. Every fix runs as
+// Profile › Library: a page per problem the library's checks look for, and Storage. Every fix runs as
 // a job on the server: rows go to Fixing at once, and a toast with Undo says when it's done.
-
-// MARK: - Library
-
-/// The library at a glance: Tidy all, one row per problem with its count, then Recent changes.
-struct LibraryHubSettings: View {
-    @Environment(AppModel.self) private var app
-    @State private var health: LibraryHealthReport?
-    @State private var storage: LibraryStorage?
-    @State private var confirmingTidy = false
-    @State private var options: LibraryOptions?
-    @State private var optionsError: String?
-    @State private var failedOptions: LibraryOptions?
-    private var splits: SplitAlbumsModel { .shared }
-    private var jobs: LibraryJobs { .shared }
-    /// The one Tidy all job, while it runs.
-    private static let tidyID = "tidy-all"
-
-    var body: some View {
-        SettingsPage("Library") {
-            if app.canDelete, !tidyIDs.isEmpty || jobs.isFixing(Self.tidyID) {
-                tidyButton.titleRow()
-            }
-            if app.canSettings, let options {
-                SettingsToggle(
-                    title: "Fix on its own",
-                    isOn: Binding(get: { self.options?.autoFix ?? options.autoFix }, set: { on in
-                        save(LibraryOptions(autoFix: on))
-                    })
-                )
-                .flatListRow()
-                if let optionsError {
-                    SaveErrorRow(message: optionsError, retry: failedOptions.map { next -> () -> Void in { save(next) } })
-                        .titleRow()
-                }
-            }
-            if app.canDelete {
-                link(.duplicates, "Duplicates", "square.on.square", value: Self.count(health) { $0.duplicates.count })
-                link(.splitAlbums, "Split albums", "square.split.2x1", value: Self.count(splits.report) { $0.findings.count })
-                link(.mixedQuality, "Mixed quality", "waveform", value: Self.count(health) { $0.mixedQuality.count })
-                link(.tags, "Tags and covers", "tag", value: nil)
-            }
-            link(.unplayed, "Never played", "moon.zzz", value: nil)
-            if app.canPeople || app.canSettings {
-                link(.storage, "Storage", "internaldrive", value: storage?.libraryBytes.map(Format.bytes))
-            }
-            if app.canDelete, let health {
-                RecentChanges(batches: health.trash, ignored: health.ignored ?? 0) { await load() }
-            }
-        }
-        .task {
-            if app.canSettings {
-                options = try? await app.api { try await $0.libraryOptions() }
-            }
-        }
-        // Each on its own: a slow measure doesn't hold up the counts.
-        .task {
-            if app.canPeople || app.canSettings {
-                storage = try? await app.api { try await $0.libraryStorage() }
-            }
-        }
-        .task { await load() }
-        .onTopic(["library"]) { await load() }
-        .onChange(of: jobs.ended) { Task { await load() } }
-        .confirmationDialog("Tidy \(Format.plural(tidyIDs.count, "album"))?", isPresented: $confirmingTidy,
-                            titleVisibility: .visible) {
-            Button("Tidy all") { tidy() }
-        }
-    }
-
-    /// Live save: the switch moves now, and snaps back with the reason under it if it didn't go.
-    private func save(_ next: LibraryOptions) {
-        let before = options
-        options = next
-        optionsError = nil
-        Task {
-            do {
-                options = try await app.api { try await $0.setLibraryOptions(next) }
-                failedOptions = nil
-            } catch {
-                Haptics.error()
-                options = before
-                optionsError = APIError.message(error)
-                failedOptions = next
-            }
-        }
-    }
-
-    private func load() async {
-        guard app.canDelete else { return }
-        if let fresh = try? await app.api({ try await $0.libraryHealth() }) {
-            withAnimation(.smooth) { health = fresh }
-        }
-        await splits.load(app)
-    }
-
-    /// What Tidy all fixes: albums and tracks held twice, and split albums. Retagging is for
-    /// admins, so others leave tag splits out.
-    private var tidyIDs: [String] {
-        let duplicates = health?.duplicates.map(\.id) ?? []
-        let split = splits.report?.findings.filter { $0.blocked == nil && (app.me?.admin == true || $0.kind != .tags) } ?? []
-        return (duplicates + split.map(\.id)).filter { !jobs.isFixing($0) }
-    }
-
-    private var tidyButton: some View {
-        let running = jobs.isFixing(Self.tidyID)
-        return Button { confirmingTidy = true } label: {
-            HStack(spacing: Spacing.xs) {
-                if running { InlineSpinner(.small, tint: .onBrand) }
-                Text(running ? "Tidying" : "Tidy all (\(tidyIDs.count))")
-            }
-            .font(.plex(.rowTitle, weight: .semibold))
-            .foregroundStyle(Color.onBrand)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(.brand)
-        .controlSize(.large)
-        .disabled(running)
-        .padding(.vertical, Spacing.xs)
-    }
-
-    private func tidy() {
-        let ids = tidyIDs
-        jobs.run([Self.tidyID] + ids) { try await $0.tidyAll(ids) }
-    }
-
-    /// A count once there's a finished check to count; none while the first is running.
-    static func count<Value: BackgroundCheck>(_ value: Value?, _ of: (Value) -> Int) -> String? {
-        guard let value, value.checkedAt != nil else { return nil }
-        return "\(of(value))"
-    }
-
-    private func link(_ route: SettingsRoute, _ title: String, _ systemImage: String, value: String?) -> some View {
-        NavigationLink(value: route) {
-            SettingsLabel(title: title, systemImage: systemImage, value: value)
-        }
-        .flatListRow()
-    }
-}
-
-/// The last fixes, each with Undo, and ignored findings to show again.
-struct RecentChanges: View {
-    var batches: [TrashBatch]
-    var ignored: Int
-    var reload: () async -> Void
-    @Environment(AppModel.self) private var app
-    @State private var showingIgnored = false
-    private var jobs: LibraryJobs { .shared }
-
-    var body: some View {
-        if !batches.isEmpty {
-            Section {
-                ForEach(batches.prefix(5)) { batch in row(batch).flatListRow() }
-            } header: {
-                SettingsHeader("Recent changes")
-            }
-        }
-        if ignored > 0 {
-            Button {
-                showingIgnored = true
-                Task {
-                    try? await app.api { try await $0.unignoreFindings() }
-                    showingIgnored = false
-                    await reload()
-                }
-            } label: {
-                SettingsLabel(title: "Show \(Format.plural(ignored, "ignored finding"))", systemImage: "eye")
-            }
-            .disabled(showingIgnored)
-            .flatListRow()
-        }
-    }
-
-    private func row(_ batch: TrashBatch) -> some View {
-        HStack(spacing: Spacing.s) {
-            VStack(alignment: .leading, spacing: Spacing.hair) {
-                Text(batch.label ?? "Changes to your library")
-                    .font(.plex(.rowTitle))
-                    .foregroundStyle(.ink)
-                    .lineLimit(2)
-                Text(When.short(batch.createdAt))
-                    .font(.plex(.footnote))
-                    .foregroundStyle(.inkSecondary)
-            }
-            Spacer(minLength: Spacing.xs)
-            if jobs.isFixing(batch.id) {
-                InlineSpinner(.small)
-            } else {
-                Button("Undo", systemImage: "arrow.uturn.backward") { jobs.undo(batch.id) }
-                    .labelStyle(.iconOnly)
-                    .rowButton()
-                    .accessibilityLabel("Undo \(batch.label ?? "")")
-            }
-        }
-        .padding(.vertical, Spacing.xs)
-    }
-}
+// Library's own page is LibraryHubSettings.swift.
 
 // MARK: - Duplicates
 
@@ -495,8 +298,18 @@ struct TagsSettings: View {
         }
     }
 
-    /// Each album is a job of its own (its cover comes from Deezer); the server runs them in turn.
+    /// Several are one job with one Undo, as many as there are. An older server takes them one at a time.
     private func fix(_ findings: [TagFinding]) {
+        guard findings.count > 1 else { return fixEach(findings) }
+        let ids = findings.map(\.id)
+        jobs.run(ids) { try await $0.fixLibrary(ids) } done: { job in
+            if job.skipped == 0 { tags?.findings.removeAll { ids.contains($0.id) } } else { Task { await load() } }
+        } failed: { error in
+            if error.needsNewerServer { fixEach(findings) }
+        }
+    }
+
+    private func fixEach(_ findings: [TagFinding]) {
         for finding in findings {
             jobs.run([finding.id], toast: findings.count == 1) { try await $0.fixTags(finding.id) } done: { _ in
                 tags?.findings.removeAll { $0.id == finding.id }

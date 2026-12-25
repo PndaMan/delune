@@ -561,10 +561,12 @@ final class Router {
         case .people, .person, .personReadOnly, .memberDefaults, .invite, .inviteDone, .resetPassword, .serverSettings,
              .serverSettingsLocked, .serverSettingsReadOnly, .accountSources, .devices:
             openPeopleDemoScreen(screen)
-        case .libraryHub, .libraryDuplicates, .libraryMixedQuality, .libraryTags, .libraryStorage, .librarySplits, .librarySplit,
-             .libraryUnplayed, .libraryDuplicatesPartial, .libraryFixing:
+        case .libraryHub, .libraryHubReading, .libraryHubClear, .libraryHubFailed, .libraryHubFixing, .libraryHubBroken,
+             .libraryHubOlder, .libraryHubMember, .libraryHubLargeText, .libraryDuplicates, .libraryMixedQuality, .libraryTags, .libraryStorage, .librarySplits, .librarySplit,
+             .librarySplitGuests, .libraryUnplayed, .libraryDuplicatesPartial, .libraryFixing:
             go(.settings)
             if screen == .libraryFixing { LibraryJobs.shared.pretend(["dup-kid-a"]) }
+            if screen == .libraryHubFixing { LibraryJobs.shared.pretend([LibraryChecksModel.fixAllID], CheckProgress(done: 5, total: 12)) }
             let route: [SettingsRoute] = switch screen {
             case .libraryDuplicates, .libraryDuplicatesPartial, .libraryFixing: [.libraryHub, .duplicates]
             case .libraryMixedQuality: [.libraryHub, .mixedQuality]
@@ -572,6 +574,7 @@ final class Router {
             case .libraryStorage: [.libraryHub, .storage]
             case .librarySplits: [.libraryHub, .splitAlbums]
             case .librarySplit: [.libraryHub, .splitAlbums, .splitAlbum("wywh")]
+            case .librarySplitGuests: [.libraryHub, .splitAlbums, .splitAlbum("donda")]
             case .libraryUnplayed: [.libraryHub, .unplayed]
             default: [.libraryHub]
             }

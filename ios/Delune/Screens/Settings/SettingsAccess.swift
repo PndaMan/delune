@@ -17,6 +17,8 @@ extension SettingsRoute {
             return can.soulseek
         case .libraryHub, .duplicates, .mixedQuality, .tags, .storage, .splitAlbums, .splitAlbum:
             return can.delete || can.people || can.settings || can.approve
+        case .upgrades:
+            return can.approve
         case .devices:
             return me.mode == .navidrome
         case .follows:

@@ -41,6 +41,9 @@ enum DemoMode {
         return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
     }
 
+    /// Whether `StillsTests` draws the screen at the largest accessibility text size.
+    static var largestText: Bool { screen == .libraryHubLargeText }
+
     /// The hunt whose sheet `-demo-screen` opens over Downloads, for the hunt sheet's states.
     static var huntSheet: String? { argument(after: "-demo-screen").flatMap { huntSheets[$0] } }
 
@@ -140,9 +143,16 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // nothing, and a hunt's sheet over its album page.
     case searchListener = "search-listener", searchFetchWith = "search-fetch-with", albumHuntSheet = "album-hunt-sheet"
     // Profile › Library (DemoFixtures+Health.swift).
-    case libraryHub = "library-hub", libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
+    case libraryHub = "library-hub",
+         // Its checks being read, all clear, one that couldn't be done, being fixed; the server broken or old;
+         // someone who may not fix; and the largest text.
+         libraryHubReading = "library-hub-reading", libraryHubClear = "library-hub-clear", libraryHubFailed = "library-hub-failed",
+         libraryHubFixing = "library-hub-fixing", libraryHubBroken = "library-hub-broken", libraryHubOlder = "library-hub-older",
+         libraryHubMember = "library-hub-member", libraryHubLargeText = "library-hub-large-text",
+         libraryDuplicates = "library-duplicates", libraryMixedQuality = "library-mixed-quality",
          libraryTags = "library-tags",
          libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
+         librarySplitGuests = "library-split-guests",
          libraryUnplayed = "library-unplayed",
          // Duplicates while its first check reads the library, and a row that's fixing.
          libraryDuplicatesPartial = "library-duplicates-partial", libraryFixing = "library-fixing"
@@ -184,6 +194,8 @@ enum DemoFailure: Sendable {
     case offline
     /// This path answers 502 with an HTML page, as a reverse proxy does when delune is down.
     case broken(path: String)
+    /// This path answers a bare 404, as a server from before it does.
+    case missing(path: String)
     /// This path answers 403 with the server's own words.
     case forbidden(path: String)
     /// Every list comes back empty.
@@ -201,6 +213,8 @@ enum DemoFailure: Sendable {
             return .offline
         case .broken(let target) where path == target:
             return APIClient.failure(status: 502, data: Data("<html><body>502 Bad Gateway</body></html>".utf8))
+        case .missing(let target) where path == target:
+            return APIClient.failure(status: 404, data: Data())
         case .forbidden(let target) where path == target:
             let body = #"{"code":"not-allowed","message":"You don't have permission to see the library. Ask an admin."}"#
             return APIClient.failure(status: 403, data: Data(body.utf8))
@@ -218,6 +232,8 @@ extension DemoScreen {
         case .wishlistFailed: .broken(path: "/wishlist")
         case .artistFailed: .broken(path: "/music/artist")
         case .albumFailed: .broken(path: "/music/album")
+        case .libraryHubBroken: .broken(path: "/library/checks")
+        case .libraryHubOlder: .missing(path: "/library/checks")
         case .statsForbidden: .forbidden(path: "/stats")
         case .healthOffline: .offline
         case .soulseekOffline, .searchFailed: .soulseekDown

@@ -34,6 +34,8 @@ struct Slot<T> {
     stale: bool,
     /// Why the last check failed; cleared when one succeeds.
     error: Option<String>,
+    /// When it failed.
+    failed_at: Option<u64>,
     /// How far the running check has got: done of total.
     progress: Option<(u64, u64)>,
     /// What the running check has found so far.
@@ -58,6 +60,7 @@ impl<T> Default for Background<T> {
                 again: false,
                 stale: false,
                 error: None,
+                failed_at: None,
                 progress: None,
                 partial: None,
             }),
@@ -170,6 +173,12 @@ impl<T: Clone> Background<T> {
                 || slot.at.is_none_or(|at| now().saturating_sub(at) >= FRESH_FOR.as_secs()))
     }
 
+    /// The last check failed a moment ago. Asked again at every look, one that fails at once would never settle.
+    #[must_use]
+    pub fn failed_lately(&self) -> bool {
+        self.lock().failed_at.is_some_and(|at| now().saturating_sub(at) < FRESH_FOR.as_secs())
+    }
+
     /// Take the right to run a check; `false` when one is running.
     fn claim(&self) -> bool {
         let mut slot = self.lock();
@@ -191,10 +200,12 @@ impl<T: Clone> Background<T> {
                 slot.value = Some(value);
                 slot.at = Some(now());
                 slot.error = None;
+                slot.failed_at = None;
             }
             Err(why) => {
                 tracing::warn!("library check failed: {why}");
                 slot.error = Some(why);
+                slot.failed_at = Some(now());
             }
         }
         slot.progress = None;

@@ -37,6 +37,7 @@ mod gaps_tests;
 pub mod hunts;
 pub mod lastfm;
 pub mod library;
+pub mod library_checks;
 pub mod library_health;
 #[cfg(test)]
 mod library_health_tests;
@@ -582,6 +583,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/library/health/fix", post(library_health::fix))
         .route("/api/v1/library/health/fix-all", post(library_health::fix_all))
         .route("/api/v1/library/tidy", post(library_health::tidy))
+        .route("/api/v1/library/checks", get(library_checks::glance))
+        .route("/api/v1/library/checks/run", post(library_checks::run))
+        .route("/api/v1/library/fix-all", post(library_checks::fix_all))
         .route("/api/v1/library/splits/fix-all", post(split_albums::fix_all))
         .route("/api/v1/library/jobs", get(library_jobs::list))
         .route("/api/v1/library/jobs/{id}", get(library_jobs::read))

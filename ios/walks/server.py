@@ -193,6 +193,7 @@ def main():
 
     out = {
         "WALK_BASE_URL": base, "WALK_TOKEN": token, **moods,
+        "WALK_UNTAGGED": json.loads(catalogue.read_text())["untagged"],
         "WALK_NAVIDROME_URL": f"http://127.0.0.1:{NAVIDROME}", "WALK_NAVIDROME_TOKEN": who,
     }
     # Whole or not at all: something may be waiting for it.

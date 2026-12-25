@@ -41,8 +41,8 @@ pub fn is_safe(relative: &str) -> bool {
     safe(relative).is_ok()
 }
 
-/// In a batch: files a fix added to the library (such as a new cover), one per line,
-/// which undoing the batch takes away again.
+/// In a batch: files a fix added to the library (such as a new cover), one `path\tsize`
+/// per line, which undoing the batch takes away again.
 const ADDED: &str = ".delune-added";
 
 /// Note that `batch` added `relative` (a new file in the library).
@@ -51,17 +51,33 @@ const ADDED: &str = ".delune-added";
 ///
 /// When the note can't be written.
 pub fn record_added(root: &Path, batch: &str, relative: &str) -> io::Result<()> {
-    use std::io::Write as _;
-    safe(relative)?;
-    let dir = prepare(root)?.join(batch);
-    fs::create_dir_all(&dir)?;
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(ADDED))?;
-    writeln!(file, "{relative}")
+    let size = fs::metadata(root.join(safe(relative)?))?.len();
+    note(root, batch, ADDED, &format!("{relative}\t{size}"))
 }
 
-fn added(root: &Path, batch: &str) -> Vec<String> {
-    let text = fs::read_to_string(root.join(DIR).join(batch).join(ADDED)).unwrap_or_default();
-    text.lines().filter(|l| safe(l).is_ok()).map(str::to_owned).collect()
+/// Add `line` to batch `batch`'s record `record` (a `.delune-` name).
+pub(crate) fn note(root: &Path, batch: &str, record: &str, line: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    let dir = prepare(root)?.join(batch);
+    fs::create_dir_all(&dir)?;
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(dir.join(record))?;
+    writeln!(file, "{line}")
+}
+
+/// The lines of batch `batch`'s record `record`, oldest first.
+pub(crate) fn notes(root: &Path, batch: &str, record: &str) -> Vec<String> {
+    let text = fs::read_to_string(root.join(DIR).join(batch).join(record)).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+}
+
+/// What a batch added, with each file's size then (batches from before sizes were noted have none).
+fn added(root: &Path, batch: &str) -> Vec<(String, Option<u64>)> {
+    let notes = notes(root, batch, ADDED).into_iter();
+    let files = notes.map(|line| match line.rsplit_once('\t').map(|(path, size)| (path.to_owned(), size.parse())) {
+        Some((path, Ok(size))) => (path, Some(size)),
+        _ => (line, None),
+    });
+    files.filter(|(path, _)| safe(path).is_ok()).collect()
 }
 
 fn prepare(root: &Path) -> io::Result<PathBuf> {
@@ -219,9 +235,10 @@ pub fn restore(root: &Path, batch: &str) -> io::Result<Vec<String>> {
     let base = root.join(DIR).join(batch);
     let mut left = Vec::new();
     // What the batch added goes first, so what it replaced can take its place again.
-    for relative in added(root, batch) {
+    // Someone's own file that took its name since stays.
+    for (relative, size) in added(root, batch) {
         let path = root.join(&relative);
-        if path.is_file() {
+        if fs::metadata(&path).is_ok_and(|m| m.is_file() && size.is_none_or(|size| m.len() == size)) {
             let _ = fs::remove_file(path);
         }
     }
@@ -312,30 +329,77 @@ fn changes(root: &Path, batch: &str) -> Vec<Change> {
     retagged.sort();
     retagged.dedup();
     out.extend(retagged.into_iter().map(|path| Change { kind: "retagged".into(), path, to: None }));
-    out.extend(added(root, batch).into_iter().map(|path| Change { kind: "added".into(), path, to: None }));
+    out.extend(added(root, batch).into_iter().map(|(path, _)| Change { kind: "added".into(), path, to: None }));
     out
 }
 
 /// The batches in the trash that changed anything, newest first.
 #[must_use]
 pub fn batches(root: &Path) -> Vec<Batch> {
+    newest(root, usize::MAX)
+}
+
+/// The newest `most` batches that changed anything, reading no more of the trash than that takes.
+#[must_use]
+pub fn newest(root: &Path, most: usize) -> Vec<Batch> {
     let Ok(entries) = fs::read_dir(root.join(DIR)) else { return Vec::new() };
-    let mut out: Vec<Batch> = entries
+    let mut found: Vec<(u64, String)> = entries
         .flatten()
         .filter(|e| e.path().is_dir())
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().into_owned();
-            let created_at = id.split('-').next()?.parse::<u64>().ok()?;
-            let changes = changes(root, &id);
-            if changes.is_empty() {
-                return None;
-            }
-            let label = fs::read_to_string(e.path().join(ABOUT)).ok().map(|l| l.trim().to_owned());
-            Some(Batch { id, created_at, label, changes })
+            Some((id.split('-').next()?.parse::<u64>().ok()?, id))
         })
         .collect();
-    out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
-    out
+    found.sort_by(|a, b| b.cmp(a));
+    found
+        .into_iter()
+        .filter_map(|(created_at, id)| {
+            let changes = changes(root, &id);
+            let label = fs::read_to_string(root.join(DIR).join(&id).join(ABOUT)).ok().map(|l| l.trim().to_owned());
+            (!changes.is_empty()).then_some(Batch { id, created_at, label, changes })
+        })
+        .take(most)
+        .collect()
+}
+
+/// Make batch `from` part of `into`, so undoing `into` undoes both.
+///
+/// # Errors
+///
+/// When something couldn't be moved over: what's left in `from` still undoes by itself.
+pub fn absorb(root: &Path, from: &str, into: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    safe(from)?;
+    safe(into)?;
+    let trash = prepare(root)?;
+    let (source, target) = (trash.join(from), trash.join(into));
+    if !source.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(&target)?;
+    for entry in fs::read_dir(&source)?.flatten() {
+        let (path, name) = (entry.path(), entry.file_name());
+        if !path.is_file() || !is_record(&path) || name == ABOUT {
+            continue;
+        }
+        // One line per change, oldest first, so this fix's go after what's there.
+        let mut notes = fs::OpenOptions::new().create(true).append(true).open(target.join(&name))?;
+        notes.write_all(&fs::read(&path)?)?;
+        notes.sync_all()?;
+        fs::remove_file(&path)?;
+    }
+    for relative in contents(root, from) {
+        let to = target.join(&relative);
+        if to.exists() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("already in the trash: {relative}")));
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(source.join(&relative), to)?;
+    }
+    fs::remove_dir_all(source)
 }
 
 /// Remove batches older than `age`. Only ever touches the trash folder.
@@ -403,6 +467,71 @@ mod tests {
         assert_eq!(fs::read_to_string(album.join("CD2/01.flac")).unwrap(), "two");
         assert_eq!(fs::read_to_string(album.join("cover.jpg")).unwrap(), "art");
         assert!(!root.path().join(DIR).join(&batch).exists());
+    }
+
+    #[test]
+    fn two_batches_made_one_go_back_together() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for album in ["A/One", "B/Two"] {
+            fs::create_dir_all(root.join(album)).unwrap();
+            fs::write(root.join(album).join("01.flac"), album).unwrap();
+            fs::write(root.join(album).join("02.flac"), album).unwrap();
+        }
+        let (all, one, two) = ("100-0", "100-0-1", "100-0-2");
+        for (batch, album) in [(one, "A/One"), (two, "B/Two")] {
+            put(root, &format!("{album}/01.flac"), batch).unwrap();
+            fs::rename(root.join(album).join("02.flac"), root.join(album).join("03.flac")).unwrap();
+            record_move(root, batch, &format!("{album}/02.flac"), &format!("{album}/03.flac")).unwrap();
+            fs::write(root.join(album).join("cover.jpg"), "art").unwrap();
+            record_added(root, batch, &format!("{album}/cover.jpg")).unwrap();
+            describe(root, batch, album);
+            absorb(root, batch, all).unwrap();
+        }
+        describe(root, all, "Fixed 2 albums");
+        let kept = batches(root);
+        assert_eq!(kept.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), [all], "one row in Recent changes");
+        assert_eq!((kept[0].label.as_deref(), kept[0].changes.len()), (Some("Fixed 2 albums"), 6));
+
+        assert!(restore(root, all).unwrap().is_empty());
+        for album in ["A/One", "B/Two"] {
+            assert_eq!(fs::read_to_string(root.join(album).join("01.flac")).unwrap(), album);
+            assert!(root.join(album).join("02.flac").exists() && !root.join(album).join("03.flac").exists());
+            assert!(!root.join(album).join("cover.jpg").exists());
+        }
+    }
+
+    #[test]
+    fn a_file_someone_put_in_an_added_ones_place_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for (name, now, stays) in [("cover.jpg", "their own", true), ("cover.png", "art", false)] {
+            fs::write(root.join(name), "art").unwrap();
+            record_added(root, "100-0", name).unwrap();
+            fs::write(root.join(name), now).unwrap();
+            assert!(restore(root, "100-0").unwrap().is_empty());
+            assert_eq!(root.join(name).exists(), stays, "{name}");
+        }
+        // Noted before sizes were.
+        fs::write(root.join("cover.png"), "art").unwrap();
+        note(root, "100-1", ADDED, "cover.png").unwrap();
+        restore(root, "100-1").unwrap();
+        assert!(!root.join("cover.png").exists());
+    }
+
+    #[test]
+    fn the_newest_batches_come_first_and_empty_ones_dont_count() {
+        let root = tempfile::tempdir().unwrap();
+        let trash = root.path().join(DIR);
+        for (id, files) in [("100-0", 1), ("300-0", 0), ("200-0", 1), ("200-1", 1)] {
+            fs::create_dir_all(trash.join(id)).unwrap();
+            for n in 0..files {
+                fs::write(trash.join(id).join(format!("{n}.flac")), "x").unwrap();
+            }
+        }
+        let ids = |batches: Vec<Batch>| batches.into_iter().map(|b| b.id).collect::<Vec<_>>();
+        assert_eq!(ids(newest(root.path(), 2)), ["200-1", "200-0"]);
+        assert_eq!(ids(batches(root.path())), ["200-1", "200-0", "100-0"]);
     }
 
     #[test]

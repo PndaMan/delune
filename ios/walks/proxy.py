@@ -17,7 +17,8 @@ from socketserver import TCPServer
 LIBRARY = ("/api/v1/library/", "/api/v1/music/")
 # Added after v0.3.0.
 NEWER = ("/api/v1/library/jobs", "/api/v1/library/tidy", "/api/v1/library/health/fix-all",
-         "/api/v1/library/splits/fix-all", "/api/v1/library/album/", "/api/v1/hunts/batch")
+         "/api/v1/library/splits/fix-all", "/api/v1/library/album/", "/api/v1/hunts/batch", "/api/v1/library/checks",
+         "/api/v1/library/fix-all")
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "host"}
 
 

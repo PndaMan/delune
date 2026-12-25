@@ -251,6 +251,13 @@ pub(crate) fn add_for_tests(app: &AppState, album: UpgradeAlbum) {
     lock(&app.watch.upgrades).albums.insert(album.id.clone(), album);
 }
 
+/// How many albums `list` shows `user`; nothing until the walk has looked at some.
+pub(crate) fn listed(app: &AppState, user: &CurrentUser) -> Option<usize> {
+    let stored = lock(&app.watch.upgrades);
+    let looked = stored.checked_at.is_some() || !stored.albums.is_empty();
+    (may_see(&user.permissions) && looked).then(|| stored.albums.len())
+}
+
 /// `GET /api/v1/library/upgrades`
 #[utoipa::path(
     get,

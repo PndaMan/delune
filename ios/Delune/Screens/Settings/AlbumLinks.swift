@@ -15,7 +15,7 @@ extension AlbumRow {
         .album(AlbumHit(title: rowTitle, artist: rowArtist, year: nil, cover: nil, trackCount: nil))
     }
 
-    /// Its page, pushed over where you are: Upgrades is in Downloads, the library's checks in Profile.
+    /// Its page, pushed over where you are: Upgrades in Downloads, the library's checks in Profile.
     @MainActor func open(in router: Router = .shared) { router.push(albumRoute) }
 }
 

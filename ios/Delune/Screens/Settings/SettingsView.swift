@@ -247,6 +247,7 @@ struct SettingsView: View {
         case .splitAlbum(let id): SplitAlbumView(id: id)
         case .storage: StorageSettings()
         case .unplayed: UnplayedSettings()
+        case .upgrades: UpgradesView()
         case .concerts: ConcertSettings()
         case .diary: DiaryView()
         case .diaryAlbum(let id): DiaryAlbumView(albumID: id)
