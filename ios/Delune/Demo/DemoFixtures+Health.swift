@@ -171,7 +171,9 @@ extension DemoFixtures {
         let folders = #"{"id":"punisher","artist":"Phoebe Bridgers","album":"Punisher","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Disc 2]"],"tracks":11,"pieces":2,"differs":[],"blocked":null,"changes":[],"kind":"folders"}"#
         // Guests in the artist and no album artist: nothing here makes it one album.
         let guests = #"{"id":"donda","artist":"Kanye West","album":"Donda","folders":["Kanye West/Donda (2021)"],"tracks":27,"pieces":14,"differs":[],"blocked":"no-album-artist","changes":[]}"#
-        return #"{"albums":412,"tracks":5120,"findings":[\#(first),\#(folders),\#(second),\#(guests)],"checking":false,"checked_at":1765900000}"#
+        // Only on its own screen: Library's light says three.
+        let findings = [first, folders, second] + (DemoMode.screen == .librarySplitGuests ? [guests] : [])
+        return #"{"albums":412,"tracks":5120,"findings":[\#(findings.joined(separator: ","))],"checking":false,"checked_at":1765900000}"#
     }
 
     static var libraryTagsJSON: String {
