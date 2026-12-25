@@ -109,6 +109,7 @@ final class StillsTests: XCTestCase {
     private static func draw(_ screen: String, light: Bool, in scene: UIWindowScene) async -> Still {
         launch(["Delune", "-demo", "-demo-screen", screen] + (light ? ["-demo-appearance", "light"] : []))
         let window = UIWindow(windowScene: scene)
+        if DemoMode.largestText { window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
         window.rootViewController = UIHostingController(
             rootView: AppRoot(app: .shared, router: .shared).environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
