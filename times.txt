@@ -1,0 +1,2 @@
+1.7 s  album-owned, still moving
+1.4 s  album-stuck
