@@ -9,10 +9,7 @@ struct SettingsLabel: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: systemImage)
-                .font(.glyph(.rowTitle))
-                .foregroundStyle(tint)
-                .frame(width: 26)
+            SettingsGlyph(systemImage: systemImage, tint: tint)
             Text(title)
                 .font(.plex(.rowTitle))
                 .foregroundStyle(.ink)
@@ -26,6 +23,20 @@ struct SettingsLabel: View {
         }
         .padding(.vertical, Spacing.s)
         .contentShape(Rectangle())
+    }
+}
+
+/// A row's glyph, in a column as wide as the text size makes it.
+struct SettingsGlyph: View {
+    var systemImage: String
+    var tint: Color = .inkSecondary
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 26
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.glyph(.rowTitle))
+            .foregroundStyle(tint)
+            .frame(width: width)
     }
 }
 
