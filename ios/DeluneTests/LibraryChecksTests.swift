@@ -117,11 +117,14 @@ private final class LightsServer: DeluneAPI, @unchecked Sendable {
         #expect(model.light(\.tags) == .found(3))
     }
 
-    @Test func anOlderServerHasNoLightsAndStillUndoes() async {
+    @Test func anOlderServerCountsFromItsListsAndStillUndoes() async {
         let model = model(LightsServer([.failure(APIClient.failure(status: 404, data: Data()))]))
         await model.load()
         #expect(model.outdated)
-        #expect(model.light(\.duplicates) == .off)
+        #expect(model.light(\.duplicates) == .found(4))
+        #expect(model.light(\.mixedQuality) == .found(2))
+        #expect(model.light(\.splitAlbums) == .found(model.checks?.splitAlbums?.found ?? 0))
+        #expect(model.light(\.tags) == .off, "only its own page asks")
         #expect(model.fixable.isEmpty)
         #expect(model.checks?.changes.first?.label == "Merged Blonde by Frank Ocean")
     }
