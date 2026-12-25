@@ -6,7 +6,7 @@ import Observation
 
 /// What a check's row on Library shows.
 enum CheckLight: Equatable {
-    /// Nothing to say: an older server, which only its page can ask.
+    /// Nothing to say: an older server's check that only its own page asks for.
     case off
     /// Being read: how many so far, and how far it has got once that's known.
     case reading(found: Int, progress: CheckProgress?)
@@ -41,6 +41,23 @@ enum CheckLight: Equatable {
     }
 }
 
+extension LibraryChecks {
+    /// From an older server's lists. Nil when it answered neither.
+    init?(health: LibraryHealthReport?, splits: LibrarySplits?) {
+        guard health != nil || splits != nil else { return nil }
+        func check(_ list: some BackgroundCheck, _ found: Int) -> LibraryCheck {
+            LibraryCheck(found: found, checking: list.checking, progress: list.progress, checkedAt: list.checkedAt, error: list.error)
+        }
+        let changes = (health?.trash ?? []).map { RecentChange(id: $0.id, createdAt: $0.createdAt, label: $0.label) }
+        self.init(
+            albums: health.flatMap { $0.checkedAt == nil ? nil : $0.albums },
+            duplicates: health.map { check($0, $0.checkedAt == nil ? $0.partialDuplicates.count : $0.duplicates.count) },
+            splitAlbums: splits.map { check($0, $0.findings.count) },
+            mixedQuality: health.map { check($0, $0.mixedQuality.count) },
+            fixable: [], changes: changes, ignored: health?.ignored)
+    }
+}
+
 extension CheckProgress {
     /// "42%". Never 100 while it's still going.
     var percent: String { "\(min(99, Int(fraction * 100)))%" }
@@ -58,7 +75,7 @@ final class LibraryChecksModel {
     private(set) var checks: LibraryChecks?
     /// The server didn't answer the last time it was asked.
     private(set) var unanswered = false
-    /// The server is from before this page's answer: its rows open, and say nothing here.
+    /// The server is from before this page's answer: no Fix all, and no light for tags and covers.
     private(set) var outdated = false
     /// Check again was asked for, and isn't done.
     private(set) var again = false
@@ -85,10 +102,11 @@ final class LibraryChecksModel {
                 return
             }
             outdated = true
-            // Recent changes still undo.
-            guard let report = try? await server.api({ try await $0.libraryHealth() }) else { return }
-            let changes = report.trash.map { RecentChange(id: $0.id, createdAt: $0.createdAt, label: $0.label) }
-            show(LibraryChecks(fixable: [], changes: changes, ignored: report.ignored), turn, outdated: true)
+            // What the page always asked it: the lists behind three of the lights, and Recent changes. Tags and
+            // covers waits for its own page, and there's no Fix all.
+            async let health = try? server.api { try await $0.libraryHealth() }
+            async let splits = try? server.api { try await $0.librarySplits() }
+            if let old = LibraryChecks(health: await health, splits: await splits) { show(old, turn, outdated: true) }
         }
     }
 
@@ -104,7 +122,8 @@ final class LibraryChecksModel {
     }
 
     func light(_ check: KeyPath<LibraryChecks, LibraryCheck?>) -> CheckLight {
-        outdated ? .off : .of(checks?[keyPath: check], again: again, unanswered: unanswered)
+        let check = checks?[keyPath: check]
+        return outdated && check == nil ? .off : .of(check, again: again, unanswered: unanswered)
     }
 
     /// Fix all's findings, once every light has settled: none before, and none when nothing can be fixed.

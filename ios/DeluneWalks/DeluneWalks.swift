@@ -244,10 +244,12 @@ final class DeluneWalks: Walk {
         let server = try WalkServer(.older)
         open(server)
         openLibrary()
-        for page in lit {
-            let quiet = await wait(15) { light(page.title) == .none }
-            XCTAssertNotNil(quiet, "\(page.title)'s light on a server that has none: \(light(page.title))")
+        // It has lists to count for all but one, which only its own page asks for.
+        for page in lit where page.title != "Tags and covers" {
+            let found = await settled(page.title, 120)
+            XCTAssertNotNil(found, "\(page.title) never says how its check went")
         }
+        XCTAssertEqual(light("Tags and covers"), .none)
         XCTAssertFalse(showing("Fix all").exists, "Fix all is offered by a server that can't")
         step("older-lights")
         for page in pages {
