@@ -245,9 +245,7 @@ jobs:
         run: |
           case "$STATE" in
             all) walks=() ;;
-            usual) walks=(testA_LibraryPagesOpen testB_UpgradesOpen testC_LibraryRowsOpenTheirAlbum
-                          testD_MissingSongsJoinTheirAlbum testE_FetchFromSearch testF_SongPageSaysItsFetched
-                          testG_FailingServer) ;;
+            usual) walks=(testK_LibraryLights) ;;
             slow) walks=(testH_SlowServer) ;;
             failing) walks=(testG_FailingServer) ;;
             older) walks=(testI_OlderServer) ;;
