@@ -136,6 +136,12 @@ struct SearchView: View {
             let album = DemoMode.screen == .albumOwned ? DemoCatalogue.kidA : DemoCatalogue.okComputer
             path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
                                     trackCount: album.tracks.count))]
+        case .albumGaps, .albumGetting, .albumAdded, .albumStuck, .albumLooking, .albumGapsListener, .albumOlder, .albumFailed,
+             .albumLong, .albumGapsLargest:
+            try? await DemoMode.pause(.milliseconds(300))
+            let album = DemoFixtures.gapsAlbum
+            path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
+                                    trackCount: album.tracks.count))]
         case .albumHuntSheet:
             // Its hunt waits with nothing to pick: the status opens the sheet over the album.
             try? await DemoMode.pause(.milliseconds(300))

@@ -318,7 +318,7 @@ struct SearchResults: View {
         if app.downloads.job(for: candidate) == nil, let album = LibraryCopy.libraryAlbum(holding, audio: candidate.audio) {
             return .album(album)
         }
-        return .release(candidate, context: context)
+        return .release(candidate, context: context, gap: model.gap)
     }
 
     @ViewBuilder
@@ -341,7 +341,7 @@ struct SearchResults: View {
             }
             VStack(spacing: 0) {
                 ForEach(hits) { hit in
-                    NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file), context: model.searchedFor ?? model.query)) {
+                    NavigationLink(value: SearchRoute.release(hit.candidate.narrowed(to: hit.file), context: model.searchedFor ?? model.query, gap: model.gap)) {
                         SongRow(hit: hit, context: model.searchedFor ?? model.query)
                     }
                     .buttonStyle(.row)

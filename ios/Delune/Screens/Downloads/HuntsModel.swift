@@ -315,7 +315,7 @@ final class HuntsModel {
     /// "Fetch with <downloader>": the server's outside downloader gets the album now, through its
     /// hunt, so the hunt says where it is and what it gets waits in Review. An album with no hunt
     /// yet starts one `via: external`; a waiting hunt hands over and keeps its picks.
-    func fetchWith(artist: String, album: String, year: Int? = nil, cover: String? = nil) {
+    func fetchWith(artist: String, album: String, year: Int? = nil, cover: String? = nil, joins: TargetAlbum? = nil) {
         if let hunt = hunt(artist: artist, album: album), !hunt.isPlaceholder {
             let id = hunt.id
             let server = server
@@ -326,6 +326,7 @@ final class HuntsModel {
         }
         var request = HuntRequest(artist: artist, album: album, year: year, cover: cover, minQuality: .lossless)
         request.external = true
+        request.targetAlbum = joins
         begin(request)
     }
 

@@ -193,6 +193,8 @@ use utoipa::OpenApi;
         crate::review::play,
         crate::review::spectrogram,
         crate::library::album,
+        crate::gaps::songs,
+        crate::gaps::get_missing,
         crate::events::stream,
         crate::music::search,
         crate::music::artist,

@@ -40,6 +40,7 @@ let app = [
     "Screens/Pairing/PairingLink.swift",
     "Screens/Playlists/Nautiline.swift",
     "Screens/Playlists/PlaylistsModel.swift",
+    "Screens/Search/AlbumSongsModel.swift",
     "Screens/Search/FollowsModel.swift",
     "Screens/Search/GetAbilities.swift",
     "Screens/Search/LibraryCopy.swift",

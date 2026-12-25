@@ -37,6 +37,44 @@ export type AlbumSize = {
   bytes: number
 }
 
+export type AlbumSong = {
+  disc: number
+  position: number
+  title: string
+  artist: string | null
+  duration_secs: number | null
+  /**
+   * The song on Deezer, so it can be fetched on its own.
+   */
+  deezer_id: number | null
+  state: SongState
+  /**
+   * How much of it has come, while `getting`, when that's known.
+   */
+  percent: number | null
+}
+
+export type AlbumSongs = {
+  /**
+   * The library's copy. When it isn't `in-library`, there are no `songs`.
+   */
+  library: LibraryMatch
+  tracklist: TracklistState
+  /**
+   * Every song in order. Only the library's own until `tracklist` is `known`.
+   */
+  songs: Array<AlbumSong>
+  /**
+   * Whether whoever asked may get the missing songs, and there's somewhere to get
+   * them from (`POST /api/v1/library/album/missing`).
+   */
+  can_get: boolean
+  /**
+   * Missing songs on their way; none when nothing is.
+   */
+  getting: SongsOnTheWay | null
+}
+
 export type AlbumTag =
   | "album"
   | "album-artist"
@@ -943,6 +981,10 @@ export type Hunt = {
    * The library album the copy joins, when the hunt was started from one.
    */
   target_album: TargetAlbum | null
+  /**
+   * `tracks` is only what `target_album` lacks, and nothing else is downloaded.
+   */
+  only_missing: boolean
 }
 
 export type HuntAttempt = {
@@ -1359,7 +1401,7 @@ export type LibraryTags = {
   progress: CheckProgress | null
 }
 
-export type LibraryTrack = { title: string; track: number | null; disc: number | null }
+export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 
 export type LinkBandcamp = {
   /**
@@ -2616,6 +2658,10 @@ export type ShelfKind =
 
 export type ShelfPage = { id: string; kind: ShelfKind; title: string; items: Array<ShelfItem>; next: string | null }
 
+export type SongState = "have" | "missing" | "waiting" | "getting" | "here" | "added" | "in-review" | "not-found"
+
+export type SongsOnTheWay = { done: number; of: number }
+
 export type SoulseekProfile = {
   description: string
   has_picture: boolean
@@ -2890,6 +2936,8 @@ export type TagFixed = {
 export type TargetAlbum = { artist: string; album: string }
 
 export type Theme = "system" | "night" | "blue-hour" | "midnight" | "forest"
+
+export type TracklistState = "looking" | "known" | "unknown"
 
 export type TransferHistory = {
   /**

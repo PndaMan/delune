@@ -18,7 +18,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, DownloadJob, Hunt, HuntStatus, JobStatus, Quota};
+use delune_core::api::{ApiError, DownloadJob, Hunt, HuntStatus, JobStatus, Quota, TargetAlbum};
 
 use crate::AppState;
 
@@ -43,9 +43,33 @@ fn is_upload(job: &DownloadJob) -> bool {
     job.folder.is_empty() && job.username == "upload"
 }
 
+fn target_key(target: &TargetAlbum) -> String {
+    format!("t:{}|{}", target.artist, target.album)
+}
+
+/// Hunts for the songs one library album lacks are that one album, like fetches of them.
+fn hunt_key(hunt: &Hunt) -> String {
+    match &hunt.target_album {
+        Some(target) if hunt.only_missing => target_key(target),
+        _ => format!("h:{}", hunt.id),
+    }
+}
+
 /// `username`'s usage at `now`, from these jobs and hunts.
 #[must_use]
 pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) -> Usage {
+    let (albums, active) = counted(jobs, hunts, username, now);
+    Usage { albums_today: u32::try_from(albums.len()).unwrap_or(u32::MAX), active }
+}
+
+/// Whether songs for the library's `target` already count as one of `username`'s albums today.
+#[must_use]
+pub fn had_today(app: &AppState, username: &str, target: &TargetAlbum) -> bool {
+    counted(&app.downloads.list(), &app.hunts.snapshot(), username, now()).0.contains(&target_key(target))
+}
+
+/// The albums `username` started in the last day, by key, and how many are on the way.
+fn counted(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) -> (HashSet<String>, u32) {
     let since = now.saturating_sub(DAY);
     let mut albums: HashSet<String> = HashSet::new();
     let mut active = 0u32;
@@ -55,7 +79,7 @@ pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) 
             && hunt.attempts.is_empty()
             && hunt.message.as_deref() == Some(crate::hunts::prep::IN_LIBRARY);
         if hunt.created_at >= since && hunt.status != HuntStatus::Cancelled && !had_it {
-            albums.insert(format!("h:{}", hunt.id));
+            albums.insert(hunt_key(hunt));
         }
         if matches!(hunt.status, HuntStatus::Searching | HuntStatus::Downloading | HuntStatus::Checking) {
             active += 1;
@@ -64,14 +88,19 @@ pub fn usage_at(jobs: &[DownloadJob], hunts: &[Hunt], username: &str, now: u64) 
     for job in jobs.iter().filter(|j| j.requested_by.as_deref() == Some(username) && !is_upload(j)) {
         let live = !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled);
         if job.created_at >= since && live {
-            // A hunt's download is the hunt's album, even once the hunt is gone.
-            albums.insert(job.hunt_id.as_ref().map_or_else(|| format!("j:{}", job.id), |h| format!("h:{h}")));
+            // A hunt's download is the hunt's album, even once the hunt is gone. Songs fetched
+            // one by one for the same library album are that one album.
+            albums.insert(match (&job.hunt_id, &job.target_album) {
+                (Some(id), _) => hunts.iter().find(|h| &h.id == id).map_or_else(|| format!("h:{id}"), hunt_key),
+                (None, Some(target)) => target_key(target),
+                (None, None) => format!("j:{}", job.id),
+            });
         }
         if job.hunt_id.is_none() && matches!(job.status, JobStatus::Queued | JobStatus::Downloading) {
             active += 1;
         }
     }
-    Usage { albums_today: u32::try_from(albums.len()).unwrap_or(u32::MAX), active }
+    (albums, active)
 }
 
 /// What starting something would break, as the message to show. `new_album` is false
@@ -196,6 +225,7 @@ pub(crate) mod tests {
             fallback_tried: false,
             kept_options: Vec::new(),
             target_album: None,
+            only_missing: false,
         }
     }
 
@@ -224,6 +254,21 @@ pub(crate) mod tests {
             job("c", "sam", NOW - HOUR, JobStatus::Ready, Some("gone")),
         ];
         assert_eq!(usage_at(&jobs, &hunts, "sam", NOW), Usage { albums_today: 3, active: 1 });
+    }
+
+    #[test]
+    fn an_albums_missing_songs_are_one_album_however_often_they_are_asked_for() {
+        let target = TargetAlbum { artist: "Pell Ottoway".into(), album: "Kitchen Radio".into() };
+        let missing = |id: &str, status| Hunt {
+            target_album: Some(target.clone()),
+            only_missing: true,
+            ..hunt(id, "sam", NOW - HOUR, status)
+        };
+        let hunts = [missing("h1", HuntStatus::Review), missing("h2", HuntStatus::Watching)];
+        let mut fetched = job("b", "sam", NOW - HOUR, JobStatus::Ready, None);
+        fetched.target_album = Some(target.clone());
+        let jobs = [job("a", "sam", NOW - HOUR, JobStatus::Ready, Some("h1")), fetched];
+        assert_eq!(usage_at(&jobs, &hunts, "sam", NOW).albums_today, 1);
     }
 
     #[test]

@@ -557,11 +557,12 @@ pub struct DownloadJob {
 }
 
 impl DownloadJob {
-    /// Recompute `status` and byte totals from the files.
+    /// Recompute `status` and byte totals from the files. A fetch that's still running has
+    /// none yet, and keeps its status.
     pub fn refresh(&mut self) {
         self.bytes = self.files.iter().map(|f| f.bytes).sum();
         self.total_bytes = self.files.iter().map(|f| f.size).sum();
-        if matches!(self.status, JobStatus::Cancelled | JobStatus::Imported) {
+        if matches!(self.status, JobStatus::Cancelled | JobStatus::Imported) || self.files.is_empty() {
             return;
         }
         let all = |pred: fn(FileStatus) -> bool| self.files.iter().all(|f| pred(f.status));
@@ -2748,6 +2749,9 @@ pub struct Hunt {
     /// The library album the copy joins, when the hunt was started from one.
     #[serde(default)]
     pub target_album: Option<TargetAlbum>,
+    /// `tracks` is only what `target_album` lacks, and nothing else is downloaded.
+    #[serde(default)]
+    pub only_missing: bool,
 }
 
 /// Where a free, legal lossless copy of an album was found.
@@ -4040,6 +4044,88 @@ pub struct LibraryTrack {
     pub title: String,
     pub track: Option<u32>,
     pub disc: Option<u32>,
+    #[serde(default)]
+    pub duration_secs: Option<u32>,
+}
+
+/// `GET /api/v1/library/album/songs`: a library album's whole tracklist, the songs it
+/// lacks included, and how getting those is going.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AlbumSongs {
+    /// The library's copy. When it isn't `in-library`, there are no `songs`.
+    pub library: LibraryMatch,
+    pub tracklist: TracklistState,
+    /// Every song in order. Only the library's own until `tracklist` is `known`.
+    pub songs: Vec<AlbumSong>,
+    /// Whether whoever asked may get the missing songs, and there's somewhere to get
+    /// them from (`POST /api/v1/library/album/missing`).
+    pub can_get: bool,
+    /// Missing songs on their way; none when nothing is.
+    pub getting: Option<SongsOnTheWay>,
+}
+
+/// Whether delune knows an album's real tracklist, to tell what's missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum TracklistState {
+    /// Being looked up; ask again in a moment.
+    Looking,
+    Known,
+    /// The catalogue doesn't have this edition, or couldn't be asked. Nothing is missing
+    /// as far as anyone can tell.
+    Unknown,
+}
+
+/// One song of a library album.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AlbumSong {
+    pub disc: u32,
+    pub position: u32,
+    pub title: String,
+    pub artist: Option<String>,
+    pub duration_secs: Option<u32>,
+    /// The song on Deezer, so it can be fetched on its own.
+    pub deezer_id: Option<u64>,
+    pub state: SongState,
+    /// How much of it has come, while `getting`, when that's known.
+    pub percent: Option<u8>,
+}
+
+/// Where one song of a library album is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum SongState {
+    /// In the library.
+    Have,
+    Missing,
+    /// Asked for, and not coming yet.
+    Waiting,
+    Getting,
+    /// Here, and being checked before it joins the album.
+    Here,
+    /// Joined the album just now.
+    Added,
+    /// Here, and waiting for someone in Review.
+    InReview,
+    /// Asked for, and nobody had it. It can be asked for again.
+    NotFound,
+}
+
+/// How many of the songs asked for are here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SongsOnTheWay {
+    pub done: u32,
+    pub of: u32,
 }
 
 /// Events streamed by `GET /api/v1/search` (Server-Sent Events, JSON data).

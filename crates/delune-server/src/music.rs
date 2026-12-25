@@ -376,14 +376,9 @@ pub(crate) async fn find_album(
     Some((best, full.ok().flatten(), tracks))
 }
 
-/// [`find_album`], telling "Deezer has no such album" (`Ok(None)`) from "Deezer
-/// couldn't be asked" (`Err`), and the same for its record.
-#[allow(clippy::type_complexity, reason = "find_album's, with why there's no record")]
-pub(crate) async fn find_album_checked(
-    app: &AppState,
-    artist: Option<&str>,
-    title: &str,
-) -> Result<Option<(Value, Result<Option<Value>, Unreachable>, Vec<AlbumTrack>)>, Unreachable> {
+/// Every listing of an album on Deezer, the likeliest first. A plain album's never include
+/// a deluxe one ([`same_album`]).
+pub(crate) async fn editions(app: &AppState, artist: Option<&str>, title: &str) -> Result<Vec<Value>, Unreachable> {
     // Deezer's field query finds nothing for some artists, so plain words are the fallback.
     let mut queries = Vec::new();
     if let Some(artist) = artist {
@@ -395,40 +390,49 @@ pub(crate) async fn find_album_checked(
     let wanted = normalize(title);
     let wanted_title = delune_resolve::query::strip_edition(title);
     let wanted_artist = artist.map(normalize);
-    let mut best = None;
     for query in queries {
         let found = deezer_checked(app, "/search/album", &[("q", query.as_str()), ("limit", "10")]).await?;
-        best = found.as_ref().and_then(|v| v.get("data")?.as_array()).and_then(|albums| {
-            // Some albums keep growing (and get listed again when they do): prefer the
-            // exact title, then the closest, then the edition with the most tracks.
-            albums
-                .iter()
-                .filter(|album| {
-                    let title_ok = str_at(album, "/title")
-                        .is_some_and(|t| names_match(&normalize(t), &wanted) || same_album(t, title));
-                    let artist_ok = artist.is_none_or(|a| {
-                        str_at(album, "/artist/name").is_some_and(|n| {
-                            wanted_artist.as_ref().is_some_and(|w| names_match(&normalize(n), w))
-                                || delune_core::text::similarity(n, a) >= NEAR_NAME
-                        })
-                    });
-                    title_ok && artist_ok
-                })
-                .enumerate()
-                .max_by_key(|(index, album)| {
-                    let title = str_at(album, "/title").unwrap_or_default();
-                    let exact = normalize(title) == wanted;
-                    let close = closeness_score(title, &wanted_title);
-                    let tracks = album.get("nb_tracks").and_then(Value::as_u64).unwrap_or(0);
-                    (exact, close, tracks, std::cmp::Reverse(*index))
-                })
-                .map(|(_, album)| album.clone())
-        });
-        if best.is_some() {
-            break;
+        let albums = found.as_ref().and_then(|v| v.get("data")?.as_array()).map_or(&[][..], Vec::as_slice);
+        let mut listed: Vec<&Value> = albums
+            .iter()
+            .filter(|album| {
+                let title_ok = str_at(album, "/title")
+                    .is_some_and(|t| names_match(&normalize(t), &wanted) || same_album(t, title));
+                let artist_ok = artist.is_none_or(|a| {
+                    str_at(album, "/artist/name").is_some_and(|n| {
+                        wanted_artist.as_ref().is_some_and(|w| names_match(&normalize(n), w))
+                            || delune_core::text::similarity(n, a) >= NEAR_NAME
+                    })
+                });
+                title_ok && artist_ok
+            })
+            .collect();
+        if listed.is_empty() {
+            continue;
         }
+        // Some albums keep growing (and get listed again when they do): prefer the
+        // exact title, then the closest, then the edition with the most tracks.
+        listed.sort_by_key(|album| {
+            let title = str_at(album, "/title").unwrap_or_default();
+            let exact = normalize(title) == wanted;
+            let close = closeness_score(title, &wanted_title);
+            let tracks = album.get("nb_tracks").and_then(Value::as_u64).unwrap_or(0);
+            std::cmp::Reverse((exact, close, tracks))
+        });
+        return Ok(listed.into_iter().cloned().collect());
     }
-    let Some(best) = best else { return Ok(None) };
+    Ok(Vec::new())
+}
+
+/// [`find_album`], telling "Deezer has no such album" (`Ok(None)`) from "Deezer
+/// couldn't be asked" (`Err`), and the same for its record.
+#[allow(clippy::type_complexity, reason = "find_album's, with why there's no record")]
+pub(crate) async fn find_album_checked(
+    app: &AppState,
+    artist: Option<&str>,
+    title: &str,
+) -> Result<Option<(Value, Result<Option<Value>, Unreachable>, Vec<AlbumTrack>)>, Unreachable> {
+    let Some(best) = editions(app, artist, title).await?.into_iter().next() else { return Ok(None) };
     let id = best.get("id").and_then(Value::as_u64).unwrap_or(0).to_string();
     let full = deezer_checked(app, &format!("/album/{id}"), &[]).await;
     let tracks = full

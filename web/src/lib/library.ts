@@ -6,7 +6,7 @@ import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
 import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
 
-export type LibraryTrack = { title: string; track: number | null; disc: number | null }
+export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
   state: "unknown" | "not-in-library" | "in-library"
   album: string | null
