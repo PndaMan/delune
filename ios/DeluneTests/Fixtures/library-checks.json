@@ -1,0 +1,40 @@
+{
+  "albums": 5,
+  "changes": [],
+  "duplicates": {
+    "checked_at": 1798176743,
+    "checking": false,
+    "error": null,
+    "found": 1,
+    "progress": null
+  },
+  "fixable": [
+    "80d55e78a90476dbb9d29063",
+    "52b4f863d0b3fa94fad07ff5"
+  ],
+  "ignored": 0,
+  "library_bytes": 9625,
+  "mixed_quality": {
+    "checked_at": 1798176743,
+    "checking": false,
+    "error": null,
+    "found": 0,
+    "progress": null
+  },
+  "split_albums": {
+    "checked_at": 1798176743,
+    "checking": false,
+    "error": null,
+    "found": 1,
+    "progress": null
+  },
+  "tags": {
+    "checked_at": null,
+    "checking": false,
+    "error": "Couldn't reach Deezer.",
+    "found": 0,
+    "progress": null
+  },
+  "unplayed": null,
+  "upgrades": null
+}

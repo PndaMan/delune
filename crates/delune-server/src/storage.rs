@@ -232,6 +232,16 @@ fn kept(app: &AppState, root: &Path) -> Option<Measured> {
         .filter(|m| m.root == root)
 }
 
+/// How big the library was when last measured, for people who see its totals; nothing before the first measure.
+pub(crate) fn total(app: &AppState, user: &CurrentUser) -> Option<u64> {
+    view(&kept(app, app.library.library_dir.as_deref()?)?, user).library_bytes
+}
+
+/// When the library was last measured.
+pub(crate) fn measured_at(app: &AppState) -> Option<u64> {
+    Some(kept(app, app.library.library_dir.as_deref()?)?.unix_at)
+}
+
 /// The last measure: at once when there is one (measured again in the background when
 /// it's old), else a new one.
 pub(crate) async fn current(app: &AppState) -> Result<Measured, Box<Response>> {

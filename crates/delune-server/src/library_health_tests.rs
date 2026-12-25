@@ -71,6 +71,23 @@ impl World {
         }
         panic!("{uri} kept checking")
     }
+
+    /// Settings > Library, once every check has finished, and the look for albums nobody plays with them.
+    async fn lights(&self, token: &str) -> Value {
+        for _ in 0..400 {
+            let (status, body, text) = self.call("GET", "/api/v1/library/checks", token, None).await;
+            assert_eq!(status, StatusCode::OK, "{text}");
+            let reading = ["duplicates", "split_albums", "mixed_quality", "tags"].iter().any(|c| {
+                assert!(body[c]["checking"] == true || body[c]["progress"].is_null(), "{c}: {body}");
+                body[c]["checking"] == true
+            });
+            if !reading && self.app.library_health.finding.try_lock().is_ok() {
+                return self.call("GET", "/api/v1/library/checks", token, None).await.1;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("a light never settled")
+    }
 }
 
 fn imported(id: &str, by: &str, folder: &str) -> DownloadJob {
@@ -493,6 +510,7 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
         };
         answers.push((file, body));
     }
+    answers.push(("library-checks.json", world.lights(&world.admin).await));
     let health = &answers[0].1;
     assert!(
         health["findings"]
@@ -815,4 +833,178 @@ async fn a_first_check_lists_albums_held_twice_while_it_reads_the_rest() {
     let health = world.checked("/api/v1/library/health", &world.admin).await;
     assert!(health["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "duplicate-album"));
     let _ = saw_partial;
+}
+
+/// How many each check found, in the order Settings shows them.
+fn found(lights: &Value) -> Vec<u64> {
+    ["duplicates", "split_albums", "mixed_quality", "tags"]
+        .iter()
+        .map(|c| lights[c]["found"].as_u64().unwrap_or_else(|| panic!("{c}: {lights}")))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_lights_say_what_each_checks_own_page_lists() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    std::fs::remove_dir_all(world.library.join("Four Tet")).unwrap();
+    untidy(&world.library);
+    split_album(&world.library);
+    untagged(&world, 0);
+    let tags = [("ALBUM", "Untrue"), ("ALBUMARTIST", "Burial"), ("DATE", "2007")];
+    let untrue = world.library.join("Burial/Untrue");
+    delune_library::testing::flac_at(&untrue.join("01 - Untitled.flac"), &tags, 16, 44_100);
+    delune_library::testing::flac_at(&untrue.join("02 - Archangel.flac"), &tags, 24, 96_000);
+
+    // Nothing was asked of the server before: looking is what starts the checks, and nothing is a tick meanwhile.
+    let (status, first, text) = world.call("GET", "/api/v1/library/checks", &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!((&first["tags"]["checking"], &first["tags"]["checked_at"]), (&json!(true), &Value::Null), "{first}");
+
+    let lights = world.lights(&world.admin).await;
+    let health = world.checked("/api/v1/library/health", &world.admin).await;
+    let of = |kinds: &[&str]| {
+        health["findings"].as_array().unwrap().iter().filter(|f| kinds.contains(&f["kind"].as_str().unwrap())).count()
+            as u64
+    };
+    let listed = |body: Value| body["findings"].as_array().unwrap().len() as u64;
+    assert_eq!(
+        found(&lights),
+        [
+            of(&["duplicate-album", "duplicate-tracks"]),
+            listed(world.checked("/api/v1/library/splits", &world.admin).await),
+            of(&["mixed-quality"]),
+            listed(world.checked("/api/v1/library/tags", &world.admin).await),
+        ],
+        "{lights}"
+    );
+    assert_eq!(found(&lights)[..3], [2, 2, 1], "{lights}");
+    assert!(lights["duplicates"]["checked_at"].is_u64() && lights["duplicates"]["error"].is_null());
+    assert_eq!(lights["albums"], health["albums"]);
+    assert!(lights["library_bytes"].is_u64(), "measured without opening Storage: {lights}");
+
+    // Ignoring one on its page turns its light down.
+    let key = &health["findings"].as_array().unwrap().iter().find(|f| f["kind"] == "duplicate-tracks").unwrap()["key"];
+    world.call("POST", "/api/v1/library/health/ignore", &world.admin, Some(json!({ "key": key }))).await;
+    let after = world.lights(&world.admin).await;
+    assert_eq!((found(&after)[0], &after["ignored"]), (1, &json!(1)), "{after}");
+
+    // Someone who may not tidy hears nothing about it.
+    let (status, theirs, _) = world.call("GET", "/api/v1/library/checks", &world.member, None).await;
+    assert_eq!(status, StatusCode::OK);
+    for hidden in ["duplicates", "split_albums", "mixed_quality", "tags", "albums", "upgrades", "library_bytes"] {
+        assert_eq!(theirs[hidden], Value::Null, "{hidden}: {theirs}");
+    }
+    assert_eq!((&theirs["fixable"], &theirs["changes"]), (&json!([]), &json!([])));
+    let (status, _, _) = world.call("POST", "/api/v1/library/checks/run", &world.member, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn fix_all_fixes_what_it_says_around_one_that_fails_and_goes_back_with_one_undo() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    std::fs::remove_dir_all(world.library.join("Four Tet")).unwrap();
+    untidy(&world.library);
+    let split = split_album(&world.library);
+    untagged(&world, 0);
+    let before = world.lights(&world.admin).await;
+    let ids = before["fixable"].as_array().unwrap().clone();
+    // Two held twice, a folder split, a tag split and an album with no year. The page can count more: the same album
+    // twice in the lists, or ones Deezer dates.
+    assert!(ids.len() >= 5, "{before}");
+    let read = |name: &str| std::fs::read(world.library.join(name)).unwrap();
+    let year = read("Nobody/Untagged 0/01.flac");
+
+    // Someone who may tidy and isn't an admin isn't offered the one that rewrites a whole album's tags.
+    world.app.accounts.set_person_permissions("kim", delune_core::api::Role::Manager.permissions().unwrap());
+    let hers = world.lights(&world.other).await;
+    assert_eq!(hers["fixable"].as_array().unwrap().len(), ids.len() - 1, "{hers}");
+
+    let (status, _, _) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "not without a yes");
+    let (status, _, _) =
+        world.call("POST", "/api/v1/library/fix-all", &world.member, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // One album changes after the check, so its fix isn't what was shown any more.
+    let track = split.join("03.flac");
+    let mut bytes = std::fs::read(&track).unwrap();
+    bytes.extend_from_slice(&[0; 8]);
+    std::fs::write(&track, &bytes).unwrap();
+    let request = json!({ "ids": ids, "confirm": true });
+    let (status, started, text) = world.call("POST", "/api/v1/library/fix-all", &world.admin, Some(request)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{text}");
+    assert_eq!((&started["kind"], started["items"].as_array().unwrap().len()), (&json!("fix-all"), ids.len()));
+    // What's being fixed isn't offered again.
+    let (_, meanwhile, _) = world.call("GET", "/api/v1/library/checks", &world.admin, None).await;
+    assert!(meanwhile["fixable"].as_array().unwrap().len() <= 1, "{meanwhile}");
+    let done = world.ended(&world.admin, &started).await;
+    let fixed = ids.len() - 1;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!((&done["fixed"], &done["skipped"]), (&json!(fixed), &json!(1)), "{done}");
+    assert_eq!(std::fs::read(&track).unwrap(), bytes, "the one that changed is left alone");
+    assert!(!world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
+    let halves = ["Phoebe  Bridgers/Punisher", "Phoebe Bridgers/Punisher"].map(|f| world.library.join(f).exists());
+    assert_eq!(halves.iter().filter(|here| **here).count(), 1, "one album, in one folder");
+    assert_ne!(read("Nobody/Untagged 0/01.flac"), year, "it has its year now");
+
+    let after = world.lights(&world.admin).await;
+    assert_eq!(found(&after)[..2], [0, 1], "only the split album that changed is left: {after}");
+    let changes = after["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "one row in Recent changes: {after}");
+    assert_eq!((&changes[0]["id"], &changes[0]["label"]), (&done["batch"], &json!(format!("Fixed {fixed} albums"))));
+
+    let undo = format!("/api/v1/library/trash/{}/restore", done["batch"].as_str().unwrap());
+    let (_, undo, _) = world.call("POST", &undo, &world.admin, None).await;
+    assert_eq!(world.ended(&world.admin, &undo).await["left"], json!([]));
+    assert!(world.library.join("Air/Moon Safari/01 - La Femme d'Argent.mp3").exists());
+    assert!(world.library.join("Phoebe  Bridgers/Punisher/02 - Kyoto.flac").exists());
+    let back = world.lights(&world.admin).await;
+    assert_eq!(found(&back)[..3], found(&before)[..3], "{back}");
+}
+
+/// A check that failed is no tick, and saying so doesn't start it again at every look.
+#[tokio::test]
+async fn a_check_that_couldnt_be_done_says_so_and_settles() {
+    let (endpoints, asked) = deezer(&Arc::new(AtomicBool::new(true))).await;
+    let world = world(Some(endpoints));
+    untagged(&world, 0);
+    let lights = world.lights(&world.admin).await;
+    assert_eq!((&lights["tags"]["error"], &lights["tags"]["found"]), (&json!("Couldn't reach Deezer."), &json!(0)));
+    assert_eq!(lights["tags"]["checked_at"], Value::Null, "{lights}");
+    assert!(lights["duplicates"]["checked_at"].is_u64() && lights["duplicates"]["error"].is_null(), "{lights}");
+    let once = asked.load(SeqCst);
+    world.lights(&world.admin).await;
+    assert_eq!(asked.load(SeqCst), once);
+
+    // The music folder goes away: every check fails, and stays failed until someone asks again.
+    let away = world.library.with_extension("away");
+    std::fs::rename(&world.library, &away).unwrap();
+    world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
+    let lights = world.lights(&world.admin).await;
+    for check in ["duplicates", "split_albums", "mixed_quality", "tags"] {
+        assert_eq!(lights[check]["error"], "Can't read the music folder.", "{check}: {lights}");
+    }
+    world.app.library_health.changed();
+    let (_, again, _) = world.call("GET", "/api/v1/library/checks", &world.admin, None).await;
+    assert_eq!(again["duplicates"]["checking"], false, "looking doesn't start it over: {again}");
+    std::fs::rename(&away, &world.library).unwrap();
+    world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
+    assert_eq!(world.lights(&world.admin).await["duplicates"]["error"], Value::Null);
+}
+
+/// "Nothing to fix" is only said once every album that needs something was looked up, not the first forty.
+#[tokio::test]
+async fn tags_look_past_albums_deezer_doesnt_know() {
+    let (endpoints, _) = deezer(&Arc::default()).await;
+    let world = world(Some(endpoints));
+    for n in 0..45 {
+        let title = format!("Nobody Knows {n}");
+        let tags = [("ALBUM", title.as_str()), ("ALBUMARTIST", "Aardvark"), ("TITLE", "One"), ("TRACKNUMBER", "1")];
+        delune_library::testing::flac(&world.library.join(format!("Aardvark/{title}/01.flac")), &tags);
+    }
+    untagged(&world, 0);
+    let tags = world.checked("/api/v1/library/tags", &world.admin).await;
+    assert_eq!(tags["findings"].as_array().map(Vec::len), Some(1), "{tags}");
 }

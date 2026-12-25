@@ -341,7 +341,7 @@ impl Item {
         }
     }
 
-    fn folders(&self) -> Vec<String> {
+    pub(crate) fn folders(&self) -> Vec<String> {
         match self {
             Self::Health(f) => f.folders.clone(),
             Self::Split(f) => f.folders.clone(),
@@ -404,6 +404,27 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<(), ItemError> {
             e @ splits::ApplyError::Changed => ItemError::Skip("changed", e.to_string()),
         }),
     }
+}
+
+/// Fix `item` into `batch`, which holds nothing else: when it fails, everything goes back.
+pub(crate) async fn fix_alone(root: &Path, item: &Item, batch: &str) -> Result<(), Failed> {
+    let (root, item, batch) = (root.to_path_buf(), item.clone(), batch.to_owned());
+    tokio::task::spawn_blocking(move || {
+        fix_one(&root, &item, &batch).map_err(|e| {
+            // What couldn't go back stays in the trash, where it can still be undone.
+            if delune_library::tidy::undo(&root, &batch).is_ok_and(|left| left.is_empty()) {
+                let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
+            }
+            match e {
+                ItemError::Skip(code, why) => Failed::new(code, why),
+                ItemError::Fail(why) => {
+                    Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}."))
+                }
+            }
+        })
+    })
+    .await
+    .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))
 }
 
 /// Fix `items` into one trash batch, telling `progress` as each is done. A finding that
@@ -480,6 +501,15 @@ pub fn fix(app: &AppState, user: &CurrentUser, kind: LibraryJobKind, need: Need,
     start(app, user, plan, move |progress| async move { fix_now(&progress, root, items, None, &by).await })
 }
 
+/// Findings `ids` are fixed, in `folders`: they leave the last checks.
+pub(crate) fn settle(app: &AppState, ids: &[String], folders: &[String]) {
+    // What the library check said about a folder a fix changed is checked again.
+    app.library_health.health.update(|scan| {
+        scan.findings.retain(|f| !ids.contains(&f.id) && !f.folders.iter().any(|d| folders.contains(d)));
+    });
+    app.library_health.splits.update(|scan| scan.findings.retain(|f| !ids.contains(&f.id)));
+}
+
 /// What a fix job does: fix `items` into one trash batch (called `label` in Recent
 /// changes, when given), then let the checks and artwork catch up.
 pub(crate) async fn fix_now(
@@ -498,13 +528,7 @@ pub(crate) async fn fix_now(
         .await
         .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))?
     };
-    let gone: std::collections::HashSet<&String> = fixes.ids.iter().collect();
-    // What the library check said about a folder a fix changed is checked again.
-    let touched: std::collections::HashSet<&String> = fixes.folders.iter().collect();
-    app.library_health.health.update(|scan| {
-        scan.findings.retain(|f| !gone.contains(&f.id) && !f.folders.iter().any(|d| touched.contains(d)));
-    });
-    app.library_health.splits.update(|scan| scan.findings.retain(|f| !gone.contains(&f.id)));
+    settle(&app, &fixes.ids, &fixes.folders);
     tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
     if fixes.done.fixed > 0 {
         crate::library_health::after_change_in(&app, &fixes.folders);

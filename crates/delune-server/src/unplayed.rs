@@ -285,6 +285,31 @@ async fn current(app: &AppState) -> Result<Found, Box<Response>> {
     }
 }
 
+/// How many albums `list` shows `user`, from the last look; nothing before the first.
+pub(crate) fn count(app: &AppState, user: &CurrentUser) -> Option<usize> {
+    kept(app).map(|found| found.albums.iter().filter(|a| user.can_remove(a.owner.as_deref())).count())
+}
+
+/// Measure the library and look for albums nobody plays, in the background, when the last look is old. One at a
+/// time; clients hear `library` changed when it's done.
+pub(crate) fn refresh(app: &AppState) {
+    if kept(app).is_some_and(|found| found.fresh()) || app.library_health.finding.try_lock().is_err() {
+        return;
+    }
+    let known = |app: &AppState| (kept(app).map(|found| found.unix_at), crate::storage::measured_at(app));
+    let (app, before) = (app.clone(), known(app));
+    tokio::spawn(async move {
+        if look_again(&app).await.is_err() {
+            // Without Navidrome there's no look, and still a measure.
+            let _ = crate::storage::fresh(&app).await;
+        }
+        // Only news: whoever hears it asks again, which would start another look that can't be done either.
+        if known(&app) != before {
+            crate::events::changed(&app, crate::events::Topic::Library);
+        }
+    });
+}
+
 /// `GET /api/v1/library/unplayed`: albums nobody has played, biggest first.
 #[utoipa::path(
     get,

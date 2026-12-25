@@ -133,7 +133,7 @@ fn trash(root: &std::path::Path) -> Vec<TrashBatch> {
         .collect()
 }
 
-fn pick(app: &AppState) -> &Background<health::Scan> {
+pub(crate) fn pick(app: &AppState) -> &Background<health::Scan> {
     &app.library_health.health
 }
 
@@ -166,8 +166,13 @@ pub(crate) fn latest(app: &AppState) -> Option<health::Scan> {
 
 /// Findings the library check shows (none ignored), from its last result.
 pub(crate) fn shown(app: &AppState) -> Vec<health::Finding> {
+    latest(app).map(|scan| unignored(app, scan)).unwrap_or_default()
+}
+
+/// What `scan` found, without what someone chose to ignore.
+pub(crate) fn unignored(app: &AppState, scan: health::Scan) -> Vec<health::Finding> {
     let skip = ignored(app);
-    latest(app).map(|scan| scan.findings.into_iter().filter(|f| !skip.contains(&f.key)).collect()).unwrap_or_default()
+    scan.findings.into_iter().filter(|f| !skip.contains(&f.key)).collect()
 }
 
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
@@ -370,6 +375,7 @@ pub async fn ignore(
         keys.insert(request.key);
     }
     app.db.save(IGNORED, &keys);
+    crate::events::changed(&app, crate::events::Topic::Library);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -389,6 +395,7 @@ pub async fn unignore(State(app): State<AppState>, user: CurrentUser) -> Respons
         return denied;
     }
     app.db.save(IGNORED, &std::collections::BTreeSet::<String>::new());
+    crate::events::changed(&app, crate::events::Topic::Library);
     StatusCode::NO_CONTENT.into_response()
 }
 

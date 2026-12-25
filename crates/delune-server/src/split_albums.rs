@@ -27,7 +27,7 @@ use crate::background::{self, Background};
 use crate::library_health::{count, error};
 use crate::library_jobs::{self, Item, Need};
 
-fn pick(app: &AppState) -> &Background<splits::Scan> {
+pub(crate) fn pick(app: &AppState) -> &Background<splits::Scan> {
     &app.library_health.splits
 }
 
@@ -106,8 +106,13 @@ fn from_health(f: &health::Finding) -> SplitFinding {
 /// Folder splits and mixed albums from the library check that Split albums' own check
 /// doesn't already list.
 fn health_splits(app: &AppState, tags: &[splits::Finding]) -> Vec<health::Finding> {
+    unlisted(crate::library_health::shown(app), tags)
+}
+
+/// The folder splits and mixed albums among `found` that aren't in `tags` already.
+pub(crate) fn unlisted(found: Vec<health::Finding>, tags: &[splits::Finding]) -> Vec<health::Finding> {
     let listed: std::collections::HashSet<&String> = tags.iter().flat_map(|f| &f.folders).collect();
-    crate::library_health::shown(app)
+    found
         .into_iter()
         .filter(|f| matches!(f.kind, health::Kind::SplitAlbum | health::Kind::MixedAlbum))
         .filter(|f| !f.folders.iter().any(|d| listed.contains(d)))
@@ -127,6 +132,20 @@ pub(crate) fn tag_items(app: &AppState, ids: &[String]) -> Vec<Item> {
     items(app, ids).into_iter().filter(|i| matches!(i, Item::Split(_))).collect()
 }
 
+async fn job(app: AppState, root: std::path::PathBuf) -> Result<splits::Scan, String> {
+    tokio::task::spawn_blocking(move || {
+        background::readable(&root)?;
+        Ok(splits::scan_with(&root, &|done, total| pick(&app).progress(done, total)))
+    })
+    .await
+    .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))
+}
+
+/// Start the check when it's due (or `force`), in the background.
+pub(crate) fn start_check(app: &AppState, root: std::path::PathBuf, force: bool) {
+    background::start(app, pick, force, move |app| job(app, root.clone()));
+}
+
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.delete, "check the library") {
         return denied;
@@ -134,18 +153,7 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let scanned = background::answer(app, pick, force, move |app| {
-        let root = root.clone();
-        async move {
-            tokio::task::spawn_blocking(move || {
-                background::readable(&root)?;
-                Ok(splits::scan_with(&root, &|done, total| pick(&app).progress(done, total)))
-            })
-            .await
-            .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))
-        }
-    })
-    .await;
+    let scanned = background::answer(app, pick, force, move |app| job(app, root.clone())).await;
     let scan = scanned.value.unwrap_or_default();
     let folders = health_splits(app, &scan.findings);
     Json(LibrarySplits {

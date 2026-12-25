@@ -27,8 +27,8 @@ use crate::library_health::{after_change_in, count, error};
 use crate::library_jobs::{self, Done, Failed, Need, Plan};
 use crate::music::Unreachable;
 
-/// Albums looked up per check, so one check doesn't keep Deezer busy for long. The
-/// rest come up once these are fixed.
+/// Albums looked up per check that finds something, so one check doesn't keep Deezer busy
+/// for long. The rest come up once these are fixed.
 const LOOKUPS_PER_CHECK: usize = 40;
 /// Albums in a row Deezer couldn't be asked about before a check stops asking. Each was
 /// already tried several times.
@@ -178,7 +178,20 @@ pub struct TagsCheck {
     unreachable: bool,
 }
 
-fn pick(app: &AppState) -> &Background<TagsCheck> {
+impl TagsCheck {
+    pub(crate) fn proposals(&self) -> &[Proposal] {
+        &self.proposals
+    }
+
+    /// When it was checked, and why it's not the whole answer. Nothing found because nothing could be asked isn't a
+    /// finished check: without a time, every app says why and offers Try again instead of "Nothing to fix".
+    pub(crate) fn standing(&self, at: Option<u64>) -> (Option<u64>, Option<String>) {
+        let at = at.filter(|_| !self.unreachable || !self.proposals.is_empty());
+        (at, self.unreachable.then(|| "Couldn't reach Deezer.".to_owned()))
+    }
+}
+
+pub(crate) fn pick(app: &AppState) -> &Background<TagsCheck> {
     &app.library_health.tags
 }
 
@@ -187,14 +200,22 @@ async fn survey(app: AppState, root: std::path::PathBuf) -> Result<TagsCheck, St
     let reading = app.clone();
     let (albums, needing) = tokio::task::spawn_blocking(move || {
         background::readable(&root)?;
-        Ok(tagcheck::survey_with(&root, &|done, total| pick(&reading).progress(done, total)))
+        // An album is done once it's looked up too, the slow part: those still to come are kept back.
+        let ahead = |total: usize| total.saturating_sub(LOOKUPS_PER_CHECK);
+        Ok(tagcheck::survey_with(&root, &|done, total| pick(&reading).progress(done.min(ahead(total)), total)))
     })
     .await
     .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))?;
     let mut before = pick(&app).snapshot().value.map(|check| check.proposals).unwrap_or_default();
     let mut check = TagsCheck { albums, ..TagsCheck::default() };
     let mut missed = 0;
-    for album in needing.into_iter().take(LOOKUPS_PER_CHECK) {
+    let asking = needing.len().min(LOOKUPS_PER_CHECK);
+    for (n, album) in needing.into_iter().enumerate() {
+        // Past that only while there's nothing to show: "Nothing to fix" is said once they were all asked about.
+        if n >= LOOKUPS_PER_CHECK && !check.proposals.is_empty() {
+            break;
+        }
+        pick(&app).progress(albums.saturating_sub(asking.saturating_sub(n)), albums);
         let id = album.id.clone();
         let asked = if missed < GIVE_UP_AFTER { propose(&app, album).await } else { Err(Unreachable) };
         match asked {
@@ -217,6 +238,11 @@ async fn survey(app: AppState, root: std::path::PathBuf) -> Result<TagsCheck, St
     Ok(check)
 }
 
+/// Start the check when it's due (or `force`), in the background.
+pub(crate) fn start_check(app: &AppState, root: std::path::PathBuf, force: bool) {
+    background::start(app, pick, force, move |app| survey(app, root.clone()));
+}
+
 async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     if let Some(denied) = user.refuse_unless(|p| p.delete, "fix the library's tags") {
         return denied;
@@ -226,10 +252,7 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     };
     let checked = background::answer(app, pick, force, move |app| survey(app, root.clone())).await;
     let check = checked.value.unwrap_or_default();
-    // Nothing found because nothing could be asked isn't a finished check: without a
-    // time, every app says why and offers Try again instead of "Nothing to fix".
-    let at = checked.at.filter(|_| !check.unreachable || !check.proposals.is_empty());
-    let unreachable = check.unreachable.then(|| "Couldn't reach Deezer.".to_owned());
+    let (at, unreachable) = check.standing(checked.at);
     Json(LibraryTags {
         albums: count(check.albums),
         findings: check.proposals.iter().map(|p| p.finding.clone()).collect(),
@@ -319,13 +342,52 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let Some(proposal) = proposal else {
         return error(StatusCode::CONFLICT, "changed", "That's not in the latest check.");
     };
-    let label = format!("Fixed the tags of {} by {}", proposal.finding.album, proposal.finding.artist);
+    let label = label(&proposal.finding);
     let plan = Plan { kind: LibraryJobKind::TagFix, need: Need::Delete, label: label.clone(), items: vec![request.id] };
     let by = user.username.clone();
     library_jobs::start(&app, &user, plan, move |progress| async move {
         let app = progress.app_state();
         apply(&app, root, proposal, label, &by).await
     })
+}
+
+/// Make `proposal`'s changes, recorded in trash batch `batch`, which may hold nothing else yet: one that fails is
+/// undone whole.
+pub(crate) async fn apply_in(
+    app: &AppState,
+    root: &std::path::Path,
+    proposal: &Proposal,
+    batch: &str,
+) -> Result<tagcheck::Applied, Failed> {
+    let cover = match &proposal.cover_src {
+        Some(src) => match fetch_cover(app, src, proposal.album.cover_size).await {
+            Some(cover) => Some(cover),
+            None => return Err(Failed::new("no-cover", "Couldn't fetch the new cover. Nothing changed.")),
+        },
+        None => None,
+    };
+    let (root, batch, album) = (root.to_path_buf(), batch.to_owned(), proposal.album.clone());
+    let changes = proposal.changes.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
+        let result = tagcheck::apply(&root, &album, &changes, cover, &batch);
+        if result.is_err() {
+            let _ = delune_library::tidy::undo(&root, &batch);
+            let _ = std::fs::remove_dir_all(root.join(delune_library::trash::DIR).join(&batch));
+        }
+        result
+    })
+    .await;
+    match result {
+        Ok(Ok(applied)) => Ok(applied),
+        Ok(Err(tagcheck::ApplyError::Changed)) => {
+            Err(Failed::new("changed", "The album changed since it was checked."))
+        }
+        Ok(Err(tagcheck::ApplyError::Io(e))) => {
+            Err(Failed::new("fix-failed", format!("That didn't work, and nothing changed: {e}.")))
+        }
+        Err(_) => Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
+    }
 }
 
 pub(crate) async fn apply(
@@ -335,40 +397,21 @@ pub(crate) async fn apply(
     label: String,
     by: &str,
 ) -> library_jobs::Outcome {
-    let cover = match &proposal.cover_src {
-        Some(src) => match fetch_cover(app, src, proposal.album.cover_size).await {
-            Some(cover) => Some(cover),
-            None => return Err(Failed::new("no-cover", "Couldn't fetch the new cover. Nothing changed.")),
-        },
-        None => None,
-    };
     let batch = delune_library::trash::batch_name();
-    let (root2, batch2, album) = (root.clone(), batch.clone(), proposal.album.clone());
-    let changes = proposal.changes.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        delune_library::trash::describe(&root2, &batch2, &label);
-        let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
-        let result = tagcheck::apply(&root2, &album, &changes, cover, &batch2);
-        if result.is_err() {
-            let _ = delune_library::tidy::undo(&root2, &batch2);
-            let _ = std::fs::remove_dir_all(root2.join(delune_library::trash::DIR).join(&batch2));
-        }
-        result
-    })
-    .await;
-    let applied = match result {
-        Ok(Ok(applied)) => applied,
-        Ok(Err(tagcheck::ApplyError::Changed)) => {
-            return Err(Failed::new("changed", "The album changed since it was checked."));
-        }
-        Ok(Err(tagcheck::ApplyError::Io(e))) => {
-            return Err(Failed::new("fix-failed", format!("That didn't work, and nothing changed: {e}.")));
-        }
-        Err(_) => return Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
-    };
-    let id = proposal.finding.id.clone();
-    pick(app).update(|check| check.proposals.retain(|p| p.finding.id != id));
+    let applied = apply_in(app, &root, &proposal, &batch).await?;
+    delune_library::trash::describe(&root, &batch, &label);
+    fixed(app, &proposal.finding.id);
     tracing::info!(%by, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");
     after_change_in(app, std::slice::from_ref(&proposal.finding.folder));
     Ok(Done { fixed: 1, batch: Some(batch), ..Done::default() })
+}
+
+/// `id`'s fix is made: it leaves the last check.
+pub(crate) fn fixed(app: &AppState, id: &str) {
+    pick(app).update(|check| check.proposals.retain(|p| p.finding.id != id));
+}
+
+/// What one fix is called in Recent changes.
+pub(crate) fn label(finding: &TagFinding) -> String {
+    format!("Fixed the tags of {} by {}", finding.album, finding.artist)
 }

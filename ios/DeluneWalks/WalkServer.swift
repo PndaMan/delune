@@ -61,6 +61,12 @@ struct WalkServer: Sendable {
         return rows.filter { kinds.isEmpty || kinds.contains($0["kind"] as? String ?? "") }.compactMap { $0[field] as? String }
     }
 
+    /// How many are in `list` at `path`.
+    func count(_ path: String, _ list: String, kinds: Set<String> = []) async throws -> Int {
+        let rows = (try await get(path) as? [String: Any])?[list] as? [[String: Any]] ?? []
+        return rows.filter { kinds.isEmpty || kinds.contains($0["kind"] as? String ?? "") }.count
+    }
+
     struct Download: Sendable {
         let title: String
         let status: String
