@@ -40,6 +40,10 @@ SONG = "Unsent Postcards"
 SONG_ARTIST = "Nadir Inkpen"
 FETCH = "Glass Meridian"
 FETCH_ARTIST = "Orla Vanterpool"
+# Seven of nine songs, and an album that's whole although the catalogue sells it with bonus songs too.
+GAPS = "Tin Roof Weather"
+GAPS_ARTIST = "Pell Ottoway"
+WHOLE = "Kitchen Radio"
 
 
 def title(rng, n):
@@ -117,6 +121,14 @@ def build(root, albums, songs):
     m.write(m.listing(SONG_ARTIST, SONG, ["Return to Sender", "Second Class", "Stamp Duty", "Wish You Weren't"], 2009,
                       seconds=20), only=[1, 2, 3])
     m.listing(FETCH_ARTIST, FETCH, ["Meridian", "Prism Weather", "Clear Until Noon", "Refraction"], 2021, seconds=20)
+    m.write(m.listing(GAPS_ARTIST, GAPS, ["First Drops", "Gutter Song", "Umbrella Stand", "Low Pressure", "Tin Roof",
+                                          "Puddle Light", "Weathervane", "Barometer", "After the Rain"], 2004,
+                      seconds=20), only=[1, 2, 3, 5, 6, 7, 9])
+    plain = ["Kettle On", "Static and Toast", "Morning Show", "Traffic Report", "Dishes", "Sign Off"]
+    m.write(m.listing(GAPS_ARTIST, WHOLE, plain, 2008, seconds=20))
+    m.listing(GAPS_ARTIST, WHOLE, [*plain, "Dishes (Live)", "Sign Off (Demo)"], 2008, seconds=20)
+    m.listing(GAPS_ARTIST, f"{WHOLE} (Deluxe Edition)", [*plain, "Dishes (Live)", "Sign Off (Demo)", "Late Show"], 2018,
+              seconds=20)
     if not albums:
         return m
     artists = [f"{a} {b}" for a in FIRST for b in SECOND] + [f"{a} {b}" for a in PEOPLE for b in FAMILY]

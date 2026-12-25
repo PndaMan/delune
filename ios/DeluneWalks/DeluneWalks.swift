@@ -207,6 +207,65 @@ final class DeluneWalks: Walk {
         XCTAssertFalse(showing("Fetching with Walker").exists, "The fetch is \(ended), and the song's page still says it's fetching")
     }
 
+    /// An album with songs missing, opened from its artist: Get fetches them, each once, and the album ends whole.
+    /// One the library has all of offers nothing, though the catalogue also sells it with bonus songs.
+    func testK_GetMissingSongs() async throws {
+        let (artist, album, whole) = ("Pell Ottoway", "Tin Roof Weather", "Kitchen Radio")
+        let missing = ["Low Pressure", "Barometer"]
+        let server = try WalkServer()
+        let before = try await server.navidromeAlbums(named: album)
+        XCTAssertEqual(before.map(\.songs), [7], "The library should start with seven of its nine songs")
+
+        open(server)
+        // The first suggestion is the words as typed; the artist has capitals.
+        type(artist.lowercased())
+        let hit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", artist)).firstMatch
+        guard up(hit, 30) else { return XCTFail("Search never suggests \(artist)") }
+        hit.tap()
+        XCTAssertTrue(up(showing("in your library"), 15), "The artist's page didn't load")
+
+        guard openAlbum(whole) else { return }
+        XCTAssertTrue(up(songRow("Sign Off", 6), 10), "\(whole) doesn't list its songs")
+        // Long enough for the catalogue to have answered, live and deluxe copies included.
+        XCTAssertFalse(up(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get '")).firstMatch, 6),
+                       "\(whole) is whole, and its page offers more songs")
+        XCTAssertFalse(showing(" of 6 songs").exists || showing(" of 8 songs").exists, "\(whole) is whole, and its page counts songs missing")
+        step("whole")
+        back()
+
+        guard openAlbum(album) else { return }
+        let opened = Date()
+        let counted = up(showing("7 of 9 songs"), 15)
+        record("Songs missing", seconds: Date().timeIntervalSince(opened), budget: 15, ended: counted ? "counted" : "never")
+        step("gaps")
+        XCTAssertTrue(counted, "The page doesn't say that two of nine songs are missing")
+        for (place, song) in zip([4, 8], missing) {
+            XCTAssertTrue(songRow(song, place).exists, "The tracklist doesn't have \(song) in its place")
+        }
+        let get = app.buttons["Get 2 missing"].firstMatch
+        guard up(get, 5) else { return XCTFail("Nothing gets the missing songs") }
+        // Twice, as a thumb does.
+        get.tap()
+        let started = Date()
+        if get.exists, get.isHittable { get.tap() }
+        step("getting")
+        var after: [WalkServer.Album] = []
+        let joined = try await wait(90) {
+            after = try await server.navidromeAlbums(named: album)
+            return after.reduce(0) { $0 + $1.songs } == 9
+        }
+        record("Get 2 missing", seconds: Date().timeIntervalSince(started), budget: 90, ended: joined == nil ? "\(after)" : "whole")
+        XCTAssertEqual(after.count, 1, "The songs didn't join the album. Navidrome shows \(after)")
+        XCTAssertEqual(after.first?.songs, 9, "Navidrome shows \(after)")
+        // The page hears about it by itself.
+        let settled = try await wait(20) { !showing("of 9 songs").exists && !showing("Getting songs").exists }
+        step("whole-now")
+        XCTAssertNotNil(settled, "The album is whole, and its page still counts songs")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Get '")).firstMatch.exists, "Get is still there")
+        let fetched = try await server.downloads().filter { missing.contains($0.title) }
+        XCTAssertEqual(fetched.count, missing.count, "Two taps fetched \(fetched.map(\.title))")
+    }
+
     /// A server that answers 502: every page says so, with Try again, and none loads for ever.
     func testG_FailingServer() async throws {
         open(try WalkServer(.failing))
@@ -293,6 +352,24 @@ final class DeluneWalks: Walk {
         XCTAssertTrue(came, "Search never suggests \(title)")
         XCTAssertTrue(!came || took <= budget, "Search took \(Int(took)) s to suggest \(title)")
         return came ? hit : nil
+    }
+
+    /// Taps the album called `title` on its artist's page.
+    private func openAlbum(_ title: String) -> Bool {
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        guard up(tile, 10), reach(tile) else {
+            step("no-\(title)")
+            XCTFail("The artist's page doesn't show \(title)")
+            return false
+        }
+        tile.tap()
+        XCTAssertTrue(up(app.navigationBars[title], 10), "\(title) didn't open")
+        return app.navigationBars[title].exists
+    }
+
+    /// A song on an album's page, by its place and title.
+    private func songRow(_ title: String, _ place: Int) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, String(place))).firstMatch
     }
 
     /// Opens `page` and holds it to its budget, and to what the server says it found.
