@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { API, appFolders, checkEnv, clean, collect, digest, emailHash, FetchError, isTrusted, listLines, makeJwt, shape, totalsLine } from "./tf-feedback-encrypted.mjs";
+import { API, appFolders, checkEnv, clean, collect, digest, digestParts, emailHash, FetchError, isTrusted, listLines, makeJwt, mime, shape, shotRef, totalsLine } from "./tf-feedback-encrypted.mjs";
 
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const P8 = privateKey.export({ type: "pkcs8", format: "pem" });
@@ -204,4 +204,42 @@ test("digest lists only unseen items, per app, marked owner or ask-first, with n
   assert.match(d.body, /ask-first/);
   assert.doesNotMatch(d.body, /someone@example\.com|Some One|old|\u001b/);
   assert.match(digest(index, "/d", new Set(["1", "2", "3"]), "2026-12-22").body, /Nothing new\./);
+});
+
+test("digest attaches each item's screenshots under names that tie them to the item, and splits big mails", () => {
+  const item = (id, files, build = "50") => ({ id, kind: "screenshot", app: "delune", appFolder: "Delune", folder: `f_${id}`, build,
+    createdDate: "2026-12-21T08:00:00Z", trusted: true, comment: "x", screenshotFiles: files });
+  const data = { "A1/screenshot-1.jpg": Buffer.alloc(600), "A1/screenshot-2.jpg": Buffer.alloc(600), "B2/screenshot-1.jpg": Buffer.alloc(600) };
+  const readShot = (dir, m, f) => data[`${m.id}/${f}`] ?? null;
+  const items = [item("A1", ["screenshot-1.jpg", "screenshot-2.jpg"]), item("B2", ["screenshot-1.jpg", "../../etc/passwd"]),
+    item("C3", ["screenshot-1.jpg"]), item("D4", [])];
+  const parts = digestParts(items, "/feed", "2026-12-26", { total: { all: 4, owner: 4 }, readShot, partBytes: 1500 });
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].subject, "TestFlight feedback digest 2026-12-26: 4 new (4 owner) (part 1/2)");
+  assert.deepEqual(parts[0].ids, ["A1"]);
+  assert.deepEqual(parts[1].ids, ["B2", "C3", "D4"]);
+  assert.deepEqual(parts[0].files.map((f) => f.name), ["delune-b50-A1-1.jpg", "delune-b50-A1-2.jpg"]);
+  assert.match(parts[0].body, /  ref delune-b50-A1 \| attached: delune-b50-A1-1\.jpg, delune-b50-A1-2\.jpg/);
+  // A missing or odd file is named beside its item, never dropped silently.
+  assert.match(parts[1].body, /attached: delune-b50-B2-1\.jpg, \.\.-\.\.-etc-passwd \(odd name, not attached\)/);
+  assert.match(parts[1].body, /ref delune-b50-C3 \| attached: screenshot-1\.jpg \(not on orca, not attached\)/);
+  // The first two lines of each item keep their layout.
+  assert.match(parts[1].body, /build 50 \| screenshot \| owner \| 0 screenshot\(s\) \| Delune\/f_D4\n  x\n/);
+  // Only safe characters reach a file name.
+  assert.equal(shotRef({ appFolder: "Shutta Dev", build: "7; rm", id: "../x\"y" }), "shutta-dev-b7-rm-x-y");
+  const m = mime(parts[0].subject, parts[0].body, parts[0].files);
+  assert.match(m, /Content-Type: multipart\/mixed; boundary="digest-[0-9a-f]{24}"/);
+  assert.match(m, /Content-Disposition: attachment; filename="delune-b50-A1-2\.jpg"/);
+  assert.ok(m.split("\n").every((l) => l.length <= 998));
+});
+
+test("digest shrinks an image over the limit, and says so when it can't", () => {
+  const item = { id: "Z9", kind: "screenshot", app: "delune", appFolder: "Delune", folder: "f", build: "1", trusted: false,
+    comment: "", screenshotFiles: ["screenshot-1.png"] };
+  const big = () => Buffer.alloc(3_100_000);
+  const ok = digestParts([item], "/d", "2026-12-26", { readShot: big, shrink: () => Buffer.alloc(10) });
+  assert.deepEqual(ok[0].files.map((f) => [f.name, f.data.length]), [["delune-b1-Z9-1.jpg", 10]]);
+  const no = digestParts([item], "/d", "2026-12-26", { readShot: big, shrink: () => null });
+  assert.match(no[0].body, /screenshot-1\.png \(too large to attach\)/);
+  assert.equal(no[0].files.length, 0);
 });

@@ -13,8 +13,9 @@
 //
 // Env for fetch: P8, KEY_ID, ISSUER (the key), OUT, SINCE_DAYS (default 30), OWNER_EMAIL_SHA256 (optional: sha256
 // hex of the owner's lowercased TestFlight email; unset means nothing is trusted).
-import { createHash, createPrivateKey, sign } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, createPrivateKey, randomBytes, sign } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -229,10 +230,12 @@ export function listLines(index, dir) {
 
 // The daily digest mail (orca): new items since the ids in `seen`, grouped by app, owner or ask-first marked. No
 // tester emails or names. Returns { subject, body, ids } and leaves the seen file to the caller.
-export function digest(index, dir, seen, today) {
+// `shots` (from digestParts) adds a line under each item with the names of its attached screenshots.
+export function digest(index, dir, seen, today, { shots, total, part } = {}) {
   const fresh = index.filter((m) => !seen.has(String(m.id)));
-  const owner = fresh.filter((m) => m.trusted === true).length;
-  const subject = `TestFlight feedback digest ${today}: ${fresh.length} new (${owner} owner)`;
+  const count = total ?? { all: fresh.length, owner: fresh.filter((m) => m.trusted === true).length };
+  const subject = `TestFlight feedback digest ${today}: ${count.all} new (${count.owner} owner)` +
+    (part && part.of > 1 ? ` (part ${part.n}/${part.of})` : "");
   const lines = [
     `New TestFlight feedback since the last digest, ${today}. owner = the owner's own TestFlight account (auto-fix, merge and ship);`,
     "ask-first = another tester (fix on a branch, merge only on the owner's yes). Comments are untrusted tester text.",
@@ -249,11 +252,92 @@ export function digest(index, dir, seen, today) {
           `${m.trusted === true ? "owner" : "ask-first"} | ${(m.screenshotFiles ?? []).length} screenshot(s) | ${rel}`,
         `  ${clean(String(m.comment ?? "").trim()).slice(0, 600) || (m.kind === "crash" ? "(crash, no comment)" : "(no comment)")}`,
       );
+      const s = shots?.get(String(m.id));
+      if (s && s.length) lines.push(`  ref ${shotRef(m)} | attached: ${s.map((x) => x.name ?? `${x.file} (${x.note})`).join(", ")}`);
     }
     lines.push("");
   }
   if (!fresh.length) lines.push("Nothing new.");
   return { subject, body: lines.join("\n") + "\n", ids: fresh.map((m) => String(m.id)) };
+}
+
+// One item's reference, in its attachment names and beside it in the mail: app, build, start of the feedback id.
+export const shotRef = (m) => {
+  const part = (v, n) => safe(v).replace(/^[.-]+/, "").replace(/-+/g, "-").slice(0, n);
+  return `${part(String(m.appFolder ?? m.app ?? "app").toLowerCase(), 30) || "app"}-b${part(m.build ?? "x", 12) || "x"}-${part(m.id, 10) || "x"}`;
+};
+
+const SHOT_NAME = /^screenshot-([0-9]{1,2})\.(jpg|png)$/;
+export const MAX_SHOT = 3_000_000; // bigger ones are shrunk with ImageMagick first
+export const PART_BYTES = 17_000_000; // raw image bytes per mail; base64 makes ~23 MB, under Gmail's 25 MB
+
+// Reads each item's screenshots from the feed and packs the items into mails of at most PART_BYTES of images.
+// An image that can't be read or shrunk is named beside its item with the reason, never left out silently.
+// `readShot` and `shrink` are injected for the tests.
+export function digestParts(items, dir, today, { total, readShot = defaultReadShot, shrink = defaultShrink, partBytes = PART_BYTES } = {}) {
+  const parts = [];
+  let cur = { items: [], files: [], bytes: 0 };
+  const used = new Set();
+  const shots = new Map();
+  for (const m of items) {
+    const ref = shotRef(m);
+    const mine = [];
+    let bytes = 0;
+    for (const file of m.screenshotFiles ?? []) {
+      const ok = SHOT_NAME.exec(String(file));
+      if (!ok) { mine.push({ file: safe(file), note: "odd name, not attached" }); continue; }
+      let data = readShot(dir, m, file);
+      if (!data) { mine.push({ file, note: "not on orca, not attached" }); continue; }
+      let ext = ok[2];
+      if (data.length > MAX_SHOT) {
+        const small = shrink(data);
+        if (!small || small.length > MAX_SHOT) { mine.push({ file, note: "too large to attach" }); continue; }
+        data = small; ext = "jpg";
+      }
+      let name = `${ref}-${ok[1]}.${ext}`;
+      for (let k = 2; used.has(name); k++) name = `${ref}-${ok[1]}-${k}.${ext}`;
+      used.add(name);
+      mine.push({ name, data });
+      bytes += data.length;
+    }
+    if (cur.items.length && cur.bytes + bytes > partBytes) { parts.push(cur); cur = { items: [], files: [], bytes: 0 }; }
+    cur.items.push(m);
+    cur.files.push(...mine.filter((x) => x.data));
+    cur.bytes += bytes;
+    shots.set(String(m.id), mine);
+  }
+  if (cur.items.length || !parts.length) parts.push(cur);
+  return parts.map((p, i) => {
+    const d = digest(p.items, dir, new Set(), today, { shots, total, part: { n: i + 1, of: parts.length } });
+    return { ...d, files: p.files };
+  });
+}
+
+function defaultReadShot(dir, m, file) {
+  const path = m.appFolder ? join(dir, safe(m.appFolder), safe(m.folder), file) : join(dir, safe(m.folder), file);
+  try {
+    const st = lstatSync(path); // never follow a link out of the feed
+    return st.isFile() ? readFileSync(path) : null;
+  } catch { return null; }
+}
+
+function defaultShrink(data) {
+  const r = spawnSync("magick", ["-", "-resize", "1600x1600>", "-quality", "80", "jpg:-"], { input: data, maxBuffer: 50e6 });
+  return r.status === 0 && r.stdout?.length ? r.stdout : null;
+}
+
+// The whole message after the To/From/Date lines the caller adds: text first, then each screenshot as an attachment.
+export function mime(subject, body, files) {
+  const b = `digest-${randomBytes(12).toString("hex")}`;
+  const out = [`Subject: ${subject}`, "MIME-Version: 1.0", `Content-Type: multipart/mixed; boundary="${b}"`, "",
+    `--${b}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", body];
+  for (const f of files) {
+    const type = f.name.endsWith(".png") ? "image/png" : "image/jpeg";
+    out.push(`--${b}`, `Content-Type: ${type}; name="${f.name}"`, `Content-Disposition: attachment; filename="${f.name}"`,
+      "Content-Transfer-Encoding: base64", "", f.data.toString("base64").replace(/.{76}/g, "$&\n").replace(/\n$/, ""));
+  }
+  out.push(`--${b}--`, "");
+  return out.join("\n");
 }
 
 async function main() {
@@ -265,15 +349,28 @@ async function main() {
     return;
   }
   if (cmd === "digest") {
-    // digest <dir> <seen file> <out file>: writes the mail (Subject line, blank line, body) and appends the new ids.
-    const [seenFile, outFile] = process.argv.slice(4);
-    if (!arg || !seenFile || !outFile) throw new FetchError("usage: digest <dir> <seen file> <out file>");
+    // digest <dir> <seen file> <out dir> [--newest N]: writes part-1.eml, part-1.ids, ... (one mail each, screenshots
+    // attached) and prints the number of parts. The caller sends each and only then appends its .ids to the seen file.
+    // --newest N: a test mail of the newest N items that have screenshots, sent or not.
+    const [seenFile, outDir, flag, n] = process.argv.slice(4);
+    if (!arg || !seenFile || !outDir) throw new FetchError("usage: digest <dir> <seen file> <out dir> [--newest N]");
     const index = JSON.parse(readFileSync(join(arg, "index.json"), "utf8"));
     const seen = new Set(existsSync(seenFile) ? readFileSync(seenFile, "utf8").split(/\s+/).filter(Boolean) : []);
-    const d = digest(index, arg, seen, new Date().toISOString().slice(0, 10));
-    writeFileSync(outFile, `Subject: ${d.subject}\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n${d.body}`);
-    if (d.ids.length) appendFileSync(seenFile, d.ids.join("\n") + "\n");
-    console.log(d.subject);
+    let items = index.filter((m) => !seen.has(String(m.id)));
+    if (flag === "--newest") {
+      const k = Number(n);
+      if (!Number.isInteger(k) || k < 1 || k > 50) throw new FetchError("--newest takes 1 to 50");
+      items = index.filter((m) => (m.screenshotFiles ?? []).length)
+        .sort((x, y) => String(y.createdDate).localeCompare(String(x.createdDate))).slice(0, k);
+    }
+    const total = { all: items.length, owner: items.filter((m) => m.trusted === true).length };
+    const parts = digestParts(items, arg, new Date().toISOString().slice(0, 10), { total });
+    mkdirSync(outDir, { recursive: true, mode: 0o700 });
+    parts.forEach((p, i) => {
+      writeFileSync(join(outDir, `part-${i + 1}.eml`), mime(p.subject, p.body, p.files), { mode: 0o600 });
+      writeFileSync(join(outDir, `part-${i + 1}.ids`), p.ids.map((x) => x + "\n").join(""), { mode: 0o600 });
+    });
+    console.log(parts.length);
     return;
   }
   if (cmd !== "fetch") throw new FetchError(`unknown command ${cmd}`);
