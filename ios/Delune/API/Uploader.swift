@@ -465,10 +465,10 @@ final class UploadQueue: @unchecked Sendable {
 
     private func report(_ job: UploadJob, finished: Bool, force: Bool) {
         let progress = finished ? 1 : lock.withLock { () -> Double? in
-            let progress = job.progress(arriving: arriving.values.reduce(0, +))
-            guard force || abs(progress - reported) >= 0.01 else { return nil }
-            reported = progress
-            return progress
+            let now = job.progress(arriving: arriving.values.reduce(0, +))
+            guard force || abs(now - reported) >= 0.01 else { return nil }
+            reported = now
+            return now
         }
         if let progress { onChange?(job, progress, finished) }
     }
@@ -484,7 +484,7 @@ final class UploadQueue: @unchecked Sendable {
             return (job, steps.map { ($0, waits.removeValue(forKey: $0.lane) ?? 0) })
         }
         guard let work, !work.1.isEmpty else { return }
-        let (job, steps) = work
+        let (sending, steps) = work
         guard let signedIn = credentials() else {
             fail(UploadJob.signedOut, needsSignIn: true)
             return
@@ -493,16 +493,16 @@ final class UploadQueue: @unchecked Sendable {
         for (step, wait) in steps {
             let made: (URLRequest, URL)
             do {
-                made = try Self.request(for: step, of: job, api: api, store: store)
+                made = try Self.request(for: step, of: sending, api: api, store: store)
             } catch {
                 // The staged files are gone (the phone cleared them): nothing left to send.
                 fail("Couldn't read those files.", needsSignIn: false)
                 return
             }
-            let tag = Tag(job: job.id, session: job.session, step: step)
+            let tag = Tag(job: sending.id, session: sending.session, step: step)
             let id = transport.upload(made.0, fromFile: made.1, tag: tag.text, wait: wait)
             lock.withLock {
-                if inFlight[step.lane] == Self.queuing, self.job?.id == job.id { inFlight[step.lane] = id }
+                if inFlight[step.lane] == Self.queuing, job?.id == sending.id { inFlight[step.lane] = id }
             }
         }
     }
