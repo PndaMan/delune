@@ -18,7 +18,9 @@ final class InboxModel {
     /// Phones before the server could delete one notification hid swiped ones here. They're
     /// deleted on the server the next time the inbox loads, then forgotten.
     private static let legacyDismissedKey = "delune.inbox.dismissed"
-    private var app: AppModel { AppModel.shared }
+    /// The shared app, unless a test gives it one of its own.
+    @ObservationIgnored private let own: AppModel?
+    private var app: AppModel { own ?? AppModel.shared }
     /// Bumped by every local change, so an older answer from the server can't undo a newer one.
     private var generation = 0
     /// Deleted here and waiting on Undo: a refresh meanwhile leaves them out.
@@ -26,6 +28,8 @@ final class InboxModel {
 
     /// Grouped by when: today, yesterday, this week, earlier.
     var sections: [InboxSection] { InboxSection.group(items) }
+
+    init(app: AppModel? = nil) { own = app }
 
     func reset() {
         items = []
@@ -69,13 +73,6 @@ final class InboxModel {
             generation += 1
         }
         await send { try await $0.markRead([id]) }
-    }
-
-    func markAllRead() async {
-        guard unread > 0 else { return }
-        change { model in model.items = model.items.map { var item = $0; item.read = true; return item } }
-        Haptics.success()
-        await send { try await $0.markRead(nil) }
     }
 
     /// Swiped away: gone at once, with Undo; the server hears when the toast goes (Mail).
