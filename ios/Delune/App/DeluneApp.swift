@@ -12,6 +12,7 @@ struct DeluneApp: App {
         Typography.applyToUIKit()
         ReportLog.shared.setWords(APIClient.pathWords)
         if !DemoMode.isOn { Reports.shared.start(.delune) }
+        MothLink.start()
         // The Identify control, the Action button and Siri run their intent here, in the app.
         IdentifyLaunch.attach { Router.shared.open(link: DeluneLink.identify.absoluteString) }
         // The widgets' Refresh runs here too, woken in the background, so the token stays in the app.

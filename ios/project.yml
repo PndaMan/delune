@@ -31,6 +31,13 @@ settings:
       DELUNE_APS_ENVIRONMENT: production
       DELUNE_APNS_SERVER_ENV: production
 
+packages:
+  # Does nothing unless its app, Moth, is on the same phone and signed by the same team (Delune/App/MothLink.swift).
+  # An exact commit, so a build never takes in something new by itself.
+  MothKit:
+    url: https://github.com/PndaMan/moth
+    revision: 95f4689f1667d4afc2274b9f0fb6376a144f58b8
+
 targets:
   Delune:
     type: application
@@ -41,6 +48,7 @@ targets:
       - path: Shared
     dependencies:
       - target: DeluneWidgets
+      - package: MothKit
     settings:
       base:
         PRODUCT_NAME: Delune

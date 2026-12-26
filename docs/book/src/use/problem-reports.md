@@ -4,6 +4,10 @@ When something goes wrong in the iPhone app, a report tells whoever fixes delune
 app and the server were doing. It goes **only to your own server**. Nothing is sent to
 Apple, to delune's makers or anywhere else.
 
+If you build delune yourself and also have [Moth](https://github.com/PndaMan/moth) on your phone, signed by the same
+team, Moth gets these events while it records your screen, and more than a report holds: taps, screen titles, the
+app's log lines and what the server answered to a refused request. For everyone else that part of the app does nothing.
+
 ## When one is sent
 
 - **You press Report a problem**: your picture → About. One optional line of what went wrong.
