@@ -290,7 +290,8 @@ async fn write_field(mut field: axum::extract::multipart::Field<'_>, path: &Path
     file.flush().await.map_err(|e| e.to_string())
 }
 
-/// Uploads arriving in pieces: one request per piece of each file, then a finish.
+/// Uploads arriving in pieces: one request per piece of each file, then a finish. Files can
+/// arrive side by side and in any order; the pieces of one file come one after another.
 #[derive(Debug, Default)]
 pub struct Sessions {
     inner: std::sync::Mutex<HashMap<String, Session>>,
@@ -300,16 +301,29 @@ pub struct Sessions {
 struct Session {
     owner: String,
     dir: PathBuf,
-    /// Each file's name and how much of it has arrived, by index.
-    files: Vec<(String, u64)>,
+    /// Each file by index. One not sent yet is empty.
+    files: Vec<Part>,
     touched: Instant,
-    /// A piece is being written; another for the same session waits its turn.
+    /// Bytes of pieces still arriving, so pieces sent side by side can't pass the limit together.
+    arriving: u64,
+}
+
+#[derive(Debug, Default)]
+struct Part {
+    name: String,
+    /// How much of it has arrived.
+    received: u64,
+    /// A piece of it is being written; another for the same file waits its turn.
     busy: bool,
 }
 
 impl Session {
     fn total(&self) -> u64 {
-        self.files.iter().map(|(_, n)| n).sum()
+        self.files.iter().map(|p| p.received).sum()
+    }
+
+    fn busy(&self) -> bool {
+        self.files.iter().any(|p| p.busy)
     }
 }
 
@@ -328,7 +342,7 @@ impl Sessions {
             let mut sessions = self.lock();
             let old: Vec<String> = sessions
                 .iter()
-                .filter(|(_, s)| !s.busy && s.touched.elapsed() > SESSION_IDLE)
+                .filter(|(_, s)| !s.busy() && s.touched.elapsed() > SESSION_IDLE)
                 .map(|(id, _)| id.clone())
                 .collect();
             old.iter().filter_map(|id| sessions.remove(id)).map(|s| s.dir).collect()
@@ -381,21 +395,27 @@ pub async fn start(State(app): State<AppState>, user: CurrentUser) -> Response {
     }
     app.upload_sessions.lock().insert(
         id.clone(),
-        Session { owner: user.username.clone(), dir, files: Vec::new(), touched: Instant::now(), busy: false },
+        Session { owner: user.username.clone(), dir, files: Vec::new(), touched: Instant::now(), arriving: 0 },
     );
     Json(UploadSession { id, max_chunk: MAX_CHUNK }).into_response()
 }
 
-/// Clears a session's busy mark however the piece's request ends.
+/// Clears a file's busy mark, and what its piece had counted as arriving, however the
+/// piece's request ends.
 struct Busy<'a> {
     app: &'a AppState,
     id: &'a str,
+    index: usize,
+    arriving: u64,
 }
 
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
         if let Some(session) = self.app.upload_sessions.lock().get_mut(self.id) {
-            session.busy = false;
+            if let Some(part) = session.files.get_mut(self.index) {
+                part.busy = false;
+            }
+            session.arriving = session.arriving.saturating_sub(self.arriving);
             session.touched = Instant::now();
         }
     }
@@ -403,7 +423,8 @@ impl Drop for Busy<'_> {
 
 /// `PUT /api/v1/uploads/sessions/{id}/files/{index}`: one piece of file `index`,
 /// starting at `offset`. A piece that doesn't start where the file ends is refused with
-/// how much has arrived, so a retry can carry on from there.
+/// how much has arrived, so a retry can carry on from there. Different files can be sent
+/// at the same time, in any order.
 #[utoipa::path(
     put,
     operation_id = "uploads_piece",
@@ -425,28 +446,32 @@ pub async fn piece(
     Query(query): Query<ChunkQuery>,
     body: Body,
 ) -> Response {
-    let (path, received, total) = {
+    let (path, received) = {
         let mut sessions = app.upload_sessions.lock();
         let Some(session) = sessions.get_mut(&id).filter(|s| s.owner == user.username) else {
             return error(StatusCode::NOT_FOUND, "no-upload", "That upload has ended. Start it again.");
         };
-        if session.busy {
-            return error(StatusCode::CONFLICT, "busy", "Another piece of this upload is still arriving.");
+        if index >= MAX_SESSION_FILES {
+            return error(StatusCode::BAD_REQUEST, "bad-index", "That's more files than delune takes in one upload.");
         }
-        if index > session.files.len() || index >= MAX_SESSION_FILES {
-            return error(StatusCode::BAD_REQUEST, "bad-index", "Files have to be sent in order.");
+        if index >= session.files.len() {
+            session.files.resize_with(index + 1, Part::default);
         }
-        if index == session.files.len() {
-            session.files.push((query.name.clone(), 0));
+        let part = &mut session.files[index];
+        if part.busy {
+            return error(StatusCode::CONFLICT, "busy", "Another piece of this file is still arriving.");
         }
-        let received = session.files[index].1;
+        let received = part.received;
         if query.offset != received {
             return (StatusCode::CONFLICT, Json(UploadReceived { received })).into_response();
         }
-        session.busy = true;
-        (session.dir.join(index.to_string()), received, session.total())
+        if received == 0 {
+            part.name.clone_from(&query.name);
+        }
+        part.busy = true;
+        (session.dir.join(index.to_string()), received)
     };
-    let _busy = Busy { app: &app, id: &id };
+    let mut busy = Busy { app: &app, id: &id, index, arriving: 0 };
 
     let file = tokio::fs::OpenOptions::new().create(true).append(true).open(&path).await;
     let mut file = match file {
@@ -469,7 +494,13 @@ pub async fn piece(
             break;
         };
         written += chunk.len() as u64;
-        if written > MAX_CHUNK || total + written > MAX_UPLOAD {
+        busy.arriving += chunk.len() as u64;
+        // Counted with every other piece on its way, so files sent side by side share the limit.
+        let over = app.upload_sessions.lock().get_mut(&id).is_some_and(|s| {
+            s.arriving += chunk.len() as u64;
+            s.total() + s.arriving > MAX_UPLOAD
+        });
+        if written > MAX_CHUNK || over {
             failure = Some(error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "too-big",
@@ -492,8 +523,8 @@ pub async fn piece(
     } else {
         on_disk
     };
-    if let Some(entry) = app.upload_sessions.lock().get_mut(&id).and_then(|s| s.files.get_mut(index)) {
-        entry.1 = kept;
+    if let Some(part) = app.upload_sessions.lock().get_mut(&id).and_then(|s| s.files.get_mut(index)) {
+        part.received = kept;
     }
     failure.unwrap_or_else(|| Json(UploadReceived { received: kept }).into_response())
 }
@@ -515,7 +546,7 @@ pub async fn abandon(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     let removed = {
         let mut sessions = app.upload_sessions.lock();
         match sessions.get(&id) {
-            Some(s) if s.owner == user.username && !s.busy => sessions.remove(&id),
+            Some(s) if s.owner == user.username && !s.busy() => sessions.remove(&id),
             Some(s) if s.owner == user.username => {
                 return error(StatusCode::CONFLICT, "busy", "A piece of this upload is still arriving.");
             }
@@ -559,7 +590,7 @@ pub async fn finish(
     let session = {
         let mut sessions = app.upload_sessions.lock();
         match sessions.get(&id) {
-            Some(s) if s.owner == user.username && !s.busy => sessions.remove(&id),
+            Some(s) if s.owner == user.username && !s.busy() => sessions.remove(&id),
             Some(s) if s.owner == user.username => {
                 return error(StatusCode::CONFLICT, "busy", "A piece of this upload is still arriving.");
             }
@@ -569,7 +600,7 @@ pub async fn finish(
     let Some(session) = session else {
         return error(StatusCode::NOT_FOUND, "no-upload", "That upload has ended. Start it again.");
     };
-    let usable = session.files.iter().any(|(name, n)| *n > 0 && (wanted(name) || extension(name) == "zip"));
+    let usable = session.files.iter().any(|p| p.received > 0 && (wanted(&p.name) || extension(&p.name) == "zip"));
     if !usable {
         let _ = tokio::fs::remove_dir_all(&session.dir).await;
         return error(
@@ -594,7 +625,7 @@ pub async fn finish(
     tokio::spawn(async move {
         let staging = crate::downloads::staging_dir(&app2.data_dir, &job_id);
         let dir = session.dir.clone();
-        let files = session.files;
+        let files: Vec<(String, u64)> = session.files.into_iter().map(|p| (p.name, p.received)).collect();
         let outcome = tokio::task::spawn_blocking({
             let staging = staging.clone();
             move || gather(&dir, &files, &staging)
@@ -789,9 +820,9 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, got) = call("PUT", url(1000), &token, rest.to_vec(), false).await;
         assert_eq!((status, got["received"].as_u64()), (StatusCode::OK, Some(audio.len() as u64)));
-        // Files go in order.
-        let skip = format!("/api/v1/uploads/sessions/{id}/files/5?name=x.flac&offset=0");
-        assert_eq!(call("PUT", skip, &token, b"x".to_vec(), false).await.0, StatusCode::BAD_REQUEST);
+        // There's a limit to how many files one upload holds.
+        let past = format!("/api/v1/uploads/sessions/{id}/files/{MAX_SESSION_FILES}?name=x.flac&offset=0");
+        assert_eq!(call("PUT", past, &token, b"x".to_vec(), false).await.0, StatusCode::BAD_REQUEST);
 
         let finish = format!("/api/v1/uploads/sessions/{id}/finish");
         let body = br#"{"title":"Twoism","artist":"Boards of Canada"}"#.to_vec();
@@ -824,6 +855,81 @@ mod tests {
         assert_eq!(call("DELETE", gone.clone(), &token, Vec::new(), false).await.0, StatusCode::NO_CONTENT);
         assert!(!app.upload_sessions.lock().contains_key(&id));
         assert_eq!(call("DELETE", gone, &token, Vec::new(), false).await.0, StatusCode::NOT_FOUND);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The phone queues every file at once: they arrive side by side and in any order, while
+    /// each file's own pieces still go one after another, and together they keep to the limit.
+    #[tokio::test]
+    async fn files_arrive_side_by_side_within_the_limit() {
+        let root = std::env::temp_dir().join(format!("delune-upload-side-{}", std::process::id()));
+        let accounts =
+            std::sync::Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("sam", false);
+        let (other, _) = accounts.signed_in("kim", false);
+        let app = AppState { accounts, data_dir: root.join("data"), ..AppState::default() };
+        let router = crate::router(app.clone());
+        let call = |method: &str, uri: String, token: &str, body: Vec<u8>| {
+            let request = axum::http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body))
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                (status, serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default())
+            }
+        };
+        let (_, session) = call("POST", "/api/v1/uploads/sessions".into(), &token, Vec::new()).await;
+        let id = session["id"].as_str().unwrap().to_owned();
+        let url = |index: usize, name: &str, offset: usize| {
+            format!("/api/v1/uploads/sessions/{id}/files/{index}?name={name}&offset={offset}")
+        };
+
+        // The second file lands before the first.
+        let (status, got) = call("PUT", url(1, "02.wav", 0), &token, b"second".to_vec()).await;
+        assert_eq!((status, got["received"].as_u64()), (StatusCode::OK, Some(6)));
+        // Someone else still can't add to it, at any index.
+        assert_eq!(call("PUT", url(0, "x.wav", 0), &other, b"x".to_vec()).await.0, StatusCode::NOT_FOUND);
+
+        // While a piece of file 0 is arriving, file 0 waits but file 2 goes.
+        app.upload_sessions.lock().get_mut(&id).unwrap().files[0].busy = true;
+        let (status, got) = call("PUT", url(0, "01.wav", 0), &token, b"first".to_vec()).await;
+        assert_eq!((status, got["code"].as_str()), (StatusCode::CONFLICT, Some("busy")));
+        assert_eq!(call("PUT", url(2, "03.wav", 0), &token, b"third".to_vec()).await.0, StatusCode::OK);
+        // Nor can the upload be given up on meanwhile.
+        assert_eq!(
+            call("DELETE", format!("/api/v1/uploads/sessions/{id}"), &token, Vec::new()).await.0,
+            StatusCode::CONFLICT
+        );
+        app.upload_sessions.lock().get_mut(&id).unwrap().files[0].busy = false;
+        let (status, got) = call("PUT", url(0, "01.wav", 0), &token, b"first".to_vec()).await;
+        assert_eq!((status, got["received"].as_u64()), (StatusCode::OK, Some(5)));
+        {
+            let sessions = app.upload_sessions.lock();
+            let names: Vec<(&str, u64)> = sessions[&id].files.iter().map(|p| (p.name.as_str(), p.received)).collect();
+            assert_eq!(names, [("01.wav", 5), ("02.wav", 6), ("03.wav", 5)]);
+            assert_eq!(sessions[&id].arriving, 0, "nothing is left counted as arriving");
+            assert!(!sessions[&id].busy());
+        }
+
+        // Another piece on its way counts toward the limit: this one would pass it, so none of it is kept.
+        app.upload_sessions.lock().get_mut(&id).unwrap().arriving = MAX_UPLOAD - 16 - 3;
+        let (status, got) = call("PUT", url(3, "04.wav", 0), &token, b"fourth".to_vec()).await;
+        assert_eq!((status, got["code"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("too-big")));
+        {
+            let mut sessions = app.upload_sessions.lock();
+            let session = sessions.get_mut(&id).unwrap();
+            assert_eq!(session.files[3].received, 0);
+            assert_eq!(session.arriving, MAX_UPLOAD - 16 - 3, "only its own bytes are let go");
+            session.arriving = 0;
+        }
+        // Without it, the same piece fits.
+        assert_eq!(call("PUT", url(3, "04.wav", 0), &token, b"fourth".to_vec()).await.0, StatusCode::OK);
         std::fs::remove_dir_all(root).unwrap();
     }
 
