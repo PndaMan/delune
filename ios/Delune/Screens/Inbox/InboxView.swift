@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The bell's sheet, like Notification Centre or an activity feed: flat rows by when, the cover
-/// or the person first, a line and a time. Tap to go there; swipe to delete or mark read. One
-/// ⋯ marks it all read, or Clear empties it, at once, with Undo in a toast (Mail).
+/// or the person first, a line and a time. Tap to go there; swipe to delete or mark read. Clear
+/// empties it at once, with Undo in a toast (Mail).
 struct InboxView: View {
     @Environment(AppModel.self) private var app
 
@@ -100,24 +100,12 @@ struct InboxView: View {
         .accessibilityAction(named: "Delete") { Task { await model.delete(item) } }
     }
 
-    /// ⋯ as in Mail: Mark all read, and Clear, no question asked; the toast's Undo takes it back.
+    /// Clear: every notification goes at once, nothing asked; the toast's Undo takes it back.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if !model.items.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
-                MoreMenu {
-                    Button {
-                        Task { await model.markAllRead() }
-                    } label: {
-                        Label("Mark all read", systemImage: "envelope.open")
-                    }
-                    .disabled(model.unread == 0)
-                    Button(role: .destructive) {
-                        Task { await model.clear() }
-                    } label: {
-                        Label("Clear", systemImage: "trash")
-                    }
-                }
+                Button("Clear") { Task { await model.clear() } }
             }
         }
     }
@@ -133,10 +121,11 @@ struct InboxRow: View {
         HStack(alignment: .center, spacing: Spacing.s) {
             InboxArtwork(item: item)
             VStack(alignment: .leading, spacing: Spacing.hair) {
+                // One bold title, read or not: the dot says which (Mail, Notification Centre).
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     Text(InboxText.headline(item))
-                        .font(.plex(.body, weight: item.read ? .medium : .semibold))
-                        .foregroundStyle(item.read ? Color.inkSecondary : Color.ink)
+                        .font(.plex(.rowTitle, weight: .semibold))
+                        .foregroundStyle(Color.ink)
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     Text(InboxText.time(item.at))
@@ -146,7 +135,7 @@ struct InboxRow: View {
                 }
                 if let note = InboxText.note(item) {
                     Text(note)
-                        .font(.plex(.footnote))
+                        .font(.plex(.detail))
                         .foregroundStyle(InboxText.isProblem(item.kind) ? Color.danger : Color.inkSecondary)
                         .lineLimit(1)
                 }
