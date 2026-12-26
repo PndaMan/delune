@@ -39,7 +39,7 @@ struct ReasonLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-            Image(systemName: "exclamationmark.circle.fill")
+            Image(systemName: StatusLook.failedSymbol)
                 .font(.glyph(.caption, weight: .semibold))
             Text(reason)
                 .lineLimit(1)

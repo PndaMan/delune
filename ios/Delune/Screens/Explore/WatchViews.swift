@@ -421,7 +421,7 @@ struct UpgradesView: View {
                            let reason = hunt.reason {
                             // Upgrade all's reason is said once, over the list (audit D8).
                             if reason == Starts.shared.reason(HuntsModel.upgradeAllID) {
-                                Label("Didn't start", systemImage: "exclamationmark.circle.fill")
+                                Label("Didn't start", systemImage: StatusLook.failedSymbol)
                                     .font(.plex(.footnote))
                                     .foregroundStyle(.danger)
                             } else {

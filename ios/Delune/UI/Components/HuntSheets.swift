@@ -18,13 +18,17 @@ final class HuntSheets {
     /// The page that opened it.
     @ObservationIgnored private(set) var behind = HuntBehind()
 
-    /// Its sheet, or its review once it's ready for someone who imports (Explore's picks, Upgrades).
+    /// From a status with no page of its own behind it (Explore's cards): its review once it's
+    /// ready for someone who imports, the album page pushed where you are when the status is only
+    /// information, else its sheet.
     func show(_ hunt: Hunt) {
         guard !hunt.isPlaceholder else { return }
-        if hunt.status == .review, AppModel.shared.me?.canImport ?? true, let job = hunt.downloadId {
-            Router.shared.openReview(job)
-        } else {
-            present(hunt, behind: HuntBehind())
+        let app = AppModel.shared
+        let plan = HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith)
+        switch plan.open {
+        case .review(let job): Router.shared.openReview(job)
+        case .inPlace: Router.shared.push(.album(hunt.albumHit))
+        case .sheet: present(hunt, behind: HuntBehind())
         }
     }
 

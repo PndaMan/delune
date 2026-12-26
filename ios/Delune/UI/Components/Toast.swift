@@ -167,7 +167,7 @@ struct ToastView: View {
     var body: some View {
         HStack(spacing: Spacing.s) {
             if item.tone == .error {
-                Image(systemName: "exclamationmark.circle.fill")
+                Image(systemName: StatusLook.failedSymbol)
                     .foregroundStyle(.danger)
             }
             Text(item.message)

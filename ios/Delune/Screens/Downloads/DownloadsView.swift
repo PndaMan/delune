@@ -45,6 +45,13 @@ struct DownloadsView: View {
                         case .history: HistoryScreen()
                         case .wishlist: WishlistView()
                         case .upgrades: UpgradesView()
+                        case .job(let id):
+                            if let job = app.downloads.job(id: id) {
+                                JobPage(jobID: id, fallback: job, opensAlbum: true)
+                            } else {
+                                // Gone before it opened: nothing to show but the way back.
+                                EmptyState("Not downloading any more", illumination: 0.25)
+                            }
                         }
                     }
                     .reportScreen("downloads", route)
@@ -53,9 +60,6 @@ struct DownloadsView: View {
         }
         .environment(\.reviewZoom, zoom)
         .huntSheet($navigation.openHunt) { navigation.path.append(SearchRoute.album($0)) }
-        .glassSheet(item: $navigation.openJob, detents: [.medium, .large]) { job in
-            JobSheet(jobID: job.id, fallback: job).reportSheet("job")
-        }
         .modifier(DeclineReasonAlert(request: $declining))
         .fileImporter(isPresented: $addMusic.picking, allowedContentTypes: AddMusicModel.pickable, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { addMusic.add(urls) }
@@ -170,7 +174,7 @@ struct DownloadsView: View {
                     Section {
                         ForEach(jobs) { job in
                             Button {
-                                navigation.openJob = job
+                                navigation.openJob(job)
                             } label: {
                                 DownloadRow(job: job, speed: model.speeds[job.id])
                             }
@@ -187,7 +191,7 @@ struct DownloadsView: View {
                     Section {
                         ForEach(failed) { job in
                             Button {
-                                navigation.openJob = job
+                                navigation.openJob(job)
                             } label: {
                                 DownloadRow(job: job, speed: nil)
                             }
@@ -378,7 +382,7 @@ struct JobMenu: View {
         }
         if controls.findAnother {
             // The results push here, in Downloads, as the hunt sheet's Find does.
-            Button { DownloadsNavigation.shared.path.append(SearchRoute.find(JobSheet.findQuery(job))) } label: {
+            Button { DownloadsNavigation.shared.path.append(SearchRoute.find(JobPage.findQuery(job))) } label: {
                 Label("Find another copy", systemImage: "magnifyingglass")
             }
         }
@@ -474,24 +478,26 @@ struct DownloadRow: View {
     private var tone: (icon: String?, color: Color) {
         switch job.status {
         case .ready: ("checkmark.circle", .statusGood)
-        case .failed: ("exclamationmark.circle", .danger)
+        case .failed: (StatusLook.failedSymbol, .danger)
         case .downloading: (nil, .ink)
         default: (nil, .inkSecondary)
         }
     }
 }
 
-/// One download up close: its files one by one, and every action as a button.
-struct JobSheet: View {
+/// One download up close, as a page pushed where it was tapped (a row in Downloads, a release's
+/// progress row), never a sheet: a small cover and the album in headline type, its status in the
+/// app's one look (`StatusBlock`: a bar with "5 of 12" while it downloads, a red triangle and one
+/// sentence when it failed), one button for the next step, the rest under ⋯, then its files.
+struct JobPage: View {
     let jobID: String
     let fallback: DownloadJob
-    /// Pushed in the stack that opened it (a release's progress row) instead of a sheet of its own,
-    /// so it never opens over another sheet (simplicity audit S23).
-    var asPage = false
+    /// The cover and title open the album (Downloads). A page that came from the album says false.
+    var opensAlbum = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    /// Find another copy, on the page: the results push over it.
+    /// Find another copy: the results push over this page.
     @State private var finding: String?
     private var job: DownloadJob { app.downloads.job(id: jobID) ?? fallback }
     private var model: DownloadsModel { app.downloads }
@@ -503,19 +509,22 @@ struct JobSheet: View {
     }
 
     var body: some View {
-        if asPage {
-            content
-                .detailPage(Format.albumName(job.title))
-                .findDestination($finding)
-        } else {
-            NavigationStack { content.sheetCloseButton() }
-        }
-    }
-
-    private var content: some View {
         List {
-            header.titleRow()
-            actions.titleRow()
+            VStack(alignment: .leading, spacing: Spacing.l) {
+                header
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    StatusBlock(look: job.look, title: job.statusTitle, detail: job.statusDetail)
+                        .animation(.smooth, value: job.look)
+                    // A resume the server refused: why, once. Try again is the button below (audit D7).
+                    if !job.isPlaceholder {
+                        StartStatus(id: job.id)
+                    }
+                }
+                primaryButton
+            }
+            .padding(.top, Spacing.s)
+            .padding(.bottom, Spacing.xs)
+            .titleRow()
             Section {
                 ForEach(Array(job.files.enumerated()), id: \.element.path) { index, file in
                     fileRow(file, number: index + 1).flatListRow()
@@ -527,6 +536,13 @@ struct JobSheet: View {
         .listStyle(.plain)
         .listSectionSeparator(.hidden)
         .nightSky()
+        .detailPage(Format.albumName(job.title))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                MoreMenu { menu }
+            }
+        }
+        .findDestination($finding)
         .onChange(of: app.downloads.job(id: jobID) == nil) { _, gone in
             // Deleted somewhere else: nothing left to show.
             if gone, app.downloads.loaded { dismiss() }
@@ -535,145 +551,87 @@ struct JobSheet: View {
         .task { await app.downloads.refresh() }
     }
 
-    /// The cover and title open the album, pushed in Downloads behind the sheet (every album row
-    /// opens the album). On a page it came from the album already.
+    /// The cover and title open the album, pushed over this page (every album row opens the album).
     @ViewBuilder
     private var header: some View {
-        if asPage {
-            headerContent
+        let header = StatusHeader(title: Format.albumName(job.title), subtitle: job.parent ?? job.username) {
+            JobArtwork(job: job, size: CoverSize.row)
+        }
+        if opensAlbum {
+            Button {
+                DownloadsNavigation.shared.openAlbum(title: Format.albumName(job.title), artist: job.parent)
+            } label: {
+                header.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the album")
         } else {
-            headerButton
+            header
         }
     }
 
-    private var headerButton: some View {
-        Button {
+    /// One button for the next step: Review once it's ready, Try again when it failed, Resume
+    /// when it's paused, Pause while it runs.
+    @ViewBuilder
+    private var primaryButton: some View {
+        if job.status == .ready {
+            action("Review", "tray", prominent: true) {
+                Router.shared.openReview(job.id)
+            }
+        } else if controls.resume || controls.tryAgain || (job.isPlaceholder && job.status == .failed) {
+            // ▶ resumes a pause; a failed one gets ↻, never a play mark.
+            action(controls.resume ? "Resume" : "Try again", controls.resume ? "play.fill" : "arrow.clockwise", prominent: true) {
+                // A download starting again under the finger.
+                Haptics.impact()
+                Task { await model.resume(job) }
+            }
+        } else if controls.pause {
+            action("Pause", "pause.fill") { Task { await model.stop(job) } }
+        }
+    }
+
+    /// ⋯: everything else, Delete last.
+    @ViewBuilder
+    private var menu: some View {
+        if controls.startNext {
+            Button { Task { await model.prioritise(job) } } label: {
+                Label("Start next", systemImage: "arrow.up.to.line")
+            }
+        }
+        if controls.anotherSource {
+            Button { model.anotherSource(job) } label: {
+                Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
+            }
+        }
+        if controls.findAnother {
+            Button { finding = Self.findQuery(job) } label: {
+                Label("Find another copy", systemImage: "magnifyingglass")
+            }
+        }
+        if controls.startNext || controls.anotherSource || controls.findAnother { Divider() }
+        Button(role: .destructive) {
+            // Back to the list, where the row goes with Undo.
             let job = job
             dismiss()
-            DownloadsNavigation.shared.openAlbum(title: Format.albumName(job.title), artist: job.parent)
+            model.removeWithUndo(job)
         } label: {
-            headerContent.contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the album")
-    }
-
-    private var headerContent: some View {
-        HStack(alignment: .center, spacing: Spacing.m) {
-            JobArtwork(job: job, size: 104, progress: job.isRunning ? job.progress : nil)
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-            // A sheet's title is 28, as on Release and Album; then two lines at the tracklist's size.
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(Format.albumName(job.title))
-                    .plexStyle(.title)
-                    .foregroundStyle(.ink)
-                    .lineLimit(3)
-                Text(job.parent ?? job.username)
-                    .font(.plex(.body))
-                    .foregroundStyle(.inkSecondary)
-                    .lineLimit(1)
-                Text(JobDescription.describe(job))
-                    .font(.plex(.body))
-                    .foregroundStyle(job.status == .failed ? Color.danger : job.status == .ready ? .statusGood : .inkSecondary)
-                    .lineLimit(3)
-                // The reason alone: Try again is the button below (audit D7).
-                if !job.isPlaceholder {
-                    StartStatus(id: job.id)
-                }
-                if job.totalBytes > 0 {
-                    Text("\(Format.bytes(job.bytes)) of \(Format.bytes(job.totalBytes))")
-                        .font(.plex(.footnote))
-                        .monospacedDigit()
-                        .foregroundStyle(.inkTertiary)
-                }
-            }
-        }
-        .padding(.top, Spacing.l)
-    }
-
-    /// One button for the next step; everything else under ⋯.
-    private var actions: some View {
-        GlassEffectContainer(spacing: Spacing.xs) {
-            HStack(spacing: Spacing.xs) {
-                if job.status == .ready {
-                    action("Review", "tray", prominent: true) {
-                        dismiss()
-                        Router.shared.openReview(job.id)
-                    }
-                } else if controls.pause {
-                    action("Pause", "pause.fill") { Task { await model.stop(job) } }
-                } else if controls.resume || controls.tryAgain || (job.isPlaceholder && job.status == .failed) {
-                    // ▶ resumes a pause; a failed one gets ↻, never a play mark.
-                    action(controls.resume ? "Resume" : "Try again", controls.resume ? "play.fill" : "arrow.clockwise", prominent: true) {
-                        // A download starting again under the finger.
-                        Haptics.impact()
-                        Task { await model.resume(job) }
-                    }
-                }
-                Menu {
-                    if controls.startNext {
-                        Button { Task { await model.prioritise(job) } } label: {
-                            Label("Start next", systemImage: "arrow.up.to.line")
-                        }
-                    }
-                    if controls.anotherSource {
-                        Button { model.anotherSource(job) } label: {
-                            Label("Try someone else", systemImage: "person.crop.circle.badge.questionmark")
-                        }
-                    }
-                    if controls.findAnother {
-                        Button {
-                            // Pushed where you are: behind the sheet in Downloads, or over this page.
-                            let query = Self.findQuery(job)
-                            if asPage {
-                                finding = query
-                            } else {
-                                dismiss()
-                                DownloadsNavigation.shared.path.append(SearchRoute.find(query))
-                            }
-                        } label: {
-                            Label("Find another copy", systemImage: "magnifyingglass")
-                        }
-                    }
-                    Divider()
-                    Button(role: .destructive) {
-                        // The sheet closes and the row goes with Undo on the list behind it.
-                        let job = job
-                        dismiss()
-                        model.removeWithUndo(job)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 22, height: 22)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("More")
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, Spacing.xxs)
+            Label("Delete", systemImage: "trash")
         }
     }
 
     @ViewBuilder
     private func action(_ title: String, _ systemImage: String, prominent: Bool = false, _ run: @escaping () -> Void) -> some View {
+        let button = Button(action: run) {
+            Label(title, systemImage: systemImage)
+                .font(.plex(.bodyMedium))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+        }
+        .controlSize(.large)
         if prominent {
-            Button(action: run) {
-                Label(title, systemImage: systemImage)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(.brand)
-            .controlSize(.large)
-            .font(.plex(.bodyMedium))
+            button.buttonStyle(.glassProminent).tint(.brand)
         } else {
-            Button(action: run) {
-                Label(title, systemImage: systemImage)
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-            .font(.plex(.bodyMedium))
+            button.buttonStyle(.glass)
         }
     }
 

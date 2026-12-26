@@ -151,6 +151,12 @@ struct SearchView: View {
             await DemoMode.wait { app.hunts.hunt(id: "hunt-boc") != nil }
             try? await DemoMode.pause(.seconds(1))
             HuntSheets.shared.open = app.hunts.hunt(id: "hunt-boc")
+        case .albumDownloading:
+            // Its hunt is downloading: the album page shows how far, with no sheet to open.
+            try? await DemoMode.pause(.milliseconds(300))
+            let album = DemoCatalogue.okComputer
+            path = [.album(AlbumHit(title: album.title, artist: album.artist, year: album.year, cover: album.cover,
+                                    trackCount: album.tracks.count))]
         case .artist:
             try? await DemoMode.pause(.milliseconds(300))
             path = [.artist("Radiohead")]

@@ -322,7 +322,6 @@ final class Router {
         case .review:
             sheet = nil
             tab = .downloads
-            DownloadsNavigation.shared.openJob = nil
             DownloadsNavigation.shared.path = NavigationPath()
             pendingReview = true
             reviewAlbum = nil
@@ -331,7 +330,6 @@ final class Router {
             sheet = nil
             identify = nil
             tab = .downloads
-            DownloadsNavigation.shared.openJob = nil
             DownloadsNavigation.shared.openHunt = nil
             DownloadsNavigation.shared.show(.requests)
         case .settings, .settingsSection, .playlists, .diary:
@@ -406,7 +404,6 @@ final class Router {
         sheet = nil
         identify = nil
         tab = .downloads
-        DownloadsNavigation.shared.openJob = nil
         DownloadsNavigation.shared.openHunt = nil
         DownloadsNavigation.shared.show(route)
     }
@@ -472,7 +469,6 @@ final class Router {
         sheet = nil
         HuntSheets.shared.open = nil
         let downloads = DownloadsNavigation.shared
-        downloads.openJob = nil
         downloads.openHunt = nil
         tab = .downloads
         reviewOpened()
@@ -543,7 +539,7 @@ final class Router {
         case .history: go(.history)
         case .searchOwned, .searchOwnedAll, .searchHome, .searchTypeahead, .searchRunning, .searchCleared, .releaseSheet, .releaseRepeat, .album, .albumOwned, .albumAsk, .albumGaps, .albumGetting, .albumAdded, .albumStuck, .albumLooking, .albumGapsListener, .albumOlder, .albumFailed, .albumLong, .albumGapsLargest, .artist, .artistFollowing, .radar, .stats, .playlistImport: go(.tab(.search))
         case .downloadsEmpty, .reviewEmpty, .requests, .signIn, .pairing,
-             .reviewDetail, .reviewDeleted, .downloadSheet, .huntFree, .downloadsListener, .huntListener, .addMusic, .addMusicFailed,
+             .reviewDetail, .reviewDeleted, .downloadSheet, .downloadRunning, .downloadFailed, .huntFree, .downloadsListener, .huntListener, .addMusic, .addMusicFailed,
              .addMusicCopyFailed, .signInExpired: openLibraryDemoScreen(screen)
         case .playlistImportListener: search(DemoFixtures.demoPlaylistLink)
         case .downloadsOffline: go(.tab(.downloads))
@@ -553,7 +549,7 @@ final class Router {
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
         case .searchListener: search("radiohead ok computer")
         case .searchFetchWith: search(DemoFixtures.demoFetchQuery)
-        case .albumHuntSheet: go(.tab(.search))
+        case .albumHuntSheet, .albumDownloading: go(.tab(.search))
         case .searchFixed: search(DemoFixtures.demoTypoQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))

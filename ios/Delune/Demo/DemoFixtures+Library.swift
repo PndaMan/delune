@@ -63,7 +63,7 @@ extension DemoFixtures {
             libraryRoute("GET", "/hunts") { _ in
                 screen == .downloadsEmpty
                     ? .ok([Hunt]())
-                    : .ok((DemoStarted.shared.hunts + libraryHunts + (screen == .playlistMissing || DemoMode.huntSheet != nil ? [missedHunt, triedHunt] : [])).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
+                    : .ok((DemoStarted.shared.hunts + libraryHunts + (screen == .playlistMissing || DemoMode.huntSheet != nil ? [missedHunt, triedHunt, refusedHunt] : [])).filter { !DemoDeleted.shared.contains($0.id) }.map { (found: Hunt) -> Hunt in
                         // A listener sees only their own (the server's `can_see`).
                         var hunt = found
                         if !me.permissions.approve { hunt.requestedBy = me.username }
@@ -254,6 +254,17 @@ extension DemoFixtures {
         return hunt
     }
 
+    /// A Search again the server turned down: the sheet says why in one red line, with one way out.
+    static var refusedHunt: Hunt {
+        let jubilee = DemoCatalogue.jubilee
+        var hunt = Hunt(
+            id: "hunt-refused", artist: jubilee.artist, album: jubilee.title, year: jubilee.year, cover: jubilee.cover,
+            tracks: [], requestedBy: "aidan", createdAt: ago(minutes: 60 * 4), status: .watching, minQuality: .lossless,
+            attempts: [], options: [], message: "Nobody is sharing it yet", lastSearched: ago(minutes: 30))
+        hunt.reason = "Soulseek isn't connected."
+        return hunt
+    }
+
     /// Copies tried for all sorts of reasons, then the downloader, which found nothing: the hunt
     /// sheet folds them into one line per reason.
     static var triedHunt: Hunt {
@@ -366,12 +377,17 @@ extension Router {
         case .addMusicCopyFailed:
             go(.tab(.downloads))
             AddMusicModel.shared.show(.init(name: "Voice memos", failure: "Only lossless music can be added.", notStaged: true))
-        case .downloadSheet:
+        case .downloadSheet, .downloadRunning, .downloadFailed:
             go(.tab(.downloads))
+            let id = switch screen {
+            case .downloadRunning: "job-ok-computer"
+            case .downloadFailed: "job-dragon"
+            default: "job-cowboy"
+            }
             Task {
-                await DemoMode.wait { AppModel.shared.downloads.job(id: "job-cowboy") != nil }
+                await DemoMode.wait { AppModel.shared.downloads.job(id: id) != nil }
                 try? await DemoMode.pause(.seconds(1))
-                DownloadsNavigation.shared.openJob = AppModel.shared.downloads.job(id: "job-cowboy")
+                if let job = AppModel.shared.downloads.job(id: id) { DownloadsNavigation.shared.openJob(job) }
             }
         default: break
         }

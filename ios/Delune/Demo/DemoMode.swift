@@ -48,10 +48,11 @@ enum DemoMode {
     static var huntSheet: String? { argument(after: "-demo-screen").flatMap { huntSheets[$0] } }
 
     /// `-demo-screen` names for the hunt sheet in one state each, and the demo hunt it shows: copies
-    /// to pick from, the downloader's miss, a download under way, and copies tried for many reasons.
+    /// to pick from, the downloader's miss, a download under way, copies tried for many reasons, and
+    /// a tap the server refused.
     static let huntSheets = [
         "hunt-found": "hunt-desire", "hunt-missed": "hunt-sable", "hunt-running": "hunt-ok-computer",
-        "hunt-tried": "hunt-untrue",
+        "hunt-tried": "hunt-untrue", "hunt-refused": "hunt-refused",
     ]
 
     private static func argument(after flag: String) -> String? {
@@ -123,6 +124,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          profileExplore = "profile-explore", pick = "explore-album", pickDismissed = "explore-album-not-for-me",
          exploreShelf = "explore-shelf"
     case reviewDetail = "review-detail", reviewDeleted = "review-deleted", downloadSheet = "download-sheet"
+    // A download's page while it runs, and once it failed.
+    case downloadRunning = "download-running", downloadFailed = "download-failed"
     case addMusic = "add-music", addMusicFailed = "add-music-failed", addMusicCopyFailed = "add-music-copy-failed"
     // Signed out by the server mid-use, and a pasted playlist for someone who may only ask.
     case signInExpired = "sign-in-expired", playlistImportListener = "playlist-import-listener"
@@ -142,6 +145,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     // Getting a copy: a listener's search (catalogue and Ask for it), Fetch with when Soulseek has
     // nothing, and a hunt's sheet over its album page.
     case searchListener = "search-listener", searchFetchWith = "search-fetch-with", albumHuntSheet = "album-hunt-sheet"
+    // An album whose hunt is downloading: the status shows in place, with no sheet (TestFlight build 50).
+    case albumDownloading = "album-downloading"
     // Profile › Library (DemoFixtures+Health.swift).
     case libraryHub = "library-hub",
          // Its checks being read, all clear, one that couldn't be done, being fixed; the server broken or old;
