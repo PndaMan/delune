@@ -543,7 +543,7 @@ final class UploadQueue: @unchecked Sendable {
         let reading = try FileHandle(forReadingFrom: source)
         defer { try? reading.close() }
         try reading.seek(toOffset: UInt64(offset))
-        FileManager.default.createFile(atPath: target.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: target.path, contents: nil)
         let writing = try FileHandle(forWritingTo: target)
         defer { try? writing.close() }
         try writing.truncate(atOffset: 0)
