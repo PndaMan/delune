@@ -36,7 +36,7 @@ packages:
   # An exact commit, so a build never takes in something new by itself.
   MothKit:
     url: https://github.com/PndaMan/moth
-    revision: 95f4689f1667d4afc2274b9f0fb6376a144f58b8
+    revision: 07615f06d5d1a47ad7e3bb6bc03464a8d0e84082
 
 targets:
   Delune:
