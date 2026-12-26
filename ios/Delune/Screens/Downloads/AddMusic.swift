@@ -280,7 +280,7 @@ struct AddMusicRow: View {
                     .foregroundStyle(.ink)
                     .lineLimit(1)
                 if let failure = sending.failure {
-                    StatusLine(text: failure, systemImage: "exclamationmark.circle", color: .danger, lineLimit: 2, role: .detail)
+                    StatusLine(text: failure, systemImage: StatusLook.failedSymbol, color: .danger, lineLimit: 2, role: .detail)
                 } else {
                     StatusLine(text: status, systemImage: nil, color: .inkSecondary,
                                spinning: sending.progress == 0, role: .detail)

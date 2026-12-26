@@ -27,6 +27,7 @@ let app = [
     "Screens/Downloads/DownloadsModel.swift",
     "Screens/Downloads/DownloadsNavigation.swift",
     "Screens/Downloads/HuntSheetPlan.swift",
+    "Screens/Downloads/StatusLook.swift",
     "Screens/Downloads/HuntsModel.swift",
     "Screens/Downloads/Requests.swift",
     "Screens/Downloads/When.swift",

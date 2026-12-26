@@ -16,6 +16,8 @@ enum DownloadsRoute: Hashable, Sendable {
     case wishlist
     /// Better copies of what the library holds, from ⋯ (people who approve) and better-copy alerts.
     case upgrades
+    /// One download up close (`JobPage`), by job id: a page, never a sheet.
+    case job(String)
 }
 
 /// The Downloads tab's navigation, so links (and demo screenshots) can push into it.
@@ -25,8 +27,6 @@ final class DownloadsNavigation {
     @OnePerLaunch static var shared = DownloadsNavigation()
     /// Downloads' own pages and Search's (an album opened from a row stays in this tab).
     var path = NavigationPath()
-    /// The download whose sheet is open.
-    var openJob: DownloadJob?
     /// The hunt whose sheet is open.
     var openHunt: Hunt?
     /// How deep each open check sits, so one can be closed by job id (`ReviewNavigation.close`).
@@ -35,6 +35,11 @@ final class DownloadsNavigation {
     /// Downloads at this page alone.
     func show(_ route: DownloadsRoute) {
         path = NavigationPath([route])
+    }
+
+    /// One download's page, pushed over where you are in Downloads.
+    func openJob(_ job: DownloadJob) {
+        path.append(DownloadsRoute.job(job.id))
     }
 
     /// An album's page, pushed here: every album row opens the album, in the tab you're in.

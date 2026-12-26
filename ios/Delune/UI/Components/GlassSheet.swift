@@ -9,7 +9,8 @@ import SwiftUI
 /// content, as in the system's own sheets, so a pull down from the top always closes it.
 struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier {
     @Binding var item: Item?
-    var detents: (Item) -> Set<PresentationDetent>
+    /// Nil: the sheet sizes itself to what's in it (`FittedSheetScroll`).
+    var detents: (Item) -> Set<PresentationDetent>?
     @ViewBuilder var sheet: (Item) -> SheetContent
 
     func body(content: Content) -> some View {
@@ -18,7 +19,7 @@ struct GlassSheetModifier<Item: Identifiable, SheetContent: View>: ViewModifier 
                 // A hunt opened in here pushes instead of stacking a second sheet (`huntSheet`).
                 .environment(\.inSheet, true)
                 .toastHost()
-                .presentationDetents(detents(item))
+                .modifier(SheetDetents(detents: detents(item)))
                 .presentationDragIndicator(.visible)
                 .presentationContentInteraction(.resizes)
                 .preferredColorScheme(Look.shared.colorScheme)
@@ -34,6 +35,14 @@ extension View {
         @ViewBuilder content: @escaping (Item) -> Sheet
     ) -> some View {
         modifier(GlassSheetModifier(item: item, detents: { _ in detents }, sheet: content))
+    }
+
+    /// Presents `sheet` for `item` with the app's sheet look, only as tall as what's in it: the
+    /// sheet's content is a `FittedSheetScroll`, which measures itself.
+    func fittedSheet<Item: Identifiable, Sheet: View>(
+        item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Sheet
+    ) -> some View {
+        modifier(GlassSheetModifier(item: item, detents: { _ in nil }, sheet: content))
     }
 
     /// Same, with heights that depend on what's shown.
@@ -60,6 +69,57 @@ extension View {
                 .tint(.brand)
         }
     }
+}
+
+/// Fixed heights, or none: then the content sets its own (`FittedSheetScroll`).
+private struct SheetDetents: ViewModifier {
+    var detents: Set<PresentationDetent>?
+
+    func body(content: Content) -> some View {
+        if let detents {
+            content.presentationDetents(detents)
+        } else {
+            content
+        }
+    }
+}
+
+/// A sheet only as tall as what's in it, like the system's own (share, AirDrop, the App Store's
+/// Get): no half-empty sheet under three lines. Taller than the screen allows, it scrolls. On a
+/// pushed page (`fitted` false) it's a plain scroll view.
+struct FittedSheetScroll<Content: View>: View {
+    var fitted = true
+    @ViewBuilder var content: Content
+
+    @State private var contentHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+
+    var body: some View {
+        if fitted {
+            scroll
+                // The bar above (the close x and ⋯). A height detent already leaves room for the
+                // home indicator, so the bottom inset isn't added again.
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
+                .presentationDetents([.height(height)])
+        } else {
+            scroll
+        }
+    }
+
+    private var scroll: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var height: CGFloat {
+        max(Self.minimum, (barHeight + contentHeight).rounded(.up))
+    }
+
+    /// Before the first measure: about a bar and three lines.
+    static var minimum: CGFloat { 180 }
 }
 
 /// A sheet's close button: an x at its top left, which also closes on a swipe down (HIG Sheets).

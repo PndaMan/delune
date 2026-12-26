@@ -443,7 +443,7 @@ struct JobProgressCard: View {
         }
         .buttonStyle(.plain)
         .navigationDestination(item: $showing) { shown in
-            JobSheet(jobID: shown.id, fallback: shown, asPage: true)
+            JobPage(jobID: shown.id, fallback: shown)
         }
     }
 

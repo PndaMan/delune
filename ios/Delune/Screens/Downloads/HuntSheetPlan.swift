@@ -55,10 +55,19 @@ struct HuntSheetPlan: Equatable {
     var tried: [Tried]
     /// "Tried 5 copies": every copy that didn't work out.
     var triedCount: Int
+    /// The status in the app's one look: progress, failed, needs you, good or quiet (`StatusLook`).
+    var look: StatusLook
+    /// The status block's title: the state in a word or two, or a failure in one plain sentence.
+    var title: String
+    /// The one line under the title, only when it adds something.
+    var detail: String?
+    /// Where tapping the status goes: in place, the sheet, or the review.
+    var open: HuntOpen
 
     /// `fetchWith` is the downloader this person may use (`GetAbilities.fetchWith`); `canOpenAlbum`
     /// is true when the sheet was opened somewhere other than the album's page.
-    init(hunt: Hunt, me: Me?, fetchWith: String?, canOpenAlbum: Bool = false) {
+    /// `job` is the hunt's download, for how far it has got.
+    init(hunt: Hunt, me: Me?, fetchWith: String?, canOpenAlbum: Bool = false, job: DownloadJob? = nil) {
         let controls = hunt.controls(for: me)
         let freeOffer = hunt.mayGetFree(me) ? hunt.freeOffer : nil
         let downloader = GetAbilities.canFetch(hunt) ? fetchWith : nil
@@ -104,6 +113,23 @@ struct HuntSheetPlan: Equatable {
         let failed = Hunt.mayPickCopies(me) ? hunt.failedAttempts : []
         triedCount = failed.count
         tried = Self.group(failed, said: reason?.text)
+
+        let look = Self.look(hunt, me: me, job: job, reason: reason)
+        self.look = look
+        if let reason, reason.failed {
+            // A failure says what went wrong, once: the state is in the button under it.
+            title = reason.text
+            detail = nil
+        } else if look.isProgress {
+            title = status
+            let running = job.flatMap { $0.isRunning ? $0 : nil }
+            detail = hunt.status == .downloading && hunt.fetchingWith == nil ? running?.statusDetail : nil
+        } else {
+            title = status
+            detail = reason?.text
+        }
+        open = .sheet
+        open = Self.open(hunt, me: me, plan: self)
     }
 
     /// One reason line, in plain words: a tap that didn't go, else why the downloader missed,
@@ -156,5 +182,33 @@ extension Hunt {
         guard status == .needsPick, let message else { return nil }
         if fallbackMissed != nil { return plainMissed }
         return message.hasPrefix("Not found with") ? PlainReason.line(message) : nil
+    }
+}
+
+extension HuntSheetPlan.MenuItem {
+    /// What the item says in ⋯.
+    var title: String {
+        switch self {
+        case .searchAgain: "Search again"
+        case .fetch(let name): "Fetch with \(name)"
+        case .fetchAgain(let name): "Try \(name) again"
+        case .findOnSoulseek: "Find on Soulseek"
+        case .getLossy: "Get a lossy copy"
+        case .openAlbum: "Open album"
+        case .notNow: "Not now"
+        case .stop: "Stop"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .searchAgain: "arrow.clockwise"
+        case .fetch, .fetchAgain: "square.and.arrow.down"
+        case .findOnSoulseek: "magnifyingglass"
+        case .getLossy: "arrow.down.to.line"
+        case .openAlbum: "square.stack"
+        case .notNow: "hand.raised.slash"
+        case .stop: "xmark"
+        }
     }
 }

@@ -326,45 +326,111 @@ struct AskForItButton: View {
     }
 }
 
-/// A hunt under way, where the "Get best copy" button was. Opens the one hunt sheet over this page,
-/// or pushes the hunt when this page is in a sheet already (`huntSheet`), or opens its review once
-/// it's ready for someone who imports: the way Apple Music shows a download where you are.
+/// A hunt under way, where the "Get best copy" button was. While it's busy, or when there's
+/// nothing to choose, the button itself is the status (a ring filling with the download and
+/// "5 of 12"), and a tap opens its ⋯ in place: no sheet for something that's only information
+/// (Apple Music's download button). A choice or a problem opens the hunt's sheet over this page,
+/// sized to what's in it, or pushes it when this page is in a sheet already (`huntSheet`); a hunt
+/// ready for someone who imports opens its review.
 struct HuntStatusButton: View {
     let hunt: Hunt
     @Environment(AppModel.self) private var app
     @State private var showing: Hunt?
 
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
+    private var plan: HuntSheetPlan {
+        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, job: job)
+    }
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Spacing.s) {
-                HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
-                Text(hunt.label(for: app.me))
-                    .font(.plex(.bodyMedium))
-                    .foregroundStyle(hunt.labelColor(for: app.me))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if !hunt.isPlaceholder {
-                    Image(systemName: "chevron.up")
-                        .font(.glyph(.caption, weight: .semibold))
-                        .foregroundStyle(.inkTertiary)
+        let plan = plan
+        Group {
+            if hunt.isPlaceholder {
+                label(plan, trailing: nil)
+                    .modifier(StatusButtonShape())
+            } else {
+                switch plan.open {
+                case .inPlace:
+                    if plan.menu.isEmpty {
+                        label(plan, trailing: nil)
+                            .modifier(StatusButtonShape())
+                    } else {
+                        Menu {
+                            HuntMenuItems(items: plan.menu, run: run)
+                        } label: {
+                            label(plan, trailing: nil)
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                    }
+                case .review(let id):
+                    Button { Router.shared.openReview(id) } label: { label(plan, trailing: "chevron.right") }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                case .sheet:
+                    Button { showing = hunt } label: { label(plan, trailing: "chevron.up") }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.glass)
-        .controlSize(.large)
         .huntSheet($showing)
     }
 
-    private func open() {
-        guard !hunt.isPlaceholder else { return }
-        if hunt.status == .review, app.me?.canImport ?? true, let job = hunt.downloadId {
-            Router.shared.openReview(job)
-        } else {
-            showing = hunt
+    /// The mark, the state, and how far it's got or where a tap goes.
+    private func label(_ plan: HuntSheetPlan, trailing symbol: String?) -> some View {
+        HStack(spacing: Spacing.s) {
+            HuntStatusIcon(hunt: hunt, progress: hunt.status == .downloading ? job?.progress : nil)
+            Text(hunt.label(for: app.me))
+                .font(.plex(.bodyMedium))
+                .foregroundStyle(hunt.labelColor(for: app.me))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if case .progress(let progress?) = plan.look {
+                Text(progress.count)
+                    .font(.plex(.detail, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .contentTransition(.numericText())
+            } else if let symbol {
+                Image(systemName: symbol)
+                    .font(.glyph(.caption, weight: .semibold))
+                    .foregroundStyle(.inkTertiary)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// ⋯ in place: the same actions as the sheet's, without the sheet.
+    private func run(_ item: HuntSheetPlan.MenuItem) {
+        let hunt = hunt
+        switch item {
+        case .searchAgain:
+            Task { try? await app.hunts.retry(hunt) }
+        case .fetch, .fetchAgain:
+            Haptics.impact()
+            app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+        case .findOnSoulseek:
+            Router.shared.push(.find("\(hunt.artist) \(hunt.album)"))
+        case .getLossy, .openAlbum:
+            showing = hunt
+        case .notNow:
+            Task { try? await app.hunts.declineFree(hunt) }
+        case .stop:
+            app.hunts.stopWithUndo(hunt)
+        }
+    }
+}
+
+/// A status that isn't a button looks like one that is: the same glass capsule, at the same size.
+private struct StatusButtonShape: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.plex(.bodyMedium))
+            .padding(.horizontal, Spacing.m)
+            .frame(minHeight: 50)
+            .glassEffect(.regular, in: .capsule)
     }
 }
 
@@ -377,7 +443,7 @@ struct HuntStatusIcon: View {
         if hunt.isPlaceholder, !hunt.didntStart {
             StartingMark(size: 18)
         } else if hunt.didntStart {
-            Image(systemName: "exclamationmark.circle.fill")
+            Image(systemName: StatusLook.failedSymbol)
                 .font(.glyph(.body, weight: .semibold))
                 .foregroundStyle(.danger)
         } else if let progress {
