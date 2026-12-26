@@ -92,13 +92,14 @@ struct FittedSheetScroll<Content: View>: View {
     @ViewBuilder var content: Content
 
     @State private var contentHeight: CGFloat = 0
-    @State private var insets = EdgeInsets()
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
         if fitted {
             scroll
-                // The bar above (the close x and ⋯) and the home indicator below.
-                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+                // The bar above (the close x and ⋯). A height detent already leaves room for the
+                // home indicator, so the bottom inset isn't added again.
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
                 .presentationDetents([.height(height)])
         } else {
             scroll
@@ -114,7 +115,7 @@ struct FittedSheetScroll<Content: View>: View {
     }
 
     private var height: CGFloat {
-        max(Self.minimum, (insets.top + contentHeight + insets.bottom).rounded(.up))
+        max(Self.minimum, (barHeight + contentHeight).rounded(.up))
     }
 
     /// Before the first measure: about a bar and three lines.
