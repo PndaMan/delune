@@ -1,0 +1,32 @@
+# Checks the files in .github with zizmor (https://docs.zizmor.sh) when one of them changes. It fails only on
+# serious problems, like an action that isn't pinned to a commit or outside text run as a command.
+# To run it yourself: pipx run zizmor==1.33.1 --offline --min-severity high --min-confidence medium .
+name: Workflow checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: Workflow files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Offline, so it needs no token and gives the same answer every time.
+      - run: pipx run zizmor==1.33.1 --offline --min-severity high --min-confidence medium .

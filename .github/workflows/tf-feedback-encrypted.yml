@@ -35,7 +35,7 @@ jobs:
       AGE_VERSION: v1.4.0
       AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install age
@@ -72,7 +72,7 @@ jobs:
       - name: Remove plaintext
         if: always()
         run: rm -rf "$RUNNER_TEMP/tf-feedback"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tf-feedback-encrypted
           path: ${{ runner.temp }}/upload/tf-feedback.tar.gz.age
