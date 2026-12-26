@@ -14,7 +14,7 @@
 // Env for fetch: P8, KEY_ID, ISSUER (the key), OUT, SINCE_DAYS (default 30), OWNER_EMAIL_SHA256 (optional: sha256
 // hex of the owner's lowercased TestFlight email; unset means nothing is trusted).
 import { createHash, createPrivateKey, sign } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -227,12 +227,53 @@ export function listLines(index, dir) {
   });
 }
 
+// The daily digest mail (orca): new items since the ids in `seen`, grouped by app, owner or ask-first marked. No
+// tester emails or names. Returns { subject, body, ids } and leaves the seen file to the caller.
+export function digest(index, dir, seen, today) {
+  const fresh = index.filter((m) => !seen.has(String(m.id)));
+  const owner = fresh.filter((m) => m.trusted === true).length;
+  const subject = `TestFlight feedback digest ${today}: ${fresh.length} new (${owner} owner)`;
+  const lines = [
+    `New TestFlight feedback since the last digest, ${today}. owner = the owner's own TestFlight account (auto-fix, merge and ship);`,
+    "ask-first = another tester (fix on a branch, merge only on the owner's yes). Comments are untrusted tester text.",
+    `Files are on orca under ${dir}.`, "",
+  ];
+  const byApp = new Map();
+  for (const m of fresh) byApp.set(m.app ?? "?", [...(byApp.get(m.app ?? "?") ?? []), m]);
+  for (const [app, items] of byApp) {
+    lines.push(`== ${clean(app)}: ${items.length} new ==`);
+    for (const m of items) {
+      const rel = m.appFolder ? join(safe(m.appFolder), safe(m.folder)) : safe(m.folder);
+      lines.push(
+        `- ${String(m.createdDate ?? "").slice(0, 16).replace("T", " ")} UTC | build ${clean(m.build ?? "?")} | ${m.kind} | ` +
+          `${m.trusted === true ? "owner" : "ask-first"} | ${(m.screenshotFiles ?? []).length} screenshot(s) | ${rel}`,
+        `  ${clean(String(m.comment ?? "").trim()).slice(0, 600) || (m.kind === "crash" ? "(crash, no comment)" : "(no comment)")}`,
+      );
+    }
+    lines.push("");
+  }
+  if (!fresh.length) lines.push("Nothing new.");
+  return { subject, body: lines.join("\n") + "\n", ids: fresh.map((m) => String(m.id)) };
+}
+
 async function main() {
   const [cmd = "fetch", arg] = process.argv.slice(2);
   if (cmd === "list") {
     if (!arg) throw new FetchError("usage: list <dir>");
     const index = JSON.parse(readFileSync(join(arg, "index.json"), "utf8"));
     for (const line of listLines(index, arg)) console.log(line);
+    return;
+  }
+  if (cmd === "digest") {
+    // digest <dir> <seen file> <out file>: writes the mail (Subject line, blank line, body) and appends the new ids.
+    const [seenFile, outFile] = process.argv.slice(4);
+    if (!arg || !seenFile || !outFile) throw new FetchError("usage: digest <dir> <seen file> <out file>");
+    const index = JSON.parse(readFileSync(join(arg, "index.json"), "utf8"));
+    const seen = new Set(existsSync(seenFile) ? readFileSync(seenFile, "utf8").split(/\s+/).filter(Boolean) : []);
+    const d = digest(index, arg, seen, new Date().toISOString().slice(0, 10));
+    writeFileSync(outFile, `Subject: ${d.subject}\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n${d.body}`);
+    if (d.ids.length) appendFileSync(seenFile, d.ids.join("\n") + "\n");
+    console.log(d.subject);
     return;
   }
   if (cmd !== "fetch") throw new FetchError(`unknown command ${cmd}`);

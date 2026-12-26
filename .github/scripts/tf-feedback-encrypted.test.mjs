@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { API, appFolders, checkEnv, clean, collect, emailHash, FetchError, isTrusted, listLines, makeJwt, shape, totalsLine } from "./tf-feedback-encrypted.mjs";
+import { API, appFolders, checkEnv, clean, collect, digest, emailHash, FetchError, isTrusted, listLines, makeJwt, shape, totalsLine } from "./tf-feedback-encrypted.mjs";
 
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const P8 = privateKey.export({ type: "pkcs8", format: "pem" });
@@ -189,4 +189,19 @@ test("listLines prints date, app, build, trust, first comment line and paths, wi
   assert.ok(listLines([own], "/d")[0].endsWith("  delune reports --near 2026-12-20T09:30:00Z --build 57"));
   const [odd] = listLines([{ ...own, build: "57; rm x" }], "/d");
   assert.ok(odd.endsWith("  delune reports --near 2026-12-20T09:30:00Z"));
+});
+
+test("digest lists only unseen items, per app, marked owner or ask-first, with no emails or names", () => {
+  const item = (id, app, trusted, comment) => ({ id, kind: "screenshot", app, appFolder: app, folder: `f_${id}`, build: "27",
+    createdDate: "2026-12-21T08:00:00Z", trusted, email: "someone@example.com", testerName: "Some One", comment, screenshotFiles: ["screenshot-1.png"] });
+  const index = [item("1", "delune", true, "play button\u001b[31m hides"), item("2", "Shutta", false, "vote lags"), item("3", "delune", false, "old")];
+  const d = digest(index, "/feed/2026-12-22", new Set(["3"]), "2026-12-22");
+  assert.equal(d.subject, "TestFlight feedback digest 2026-12-22: 2 new (1 owner)");
+  assert.deepEqual(d.ids, ["1", "2"]);
+  assert.match(d.body, /== delune: 1 new ==/);
+  assert.match(d.body, /== Shutta: 1 new ==/);
+  assert.match(d.body, /build 27 \| screenshot \| owner \| 1 screenshot\(s\) \| delune\/f_1/);
+  assert.match(d.body, /ask-first/);
+  assert.doesNotMatch(d.body, /someone@example\.com|Some One|old|\u001b/);
+  assert.match(digest(index, "/d", new Set(["1", "2", "3"]), "2026-12-22").body, /Nothing new\./);
 });
