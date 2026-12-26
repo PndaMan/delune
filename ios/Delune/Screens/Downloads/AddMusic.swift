@@ -34,10 +34,13 @@ final class AddMusicModel {
     /// Uploads stopped here; news of them still on its way is ignored.
     @ObservationIgnored private var stopped: Set<String> = []
     @ObservationIgnored private var needsSignIn = false
+    /// Keeps the app running while picked files are copied in and the upload is handed to the
+    /// phone, so leaving the app right after picking doesn't stall it.
+    @ObservationIgnored private var handingOver: UIBackgroundTaskIdentifier = .invalid
     /// The phone's handler for a background wake, called once its events are delivered.
     @ObservationIgnored var backgroundEventsDone: (() -> Void)?
 
-    private var uploads: BackgroundUploads { .shared }
+    private var uploads: UploadQueue { BackgroundUploads.shared.queue }
 
     /// What can be picked: lossless audio, folders of it, zips and cover pictures.
     static let pickable: [UTType] = {
@@ -60,23 +63,25 @@ final class AddMusicModel {
     /// At launch, and when the phone wakes the app for the upload: carry on with a saved one.
     func launched() {
         guard !DemoMode.isOn else { return }
-        uploads.onChange = { job, finished in
-            Task { @MainActor in AddMusicModel.shared.changed(job, finished: finished) }
+        uploads.onChange = { job, progress, finished in
+            Task { @MainActor in AddMusicModel.shared.changed(job, progress: progress, finished: finished) }
         }
-        uploads.onEventsDone = {
+        BackgroundUploads.shared.onEventsDone = {
             Task { @MainActor in
                 AddMusicModel.shared.backgroundEventsDone?()
                 AddMusicModel.shared.backgroundEventsDone = nil
             }
         }
-        uploads.setForeground(UIApplication.shared.applicationState != .background)
+        BackgroundUploads.shared.setForeground(UIApplication.shared.applicationState != .background)
         uploads.resume()
     }
 
-    /// Pieces are bigger while the app is away, since the phone wakes it for each one.
+    /// Away, a finished upload says so with a notification. Back, the row catches up and any lane
+    /// that stalled is queued again.
     func setForeground(_ foreground: Bool) {
         guard !DemoMode.isOn else { return }
-        uploads.setForeground(foreground)
+        BackgroundUploads.shared.setForeground(foreground)
+        if foreground { uploads.resume() }
     }
 
     /// Send what was picked or shared. Folders are walked for the music in them. One already
@@ -93,6 +98,7 @@ final class AddMusicModel {
         let name = Self.name(for: urls)
         sending = Sending(name: name)
         Haptics.impact()
+        holdOn()
         staging = Task { [weak self] in
             let store = UploadStore.standard
             let copied = await Task.detached(priority: .userInitiated) { Self.stage(urls, store: store) }.value
@@ -105,6 +111,7 @@ final class AddMusicModel {
             case .failure(let failure):
                 self.sending?.failure = failure.message
                 self.sending?.notStaged = true
+                self.letGo()
             case .success(let (id, files)):
                 self.current = id
                 self.uploads.begin(UploadJob(id: id, title: name, files: files))
@@ -145,6 +152,7 @@ final class AddMusicModel {
     private func stop() {
         staging?.cancel()
         staging = nil
+        letGo()
         if let current {
             stopped.insert(current)
             abandon(uploads.cancel())
@@ -155,11 +163,13 @@ final class AddMusicModel {
     /// For demo screenshots.
     func show(_ state: Sending?) { sending = state }
 
-    private func changed(_ job: UploadJob, finished: Bool) {
+    private func changed(_ job: UploadJob, progress: Double, finished: Bool) {
         // A saved upload picked up at launch is adopted; otherwise only the one this row started.
         guard !stopped.contains(job.id), current.map({ $0 == job.id }) ?? (staging == nil) else { return }
         current = finished ? nil : job.id
         needsSignIn = job.needsSignIn
+        // Once the server has a session the phone holds every file's request: the app can go.
+        if finished || job.session != nil || job.failure != nil { letGo() }
         if finished {
             Haptics.success()
             sending = nil
@@ -167,7 +177,22 @@ final class AddMusicModel {
             next()
             return
         }
-        sending = Sending(name: job.title, progress: job.progress, failure: job.failure, queued: queue.count)
+        sending = Sending(name: job.title, progress: progress, failure: job.failure, queued: queue.count)
+    }
+
+    private func holdOn() {
+        guard handingOver == .invalid else { return }
+        handingOver = UIApplication.shared.beginBackgroundTask(withName: "Add music") {
+            // Out of time: the copy carries on when the app is back. Ended here and now, or the
+            // phone closes the app.
+            MainActor.assumeIsolated { AddMusicModel.shared.letGo() }
+        }
+    }
+
+    private func letGo() {
+        guard handingOver != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(handingOver)
+        handingOver = .invalid
     }
 
     /// Leave nothing half-sent on the server. Best effort: it forgets idle uploads anyway.
