@@ -151,6 +151,17 @@ fn best_match(
     (u32::try_from(candidates.len()).unwrap_or(u32::MAX), candidates.into_iter().next())
 }
 
+/// Whether the library already has what `item` wants, so `best` would be a second
+/// copy: the whole album; the one song; or, for an upgrade (which is by definition in
+/// the library already), a copy at the quality it asked for, got another way meanwhile.
+fn already_have(item: &WishlistItem, owned: &delune_core::api::LibraryMatch, best: &Candidate) -> bool {
+    let upgrade = item.playlist.as_deref() == Some(crate::automation::UPGRADE_SOURCE);
+    item.track.is_none()
+        && !upgrade
+        && owned.state == LibraryState::InLibrary
+        && owned.tracks.len() >= usize::try_from(best.audio_files).unwrap_or(usize::MAX)
+}
+
 /// Work through the wishlist for as long as the server runs. Call once at startup.
 pub fn start(app: &AppState) {
     let Some(client) = app.soulseek.clone() else { return };
@@ -224,13 +235,7 @@ async fn finish_run(app: &AppState, item: WishlistItem, mut search: delune_souls
         && let Some(best) = &best
     {
         let owned = crate::library::lookup(app, best.parent.as_deref(), &best.title, Some(&item.query)).await;
-        // An upgrade is by definition already in the library; that's no reason to skip it.
-        let upgrade = item.playlist.as_deref() == Some(crate::automation::UPGRADE_SOURCE);
-        let complete = item.track.is_none()
-            && !upgrade
-            && owned.state == LibraryState::InLibrary
-            && owned.tracks.len() >= usize::try_from(best.audio_files).unwrap_or(usize::MAX);
-        if complete {
+        if already_have(&item, &owned, best) {
             tracing::info!(query = %item.query, "already in the library; not downloading again");
         } else {
             let request = DownloadJobRequest {
@@ -754,5 +759,102 @@ mod tests {
         done.download_id = Some("job".into());
         *wishlist.lock() = vec![a, b, done];
         assert_eq!(wishlist.next().unwrap().id, "b");
+    }
+    /// A library album as the lookup gives it: these song titles, at this quality.
+    fn owned(state: LibraryState, titles: &[&str], quality: Option<Quality>) -> delune_core::api::LibraryMatch {
+        delune_core::api::LibraryMatch {
+            state,
+            album: Some("Paper Harbour".into()),
+            artist: Some("Velvet Lanterns".into()),
+            year: None,
+            tracks: titles
+                .iter()
+                .zip(1..)
+                .map(|(t, n)| delune_core::api::LibraryTrack {
+                    title: (*t).into(),
+                    track: Some(n),
+                    disc: Some(1),
+                    duration_secs: None,
+                })
+                .collect(),
+            quality_label: quality.map(|q| q.to_string()),
+            quality,
+            navidrome_link: None,
+        }
+    }
+
+    /// Something on the wishlist the library got another way meanwhile (a hunt, an
+    /// import by hand, an upgrade) is never downloaded a second time; anything it
+    /// still lacks is. Every kind of item against every state of the library.
+    #[test]
+    fn what_the_library_already_has_is_never_downloaded_twice() {
+        let mp3 = Quality::lossy(Codec::Mp3, 320);
+        let cd = Quality::lossless(Codec::Flac, 16, 44_100);
+        let hires = Quality::lossless(Codec::Flac, 24, 96_000);
+        let songs = ["Harbour Song 1", "Harbour Song 2", "Harbour Song 3", "Harbour Song 4"];
+        let mut cases = 0;
+        for state in [LibraryState::Unknown, LibraryState::NotInLibrary, LibraryState::InLibrary] {
+            for have in 0..=songs.len() {
+                for quality in [None, Some(mp3), Some(cd), Some(hires)] {
+                    for min in [MinQuality::Any, MinQuality::Lossless, MinQuality::HiRes] {
+                        for track in [None, Some("Harbour Song 2"), Some("harbour song 2"), Some("Harbour Song 9")] {
+                            for upgrade in [false, true] {
+                                let mut wish = item(min);
+                                wish.track = track.map(str::to_owned);
+                                wish.playlist = upgrade.then(|| crate::automation::UPGRADE_SOURCE.to_owned());
+                                let library = owned(state, &songs[..have], quality);
+                                let best = candidate("c", hires, 4);
+                                let got = already_have(&wish, &library, &best);
+                                let in_library = state == LibraryState::InLibrary;
+                                let good_enough = min.accepts(QualityTier::of(quality));
+                                let expected = in_library
+                                    && match track {
+                                        Some(title) => {
+                                            good_enough && songs[..have].iter().any(|s| s.eq_ignore_ascii_case(title))
+                                        }
+                                        None => (!upgrade || good_enough) && have >= 4,
+                                    };
+                                assert_eq!(
+                                    got, expected,
+                                    "{state:?} has {have} at {quality:?}, wants {min:?} {track:?} upgrade={upgrade}"
+                                );
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 1440);
+    }
+
+    /// A download that fails or is removed frees its item for the next turn; one that
+    /// arrives keeps it, so the song or album isn't fetched again.
+    #[test]
+    fn only_a_download_that_ended_without_the_music_frees_its_item() {
+        for status in [
+            JobStatus::Queued,
+            JobStatus::Downloading,
+            JobStatus::Ready,
+            JobStatus::Imported,
+            JobStatus::Failed,
+            JobStatus::Cancelled,
+        ] {
+            let app = AppState::default();
+            app.wishlist.with_items(|items| {
+                items.push(WishlistItem { download_id: Some("j".into()), ..item(MinQuality::Any) });
+            });
+            let job: DownloadJob = serde_json::from_value(serde_json::json!({
+                "id": "j", "username": "u", "folder": "f", "title": "t", "parent": null, "created_at": 0,
+                "status": status, "files": [], "bytes": 0, "total_bytes": 0, "review": "waiting",
+                "requested_by": "sam", "imported_to": null, "imported_at": null, "priority": 0,
+                "waiting_for_slot": null, "error": null
+            }))
+            .unwrap();
+            job_changed(&app, &job);
+            let freed = app.wishlist.snapshot()[0].download_id.is_none();
+            assert_eq!(freed, matches!(status, JobStatus::Failed | JobStatus::Cancelled), "{status:?}");
+            assert_eq!(app.wishlist.next().is_some(), freed, "searched for again only when freed: {status:?}");
+        }
     }
 }

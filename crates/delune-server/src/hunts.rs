@@ -427,7 +427,9 @@ fn tried(hunt: &Hunt) -> HashSet<(String, String)> {
         .collect()
 }
 
-/// Sources that failed, not counting copies someone picked themselves.
+/// Soulseek copies that failed lately, not counting ones someone picked themselves, nor
+/// the outside downloader. A search again from the start ([`search_again`]) clears the
+/// count, as it clears [`tried`]: it gets every try a new hunt gets.
 fn failures(hunt: &Hunt) -> usize {
     hunt.attempts
         .iter()
@@ -487,6 +489,9 @@ pub fn launch(app: &AppState, id: &str) {
 
 /// Pick saved hunts back up. Call once at startup, after downloads resume.
 pub fn start(app: &AppState) {
+    // Downloads that ended while delune was down (a fetch can't carry on after a
+    // restart) end their hunts' copies before anything is picked back up.
+    reconcile(app);
     for hunt in app.hunts.snapshot() {
         match hunt.status {
             HuntStatus::Searching if hunt.looking_up => prep::resume(app, &hunt),
@@ -1342,6 +1347,8 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         give_up(app, &hunt.id, job_id, AttemptOutcome::Faulty, faults.join(". "), true).await;
         return false;
     }
+    // Checked again (a restart, new naming settings): it's been said already.
+    let again = false;
     app.hunts.update(&hunt.id, |h| {
         finish_attempt(h, job_id, AttemptOutcome::Ready, None);
         h.status = HuntStatus::Review;
@@ -1351,23 +1358,25 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     let tracks = hunt.tracks.len();
     // A playlist's albums are summed up once the whole playlist is done.
     let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify_about };
-    tell(
-        &app.notifications,
-        &hunt.requested_by,
-        NotificationKind::ReviewReady,
-        hunt.album.clone(),
-        Some(if faults.is_empty() && hunt.only_missing {
-            format!("{tracks} missing {}, ready for review", if tracks == 1 { "song" } else { "songs" })
-        } else if faults.is_empty() {
-            format!("All {tracks} tracks, ready for review")
-        } else if external {
-            "Needs a look in Review".to_owned()
-        } else {
-            "Your pick, ready for review".to_owned()
-        }),
-        "/review",
-        hunt_about(&hunt),
-    );
+    if !again {
+        tell(
+            &app.notifications,
+            &hunt.requested_by,
+            NotificationKind::ReviewReady,
+            hunt.album.clone(),
+            Some(if faults.is_empty() && hunt.only_missing {
+                format!("{tracks} missing {}, ready for review", if tracks == 1 { "song" } else { "songs" })
+            } else if faults.is_empty() {
+                format!("All {tracks} tracks, ready for review")
+            } else if external {
+                "Needs a look in Review".to_owned()
+            } else {
+                "Your pick, ready for review".to_owned()
+            }),
+            "/review",
+            hunt_about(&hunt),
+        );
+    }
     crate::events::changed(app, crate::events::Topic::Notifications);
     changed(app);
     if let Some(hunt) = app.hunts.get(&hunt.id) {
@@ -1387,24 +1396,14 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         && hunt.status == HuntStatus::Downloading
         && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
     {
-        let reason = job.error.clone().unwrap_or_else(|| "Stopped.".to_owned());
-        let external = hunt.attempts.iter().rev().find(|a| a.job_id == job.id).and_then(|a| a.external.clone());
-        app.hunts.update(&hunt.id, |h| {
-            finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
-            if let Some(name) = &external {
-                fetch_missed(h, name, job.error.as_deref(), job.last_line.as_deref());
-            } else {
-                h.download_id = None;
-                h.status = HuntStatus::Watching;
-            }
-        });
-        changed(app);
+        fetch_failed(app, &hunt, &job.id, job.error.as_deref(), job.last_line.as_deref());
         return;
     }
     let status = match (hunt.status, job.status) {
         (_, JobStatus::Imported) => HuntStatus::Done,
         // Every file is here; the review check decides whether it's the album.
         (HuntStatus::Downloading, JobStatus::Ready) => HuntStatus::Checking,
+        // Removed from Review, or while it was being checked for it.
         (HuntStatus::Review, JobStatus::Cancelled) => HuntStatus::Cancelled,
         _ => return,
     };
@@ -1423,6 +1422,32 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
     // The hunt is over: nothing it left part way is wanted.
     let (app, hunt_id) = (app.clone(), hunt.id.clone());
     tokio::spawn(async move { crate::downloads::forget_stopped(&app, &hunt_id, None).await });
+}
+
+/// Hunt `hunt`'s free or fallback fetch, job `job_id`, ended without the album
+/// (`error`, and the downloader's `last_line`): back to waiting for Soulseek, with any
+/// copies kept aside on offer again.
+fn fetch_failed(app: &AppState, hunt: &Hunt, job_id: &str, error: Option<&str>, last_line: Option<&str>) {
+    let reason = error.map_or_else(|| "Stopped.".to_owned(), str::to_owned);
+    let external = hunt.attempts.iter().rev().find(|a| a.job_id == job_id).and_then(|a| a.external.clone());
+    app.hunts.update(&hunt.id, |h| {
+        finish_attempt(h, job_id, AttemptOutcome::Failed, Some(reason));
+        if let Some(name) = &external {
+            fetch_missed(h, name, error, last_line);
+        } else {
+            h.download_id = None;
+            h.status = HuntStatus::Watching;
+        }
+    });
+    changed(app);
+}
+
+/// Bring every hunt that's still going in line with its download as that is now. A
+/// fetch cut off by a restart, a download that's gone, or a status change missed while
+/// delune was busy must never leave a hunt saying Downloading for a copy that ended,
+/// or Review for one already in the library.
+pub fn reconcile(app: &AppState) {
+    let _ = app.hunts.snapshot();
 }
 
 /// The wishlist's turn went to a waiting hunt: search again with its allowance.
@@ -2165,6 +2190,9 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
 }
 
 #[cfg(test)]
+mod edge_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use delune_core::api::{CandidateFile, MinQuality};
@@ -2290,7 +2318,7 @@ mod tests {
             HuntAttempt {
             username: format!("peer{n}"),
             ..serde_json::from_value(serde_json::json!({
-                "username": "x", "folder": "f", "quality_label": null, "job_id": "j", "outcome": "failed", "reason": null, "picked": false, "started_at": 0
+                "username": "x", "folder": "f", "quality_label": null, "job_id": "j", "outcome": "failed", "reason": null, "picked": false, "started_at": now()
             }))
             .unwrap()
         }

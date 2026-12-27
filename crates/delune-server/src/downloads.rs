@@ -965,7 +965,7 @@ fn sweep(staging: &Path, kept: &std::collections::HashSet<String>, trimmed: &[(S
 }
 
 /// Check a finished job again, for example after the naming template changed.
-fn recheck(app: &AppState, job: &DownloadJob) {
+pub(crate) fn recheck(app: &AppState, job: &DownloadJob) {
     let context = ReleaseContext {
         artist: job.parent.clone(),
         album: job.title.clone(),

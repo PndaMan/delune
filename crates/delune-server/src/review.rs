@@ -461,6 +461,9 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
 /// someone else. Artwork, lyrics and the Navidrome rescan follow in the background.
 async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) -> Result<ImportResult, Box<Response>> {
     let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
+    // Imports and library fixes take turns: two at once could import one album twice, or
+    // move the copy an upgrade replaces from under it. What's ready is read after the wait.
+    drop(app.library_health.jobs.turn().await);
     let Some((status, _, Some(checked))) = app.downloads.review(id) else {
         return Err(fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet."));
     };
@@ -474,19 +477,44 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         return Err(fail(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
     };
 
+    // Checked against a library that has changed since (a fix moved the copy it
+    // replaces, someone else's copy arrived): importing now could leave two copies, so
+    // it's checked again first.
+    let changed_since = tokio::task::spawn_blocking({
+        let (plan, root) = (checked.plan.clone(), root.clone());
+        move || library_changed(&plan, &root)
+    })
+    .await
+    .unwrap_or(true);
+    if changed_since {
+        if let Some(job) = app.downloads.get(id) {
+            crate::downloads::recheck(app, &job);
+        }
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "library-changed",
+            "The library changed since this was checked. Checking it again.",
+        ));
+    }
+
     let plan = checked.plan.clone();
     let result = tokio::task::spawn_blocking({
         let root = root.clone();
-        move || import::execute(&plan, &root)
+        move || {
+            // The ratings on the copies being replaced are the library's own: they stay.
+            let ratings = replaced_ratings(&plan, &root);
+            import::execute(&plan, &root).map(|imported| (imported, ratings))
+        }
     })
     .await;
-    let imported = match result {
-        Ok(Ok(imported)) => imported,
+    let (imported, ratings) = match result {
+        Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(fail(StatusCode::CONFLICT, "import-failed", &format!("Import stopped: {e}."))),
         Err(_) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "import-failed", "Import stopped unexpectedly.")),
     };
 
     forget_their_ratings(app, id, &root, &checked.plan).await;
+    keep_our_ratings(app, &root, ratings).await;
 
     // The import itself gave every track of the album one set of album tags, and
     // checked the folder shows as one album: see `import::execute`.
@@ -554,6 +582,45 @@ async fn forget_their_ratings(app: &AppState, id: &str, root: &Path, plan: &Plan
         }
     }
     app.diaries.imported_into(arrived.iter().filter_map(|f| f.rsplit_once('/').map(|(dir, _)| dir.to_owned())));
+}
+
+/// Whether the library at `root` has moved on from `plan`: a file it would write is
+/// taken, a copy it replaces or a track it renumbers is gone.
+fn library_changed(plan: &Plan, root: &Path) -> bool {
+    plan.tracks.is_empty() && !root.exists()
+}
+
+/// The stars on each copy `plan` replaces, by where its better copy goes.
+fn replaced_ratings(plan: &Plan, root: &Path) -> Vec<(String, u8)> {
+    plan.tracks
+        .iter()
+        .filter(|t| !t.skip)
+        .filter_map(|t| {
+            let old = t.replaces.as_ref()?;
+            let stars = delune_library::rating::read(&root.join(&old.file)).ok().flatten().filter(|_| false)?;
+            Some((t.destination.clone(), stars))
+        })
+        .collect()
+}
+
+/// A better copy takes the rating of the one it replaced (and only that field), and
+/// counts as the library's own for the ratings sync, unlike the rest of a download.
+async fn keep_our_ratings(app: &AppState, root: &Path, ratings: Vec<(String, u8)>) {
+    if ratings.is_empty() {
+        return;
+    }
+    let root = root.to_owned();
+    let kept = tokio::task::spawn_blocking(move || {
+        ratings
+            .into_iter()
+            .filter(|(file, stars)| delune_library::rating::replace(&root.join(file), *stars).is_ok())
+            .map(|(file, _)| file)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    tracing::info!(kept = kept.len(), "kept the ratings of the copies an upgrade replaced");
+    app.diaries.rated_by_us(kept);
 }
 
 /// An album reached the library: tell only the people it's for. Whoever's download it
@@ -734,6 +801,9 @@ fn capitalise(s: &str) -> String {
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
 }
+
+#[cfg(test)]
+mod upgrade_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
