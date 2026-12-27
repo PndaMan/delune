@@ -427,12 +427,18 @@ fn tried(hunt: &Hunt) -> HashSet<(String, String)> {
         .collect()
 }
 
-/// Sources that failed, not counting copies someone picked themselves.
+/// Soulseek copies that failed lately, not counting ones someone picked themselves, nor
+/// the outside downloader. A search again from the start ([`search_again`]) clears the
+/// count, as it clears [`tried`]: it gets every try a new hunt gets.
 fn failures(hunt: &Hunt) -> usize {
+    let since = now().saturating_sub(TRIED_FOR);
     hunt.attempts
         .iter()
         .filter(|a| {
-            !a.picked && matches!(a.outcome, AttemptOutcome::Failed | AttemptOutcome::Stalled | AttemptOutcome::Faulty)
+            !a.picked
+                && a.external.is_none()
+                && a.started_at >= since
+                && matches!(a.outcome, AttemptOutcome::Failed | AttemptOutcome::Stalled | AttemptOutcome::Faulty)
         })
         .count()
 }
@@ -487,6 +493,9 @@ pub fn launch(app: &AppState, id: &str) {
 
 /// Pick saved hunts back up. Call once at startup, after downloads resume.
 pub fn start(app: &AppState) {
+    // Downloads that ended while delune was down (a fetch can't carry on after a
+    // restart) end their hunts' copies before anything is picked back up.
+    reconcile(app);
     for hunt in app.hunts.snapshot() {
         match hunt.status {
             HuntStatus::Searching if hunt.looking_up => prep::resume(app, &hunt),
@@ -952,12 +961,15 @@ fn start_integrations(
         h.free_offer = None;
         h.message = None;
         h.integrations_tried = true;
-        match handover {
-            Handover::ByItself(waiting) => h.integrations_waiting = waiting,
-            Handover::ByHand(provider) => {
-                if !h.integrations_waiting.contains(&provider) {
-                    h.integrations_waiting.push(provider);
-                }
+        // Added to what's waiting, never in its place: a service passed over this time
+        // (it needs reconnecting, say) still waits for the hunt.
+        let handed = match handover {
+            Handover::ByItself(candidates) => candidates,
+            Handover::ByHand(provider) => vec![provider],
+        };
+        for provider in handed {
+            if !h.integrations_waiting.contains(&provider) {
+                h.integrations_waiting.push(provider);
             }
         }
     });
@@ -1453,6 +1465,8 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         give_up(app, &hunt.id, job_id, AttemptOutcome::Faulty, faults.join(". "), true).await;
         return false;
     }
+    // Checked again (a restart, new naming settings): it's been said already.
+    let again = hunt.status == HuntStatus::Review && attempt.is_some_and(|a| a.outcome == AttemptOutcome::Ready);
     app.hunts.update(&hunt.id, |h| {
         finish_attempt(h, job_id, AttemptOutcome::Ready, None);
         h.status = HuntStatus::Review;
@@ -1462,23 +1476,25 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
     let tracks = hunt.tracks.len();
     // A playlist's albums are summed up once the whole playlist is done.
     let tell = if hunt.playlist.is_some() { Notifier::record } else { Notifier::notify_about };
-    tell(
-        &app.notifications,
-        &hunt.requested_by,
-        NotificationKind::ReviewReady,
-        hunt.album.clone(),
-        Some(if faults.is_empty() && hunt.only_missing {
-            format!("{tracks} missing {}, ready for review", if tracks == 1 { "song" } else { "songs" })
-        } else if faults.is_empty() {
-            format!("All {tracks} tracks, ready for review")
-        } else if external {
-            "Needs a look in Review".to_owned()
-        } else {
-            "Your pick, ready for review".to_owned()
-        }),
-        "/review",
-        hunt_about(&hunt),
-    );
+    if !again {
+        tell(
+            &app.notifications,
+            &hunt.requested_by,
+            NotificationKind::ReviewReady,
+            hunt.album.clone(),
+            Some(if faults.is_empty() && hunt.only_missing {
+                format!("{tracks} missing {}, ready for review", if tracks == 1 { "song" } else { "songs" })
+            } else if faults.is_empty() {
+                format!("All {tracks} tracks, ready for review")
+            } else if external {
+                "Needs a look in Review".to_owned()
+            } else {
+                "Your pick, ready for review".to_owned()
+            }),
+            "/review",
+            hunt_about(&hunt),
+        );
+    }
     crate::events::changed(app, crate::events::Topic::Notifications);
     changed(app);
     if let Some(hunt) = app.hunts.get(&hunt.id) {
@@ -1498,47 +1514,25 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         && hunt.status == HuntStatus::Downloading
         && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
     {
-        let reason = job.error.clone().unwrap_or_else(|| "Stopped.".to_owned());
-        let external = hunt.attempts.iter().rev().find(|a| a.job_id == job.id).and_then(|a| a.external.clone());
-        app.hunts.update(&hunt.id, |h| {
-            finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
-            // Stopped by a person: the integrations don't take it up again by themselves.
-            if job.status == JobStatus::Cancelled {
-                h.integrations_waiting.clear();
-            }
-            if let Some(name) = &external {
-                fetch_missed(h, name, job.error.as_deref(), job.last_line.as_deref());
-            } else {
-                h.download_id = None;
-                h.status = HuntStatus::Watching;
-            }
-        });
-        changed(app);
-        // The integrations missed: the outside downloader may go now (each only once).
-        // After the outside downloader's own miss there's nobody left to ask.
-        if external.is_some()
-            && job.status == JobStatus::Failed
-            && hunt.integrations_tried
-            && !hunt.fallback_tried
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let (app, id) = (app.clone(), hunt.id.clone());
-            runtime.spawn(async move { fall_back(&app, &id).await });
-        }
+        let stopped = job.status == JobStatus::Cancelled;
+        fetch_failed(app, &hunt, &job.id, job.error.as_deref(), job.last_line.as_deref(), stopped);
         return;
     }
     let status = match (hunt.status, job.status) {
         (_, JobStatus::Imported) => HuntStatus::Done,
         // Every file is here; the review check decides whether it's the album.
         (HuntStatus::Downloading, JobStatus::Ready) => HuntStatus::Checking,
-        (HuntStatus::Review, JobStatus::Cancelled) => HuntStatus::Cancelled,
+        // Removed from Review, or while it was being checked for it.
+        (HuntStatus::Review | HuntStatus::Checking, JobStatus::Cancelled) => HuntStatus::Cancelled,
         _ => return,
     };
     app.hunts.update(&hunt.id, |h| {
         h.status = status;
         if status == HuntStatus::Cancelled {
             h.download_id = None;
-            h.message = Some("Removed from Review.".into());
+            // Still being checked, it was in Downloads, not Review yet.
+            let from = if hunt.status == HuntStatus::Checking { "Downloads" } else { "Review" };
+            h.message = Some(format!("Removed from {from}."));
         }
     });
     changed(app);
@@ -1549,6 +1543,67 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
     // The hunt is over: nothing it left part way is wanted.
     let (app, hunt_id) = (app.clone(), hunt.id.clone());
     tokio::spawn(async move { crate::downloads::forget_stopped(&app, &hunt_id, None).await });
+}
+
+/// Hunt `hunt`'s free or fallback fetch, job `job_id`, ended without the album
+/// (`error`, and the downloader's `last_line`): back to waiting for Soulseek, with any
+/// copies kept aside on offer again. `stopped` when a person stopped it: then the
+/// integrations don't take it up again by themselves. Otherwise, after the integrations
+/// or the outside downloader missed, whoever is left is asked: the outside downloader
+/// (once), or a service that hasn't really had it yet (cut off by a restart, say).
+fn fetch_failed(
+    app: &AppState,
+    hunt: &Hunt,
+    job_id: &str,
+    error: Option<&str>,
+    last_line: Option<&str>,
+    stopped: bool,
+) {
+    let reason = error.map_or_else(|| "Stopped.".to_owned(), str::to_owned);
+    let external = hunt.attempts.iter().rev().find(|a| a.job_id == job_id).and_then(|a| a.external.clone());
+    let updated = app.hunts.update(&hunt.id, |h| {
+        finish_attempt(h, job_id, AttemptOutcome::Failed, Some(reason));
+        if stopped {
+            h.integrations_waiting.clear();
+        }
+        if let Some(name) = &external {
+            fetch_missed(h, name, error, last_line);
+        } else {
+            h.download_id = None;
+            h.status = HuntStatus::Watching;
+        }
+    });
+    changed(app);
+    // Each is asked only once, and a service that can't be used now isn't in the
+    // source order, so this never hands it over again and again.
+    if let Some(hunt) = updated
+        && !stopped
+        && external.is_some()
+        && hunt.integrations_tried
+        && (!hunt.fallback_tried || !hunt.integrations_waiting.is_empty())
+        && let Ok(runtime) = tokio::runtime::Handle::try_current()
+    {
+        let (app, id) = (app.clone(), hunt.id.clone());
+        runtime.spawn(async move { fall_back(&app, &id).await });
+    }
+}
+
+/// Bring every hunt that's still going in line with its download as that is now. A
+/// fetch cut off by a restart, a download that's gone, or a status change missed while
+/// delune was busy must never leave a hunt saying Downloading for a copy that ended,
+/// or Review for one already in the library.
+pub fn reconcile(app: &AppState) {
+    for hunt in app.hunts.snapshot() {
+        let Some(job_id) = hunt.download_id.clone().filter(|_| active(hunt.status)) else { continue };
+        match app.downloads.get(&job_id) {
+            Some(job) => job_changed(app, &job),
+            None if hunt.status == HuntStatus::Downloading && (fetching_free(&hunt) || fetching_external(&hunt)) => {
+                fetch_failed(app, &hunt, &job_id, Some("It was removed from Downloads."), None, false);
+            }
+            // A Soulseek copy's watcher notices by itself.
+            None => {}
+        }
+    }
 }
 
 /// The wishlist's turn went to a waiting hunt: search again with its allowance.
@@ -2365,6 +2420,9 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
 }
 
 #[cfg(test)]
+mod edge_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use delune_core::api::{CandidateFile, MinQuality};
@@ -2492,7 +2550,7 @@ mod tests {
             HuntAttempt {
             username: format!("peer{n}"),
             ..serde_json::from_value(serde_json::json!({
-                "username": "x", "folder": "f", "quality_label": null, "job_id": "j", "outcome": "failed", "reason": null, "picked": false, "started_at": 0
+                "username": "x", "folder": "f", "quality_label": null, "job_id": "j", "outcome": "failed", "reason": null, "picked": false, "started_at": now()
             }))
             .unwrap()
         }
@@ -2871,9 +2929,12 @@ mod tests {
             error: None,
             hunt_id: Some("h1".into()),
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         }
     }
 

@@ -85,9 +85,12 @@ export function placeholderJob(
     waiting_for_slot: null,
     hunt_id: null,
     faults_accepted: false,
+    join_to: null,
     finding_another: false,
     last_line: null,
     target_album: request.target_album ?? null,
+    import_queued: false,
+    import_error: null,
   })
 }
 

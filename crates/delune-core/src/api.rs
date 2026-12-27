@@ -463,6 +463,10 @@ pub struct ReviewReport {
     /// Importing waits until someone accepts them.
     #[serde(default)]
     pub faults: Vec<String>,
+    /// The library folder holding part of an album by this name these may be the rest
+    /// of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
+    #[serde(default)]
+    pub maybe_rest_of: Option<String>,
 }
 
 /// `POST /api/v1/downloads/{id}/import`
@@ -473,6 +477,10 @@ pub struct ImportResult {
     pub imported: u32,
     pub folder: String,
     pub scan_started: bool,
+    /// Answered `202`: nothing is in yet. A library fix holds the library, and the
+    /// download goes in once it's done (the job's `import_queued`).
+    #[serde(default)]
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -543,6 +551,9 @@ pub struct DownloadJob {
     /// Someone looked at its album faults and wants it anyway.
     #[serde(default)]
     pub faults_accepted: bool,
+    /// Someone said these songs are the rest of the album in this library folder.
+    #[serde(default)]
+    pub join_to: Option<String>,
     /// Someone asked for another copy and delune is searching for one in the
     /// background. If none turns up, this clears and `error` says why.
     #[serde(default)]
@@ -555,6 +566,14 @@ pub struct DownloadJob {
     /// The library album its tracks join, when it was started to fill one in.
     #[serde(default)]
     pub target_album: Option<TargetAlbum>,
+    /// Someone asked to import it while a library fix held the library: it goes in as
+    /// soon as the fix is done. Still `ready` until then.
+    #[serde(default)]
+    pub import_queued: bool,
+    /// Why the last import that waited for a library fix didn't go in, until someone
+    /// taps Import again.
+    #[serde(default)]
+    pub import_error: Option<String>,
 }
 
 impl DownloadJob {
@@ -3356,6 +3375,9 @@ pub struct TrashBatch {
     /// What it was, e.g. "Merged 2 folders into Fred again../USB".
     pub label: Option<String>,
     pub changes: Vec<TrashChange>,
+    /// Whether the person asking may undo it: what it needs is what its fix needed.
+    #[serde(default)]
+    pub may_undo: bool,
 }
 
 /// One thing a fix or import changed, which putting the batch back undoes.
@@ -3436,6 +3458,9 @@ pub struct RecentChange {
     /// Seconds since 1970.
     pub created_at: u64,
     pub label: Option<String>,
+    /// Whether the person asking may undo it: what it needs is what its fix needed.
+    #[serde(default)]
+    pub may_undo: bool,
 }
 
 /// `GET /api/v1/library/checks`: Settings > Library at a glance, from the last checks. What someone may not see, or
@@ -3700,6 +3725,15 @@ pub struct SplitFinding {
     /// Why it shows as several albums: tags that disagree, or folders.
     #[serde(default)]
     pub kind: SplitKind,
+    /// In several folders: the one the fix moves every track into.
+    #[serde(default)]
+    pub into: Option<String>,
+    /// Songs held in two folders: the worse copies, which the fix puts in the trash.
+    #[serde(default)]
+    pub extra: Vec<String>,
+    /// Maybe one album, maybe two of one name: fixed only when someone picks it.
+    #[serde(default)]
+    pub asks: bool,
 }
 
 /// Why an album shows as several in Navidrome.
@@ -5065,9 +5099,12 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

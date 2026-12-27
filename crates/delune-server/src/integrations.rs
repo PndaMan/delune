@@ -696,9 +696,10 @@ const MIN_SECRET: usize = 6;
 
 impl Seen {
     /// Knowing `secret`. A cookies.txt export is many lines; each cookie's value (its
-    /// last tab-separated field) is searched for on its own, comments left out.
+    /// last tab-separated field) is searched for on its own, comments left out. So are
+    /// the token of Qobuz's `id:token` and each `…token` in a login that's JSON.
     fn with_secret(secret: Option<&str>) -> Self {
-        let secrets = secret
+        let mut secrets: Vec<String> = secret
             .into_iter()
             .flat_map(str::lines)
             .filter(|l| !l.trim_start().starts_with('#'))
@@ -707,6 +708,18 @@ impl Seen {
             .filter(|v| v.len() >= MIN_SECRET)
             .map(str::to_owned)
             .collect();
+        if let Some(secret) = secret.map(str::trim) {
+            // Qobuz's `id:token`, on one line: the token on its own.
+            if let Some((_, token)) = secret.split_once(':').filter(|_| !secret.contains('\n')) {
+                secrets.push(token.trim().to_owned());
+            }
+            // A login that's JSON (Tidal's): each token in it on its own.
+            if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str::<serde_json::Value>(secret) {
+                let tokens = fields.iter().filter(|(k, _)| k.ends_with("token")).filter_map(|(_, v)| v.as_str());
+                secrets.extend(tokens.map(str::to_owned));
+            }
+            secrets.retain(|s| s.len() >= MIN_SECRET);
+        }
         Self { secrets, ..Self::default() }
     }
 
@@ -938,11 +951,15 @@ async fn connect(app: &AppState, provider: Provider, credential: &str, stay_off:
     if !app.integrations.set_credential(provider, Some(credential)) {
         return None;
     }
+    let generation = app.integrations.login(provider).0.generation;
     let checked = check(app, provider).await;
     if checked.state != IntegrationState::Connected || stay_off || checked.enabled {
         return Some(checked);
     }
-    app.integrations.change(provider, |s| s.enabled = true);
+    // Only this login: one disconnected or replaced meanwhile isn't switched on.
+    if !app.integrations.change_if(provider, generation, |s| s.enabled = true) {
+        return Some(app.integrations.view(provider));
+    }
     tracing::info!(provider = slug(provider), "integration connected and switched on");
     crate::events::changed(app, crate::events::Topic::Integrations);
     crate::events::changed(app, crate::events::Topic::Session);
@@ -1710,6 +1727,20 @@ mod tests {
         assert_eq!(seen.take("sent fake-sid-value", false), None);
         assert_eq!(seen.take("# Netscape HTTP Cookie File", false).as_deref(), Some("# Netscape HTTP Cookie File"));
         assert_eq!(seen.take("TRUE", false).as_deref(), Some("TRUE"));
+    }
+
+    #[test]
+    fn the_parts_of_a_login_are_secrets_too() {
+        // Qobuz's id:token: a line holding only the token is dropped.
+        let mut seen = Seen::with_secret(Some("12345:fake-qobuz-token-abcdef"));
+        assert_eq!(seen.take("auth fake-qobuz-token-abcdef refused", false), None);
+        assert_eq!(seen.take("user 12345 found", false).as_deref(), Some("user 12345 found"), "a short id isn't");
+        // A login that's JSON: its tokens on their own.
+        let tidal = r#"{"access_token":"fake-access-0123456","refresh_token":"fake-refresh-0123456","user_id":7}"#;
+        let mut seen = Seen::with_secret(Some(tidal));
+        assert_eq!(seen.take("bearer fake-access-0123456 expired", false), None);
+        assert_eq!(seen.take("renewing with fake-refresh-0123456", false), None);
+        assert_eq!(seen.take("user 7", false).as_deref(), Some("user 7"));
     }
 
     #[test]

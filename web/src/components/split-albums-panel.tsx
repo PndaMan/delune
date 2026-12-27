@@ -63,7 +63,12 @@ function useSplits() {
       if (!res.ok) throw await toApiError(res)
       const data = (await res.json()) as Partial<LibrarySplits> | null
       // A list the server left out reads as empty, so the page never throws on it.
-      return { checked_at: null, checking: false, ...data, findings: Array.isArray(data?.findings) ? data.findings : [] } as LibrarySplits
+      return {
+        checked_at: null,
+        checking: false,
+        ...data,
+        findings: Array.isArray(data?.findings) ? data.findings : [],
+      } as LibrarySplits
     },
     // The server checks in the background and says `library` when it's done.
     staleTime: 5 * 60_000,
@@ -121,7 +126,13 @@ export function SplitAlbumsPanel() {
     setFixingAll(true)
     try {
       const job = await runJob("POST", "/library/splits/fix-all", { confirm: true })
-      toast(job.fixed ? `${plural(job.fixed, "album")} one album again` : "Nothing to change")
+      toast(
+        job.fixed
+          ? `${plural(job.fixed, "album")} one album again`
+          : job.skipped
+            ? `${plural(job.skipped, "album")} changed since the check. Check again.`
+            : "Nothing to change",
+      )
     } catch (e) {
       toast(errorText(e), "error")
     } finally {
@@ -156,7 +167,7 @@ export function SplitAlbumsPanel() {
         <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
-        {me.admin && findings.filter((f) => !f.blocked).length > 1 && (
+        {me.admin && findings.filter((f) => !f.blocked && !f.asks).length > 1 && (
           <Button
             variant={confirmAll ? "default" : "outline"}
             size="sm"
@@ -242,6 +253,9 @@ function SplitRow({
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
+      {finding.asks && !finding.blocked && (
+        <p className="mt-2 type-footnote text-muted-foreground">Maybe two albums of one name</p>
+      )}
       {open && finding.kind !== "tags" && (
         <ul className="mt-3 space-y-0.5 type-footnote">
           {finding.folders.map((folder, i) => (
@@ -251,6 +265,26 @@ function SplitRow({
               </span>
               <span className="truncate text-muted-foreground" title={folder}>
                 {folder}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && finding.kind === "tags" && (finding.into || finding.extra.length > 0) && (
+        <ul className="mt-3 space-y-0.5 type-footnote">
+          {finding.into && (
+            <li className="flex min-w-0 gap-2">
+              <span className="shrink-0 text-q-lossless">Into</span>
+              <span className="truncate text-muted-foreground" title={finding.into}>
+                {finding.into}
+              </span>
+            </li>
+          )}
+          {finding.extra.map((file) => (
+            <li key={file} className="flex min-w-0 gap-2">
+              <span className="shrink-0 text-muted-foreground">Trash</span>
+              <span className="truncate text-muted-foreground" title={file}>
+                {file.split("/").at(-1)}
               </span>
             </li>
           ))}

@@ -10,6 +10,8 @@ struct TrashBatch: Codable, Sendable, Equatable, Identifiable {
     var createdAt: Int64
     var label: String?
     var changes: [TrashChange]
+    /// Whether this person may undo it. A server from before it said anything checks when asked.
+    var mayUndo: Bool? = nil
 }
 
 struct TrashChange: Codable, Sendable, Equatable, Hashable {

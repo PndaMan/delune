@@ -141,6 +141,7 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         library_dir: settings.library_dir.as_ref().map(|p| p.display().to_string()),
         blocked_reason,
         faults: Vec::new(),
+        maybe_rest_of: None,
     };
     Ok(Checked { report, plan })
 }
@@ -206,6 +207,19 @@ pub fn apply_track_count(checked: &mut Checked, expected: usize, accepted: bool)
     } else {
         format!("Got {got} tracks, expected {expected}")
     });
+    if !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+}
+
+/// The library has part of an album by this name, in `folder`, and these share none of
+/// its songs, with nothing to show they're one release: the rest of it, or another album.
+/// A fault, so it waits for someone to look: joined to `folder` ([`join`]), or accepted,
+/// in as an album of its own.
+pub fn apply_unsure_rest(checked: &mut Checked, folder: &str, accepted: bool) {
+    let report = &mut checked.report;
+    report.faults.push(format!("Maybe the rest of {folder}, maybe another album"));
+    report.maybe_rest_of = Some(folder.to_owned());
     if !accepted && report.blocked_reason.is_none() {
         report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
     }
@@ -360,6 +374,54 @@ pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPa
     }
 }
 
+/// `POST /api/v1/downloads/{id}/join`: these songs are the rest of the album the review
+/// says they may be the rest of. Checks them again as part of it and returns the review;
+/// importing is a separate step.
+#[utoipa::path(
+    post,
+    operation_id = "review_join",
+    path = "/api/v1/downloads/{id}/join",
+    tag = "review",
+    params(
+        ("id" = String, Path),
+    ),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::ReviewReport),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Nothing to join, or can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn join(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let Some(owner) = app.downloads.owner(&id).filter(|owner| user.can_see(owner.as_deref())) else {
+        return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    };
+    // Saying where it goes is half of importing, so it takes the same permission.
+    let own = owner.as_deref() == Some(user.username.as_str());
+    if !(user.permissions.approve || (own && user.can_import)) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "needs-approval",
+            "An admin needs to approve this before it goes into the library.",
+        );
+    }
+    let folder = match app.downloads.review(&id) {
+        Some((JobStatus::Ready, ReviewState::Ready, Some(checked))) => checked.report.maybe_rest_of,
+        _ => return error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    };
+    let Some(folder) = folder else {
+        return error(StatusCode::CONFLICT, "nothing-to-join", "These songs aren't waiting to join an album.");
+    };
+    app.downloads.join_to(&id, &folder);
+    crate::downloads::check_again(&app, &id).await;
+    crate::events::changed(&app, crate::events::Topic::Downloads);
+    match app.downloads.review(&id) {
+        Some((_, ReviewState::Ready, Some(checked))) => Json(checked.report).into_response(),
+        _ => error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    }
+}
+
 /// `POST /api/v1/downloads/{id}/import`
 #[utoipa::path(
     post,
@@ -371,6 +433,7 @@ pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPa
     ),
     responses(
         (status = 200, description = "OK", body = delune_core::api::ImportResult),
+        (status = 202, description = "Waiting for a library fix; it goes in after", body = delune_core::api::ImportResult),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
@@ -389,15 +452,121 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
             "An admin needs to approve this before it goes into the library.",
         );
     }
-    match import_job(&app, &id, &user.username, owner.as_deref()).await {
-        Ok(result) => Json(result).into_response(),
-        Err(response) => *response,
+    // This tap's answer is what stands now, not why an earlier one didn't go in.
+    app.downloads.clear_import_error(&id);
+    if let Some(_turn) = app.library_health.jobs.try_turn() {
+        return match import_now(&app, &id, &user.username, owner.as_deref()).await {
+            Ok(result) => Json(result).into_response(),
+            Err(response) => *response,
+        };
     }
+    // A library fix holds the library, maybe for a long while: answer now, and import
+    // once it's done. The job stays `ready`, marked `import_queued`, until it's in.
+    if let Err(refused) = importable(&app, &id) {
+        return *refused;
+    }
+    if app.downloads.queue_import(&id, &user.username) {
+        let (later, actor) = (app.clone(), user.username.clone());
+        tokio::spawn(async move { import_queued(&later, &id, &actor, owner.as_deref()).await });
+        crate::events::changed(&app, crate::events::Topic::Downloads);
+    }
+    let waiting = ImportResult { imported: 0, folder: String::new(), scan_started: false, queued: true };
+    (StatusCode::ACCEPTED, Json(waiting)).into_response()
+}
+
+/// Import download `id`, which was waiting for a library fix, once the library is
+/// free. If it can't go in, the job says why and `actor` hears.
+async fn import_queued(app: &AppState, id: &str, actor: &str, owner: Option<&str>) {
+    let rechecks = app.downloads.import_rechecks(id);
+    let failed = match import_job(app, id, actor, owner).await {
+        Ok(_) => None,
+        // The library changed under it: it's being checked again, and goes in after if
+        // that check still allows it (see `resume_import`). Still waiting meanwhile.
+        Err(_) if app.downloads.import_rechecks(id) != rechecks => {
+            tracing::info!(%id, "a waiting import is checked again first; it carries on after");
+            return;
+        }
+        Err(refused) => Some(reason(*refused).await),
+    };
+    queued_import_done(app, id, actor, failed);
+}
+
+/// An import still waiting once its job was checked again (after a restart, or after
+/// the library changed under it): it goes in now if that check still allows it. If
+/// not, the job says what the check found.
+pub(crate) async fn resume_import(app: &AppState, id: &str, actor: &str) {
+    let owner = app.downloads.owner(id).flatten();
+    if let Err(refused) = importable(app, id) {
+        let why = reason(*refused).await;
+        return queued_import_done(app, id, actor, Some(why));
+    }
+    tracing::info!(%id, "carrying on with a waiting import, checked again");
+    import_queued(app, id, actor, owner.as_deref()).await;
+}
+
+/// Whether `actor` may import a download `owner` started, as their rights stand now.
+fn may_import(app: &AppState, actor: &str, owner: Option<&str>) -> bool {
+    let own = owner == Some(actor);
+    app.accounts.person(actor).is_some_and(|p| p.permissions.approve || (own && p.can_import))
+}
+
+/// A waiting import is over: in, or not and why. Someone else may have imported it
+/// meanwhile, which isn't a failure.
+fn queued_import_done(app: &AppState, id: &str, actor: &str, failed: Option<String>) {
+    let job = app.downloads.get(id);
+    let failed = failed.filter(|_| job.as_ref().is_some_and(|j| j.status != JobStatus::Imported));
+    if let (Some(why), Some(job)) = (&failed, job) {
+        tracing::warn!(%id, %why, "an import that waited for the library didn't go in; it's still in Review");
+        // Nothing failed to download: it waits in Review, for a look.
+        let kind = delune_core::api::NotificationKind::ReviewReady;
+        app.notifications.notify(actor, kind, job.title, Some(why.clone()), "/review");
+    }
+    // Said last, so whoever sees it stop waiting also finds the reason and the notice.
+    app.downloads.unqueue_import(id, failed);
+    crate::events::changed(app, crate::events::Topic::Downloads);
+}
+
+/// What a refusal says, as the app would show it.
+async fn reason(refused: Response) -> String {
+    let body = axum::body::to_bytes(refused.into_body(), 64 * 1024).await.unwrap_or_default();
+    serde_json::from_slice::<delune_core::api::ApiError>(&body)
+        .map_or_else(|_| "It couldn't go into the library.".to_owned(), |e| e.message)
+}
+
+/// Why download `id` can't be imported as it stands, before waiting for the library.
+fn importable(app: &AppState, id: &str) -> Result<(), Box<Response>> {
+    let fail = |status, code: &str, message: &str| Err(Box::new(error(status, code, message)));
+    let Some((status, _, Some(checked))) = app.downloads.review(id) else {
+        return fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet.");
+    };
+    if status != JobStatus::Ready {
+        return fail(StatusCode::CONFLICT, "not-ready", "Only finished downloads can be imported.");
+    }
+    if let Some(reason) = &checked.report.blocked_reason {
+        return fail(StatusCode::CONFLICT, "blocked", reason);
+    }
+    if app.library.library_dir.is_none() {
+        return fail(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    }
+    Ok(())
 }
 
 /// Import a checked download into the library as `actor`, telling its owner if that's
-/// someone else. Artwork, lyrics and the Navidrome rescan follow in the background.
+/// someone else, once the library is free. Artwork, lyrics and the Navidrome rescan
+/// follow in the background.
 async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) -> Result<ImportResult, Box<Response>> {
+    // Imports and library fixes take turns: two at once could import one album twice, or
+    // move the copy an upgrade replaces from under it. What's ready is read after the wait.
+    let _turn = app.library_health.jobs.turn().await;
+    // Rights can change while it waits: whoever asked must still exist and still may.
+    if !may_import(app, actor, owner) {
+        return Err(Box::new(error(StatusCode::FORBIDDEN, "needs-approval", "You can't import this any more.")));
+    }
+    import_now(app, id, actor, owner).await
+}
+
+/// [`import_job`], with the library's turn already held.
+async fn import_now(app: &AppState, id: &str, actor: &str, owner: Option<&str>) -> Result<ImportResult, Box<Response>> {
     let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
     let Some((status, _, Some(checked))) = app.downloads.review(id) else {
         return Err(fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet."));
@@ -412,19 +581,46 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
         return Err(fail(StatusCode::CONFLICT, "no-library", "No library folder is configured."));
     };
 
+    // Checked against a library that has changed since (a fix moved the copy it
+    // replaces, someone else's copy arrived): importing now could leave two copies, so
+    // it's checked again first.
+    let changed_since = tokio::task::spawn_blocking({
+        let (plan, root) = (checked.plan.clone(), root.clone());
+        move || library_changed(&plan, &root)
+    })
+    .await
+    .unwrap_or(true);
+    if changed_since {
+        // An import that waited for the library goes in after that check, if it still may.
+        app.downloads.import_after_recheck(id);
+        if let Some(job) = app.downloads.get(id) {
+            crate::downloads::recheck(app, &job);
+        }
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "library-changed",
+            "The library changed since this was checked. Checking it again.",
+        ));
+    }
+
     let plan = checked.plan.clone();
     let result = tokio::task::spawn_blocking({
         let root = root.clone();
-        move || import::execute(&plan, &root)
+        move || {
+            // The ratings on the copies being replaced are the library's own: they stay.
+            let ratings = replaced_ratings(&plan, &root);
+            import::execute(&plan, &root).map(|imported| (imported, ratings))
+        }
     })
     .await;
-    let imported = match result {
-        Ok(Ok(imported)) => imported,
+    let (imported, ratings) = match result {
+        Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(fail(StatusCode::CONFLICT, "import-failed", &format!("Import stopped: {e}."))),
         Err(_) => return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "import-failed", "Import stopped unexpectedly.")),
     };
 
     forget_their_ratings(app, id, &root, &checked.plan).await;
+    keep_our_ratings(app, &root, ratings).await;
 
     // The import itself gave every track of the album one set of album tags, and
     // checked the folder shows as one album: see `import::execute`.
@@ -472,7 +668,12 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     crate::finishing::finish(app, finishing, cover, album);
     let scan_started = app.navidrome.is_some();
     tracing::info!(%id, files = imported.len(), %folder, scan_started, "imported into the library");
-    Ok(ImportResult { imported: u32::try_from(imported.len()).unwrap_or(u32::MAX), folder, scan_started })
+    Ok(ImportResult {
+        imported: u32::try_from(imported.len()).unwrap_or(u32::MAX),
+        folder,
+        scan_started,
+        queued: false,
+    })
 }
 
 /// Ratings in downloaded files are whoever shared them's, not ours: a Soulseek
@@ -492,6 +693,48 @@ async fn forget_their_ratings(app: &AppState, id: &str, root: &Path, plan: &Plan
         }
     }
     app.diaries.imported_into(arrived.iter().filter_map(|f| f.rsplit_once('/').map(|(dir, _)| dir.to_owned())));
+}
+
+/// Whether the library at `root` has moved on from `plan`: a file it would write is
+/// taken, a copy it replaces or a track it renumbers is gone.
+fn library_changed(plan: &Plan, root: &Path) -> bool {
+    let gone = |relative: &str| !root.join(relative).exists();
+    import::conflicts(plan, root).map_or(true, |c| !c.is_empty())
+        || plan.tracks.iter().filter(|t| !t.skip).filter_map(|t| t.replaces.as_ref()).any(|r| gone(&r.file))
+        || plan.renumber.iter().any(|r| gone(&r.from))
+}
+
+/// The stars on each copy `plan` replaces, by where its better copy goes.
+fn replaced_ratings(plan: &Plan, root: &Path) -> Vec<(String, u8)> {
+    plan.tracks
+        .iter()
+        .filter(|t| !t.skip)
+        .filter_map(|t| {
+            let old = t.replaces.as_ref()?;
+            let stars = delune_library::rating::read(&root.join(&old.file)).ok().flatten()?;
+            Some((t.destination.clone(), stars))
+        })
+        .collect()
+}
+
+/// A better copy takes the rating of the one it replaced (and only that field), and
+/// counts as the library's own for the ratings sync, unlike the rest of a download.
+async fn keep_our_ratings(app: &AppState, root: &Path, ratings: Vec<(String, u8)>) {
+    if ratings.is_empty() {
+        return;
+    }
+    let root = root.to_owned();
+    let kept = tokio::task::spawn_blocking(move || {
+        ratings
+            .into_iter()
+            .filter(|(file, stars)| delune_library::rating::replace(&root.join(file), *stars).is_ok())
+            .map(|(file, _)| file)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    tracing::info!(kept = kept.len(), "kept the ratings of the copies an upgrade replaced");
+    app.diaries.rated_by_us(kept);
 }
 
 /// An album reached the library: tell only the people it's for. Whoever's download it
@@ -674,6 +917,9 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 #[cfg(test)]
+mod upgrade_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use std::io::Write as _;
     use std::sync::Arc;
@@ -701,6 +947,23 @@ pub(crate) mod tests {
         header.extend_from_slice(&data.to_le_bytes());
         file.write_all(&header).unwrap();
         file.write_all(&vec![0u8; data as usize]).unwrap();
+    }
+
+    /// Tag a WAV from [`wav`] as song `n` of the made-up album the join tests use.
+    fn tag_wav(path: &std::path::Path, n: u32, title: &str, year: &str) {
+        use lofty::file::TaggedFileExt as _;
+        use lofty::prelude::{Accessor as _, ItemKey, TagExt as _};
+        use lofty::tag::{Tag, TagType};
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.set_title(title.to_owned());
+        tag.set_artist("Velvet Harbor".to_owned());
+        tag.set_album("Glass Orchard".to_owned());
+        tag.set_track(n);
+        tag.insert_text(ItemKey::AlbumArtist, "Velvet Harbor".to_owned());
+        tag.insert_text(ItemKey::RecordingDate, year.to_owned());
+        tag.save_to_path(path, lofty::config::WriteOptions::default()).unwrap();
+        let read = lofty::read_from_path(path).unwrap();
+        assert!(read.tag(TagType::Id3v2).is_some(), "tagged");
     }
 
     /// A checked download of these tracks of a twelve-track album, A to L.
@@ -740,6 +1003,7 @@ pub(crate) mod tests {
                 library_dir: Some("/music".into()),
                 blocked_reason: None,
                 faults: Vec::new(),
+                maybe_rest_of: None,
             },
             plan: delune_library::import::Plan {
                 tracks: Vec::new(),
@@ -821,6 +1085,20 @@ pub(crate) mod tests {
         assert!(right.report.faults.is_empty() && right.report.blocked_reason.is_none());
         apply_track_count(&mut right, 0, false);
         assert!(right.report.faults.is_empty(), "an unknown count isn't a fault");
+    }
+
+    /// Maybe the rest of an album the library has part of, maybe another album of its
+    /// name: it waits in Review, even for someone trusted, until accepted.
+    #[test]
+    fn a_maybe_rest_waits_in_review() {
+        let mut maybe = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut maybe, "Velvet Harbor/1994 - Velvet Harbor", false);
+        assert_eq!(maybe.report.faults, ["Maybe the rest of Velvet Harbor/1994 - Velvet Harbor, maybe another album"]);
+        assert!(maybe.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+        assert!(!imports_itself(&maybe.report));
+        let mut accepted = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut accepted, "Velvet Harbor/1994 - Velvet Harbor", true);
+        assert!(accepted.report.blocked_reason.is_none());
     }
 
     #[test]
@@ -944,6 +1222,202 @@ pub(crate) mod tests {
         assert!(titles("aidan").is_empty(), "not whoever did it");
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Half an album in the library, the rest downloaded from a copy of another year, and
+    /// neither names a track total: nothing shows it's the rest rather than another
+    /// album. Even an admin's waits in Review, and "Join" plans it into the half's folder.
+    #[tokio::test]
+    async fn a_maybe_rest_joins_the_half_when_someone_says() {
+        use axum::body::Body;
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+
+        let root = std::env::temp_dir().join(format!("delune-join-rest-{}", std::process::id()));
+        let library = root.join("music");
+        let half = library.join("Velvet Harbor/1998 - Glass Orchard");
+        let song = |dir: &Path, n: u32, title: &str, year: &str| {
+            let track = n.to_string();
+            let tags = [
+                ("ALBUM", "Glass Orchard"),
+                ("ALBUMARTIST", "Velvet Harbor"),
+                ("ARTIST", "Velvet Harbor"),
+                ("TITLE", title),
+                ("TRACKNUMBER", track.as_str()),
+                ("DATE", year),
+            ];
+            delune_library::testing::flac_at(&dir.join(format!("{n:02} - {title}.flac")), &tags, 16, 44_100);
+        };
+        let titles = ["Paper Lanterns", "Salt Road", "Night Ferry", "Copper Sky", "Hollow Bells", "Quiet Engines"];
+        for (n, title) in (1..).zip(titles) {
+            song(&half, n, title, "1998");
+        }
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (aidans, _) = accounts.signed_in("aidan", true);
+        let app = AppState {
+            accounts,
+            data_dir: root.join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library.clone()), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        let (job, _cancel) =
+            crate::downloads::begin_external(&app, "test", "Glass Orchard", Some("Velvet Harbor"), "aidan");
+        let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        for (n, title) in (7..).zip(rest) {
+            song(&staging, n, title, "2008");
+        }
+        crate::downloads::finish_external(&app, &job.id, Ok(())).await;
+        let id = job.id;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let held = app.downloads.review(&id).and_then(|(_, _, c)| c).unwrap().report;
+        assert_eq!(held.maybe_rest_of.as_deref(), Some("Velvet Harbor/1998 - Glass Orchard"));
+        assert!(held.blocked_reason.is_some(), "it waits, even an admin's");
+        assert!(!status_settles(&app, &id, JobStatus::Imported).await, "and isn't imported by itself");
+
+        let router = crate::router(app.clone());
+        let post = |path: String| {
+            let request = axum::http::Request::post(path)
+                .header("authorization", format!("Bearer {aidans}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, response.into_body().collect().await.unwrap().to_bytes())
+            }
+        };
+        let (status, body) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let joined: ReviewReport = serde_json::from_slice(&body).unwrap();
+        assert_eq!(joined.maybe_rest_of, None);
+        assert!(joined.faults.iter().all(|f| !f.starts_with("Maybe the rest")), "{:?}", joined.faults);
+        let into = |report: &ReviewReport| {
+            report.tracks.iter().all(|t| t.destination.starts_with("Velvet Harbor/1998 - Glass Orchard/"))
+        };
+        assert!(!into(&held), "held, it would be an album of its own");
+        assert!(into(&joined), "joined, it goes in the half's folder: {:?}", joined.tracks);
+        assert_eq!(app.downloads.get(&id).unwrap().join_to.as_deref(), Some("Velvet Harbor/1998 - Glass Orchard"));
+        let (status, _) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_ne!(status, StatusCode::OK, "nothing left to join");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The half-album join, end to end, with a library fix holding the library when
+    /// Import is tapped: the answer comes at once, and once the fix is done the rest goes
+    /// into the half's folder, one album, each song once.
+    #[tokio::test]
+    async fn a_joined_rest_imported_while_a_fix_runs_goes_in_after_into_the_half() {
+        use axum::body::Body;
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("music");
+        let folder = "Velvet Harbor/1998 - Glass Orchard";
+        let half = library.join(folder);
+        let song = |dir: &Path, n: u32, title: &str, year: &str| {
+            let track = n.to_string();
+            let tags = [
+                ("ALBUM", "Glass Orchard"),
+                ("ALBUMARTIST", "Velvet Harbor"),
+                ("ARTIST", "Velvet Harbor"),
+                ("TITLE", title),
+                ("TRACKNUMBER", track.as_str()),
+                ("DATE", year),
+            ];
+            delune_library::testing::flac_at(&dir.join(format!("{n:02} - {title}.flac")), &tags, 16, 44_100);
+        };
+        let first = ["Paper Lanterns", "Salt Road", "Night Ferry", "Copper Sky", "Hollow Bells", "Quiet Engines"];
+        for (n, title) in (1..).zip(first) {
+            song(&half, n, title, "1998");
+        }
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("aidan", true);
+        let app = AppState {
+            accounts,
+            data_dir: root.path().join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library.clone()), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        let (job, _cancel) =
+            crate::downloads::begin_external(&app, "test", "Glass Orchard", Some("Velvet Harbor"), "aidan");
+        let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        // The rest has to play to go in: tagged silence.
+        let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        std::fs::create_dir_all(&staging).unwrap();
+        for (n, title) in (7..).zip(rest) {
+            let path = staging.join(format!("{n:02} - {title}.wav"));
+            wav(&path);
+            tag_wav(&path, n, title, "2008");
+        }
+        crate::downloads::finish_external(&app, &job.id, Ok(())).await;
+        let id = job.id;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+
+        let router = crate::router(app.clone());
+        let post = |path: String| {
+            let request = axum::http::Request::post(path)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, response.into_body().collect().await.unwrap().to_bytes())
+            }
+        };
+        let (status, body) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+        let fix = app.library_health.jobs.turn().await;
+        let answered = tokio::time::timeout(Duration::from_secs(5), post(format!("/api/v1/downloads/{id}/import")));
+        let (status, body) = answered.await.expect("answered at once");
+        assert_eq!(status, StatusCode::ACCEPTED, "{}", String::from_utf8_lossy(&body));
+        let waiting = app.downloads.get(&id).unwrap();
+        assert!(waiting.import_queued && waiting.status == JobStatus::Ready);
+        assert_eq!(waiting.join_to.as_deref(), Some(folder), "still joining the half");
+        drop(fix);
+        assert!(status_settles(&app, &id, JobStatus::Imported).await, "goes in once the fix is done");
+        let done = app.downloads.get(&id).unwrap();
+        assert!(!done.import_queued && done.import_error.is_none());
+        assert_eq!(done.imported_to.as_deref(), Some(folder));
+
+        let mut songs: Vec<String> = Vec::new();
+        let mut folders = vec![library.clone()];
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
+                let path = entry.path();
+                if path.is_dir() {
+                    if entry.file_name() != delune_library::trash::DIR {
+                        folders.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "flac" || e == "wav") {
+                    songs.push(path.strip_prefix(&library).unwrap().display().to_string());
+                }
+            }
+        }
+        songs.sort();
+        assert_eq!(songs.len(), 12, "the half and the rest, each once: {songs:?}");
+        assert!(
+            songs.iter().all(|s| s.starts_with(&format!("{folder}/"))),
+            "one album, in the half's folder: {songs:?}"
+        );
     }
 
     #[tokio::test]

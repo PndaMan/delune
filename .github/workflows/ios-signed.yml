@@ -110,7 +110,11 @@ jobs:
             unzip -q "$RUNNER_TEMP/xg.zip" -d "$HOME"
           fi
           cd ios && ~/xcodegen/bin/xcodegen generate --spec project.yml --quiet
-      # Nothing to resolve (no Swift packages), so the key goes on disk right before it's needed.
+      # Fetched now, so the key goes on disk only right before it's needed.
+      - name: Fetch MothKit
+        working-directory: ios
+        run: |
+          xcodebuild -resolvePackageDependencies -quiet -project Delune.xcodeproj -scheme Delune -derivedDataPath "$DD"
       - name: Write App Store Connect key
         env:
           P8: ${{ secrets.ASC_API_KEY_P8 }}

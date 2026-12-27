@@ -279,6 +279,41 @@ pub fn restore(root: &Path, batch: &str) -> io::Result<Vec<String>> {
     Ok(left)
 }
 
+/// In a batch: what someone must be allowed to do to undo it, one line per fix it
+/// holds (`delete` or `admin`).
+const NEED: &str = ".delune-need";
+
+/// Note that undoing batch `batch` needs `need` (`delete` or `admin`). Nothing is noted
+/// for a batch that isn't there.
+///
+/// # Errors
+///
+/// When the note can't be written.
+pub fn record_need(root: &Path, batch: &str, need: &str) -> io::Result<()> {
+    safe(batch)?;
+    if !root.join(DIR).join(batch).is_dir() {
+        return Ok(());
+    }
+    note(root, batch, NEED, need)
+}
+
+/// What undoing batch `batch` needs: `admin` when any fix in it did, `delete` when all
+/// said so, `None` when nothing was noted (a batch from before this was kept).
+#[must_use]
+pub fn need(root: &Path, batch: &str) -> Option<&'static str> {
+    if safe(batch).is_err() {
+        return None;
+    }
+    let lines = notes(root, batch, NEED);
+    if lines.iter().any(|l| l.trim() == "admin") {
+        Some("admin")
+    } else if !lines.is_empty() && lines.iter().all(|l| l.trim() == "delete") {
+        Some("delete")
+    } else {
+        None
+    }
+}
+
 /// What a batch did, in a sentence.
 const ABOUT: &str = ".delune-about";
 
@@ -419,6 +454,27 @@ pub fn purge(root: &Path, age: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_says_the_strictest_need_of_its_fixes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let batch = batch_name();
+        assert_eq!(need(root, &batch), None, "no batch");
+        record_need(root, &batch, "delete").unwrap();
+        assert_eq!(need(root, &batch), None, "nothing noted for a batch that isn't there");
+        fs::create_dir_all(root.join(DIR).join(&batch)).unwrap();
+        assert_eq!(need(root, &batch), None, "an older batch says nothing");
+        record_need(root, &batch, "delete").unwrap();
+        assert_eq!(need(root, &batch), Some("delete"));
+        record_need(root, &batch, "admin").unwrap();
+        assert_eq!(need(root, &batch), Some("admin"));
+        let other = batch_name();
+        fs::create_dir_all(root.join(DIR).join(&other)).unwrap();
+        record_need(root, &other, "something else").unwrap();
+        assert_eq!(need(root, &other), None, "anything unknown is nobody's but an admin's");
+        assert_eq!(need(root, "../x"), None);
+    }
 
     #[test]
     fn puts_files_and_their_companions_away_and_back() {

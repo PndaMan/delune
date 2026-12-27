@@ -55,7 +55,7 @@ struct SplitAlbumsView: View {
     }
 
     private var ready: [SplitFinding] {
-        (model.report?.findings ?? []).filter { $0.blocked == nil && !jobs.isFixing($0.id) }
+        (model.report?.findings ?? []).filter { $0.blocked == nil && !$0.asks && !jobs.isFixing($0.id) }
     }
 }
 
@@ -110,6 +110,8 @@ struct SplitAlbumView: View {
                 header(finding).titleRow()
                 if let blocked = finding.blocked {
                     Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
+                } else if finding.asks {
+                    Text("Maybe two albums of one name").font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
                 }
                 if let reason = jobs.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()

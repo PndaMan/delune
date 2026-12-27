@@ -203,6 +203,8 @@ struct RecentChange: Decodable, Sendable, Equatable, Identifiable {
     var id: String
     var createdAt: Int64
     var label: String?
+    /// Whether this person may undo it. A server from before it said anything checks when asked.
+    var mayUndo: Bool? = nil
 }
 
 /// `GET /library/checks`: Library's own page. What someone may not see, or isn't known yet, is nil.
@@ -314,9 +316,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     @Lossy var changes: [SplitFileChange]
     /// Older servers send only tag splits.
     var kind: SplitKind = .tags
+    /// Maybe one album, maybe two of one name: fixed only when someone picks it.
+    var asks = false
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks
     }
 
     init(from decoder: any Decoder) throws {
@@ -331,6 +335,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         blocked = try c.decodeIfPresent(SplitBlocked.self, forKey: .blocked)
         _changes = try c.decode(Lossy<SplitFileChange>.self, forKey: .changes)
         kind = try c.decodeIfPresent(SplitKind.self, forKey: .kind) ?? .tags
+        asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,

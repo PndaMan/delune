@@ -1,6 +1,8 @@
 # delune for iPhone
 
-A native SwiftUI client for your delune server. iOS 26 or later (Liquid Glass), no third-party code.
+A native SwiftUI client for your delune server. iOS 26 or later (Liquid Glass). No third-party code
+but [MothKit](https://github.com/PndaMan/moth), which does nothing unless its app is on the same phone and signed by
+the same team.
 
 ## Install
 

@@ -403,8 +403,11 @@ pub async fn remove(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         let app = progress.app_state();
         let batch = delune_library::trash::batch_name();
         let moved = tokio::task::spawn_blocking({
-            let (root, batch, folder) = (root.clone(), batch.clone(), album.folder.clone());
+            let (root, batch, folder, holding) = (root.clone(), batch.clone(), album.folder.clone(), progress.clone());
             move || {
+                // The library stays this job's until the files are moved, even past its limit.
+                let _holding = holding;
+                library_jobs::writing(&root);
                 let moved = delune_library::trash::put_folder(&root, &folder, &batch)?;
                 delune_library::trash::describe(&root, &batch, &about);
                 Ok::<_, std::io::Error>(moved)
@@ -469,8 +472,13 @@ pub async fn undo(State(app): State<AppState>, user: CurrentUser, UrlPath(batch)
             return Ok(Done { batch: Some(batch), ..Done::default() });
         }
         let result = tokio::task::spawn_blocking({
-            let (root, batch) = (root.clone(), batch.clone());
-            move || delune_library::tidy::undo(&root, &batch)
+            let (root, batch, holding) = (root.clone(), batch.clone(), progress.clone());
+            move || {
+                // The library stays this job's until the files are back, even past its limit.
+                let _holding = holding;
+                library_jobs::writing(&root);
+                delune_library::tidy::undo(&root, &batch)
+            }
         })
         .await;
         match result {

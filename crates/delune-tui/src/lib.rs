@@ -242,9 +242,12 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         }
     }
 
@@ -260,6 +263,7 @@ mod tests {
             library_dir: None,
             blocked_reason: None,
             faults: Vec::new(),
+            maybe_rest_of: None,
         }
     }
 

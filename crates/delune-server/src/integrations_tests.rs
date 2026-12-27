@@ -28,6 +28,7 @@ const TIDAL_LOGIN: &str = "fake-tidal-token-abc";
 /// `<service>.leak` makes a fetch print the login it was given, as a careless one might.
 /// `<service>.slow` holds a login that's slow: a check with it waits, then is refused
 /// (77), and a fetch with it waits before doing as the other files say.
+/// `<service>.check-sleep` makes every check wait that many seconds first.
 fn downloader(dir: &Path) -> PathBuf {
     let script = format!(
         r#"#!/bin/sh
@@ -38,6 +39,7 @@ if [ -f "$dir/$provider.slow" ] && [ "$DELUNE_CREDENTIAL" = "$(cat "$dir/$provid
 printf '%s %s %s %s\n' "$action" "$provider" "$DELUNE_PROVIDER" "$DELUNE_CREDENTIAL" >> "$dir/calls.txt"
 case "$action" in
 check)
+  if [ -f "$dir/$provider.check-sleep" ]; then sleep "$(cat "$dir/$provider.check-sleep")"; fi
   if [ -n "$slow" ]; then sleep 0.8; echo "error: refused"; exit 77; fi
   if [ -f "$dir/$provider.refresh" ]; then echo "{{\"credential\":\"$(cat "$dir/$provider.refresh")\"}}"; fi
   if [ -f "$dir/$provider.check-exit" ]; then echo "error: check broke on $provider"; exit "$(cat "$dir/$provider.check-exit")"; fi
@@ -1087,5 +1089,103 @@ async fn a_login_that_no_longer_opens_needs_reconnecting() {
     assert!(deezer.last_error.is_some());
     assert!(reopened.in_order().is_empty(), "hunts skip it");
     assert!(!reopened.policy().search_order().contains(&Provider::Deezer));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_service_refused_then_passed_over_still_gets_the_hunt_after_a_reconnect() {
+    let dir = temp_dir("integrations-refused-two");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
+    // Qobuz has no room today: Deezer alone gets the hunt, and refuses the login.
+    w.json("PUT", "/api/v1/integrations/qobuz", &w.ada, Some(json!({ "per_day": 0 }))).await;
+    std::fs::write(dir.join("deezer.fetch"), "77").unwrap();
+    std::fs::write(dir.join("qobuz.fetch"), "3").unwrap();
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    finished(&w, &job).await;
+    w.until(|w| w.app.hunts.get("h1").unwrap().download_id.is_none()).await;
+    assert_eq!(w.app.hunts.get("h1").unwrap().integrations_waiting, [Provider::Deezer, Provider::Qobuz]);
+    // Qobuz has room again: it alone gets the hunt (Deezer needs reconnecting), and misses.
+    w.json("PUT", "/api/v1/integrations/qobuz", &w.ada, Some(json!({ "per_day": 5 }))).await;
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job = w.app.hunts.get("h1").unwrap().download_id.expect("handed to Qobuz");
+    finished(&w, &job).await;
+    w.until(|w| w.app.hunts.get("h1").unwrap().download_id.is_none()).await;
+    assert_eq!(w.app.hunts.get("h1").unwrap().integrations_waiting, [Provider::Deezer], "Deezer still waits");
+    // Reconnected: Deezer gets it.
+    std::fs::remove_file(dir.join("deezer.fetch")).unwrap();
+    connect(&w, "deezer", &program, NEW_DEEZER_LOGIN).await;
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job = w.app.hunts.get("h1").unwrap().download_id.expect("handed to Deezer after the reconnect");
+    assert_eq!(finished(&w, &job).await.status, JobStatus::Ready);
+    let deezer_fetches = calls(&dir).iter().filter(|c| c.starts_with("fetch deezer")).count();
+    assert_eq!(deezer_fetches, 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_integration_fetch_cut_off_or_removed_goes_back_to_its_services() {
+    // Before the restart: two hunts handed to Deezer, waiting their turn.
+    let before = temp_dir("integrations-cut-off-before");
+    let program = downloader(&before);
+    let w = world_in(&before).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    let turn = w.app.integrations.hold_turn().await;
+    let mut saved = Vec::new();
+    for id in ["h1", "h2"] {
+        w.app.hunts.insert(waiting(id));
+        crate::hunts::fall_back(&w.app, id).await;
+        let hunt = w.app.hunts.get(id).unwrap();
+        let job = w.app.downloads.get(hunt.download_id.as_deref().unwrap()).unwrap();
+        assert_eq!(hunt.integrations_waiting, [Provider::Deezer]);
+        saved.push((hunt, job));
+    }
+    drop(turn);
+
+    // After it: h1's fetch was cut off by the restart, h2's was removed from Downloads.
+    let dir = temp_dir("integrations-cut-off");
+    let program = downloader(&dir);
+    let after = world_in(&dir).await;
+    connect(&after, "deezer", &program, DEEZER_LOGIN).await;
+    let (h1, mut cut_off) = saved.remove(0);
+    let (h2, _) = saved.remove(0);
+    cut_off.status = JobStatus::Failed;
+    cut_off.error = Some("delune restarted before this finished. Fetch it again.".into());
+    after.app.downloads.insert_checked(cut_off.clone(), None);
+    after.app.hunts.insert(h1);
+    after.app.hunts.insert(h2.clone());
+    crate::hunts::reconcile(&after.app);
+    // Neither ran, so both go back to Deezer, once each.
+    for (id, old) in [("h1", cut_off.id.clone()), ("h2", h2.download_id.clone().unwrap())] {
+        after.until(|w| w.app.hunts.get(id).unwrap().download_id.as_ref().is_some_and(|j| *j != old)).await;
+        let job = after.app.hunts.get(id).unwrap().download_id.unwrap();
+        assert_eq!(finished(&after, &job).await.status, JobStatus::Ready, "{id}");
+        assert!(after.app.hunts.get(id).unwrap().integrations_waiting.is_empty(), "{id}");
+    }
+    assert_eq!(fetches(&dir), 2);
+    let _ = std::fs::remove_dir_all(before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_disconnect_during_the_connect_check_leaves_it_off() {
+    let dir = temp_dir("integrations-connect-race");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    std::fs::write(dir.join("deezer.check-sleep"), "0.5").unwrap();
+    let body = json!({ "program": program.display().to_string(), "credential": DEEZER_LOGIN });
+    let connecting = w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(body));
+    let disconnect = async {
+        w.until(|_| !calls(&dir).is_empty()).await;
+        w.call("DELETE", "/api/v1/integrations/deezer/credential", Some(&w.ada), None).await
+    };
+    let (_, (status, _)) = tokio::join!(connecting, disconnect);
+    assert_eq!(status, StatusCode::OK);
+    let deezer = w.app.integrations.view(Provider::Deezer);
+    assert!(!deezer.enabled && !deezer.credential_set, "{deezer:?}");
     let _ = std::fs::remove_dir_all(dir);
 }

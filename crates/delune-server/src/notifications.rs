@@ -272,6 +272,8 @@ pub fn start(app: &AppState) {
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
                     tracing::warn!(missed, "missed some download status changes");
+                    // Album hunts catch up from their downloads as they are now.
+                    crate::hunts::reconcile(&app);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }

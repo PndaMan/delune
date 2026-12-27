@@ -181,21 +181,29 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   // What's wrong with the album as a whole blocks the import until someone accepts it.
   const faulty = !!report.data?.faults.length && !job.faults_accepted && !!report.data.blocked_reason
   // A failed import is an error toast (the mutation cache's), said once.
+  // Maybe the rest of an album the library has part of: joining it is someone's call.
+  const restOf = faulty ? report.data?.maybe_rest_of : null
   const importRelease = useMutation({
-    mutationFn: async () => {
-      if (faulty) {
+    mutationFn: async (join: boolean = false) => {
+      if (join) {
+        const joined = await api.joinRest(job.id)
+        if (joined.blocked_reason) throw new Error(joined.blocked_reason)
+      } else if (faulty) {
         const accepted = await api.acceptFaults(job.id)
         if (accepted.blocked_reason) throw new Error(accepted.blocked_reason)
       }
       return api.importRelease(job.id)
     },
     // Move the card to "added" as soon as the server says so; the fresh list follows.
+    // Queued behind a library fix, it isn't in yet: it waits, still ready.
     onSuccess: (result) =>
       client.setQueryData<DownloadJob[]>(["downloads"], (jobs) =>
         jobs?.map((j) =>
-          j.id === job.id
-            ? { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) }
-            : j,
+          j.id !== job.id
+            ? j
+            : result.queued
+              ? { ...j, import_queued: true, import_error: null }
+              : { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) },
         ),
       ),
     onSettled: () => {
@@ -204,6 +212,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     },
   })
   // Delete goes at once with Undo in a toast; nothing to confirm (Mail, round 9).
+  // Asked for, or waiting behind a library fix to go in.
+  const importing = importRelease.isPending || job.import_queued
   const discard = useUndoableRemoveDownload()
   const navigate = useNavigate()
   const album = report.data?.album ?? artwork.data?.album ?? job.title
@@ -212,18 +222,41 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       size="action"
       className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
-      disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
-      onClick={() => importRelease.mutate()}
+      disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importing}
+      onClick={() => importRelease.mutate(false)}
     >
-      {importRelease.isPending ? <Spinner /> : canImport && (requester ? <Check /> : <FolderInput />)}
-      {!canImport ? "Waiting for approval" : faulty ? "Import anyway" : requester ? "Approve" : "Import"}
+      {(importRelease.isPending && !importRelease.variables) || job.import_queued
+        ? <Spinner />
+        : canImport && (requester ? <Check /> : <FolderInput />)}
+      {!canImport
+        ? "Waiting for approval"
+        : restOf
+          ? "Import as its own album"
+          : faulty
+            ? "Import anyway"
+            : requester
+              ? "Approve"
+              : "Import"}
+    </Button>
+  )
+  const join = restOf && canImport && (
+    <Button
+      size="action"
+      className="flex-1 sm:flex-none"
+      variant={lead ? "default" : "outline"}
+      disabled={importing}
+      onClick={() => importRelease.mutate(true)}
+      title={restOf}
+    >
+      {importRelease.isPending && importRelease.variables ? <Spinner /> : <FolderInput />}
+      Join it to {restOf.split("/").pop()}
     </Button>
   )
   const more = (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="More"
-        render={<Button variant="outline" size="icon-action" disabled={importRelease.isPending} />}
+        render={<Button variant="outline" size="icon-action" disabled={importing} />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>
@@ -250,6 +283,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     <>
       {more}
       {primary}
+      {join}
     </>
   )
 
@@ -292,6 +326,11 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
             {requester ? `, for ${requester}` : ""}
           </p>
           <Verdict report={report.data ?? null} />
+          {job.import_error && !importing && (
+            <p className="mt-1 flex items-center gap-2 type-detail text-destructive">
+              <CircleAlert className="size-4 shrink-0" /> {job.import_error}
+            </p>
+          )}
         </div>
         <div className="hidden items-center gap-2 sm:flex">{actions}</div>
       </header>

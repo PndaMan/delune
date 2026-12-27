@@ -23,7 +23,8 @@
 #   - The `pictures` job (Linux) compares a pull request's pictures with main's and shows the changed screens,
 #     before and after, in a comment on it.
 #
-# No third-party Swift packages, so nothing to resolve or cache but XcodeGen and DerivedData.
+# One Swift package, MothKit, pinned to a commit in project.yml and fetched by the build. Nothing else to resolve or
+# cache but XcodeGen and DerivedData.
 name: iOS
 
 on:

@@ -39,7 +39,11 @@ final class ReportLog: Sendable {
         var nextTicket = 0
         var screen: String?
         var words: Set<String> = []
+        var listener: Listener?
     }
+
+    /// Hears every event as it happens.
+    typealias Listener = @Sendable (ReportEvent) -> Void
 
     private let state = Mutex(State())
     #if canImport(os)
@@ -49,6 +53,9 @@ final class ReportLog: Sendable {
     /// The fixed words in the server's paths. Any other part of a path (an id, a name, a word missing here)
     /// is logged as `*`.
     func setWords(_ words: Set<String>) { state.withLock { $0.words = words } }
+
+    /// Set once, at launch.
+    func setListener(_ listener: @escaping Listener) { state.withLock { $0.listener = listener } }
 
     /// The screen that opened last.
     var screen: String? { state.withLock { $0.screen } }
@@ -144,6 +151,8 @@ final class ReportLog: Sendable {
     static func millis(_ date: Date = Date()) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
 
     private func add(_ event: ReportEvent) {
+        // Outside the lock, so the listener may take its time or log something itself.
+        state.withLock { $0.listener }?(event)
         state.withLock { state in
             // Refreshing the same lists every few seconds would push out what matters, so a request that
             // went the same way lately only counts up. Screens and errors in between start afresh.

@@ -103,13 +103,37 @@ struct Entry {
     /// Held while the job's files are being fetched, so its files only change once the
     /// last run has let go of them (see [`fill`]).
     run: Arc<tokio::sync::Mutex<()>>,
+    /// While `job.import_queued`: who tapped Import, so it goes in as them.
+    queued_by: Option<String>,
+    /// A waiting import goes in once the job is checked again: delune stopped, or the
+    /// library changed under it.
+    resume_import: bool,
+    /// The library changed under this waiting import once already: a second time, it
+    /// gives up rather than check again and again.
+    rechecked: bool,
+    /// How many times a waiting import was sent to be checked again, ever.
+    rechecks: u32,
 }
 
 impl Entry {
     fn new(job: DownloadJob, cancel: watch::Sender<bool>) -> Self {
-        Self { job, cancel, checked: None, slot: Slot::None, run: Arc::default() }
+        Self {
+            job,
+            cancel,
+            checked: None,
+            slot: Slot::None,
+            run: Arc::default(),
+            queued_by: None,
+            resume_import: false,
+            rechecked: false,
+            rechecks: 0,
+        }
     }
 }
+
+/// Imports waiting for a library fix, by job, with who asked: saved beside the jobs so
+/// a restart doesn't drop the tap.
+const IMPORT_QUEUE: &str = "import_queue";
 
 /// Where a job stands with the limit on downloads at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -126,6 +150,7 @@ impl Downloads {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
         let jobs: Vec<DownloadJob> = db.load("jobs").unwrap_or_default();
+        let mut queue: std::collections::BTreeMap<String, String> = db.load(IMPORT_QUEUE).unwrap_or_default();
         let entries = jobs
             .into_iter()
             .map(|mut job| {
@@ -155,7 +180,14 @@ impl Downloads {
                     job.review = ReviewState::Waiting;
                 }
                 job.waiting_for_slot = None;
-                Entry::new(job, watch::channel(false).0)
+                // An import that was waiting for the library goes in once the job is
+                // checked again, if that check still allows it.
+                let queued_by = queue.remove(&job.id).filter(|_| job.import_queued && job.status == JobStatus::Ready);
+                job.import_queued = queued_by.is_some();
+                let mut entry = Entry::new(job, watch::channel(false).0);
+                entry.resume_import = queued_by.is_some();
+                entry.queued_by = queued_by;
+                entry
             })
             .collect::<Vec<_>>();
         if !entries.is_empty() {
@@ -305,7 +337,7 @@ impl Downloads {
             return false;
         }
         if let Some(db) = &self.store
-            && !db.save("jobs", &self.list())
+            && !(db.save("jobs", &self.list()) && db.save(IMPORT_QUEUE, &self.import_queue()))
         {
             self.dirty.store(true, Ordering::Relaxed);
         }
@@ -400,6 +432,10 @@ impl Downloads {
         let changed = self.lock().iter_mut().find(|e| e.job.id == id).map(|entry| {
             let before = entry.job.status;
             entry.job.status = JobStatus::Imported;
+            entry.job.import_queued = false;
+            entry.job.import_error = None;
+            entry.queued_by = None;
+            entry.resume_import = false;
             entry.job.imported_to = Some(folder.to_owned());
             entry.job.imported_at = Some(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
             // What the import wrote, from the plan it carried out.
@@ -453,6 +489,87 @@ impl Downloads {
             .is_some_and(|e| e.cancel.send(true).is_ok())
     }
 
+    /// Mark job `id` as waiting to be imported by `actor` once the library is free:
+    /// false if it already was, or there's no such job.
+    pub(crate) fn queue_import(&self, id: &str, actor: &str) -> bool {
+        let queued = self.lock().iter_mut().find(|e| e.job.id == id).is_some_and(|entry| {
+            if entry.job.import_queued {
+                return false;
+            }
+            entry.job.import_queued = true;
+            entry.job.import_error = None;
+            entry.queued_by = Some(actor.to_owned());
+            entry.rechecked = false;
+            true
+        });
+        self.changed();
+        queued
+    }
+
+    /// Job `id` is no longer waiting to be imported: it went in, or couldn't, and why
+    /// not when it couldn't.
+    pub(crate) fn unqueue_import(&self, id: &str, failed: Option<String>) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id) {
+            entry.job.import_queued = false;
+            entry.queued_by = None;
+            entry.resume_import = false;
+            if failed.is_some() {
+                entry.job.import_error = failed;
+            }
+        }
+        self.changed();
+    }
+
+    /// The library changed under job `id`'s waiting import: it goes in once the job is
+    /// checked again, if that check allows it. Once per tap.
+    pub(crate) fn import_after_recheck(&self, id: &str) {
+        let mut jobs = self.lock();
+        let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id) else { return };
+        if entry.job.import_queued && entry.queued_by.is_some() && !entry.rechecked {
+            entry.rechecked = true;
+            entry.resume_import = true;
+            entry.rechecks += 1;
+        }
+    }
+
+    /// How many times job `id`'s waiting imports were sent to be checked again.
+    pub(crate) fn import_rechecks(&self, id: &str) -> u32 {
+        self.lock().iter().find(|e| e.job.id == id).map_or(0, |e| e.rechecks)
+    }
+
+    /// Someone tapped Import by hand: an old reason it didn't go in no longer stands.
+    pub(crate) fn clear_import_error(&self, id: &str) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id && e.job.import_error.is_some()) {
+            entry.job.import_error = None;
+            self.changed();
+        }
+    }
+
+    /// Who an import that was waiting when delune stopped is for, once: it's then
+    /// either carried on or given up.
+    pub(crate) fn take_resumed_import(&self, id: &str) -> Option<String> {
+        let mut jobs = self.lock();
+        let entry = jobs.iter_mut().find(|e| e.job.id == id && e.resume_import)?;
+        entry.resume_import = false;
+        entry.queued_by.clone()
+    }
+
+    /// Imports waiting for the library, by job, with who asked.
+    fn import_queue(&self) -> std::collections::BTreeMap<String, String> {
+        self.lock()
+            .iter()
+            .filter(|e| e.job.import_queued)
+            .filter_map(|e| Some((e.job.id.clone(), e.queued_by.clone()?)))
+            .collect()
+    }
+
+    /// Give job `id` what a check found, as if it had just been checked, for tests elsewhere.
+    #[cfg(test)]
+    pub(crate) fn set_checked(&self, id: &str, checked: Option<Checked>) {
+        let state = if checked.is_some() { ReviewState::Ready } else { ReviewState::Failed };
+        self.set_review(id, state, checked);
+    }
+
     /// One job, as it is now.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<DownloadJob> {
@@ -472,6 +589,11 @@ impl Downloads {
         drop(jobs);
         self.changed();
         true
+    }
+
+    /// Someone said a job's songs are the rest of the album in `folder`.
+    pub(crate) fn join_to(&self, id: &str, folder: &str) {
+        self.update(id, |job| job.join_to = Some(folder.to_owned()));
     }
 
     #[must_use]
@@ -609,9 +731,12 @@ pub fn begin_with(
         error: None,
         hunt_id,
         faults_accepted: false,
+        join_to: None,
         finding_another: false,
         last_line: None,
         target_album: request.target_album,
+        import_queued: false,
+        import_error: None,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -674,9 +799,12 @@ pub(crate) fn begin_fetch(
         error: None,
         hunt_id,
         faults_accepted: false,
+        join_to: None,
         finding_another: false,
         last_line: None,
         target_album: None,
+        import_queued: false,
+        import_error: None,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -958,7 +1086,7 @@ fn sweep(staging: &Path, kept: &std::collections::HashSet<String>, trimmed: &[(S
 }
 
 /// Check a finished job again, for example after the naming template changed.
-fn recheck(app: &AppState, job: &DownloadJob) {
+pub(crate) fn recheck(app: &AppState, job: &DownloadJob) {
     let context = ReleaseContext {
         artist: job.parent.clone(),
         album: job.title.clone(),
@@ -971,10 +1099,32 @@ fn recheck(app: &AppState, job: &DownloadJob) {
         let _settling = app.downloads.settle(&id);
         check_job(&app, &id, staging, context).await;
         // Fetched jobs and restarts come through here too.
-        if crate::hunts::checked(&app, &id).await {
-            crate::review::auto_import(&app, &id).await;
-        }
+        after_recheck(&app, &id).await;
     });
+}
+
+/// Check a finished job again now, waiting for it.
+pub(crate) async fn check_again(app: &AppState, id: &str) {
+    let Some(job) = app.downloads.get(id) else { return };
+    let context = ReleaseContext {
+        artist: job.parent.clone(),
+        album: job.title.clone(),
+        source: "Soulseek".into(),
+        ..ReleaseContext::default()
+    };
+    let _settling = app.downloads.settle(id);
+    check_job(app, id, staging_dir(&app.data_dir, id), context).await;
+}
+
+/// A job was checked again: an import someone tapped before a restart carries on if
+/// the check still allows it; otherwise it may import itself, as after any check.
+pub(crate) async fn after_recheck(app: &AppState, id: &str) {
+    let auto = crate::hunts::checked(app, id).await;
+    if let Some(actor) = app.downloads.take_resumed_import(id) {
+        crate::review::resume_import(app, id, &actor).await;
+    } else if auto {
+        crate::review::auto_import(app, id).await;
+    }
 }
 
 /// Check every album waiting in review again, so planned paths follow new naming settings.
@@ -1635,9 +1785,11 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
     let target = target_of(app, id);
-    let note = match &target {
-        Some(target) => joining_target(app, &mut context, &library, target).await,
-        None => joining_existing(app, &mut context, &library, &staging).await,
+    let (note, unsure) = if let Some(target) = &target {
+        (joining_target(app, &mut context, &library, target).await, None)
+    } else {
+        let confirmed = downloads.get(id).and_then(|job| job.join_to);
+        joining_existing(app, &mut context, &library, &staging, confirmed).await
     };
     let joining = context.existing.is_some();
     // What the library already has of the album counts towards it being whole.
@@ -1682,6 +1834,11 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
             if let Some(note) = note {
                 checked.report.warnings.push(note);
             }
+            // Maybe the rest of an album the library has part of, maybe another album
+            // of that name: someone looks before it goes in, as an album of its own.
+            if let Some(folder) = unsure {
+                review::apply_unsure_rest(&mut checked, &folder, accepted);
+            }
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));
         }
@@ -1712,11 +1869,7 @@ async fn joining_target(
     let (template, options) = (library.template.clone(), library.options.clone());
     let (artist, album) = (target.artist.clone(), target.album.clone());
     let existing = tokio::task::spawn_blocking(move || {
-        let found = delune_library::merge::find_existing(&root, &template, &options, &artist, &album, None, None)?;
-        // Its own year, so new tracks are named as the album's are.
-        let dir = root.join(&found.folder);
-        let year = delune_library::merge::Edition::of_folder(&dir).and_then(|e| e.year).and_then(|y| y.parse().ok());
-        Some(delune_library::merge::ExistingAlbum { year: year.or(found.year), ..found })
+        delune_library::merge::target_album(&root, &template, &options, &artist, &album)
     })
     .await
     .ok()
@@ -1734,69 +1887,65 @@ async fn joining_target(
     None
 }
 
-/// The edition the staged tracks name, from the track most of them agree with.
-fn staged_edition(staging: &std::path::Path) -> Option<delune_library::merge::Edition> {
+/// Every staged track's album tags, the staging folder and below.
+fn staged_reads(staging: &std::path::Path) -> Vec<(PathBuf, delune_library::album_tags::Read)> {
     use delune_library::album_tags;
     let mut dirs = vec![staging.to_path_buf()];
     let mut reads = Vec::new();
     while let Some(dir) = dirs.pop() {
-        reads.extend(album_tags::audio_in(&dir).iter().filter_map(|f| album_tags::read(f).ok()));
+        reads.extend(album_tags::audio_in(&dir).into_iter().filter_map(|f| album_tags::read(&f).ok().map(|r| (f, r))));
         dirs.extend(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
     }
-    let artist = reads.iter().find_map(|r| r.artist.clone());
-    delune_library::merge::Edition::of(&album_tags::reference(&reads), artist.as_deref())
+    reads
 }
 
 /// When the library already has this album, find its folder and current tracklist so
-/// the new tracks join it instead of starting a second copy. Only the very same
-/// edition: when the library's album is another one, what to tell the person.
+/// the new tracks join it instead of starting a second copy: the very same edition, or a
+/// copy of another edition these fill in (half an album and the rest of it). Returns
+/// what to tell the person when the library's album is another, whole edition, and the
+/// folder of a part of an album by this name these may be the rest of, from another year:
+/// that one waits in Review rather than joining or importing by itself.
 async fn joining_existing(
     app: &AppState,
     context: &mut ReleaseContext,
     library: &LibrarySettings,
     staging: &std::path::Path,
-) -> Option<String> {
-    let root = library.library_dir.clone()?;
+    confirmed: Option<String>,
+) -> (Option<String>, Option<String>) {
+    let Some(root) = library.library_dir.clone() else { return (None, None) };
     // Navidrome gives the album's own spelling when it knows it; the folders on disk
     // are checked either way, since Navidrome may not have scanned a recent import.
     let found = crate::library::lookup(app, context.artist.as_deref(), &context.album, None).await;
     let known = found.state == delune_core::api::LibraryState::InLibrary;
-    let artist = found.artist.clone().filter(|_| known).or_else(|| context.artist.clone())?;
-    let album = found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone());
-    let (template, options, year) = (library.template.clone(), library.options.clone(), found.year.filter(|_| known));
-    // Only the same edition: a 2011 remaster never joins the 2025 anniversary release.
-    let (staging, named) = (staging.to_path_buf(), context.album.clone());
-    let named_artist = context.artist.clone().unwrap_or_else(|| artist.clone());
-    let library_album = album.clone();
-    let (existing, other_edition) = tokio::task::spawn_blocking(move || {
-        let wanted = staged_edition(&staging).unwrap_or_else(|| {
-            delune_library::merge::Edition::new(&named_artist, &named, year.map(|y| y.to_string()).as_deref(), None)
-        });
-        let find =
-            |wanted| delune_library::merge::find_existing(&root, &template, &options, &artist, &album, year, wanted);
-        match find(Some(&wanted)) {
-            Some(existing) => (Some(existing), false),
-            // Is there a folder of it at all, of another edition?
-            None => (None, known && find(None).is_some()),
-        }
+    let year = found.year.filter(|_| known);
+    let (template, options) = (library.template.clone(), library.options.clone());
+    let (staging, called) = (staging.to_path_buf(), (context.artist.clone(), context.album.clone()));
+    let navidrome = found.artist.clone().zip(found.album.clone()).filter(|_| known);
+    let joining = tokio::task::spawn_blocking(move || {
+        let staged = staged_reads(&staging);
+        let names = delune_library::merge::join_names(navidrome, called, &staged);
+        delune_library::merge::joining(&root, &template, &options, &names, year, &staged, confirmed.as_deref())
     })
     .await
-    .unwrap_or((None, false));
-    let Some(existing) = existing else {
-        if known {
-            tracing::info!(album = %context.album, other_edition, "not joining the library's copy of this album");
+    .unwrap_or_default();
+    let Some(existing) = joining.existing else {
+        if joining.other_edition {
+            tracing::info!(album = %context.album, unsure = ?joining.unsure, "not joining the library's copy of this album");
         }
         // Said once, in the review, when the library has the album but these don't join it.
-        return other_edition.then(|| {
+        let note = (joining.other_edition && joining.unsure.is_none()).then(|| {
             format!(
-                "Your library has {library_album}, but these songs name another edition of it, so they'll be an album \
-                 of their own."
+                "Your library has {}, but these songs name another edition of it, so they'll be an album of their own.",
+                found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone())
             )
         });
+        return (note, joining.unsure);
     };
     context.tracklist = crate::music::tracklist(app, Some(&existing.album_artist), &existing.album).await;
+    // Half an album and the rest of it: the rest takes the album's tags, as when aimed at it.
+    context.target = joining.fills_in;
     context.existing = Some(existing);
-    None
+    (None, None)
 }
 
 async fn run_job(
@@ -2051,9 +2200,12 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -2097,14 +2249,21 @@ mod tests {
                 error: None,
                 hunt_id: None,
                 faults_accepted: false,
+                join_to: None,
                 finding_another: false,
                 last_line: None,
                 target_album: None,
+                import_queued: false,
+                import_error: None,
             },
             cancel: watch::channel(false).0,
             checked: None,
             slot: Slot::None,
             run: Arc::default(),
+            queued_by: None,
+            resume_import: false,
+            rechecked: false,
+            rechecks: 0,
         }
     }
 

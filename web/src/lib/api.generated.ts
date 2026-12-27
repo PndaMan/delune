@@ -554,6 +554,10 @@ export type DownloadJob = {
    */
   faults_accepted: boolean
   /**
+   * Someone said these songs are the rest of the album in this library folder.
+   */
+  join_to: string | null
+  /**
    * Someone asked for another copy and delune is searching for one in the
    * background. If none turns up, this clears and `error` says why.
    */
@@ -568,6 +572,16 @@ export type DownloadJob = {
    * The library album its tracks join, when it was started to fill one in.
    */
   target_album: TargetAlbum | null
+  /**
+   * Someone asked to import it while a library fix held the library: it goes in as
+   * soon as the fix is done. Still `ready` until then.
+   */
+  import_queued: boolean
+  /**
+   * Why the last import that waited for a library fix didn't go in, until someone
+   * taps Import again.
+   */
+  import_error: string | null
 }
 
 export type DownloadJobRequest = {
@@ -1088,7 +1102,16 @@ export type HuntTrack = { disc: number; position: number; title: string; duratio
 
 export type HuntVia = "soulseek" | "external"
 
-export type ImportResult = { imported: number; folder: string; scan_started: boolean }
+export type ImportResult = {
+  imported: number
+  folder: string
+  scan_started: boolean
+  /**
+   * Answered `202`: nothing is in yet. A library fix holds the library, and the
+   * download goes in once it's done (the job's `import_queued`).
+   */
+  queued: boolean
+}
 
 export type Integration = {
   provider: Provider
@@ -2168,6 +2191,10 @@ export type RecentChange = {
    */
   created_at: number
   label: string | null
+  /**
+   * Whether the person asking may undo it: what it needs is what its fix needed.
+   */
+  may_undo: boolean
 }
 
 export type ReportApp = {
@@ -2342,6 +2369,11 @@ export type ReviewReport = {
    * Importing waits until someone accepts them.
    */
   faults: Array<string>
+  /**
+   * The library folder holding part of an album by this name these may be the rest
+   * of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
+   */
+  maybe_rest_of: string | null
 }
 
 export type ReviewState = "waiting" | "checking" | "ready" | "failed"
@@ -2982,6 +3014,18 @@ export type SplitFinding = {
    * Why it shows as several albums: tags that disagree, or folders.
    */
   kind: SplitKind
+  /**
+   * In several folders: the one the fix moves every track into.
+   */
+  into: string | null
+  /**
+   * Songs held in two folders: the worse copies, which the fix puts in the trash.
+   */
+  extra: Array<string>
+  /**
+   * Maybe one album, maybe two of one name: fixed only when someone picks it.
+   */
+  asks: boolean
 }
 
 export type SplitFixRequest = {
@@ -3127,6 +3171,10 @@ export type TrashBatch = {
    */
   label: string | null
   changes: Array<TrashChange>
+  /**
+   * Whether the person asking may undo it: what it needs is what its fix needed.
+   */
+  may_undo: boolean
 }
 
 export type TrashChange = {

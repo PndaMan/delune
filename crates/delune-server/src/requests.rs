@@ -624,9 +624,12 @@ mod tests {
             error: None,
             hunt_id: Some(hunt.into()),
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         }
     }
 

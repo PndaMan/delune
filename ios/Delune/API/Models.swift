@@ -426,6 +426,10 @@ struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
     var error: String?
     /// The album hunt that started it, if one did (its cover is the album's).
     var huntId: String? = nil
+    /// Import was asked for while a library fix held the library; it goes in after. Still ready.
+    var importQueued: Bool? = nil
+    /// Why the last import that waited for a library fix didn't go in.
+    var importError: String? = nil
 
     var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
     var isRunning: Bool { status == .queued || status == .downloading }
@@ -545,6 +549,8 @@ struct ReviewReport: Codable, Sendable, Equatable {
     var conflicts: [String]
     var libraryDir: String?
     var blockedReason: String?
+    /// The library folder of part of an album by this name these may be the rest of.
+    var maybeRestOf: String? = nil
 }
 
 struct ImportResult: Codable, Sendable, Equatable {

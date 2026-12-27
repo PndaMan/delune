@@ -138,10 +138,16 @@ fn finding(f: &health::Finding) -> HealthFinding {
     }
 }
 
-fn trash(root: &std::path::Path) -> Vec<TrashBatch> {
+/// Whether `user` may undo trash batch `id`: what it needs is what its fix needed, admin when it doesn't say.
+pub(crate) fn may_undo(root: &std::path::Path, id: &str, user: &CurrentUser) -> bool {
+    user.permissions.delete && (user.admin || delune_library::trash::need(root, id) == Some("delete"))
+}
+
+fn trash(root: &std::path::Path, user: &CurrentUser) -> Vec<TrashBatch> {
     delune_library::trash::batches(root)
         .into_iter()
         .map(|b| TrashBatch {
+            may_undo: may_undo(root, &b.id, user),
             id: b.id,
             created_at: b.created_at,
             label: b.label,
@@ -207,7 +213,8 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
         let root = root.clone();
         background::answer(app, pick, force, move |app| job(app, root.clone())).await
     };
-    let trash = tokio::task::spawn_blocking(move || trash(&root)).await.unwrap_or_default();
+    let asking = user.clone();
+    let trash = tokio::task::spawn_blocking(move || trash(&root, &asking)).await.unwrap_or_default();
     let scan = scanned.value.unwrap_or_default();
     let skip = ignored(app);
     let shown: Vec<HealthFinding> = scan.findings.iter().filter(|f| !skip.contains(&f.key)).map(finding).collect();
@@ -359,6 +366,7 @@ pub async fn tidy(State(app): State<AppState>, user: CurrentUser, Json(request):
     }
     let mut items = fixable(&app, &request.ids);
     let tags = crate::split_albums::tag_items(&app, &request.ids);
+    let mut need = Need::Delete;
     if !tags.is_empty() {
         if !user.admin && !request.ids.is_empty() {
             return error(StatusCode::FORBIDDEN, "not-allowed", "Only an admin can fix split albums.");
@@ -366,9 +374,11 @@ pub async fn tidy(State(app): State<AppState>, user: CurrentUser, Json(request):
         if user.admin {
             // Retag first: a merge after would change the tracks a retag was checked on.
             items.splice(0..0, tags);
+            // Undoing it is for admins too.
+            need = Need::Admin;
         }
     }
-    library_jobs::fix(&app, &user, LibraryJobKind::Tidy, Need::Delete, items)
+    library_jobs::fix(&app, &user, LibraryJobKind::Tidy, need, items)
 }
 
 /// `POST /api/v1/library/health/ignore`: stop showing a finding, for good.
@@ -444,6 +454,12 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
         return error(StatusCode::BAD_REQUEST, "restore-failed", "That's not a batch in the trash.");
     }
+    // Undo needs what the fix needed; a batch that doesn't say (from before this was noted) is for admins. One that's
+    // gone has nothing left to undo.
+    let present = root.join(delune_library::trash::DIR).join(&id).is_dir();
+    if present && !may_undo(&root, &id, &user) {
+        return error(StatusCode::FORBIDDEN, "not-allowed", "Only an admin can undo that.");
+    }
     let label = delune_library::trash::batches(&root)
         .into_iter()
         .find(|b| b.id == id)
@@ -452,8 +468,11 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     let plan = Plan { kind: LibraryJobKind::TrashRestore, need: Need::Delete, label, items: vec![id.clone()] };
     library_jobs::start(&app, &user, plan, move |progress| async move {
         let app = progress.app_state();
-        let batch = id.clone();
+        let (batch, holding) = (id.clone(), progress.clone());
         let restored = tokio::task::spawn_blocking(move || {
+            // The library stays this job's until the files are back, even past its limit.
+            let _holding = holding;
+            library_jobs::writing(&root);
             let touched = touched_by(&root, &batch);
             delune_library::tidy::undo(&root, &batch).map(|left| (left, touched))
         })

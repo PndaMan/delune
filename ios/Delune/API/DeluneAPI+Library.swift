@@ -487,6 +487,18 @@ extension DeluneAPI {
         }
     }
 
+    /// These songs are the rest of the album the review says they may be the rest of.
+    func joinRest(_ id: String) async throws -> ReviewCheck {
+        let (_, data) = try await exchange("POST", "/downloads/\(id.pathEscaped)/join", query: [], body: nil, slow: false)
+        do {
+            let report = try APIClient.decoder.decode(ReviewReport.self, from: data)
+            let faults = (try? APIClient.decoder.decode(ReviewFaults.self, from: data))?.faults ?? []
+            return ReviewCheck(report: report, faults: faults)
+        } catch {
+            throw APIError.from(error)
+        }
+    }
+
     /// Accept an album's faults so it can be imported anyway.
     func acceptFaults(_ id: String) async throws -> ReviewCheck {
         let (_, data) = try await exchange("POST", "/downloads/\(id.pathEscaped)/accept-faults", query: [], body: nil, slow: false)
