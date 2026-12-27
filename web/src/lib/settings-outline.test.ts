@@ -11,7 +11,7 @@ describe("settings outline", () => {
   test("admins see yours first, then each task, then About", () => {
     expect(lines(PRESETS.admin)).toEqual([
       "You: Account, Linked accounts, Notifications, Appearance",
-      "Getting music: Other sources, Automation",
+      "Getting music: Integrations, Other sources, Automation",
       "Library: Library, Imports",
       "Soulseek: Sharing, Downloads",
       "Server: People, Connections, Services, Health",
@@ -24,7 +24,7 @@ describe("settings outline", () => {
       expect(lines(role)).toEqual(["You: Account, Linked accounts, Notifications, Appearance, Never played"])
     }
     const ids = settingsOutline(PRESETS.member).flatMap((s) => s.groups.map((g) => g.id))
-    for (const admin of ["sources", "automation", "library", "imports", "sharing", "transfers", "people", "connections", "services", "health", "server"]) {
+    for (const admin of ["integrations", "sources", "automation", "library", "imports", "sharing", "transfers", "people", "connections", "services", "health", "server"]) {
       expect(ids).not.toContain(admin)
     }
   })

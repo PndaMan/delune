@@ -291,6 +291,8 @@ export type Me = {
   avatar: number | null
   /** The outside downloader, for people who may fetch with it; null for everyone else. */
   external: import("@/lib/api.generated").ExternalDownloader | null
+  /** Integrations switched on and connected, in order, for people who may fetch with them. */
+  integrations: import("@/lib/api.generated").IntegrationDownloader[]
 }
 
 export type Person = {
