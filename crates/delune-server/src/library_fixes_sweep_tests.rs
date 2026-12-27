@@ -579,3 +579,67 @@ fn only_a_cover_that_isnt_small_replaces_one() {
     }
     assert!(!crate::tag_fixer::better_cover(b"not an image", None));
 }
+
+/// Undo needs what the fix needed: a split-albums fix is an admin's to undo, and so is a batch from before that was
+/// noted.
+#[tokio::test]
+async fn undoing_an_admin_only_fix_is_for_admins() {
+    let world = world();
+    make(&world.library, Scenario::Split, "Pale Orchard");
+    // Folder splits come from the library check.
+    world.fresh().await;
+    let (status, splits) = world.call("GET", "/api/v1/library/splits", &world.admin, None).await;
+    assert_eq!(status, StatusCode::OK, "{splits}");
+    let mut splits = splits;
+    let mut events = world.app.changes.subscribe();
+    while splits["checking"] == true {
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(200), events.recv()).await;
+        splits = world.call("GET", "/api/v1/library/splits", &world.admin, None).await.1;
+    }
+    let id = splits["findings"][0]["id"].clone();
+    assert!(id.is_string(), "{splits}");
+    let (status, started) = world
+        .call("POST", "/api/v1/library/splits/fix", &world.admin, Some(json!({ "id": id, "confirm": true })))
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let job = world.ended(&world.admin, &started).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let batch = job["batch"].as_str().unwrap().to_owned();
+    let undo = format!("/api/v1/library/trash/{batch}/restore");
+    let fixed = state(&world.library);
+
+    let (status, refused) = world.call("POST", &undo, &world.manager, None).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("not-allowed")));
+    assert_eq!(state(&world.library), fixed, "nothing was undone");
+    let (status, started) = world.call("POST", &undo, &world.admin, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let undone = world.ended(&world.admin, &started).await;
+    assert_eq!((&undone["state"], &undone["left"]), (&json!("done"), &json!([])), "{undone}");
+    assert_ne!(state(&world.library), fixed, "the admin's undo put it back");
+
+    // A batch that says nothing of what it needs: an admin's.
+    let old = delune_library::trash::batch_name();
+    let (_, track) = make(&world.library, Scenario::MixedQuality, "Kaito Mirelle");
+    let relative = track.strip_prefix(&world.library).unwrap().to_string_lossy().into_owned();
+    delune_library::trash::put(&world.library, &relative, &old).unwrap();
+    delune_library::trash::describe(&world.library, &old, "An older fix");
+    let undo = format!("/api/v1/library/trash/{old}/restore");
+    let (status, _) = world.call("POST", &undo, &world.manager, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!track.exists());
+    let (status, started) = world.call("POST", &undo, &world.admin, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(world.ended(&world.admin, &started).await["left"], json!([]));
+    assert!(track.exists());
+
+    // A manager's own fix stays theirs to undo.
+    let (_, _) = make(&world.library, Scenario::DuplicateTracks, "Ψ Collective");
+    let health = world.fresh().await;
+    let id = findings(&health).iter().find(|f| f["kind"] == "duplicate-tracks").unwrap()["id"].clone();
+    let (_, started) =
+        world.call("POST", "/api/v1/library/health/fix", &world.manager, Some(json!({ "id": id }))).await;
+    let batch = world.ended(&world.manager, &started).await["batch"].as_str().unwrap().to_owned();
+    assert_eq!(delune_library::trash::need(&world.library, &batch), Some("delete"));
+    let (status, _) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.manager, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+}
