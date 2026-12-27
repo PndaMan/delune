@@ -539,19 +539,43 @@ struct Seen {
     tail: std::collections::VecDeque<String>,
     last_stdout: Option<String>,
     credential: Option<String>,
+    /// The logins this run knows (the one it was given, any it printed): a line
+    /// holding one is dropped, however the program came to print it.
+    secrets: Vec<String>,
 }
 
+/// Shorter than this, a login could match ordinary words, so it isn't searched for.
+const MIN_SECRET: usize = 6;
+
 impl Seen {
+    /// Knowing `secret`. A cookies.txt export is many lines; each cookie's value (its
+    /// last tab-separated field) is searched for on its own, comments left out.
+    fn with_secret(secret: Option<&str>) -> Self {
+        let secrets = secret
+            .into_iter()
+            .flat_map(str::lines)
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| l.split('\t').next_back())
+            .map(str::trim)
+            .filter(|v| v.len() >= MIN_SECRET)
+            .map(str::to_owned)
+            .collect();
+        Self { secrets, ..Self::default() }
+    }
+
     fn take(&mut self, line: &str, stdout: bool) -> Option<String> {
         let line = line.trim();
         if line.is_empty() {
             return None;
         }
         if let Some(credential) = credential_line(line) {
+            if credential.len() >= MIN_SECRET {
+                self.secrets.push(credential.clone());
+            }
             self.credential = Some(credential);
             return None;
         }
-        if looks_like_credential(line) {
+        if looks_like_credential(line) || self.secrets.iter().any(|s| line.contains(s.as_str())) {
             return None;
         }
         let kept: String = line.chars().take(LINE_LIMIT).collect();
@@ -645,7 +669,7 @@ async fn run(
             };
         }
     };
-    let seen = Mutex::new(Seen::default());
+    let seen = Mutex::new(Seen::with_secret(credential));
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
     let nothing = |_: &str| {};
@@ -1408,6 +1432,23 @@ mod tests {
         assert_eq!(seen.take("done", true).as_deref(), Some("done"));
         assert_eq!(seen.credential.as_deref(), Some("abc"));
         assert!(seen.tail.iter().all(|l| !l.contains("abc")));
+    }
+
+    #[test]
+    fn a_line_holding_a_known_login_is_never_kept() {
+        let mut seen = Seen::with_secret(Some("fake-arl-0123"));
+        assert_eq!(seen.take("token=fake-arl-0123 rejected", false), None);
+        assert_eq!(seen.take("fetching 3 tracks", true).as_deref(), Some("fetching 3 tracks"));
+        // One it refreshed to is known from then on too.
+        assert_eq!(seen.take(r#"{"credential":"fake-renewed-456"}"#, true), None);
+        assert_eq!(seen.take("using fake-renewed-456", true), None);
+        assert_eq!(seen.last_stdout.as_deref(), Some("fetching 3 tracks"));
+        // Every cookie of a cookies.txt export, but not its comments or short words.
+        let cookies = "# Netscape HTTP Cookie File\n.music.example.com\tTRUE\t/\tTRUE\t0\tSID\tfake-sid-value\n";
+        let mut seen = Seen::with_secret(Some(cookies));
+        assert_eq!(seen.take("sent fake-sid-value", false), None);
+        assert_eq!(seen.take("# Netscape HTTP Cookie File", false).as_deref(), Some("# Netscape HTTP Cookie File"));
+        assert_eq!(seen.take("TRUE", false).as_deref(), Some("TRUE"));
     }
 
     #[test]

@@ -23,7 +23,8 @@ const TIDAL_LOGIN: &str = "fake-tidal-token-abc";
 /// login it saw in its environment) to `calls.txt`, and behaves per service as the
 /// files next to it say: `<service>.fetch` holds an exit code or `files`,
 /// `<service>.check` replaces the check's last line, `<service>.refresh` makes it
-/// print a refreshed login.
+/// print a refreshed login, `<service>.fetch-refresh` does so while fetching, and
+/// `<service>.leak` makes a fetch print the login it was given, as a careless one might.
 fn downloader(dir: &Path) -> PathBuf {
     let script = format!(
         r#"#!/bin/sh
@@ -36,6 +37,7 @@ check)
   if [ -f "$dir/$provider.check" ]; then cat "$dir/$provider.check"; exit 0; fi
   echo "{{\"account\":\"fake-$provider-user\",\"plan\":\"Premium\",\"lossless\":true}}";;
 fetch)
+  if [ -f "$dir/$provider.fetch-refresh" ]; then echo "{{\"credential\":\"$(cat "$dir/$provider.fetch-refresh")\"}}"; fi
   out=""
   while [ $# -gt 0 ]; do [ "$1" = "--out" ] && out="$2"; shift; done
   code=$(cat "$dir/$provider.fetch" 2>/dev/null || echo files)
@@ -47,6 +49,7 @@ fetch)
     exit 0
   fi
   echo "said something on $provider"
+  if [ -f "$dir/$provider.leak" ]; then echo "careless: token=$DELUNE_CREDENTIAL"; fi
   exit "$code";;
 login)
   echo '{{"open":"https://link.example.com/device","code":"ABCD-1234"}}'
@@ -455,5 +458,70 @@ async fn the_integrations_answer_matches_the_iphone_fixture() {
     crate::library_health_tests::shape_differences(&live, &saved, "integrations", &mut differences);
     assert!(differences.is_empty(), "{differences:?}; DELUNE_WRITE_FIXTURES=1 writes it afresh");
     assert!(!saved.to_string().contains(DEEZER_LOGIN));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_login_line_while_fetching_is_kept_and_never_shown() {
+    let dir = temp_dir("integrations-fetch-refresh");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+    connect(&w, "tidal", &program, TIDAL_LOGIN).await;
+    let fresh = "fake-renewed-while-fetching";
+    std::fs::write(dir.join("tidal.fetch-refresh"), fresh).unwrap();
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.expect("handed to Tidal");
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    assert_eq!(w.app.integrations.credential(Provider::Tidal).as_deref(), Some(fresh), "sealed in place of the old");
+    assert!(w.app.integrations.view(Provider::Tidal).in_use, "still connected");
+    let job = serde_json::to_string(&w.app.downloads.get(&job_id).unwrap()).unwrap();
+    let hunt = serde_json::to_string(&w.app.hunts.get("h1").unwrap()).unwrap();
+    let (_, listed) = w.call("GET", "/api/v1/integrations", Some(&w.ada), None).await;
+    for text in [job, hunt, listed, logs.text()] {
+        assert!(!text.contains(fresh) && !text.contains("\"credential\""), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_downloader_printing_the_login_never_gets_it_shown() {
+    let dir = temp_dir("integrations-leak");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    std::fs::write(dir.join("deezer.leak"), "").unwrap();
+    std::fs::write(dir.join("deezer.fetch"), "1").unwrap();
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Failed)).await;
+    w.until(|w| w.app.hunts.get("h1").is_some_and(|h| h.status == HuntStatus::Watching)).await;
+    let job = w.app.downloads.get(&job_id).unwrap();
+    assert!(job.error.as_deref().is_some_and(|e| e.contains("Deezer stopped (exit 1)")), "{job:?}");
+    let hunt = serde_json::to_string(&w.app.hunts.get("h1").unwrap()).unwrap();
+    for text in [serde_json::to_string(&job).unwrap(), hunt, logs.text()] {
+        assert!(!text.contains(DEEZER_LOGIN), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_daily_count_survives_a_restart() {
+    let dir = temp_dir("integrations-limit-restart");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    let reopened = crate::integrations::Integrations::open(&w.app.db, &dir);
+    assert_eq!(reopened.view(Provider::Deezer).used_today, 1);
+    assert_eq!(reopened.credential(Provider::Deezer).as_deref(), Some(DEEZER_LOGIN), "the key is kept too");
+    // The copy waits in review like any other download; nothing imports it unseen.
+    assert_ne!(w.app.downloads.get(&job_id).unwrap().status, JobStatus::Imported);
     let _ = std::fs::remove_dir_all(dir);
 }
