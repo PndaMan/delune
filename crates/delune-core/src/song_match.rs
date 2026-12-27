@@ -1380,6 +1380,55 @@ mod tests {
     }
 
     #[test]
+    fn a_version_with_a_year_or_an_ensemble_is_another_recording() {
+        for tag in [
+            " (Live 1977)",
+            " (Live, 2011)",
+            " (Remix 2011)",
+            " (Demo 1975)",
+            " (Edit 2019)",
+            " (Take 12)",
+            " [Dub 2000]",
+            " (Live [2011])",
+            " (with Orchestra)",
+            " (with the Harbor Symphony)",
+            " (Original Version)",
+            " - From Live at the Hall",
+            " (From Live at the Hall)",
+        ] {
+            let title = format!("Glass Hours{tag}");
+            assert_eq!(song_match(&title, "Glass Hours", &[], ALL_TIERS), 0, "{title:?}");
+            assert_eq!(song_match("Glass Hours", &title, &[], ALL_TIERS), 0, "{title:?}");
+            let file = format!("01 {title}.flac");
+            assert_eq!(file_match(&file, "Glass Hours", &["Velvet Harbor", "Sundial"]), 0, "{file:?}");
+        }
+        for tag in [
+            " (Official Music Video)",
+            " (Official 4K Video)",
+            " (Official HD Video)",
+            " (Official Lyric Video)",
+            " (LP Version)",
+            " (Remastered Edition)",
+            " (Remastered In 2011)",
+            " (Dirty)",
+            " (Remasterizado)",
+            " (Remasterisé)",
+            " (Remastert)",
+            " (Rimasterizzato)",
+            " [ABC-1234]",
+            " [SRCS1234]",
+        ] {
+            let title = format!("Glass Hours{tag}");
+            assert!(song_match(&title, "Glass Hours", &[], ALL_TIERS) > 0, "{title:?}");
+            assert!(song_match("Glass Hours", &title, &[], ALL_TIERS) > 0, "{title:?}");
+            let file = format!("01 {title}.flac");
+            assert!(file_match(&file, "Glass Hours", &["Velvet Harbor", "Sundial"]) > 0, "{file:?}");
+        }
+        assert!(
+        );
+    }
+
+    #[test]
     fn a_note_word_hides_no_version() {
         for tag in [
             " (Clean Harbor Remix)",

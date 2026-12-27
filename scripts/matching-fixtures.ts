@@ -852,6 +852,31 @@ for (const base of BASES) {
   }
 }
 
+// The ninth review: a version beside a year, a credit with an ensemble, and "Original Version"
+// are other recordings; more tags (official music video, LP version, remasters in other
+// languages, catalogue numbers) still drop out. Both ways, in every file shape.
+const VERSION_TAGS = [
+  " (Live 1977)", " (Live, 2011)", " (Remix 2011)", " (Demo 1975)", " (Edit 2019)", " (Take 12)", " [Dub 2000]",
+  " (Live [2011])", " (with Orchestra)", " (with the Harbor Symphony)", " (with Strings)", " (feat. the Choir)",
+  " (Original Version)", " - From Live at the Hall", " (From Live at the Hall)", " [LIVE-1977]",
+]
+const MORE_TAGS = [
+  " (Official Music Video)", " (Official 4K Video)", " (Official HD Video)", " (Official Lyric Video)",
+  " (LP Version)", " (Remastered Edition)", " (Remastered In 2011)", " (Dirty)", " (Remasterizado)",
+  " (Remasterizada)", " (Remasterisé)", " (Remastert)", " (Rimasterizzato)", " [ABC-1234]", " [SRCS1234]",
+]
+let v = 0
+for (const base of BASES.filter(latin)) {
+  for (const tag of VERSION_TAGS) {
+    pair(FORMS, v++, base + tag, base, false, "version-tag")
+    pair(FORMS, v++, base, base + tag, false, "version-tag")
+  }
+  for (const tag of MORE_TAGS) {
+    pair(FORMS, v++, base + tag, base, true, "")
+    pair(FORMS, v++, base, base + tag, true, "")
+  }
+}
+
 // What may follow the title after a dash: the artist, a featured artist, tags.
 for (const tail of ["Velvet Harbor", "feat. Bo Rix", "ft Bo Rix", "Official Audio", "2011 Remaster", "FLAC"]) {
   const name = `07 Sundial - ${tail}.flac`

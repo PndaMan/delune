@@ -496,6 +496,19 @@ mod tests {
     }
 
     #[test]
+    fn a_version_with_a_year_or_an_ensemble_is_another_recording() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for tag in ["(Live 1977)", "(Remix 2011)", "(Take 12)", "(with Orchestra)", "(Original Version)"] {
+            let title = format!("Glass Hours {tag}");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        for tag in ["(Official Music Video)", "(LP Version)", "(Remastered In 2011)", "(Remasterizado)", "[ABC-1234]"] {
+            let title = format!("Glass Hours {tag}");
+            assert!(has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+    }
+
+    #[test]
     fn only_known_tags_drop_out() {
         let have = library(LibraryState::InLibrary, &["Glass Hours"]);
         for word in ["Reimagined", "Medley", "Interview", "Music Video", "Monologue", "Bonus Version"] {
