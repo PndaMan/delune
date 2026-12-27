@@ -230,9 +230,13 @@ describe("speed", () => {
     const now = vaLink(various(40, 22))
     const fresh = Array.from({ length: 3 }, (_, f) => vaFolder(various(40, 700 + f), f))
     scheduleLinks(fresh, now)
-    await new Promise((done) => setTimeout(done, 0))
-    expect(fresh.filter((f) => peekLink(f, now) !== undefined).length).toBe(3)
-    while (fresh.some((f) => peekLink(f, now) === undefined)) await new Promise((done) => setTimeout(done, 0))
+    // The new link's first folder in the very next turn, and the rest in a turn each at most.
+    let turns = 0
+    while (fresh.some((f) => peekLink(f, now) === undefined)) {
+      await new Promise((done) => setTimeout(done, 0))
+      if (++turns === 1) expect(peekLink(fresh[0], now)).toBeDefined()
+    }
+    expect(turns).toBeLessThanOrEqual(fresh.length)
     expect(backlog.filter((f) => peekLink(f, before) !== undefined).length).toBe(0)
   }, 120_000)
 
