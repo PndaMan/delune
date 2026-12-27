@@ -116,9 +116,13 @@ extension DeluneAPI {
 enum IntegrationText {
     static func state(_ i: Integration) -> String {
         if i.state == "needs-reconnect" { return "Needs reconnecting" }
-        guard i.state == "connected", let account = i.account else {
-            return i.credentialSet ? "Not checked yet" : "Not connected"
+        guard i.state == "connected" else {
+            guard i.credentialSet else { return "Not connected" }
+            // Saved: "Not checked yet" only until the first check; after that, it failed.
+            let failed = i.checkedAt != nil || !(i.lastError ?? "").isEmpty
+            return failed ? "Check failed" : "Not checked yet"
         }
+        guard let account = i.account else { return "Connected" }
         var parts = ["Connected as \(account.account)"]
         if let plan = account.plan, !plan.isEmpty { parts.append(plan) }
         switch account.lossless {
@@ -180,16 +184,24 @@ enum IntegrationText {
         return actions
     }
 
-    /// Why the last check failed, when the state line doesn't say it already: a login that needs
-    /// reconnecting says so once, in the state.
+    /// The server's answer to the last check, in red under the row, in every state: a failed
+    /// check keeps a service connected and says why here; a good one clears it.
     static func problem(_ i: Integration) -> String? {
-        guard i.state == "not-connected", let line = i.lastError, !line.isEmpty else { return nil }
+        guard let line = i.lastError, !line.isEmpty else { return nil }
         return line
     }
 
-    /// Connected but switched off: hunts go past it. Connecting switches it on, disconnecting off.
+    /// Why hunts go past it: connected but switched off, or switched on with a login that has
+    /// expired. Connecting switches it on, disconnecting off.
     static func offNote(_ i: Integration) -> String? {
-        i.credentialSet && i.state == "connected" && !i.enabled ? "Off. Hunts skip it." : nil
+        guard i.credentialSet else { return nil }
+        if i.state == "needs-reconnect" { return i.enabled ? "On, but hunts skip it until it's reconnected" : nil }
+        return i.state == "connected" && !i.enabled ? "Off. Hunts skip it." : nil
+    }
+
+    /// The switch is greyed with no login, as on the web, and while the login needs reconnecting.
+    static func canSwitch(_ i: Integration) -> Bool {
+        i.credentialSet && i.state != "needs-reconnect"
     }
 
     static func howTo(_ provider: String) -> String? {
