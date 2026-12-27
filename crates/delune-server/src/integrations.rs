@@ -105,6 +105,19 @@ pub fn slug(provider: Provider) -> &'static str {
     }
 }
 
+/// The integration a path segment names (`deezer`, `qobuz`, `tidal`, `youtube-music`),
+/// matched exactly; none for anything else, Soulseek included.
+#[must_use]
+pub fn provider_from_slug(slug: &str) -> Option<Provider> {
+    match slug {
+        "deezer" => Some(Provider::Deezer),
+        "qobuz" => Some(Provider::Qobuz),
+        "tidal" => Some(Provider::Tidal),
+        "youtube-music" => Some(Provider::YoutubeMusic),
+        _ => None,
+    }
+}
+
 /// How the login is given for `provider`.
 #[must_use]
 pub const fn credential_kind(provider: Provider) -> CredentialKind {
@@ -1115,9 +1128,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ServicePath {
             .await
             .map(|UrlPath(params)| params)
             .map_err(|_| integration_of(Provider::Soulseek).unwrap_err())?;
-        let name = params.get("provider").cloned().unwrap_or_default();
-        let provider = serde_json::from_value::<Provider>(serde_json::Value::String(name))
-            .map_err(|_| integration_of(Provider::Soulseek).unwrap_err())?;
+        let name = params.get("provider").map_or("", String::as_str);
+        let provider = provider_from_slug(name).ok_or_else(|| integration_of(Provider::Soulseek).unwrap_err())?;
         integration_of(provider).map(Self)
     }
 }
@@ -1605,5 +1617,15 @@ mod tests {
         let ran = run("sh", &quiet, Provider::Deezer, None, None, Duration::from_secs(10), &|_| {}).await;
         assert_eq!(ran.said, None);
         assert_eq!(stopped(Provider::Deezer, &ran.status, None), "Deezer stopped (exit 1).");
+    }
+
+    #[test]
+    fn a_path_names_an_integration_only_by_its_exact_slug() {
+        for provider in PROVIDERS {
+            assert_eq!(provider_from_slug(slug(provider)), Some(provider));
+        }
+        for not in ["soulseek", "spotify", "", "Deezer", "youtube_music", " deezer"] {
+            assert_eq!(provider_from_slug(not), None, "{not:?}");
+        }
     }
 }

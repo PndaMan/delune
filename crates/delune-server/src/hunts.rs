@@ -2083,12 +2083,9 @@ pub async fn integration(
     if app.accounts.mode() == delune_core::api::AuthMode::Open {
         return error(StatusCode::FORBIDDEN, "needs-sign-in", "Integrations need sign-in: connect Navidrome first.");
     }
-    let Ok(provider) = serde_json::from_value::<delune_core::Provider>(serde_json::Value::String(provider)) else {
+    let Some(provider) = crate::integrations::provider_from_slug(&provider) else {
         return error(StatusCode::NOT_FOUND, "not-an-integration", "delune has no integration for that service.");
     };
-    if !crate::integrations::PROVIDERS.contains(&provider) {
-        return error(StatusCode::NOT_FOUND, "not-an-integration", "delune has no integration for that service.");
-    }
     let hunt = match owned(&app, &user, &id) {
         Ok(hunt) => hunt,
         Err(response) => return *response,
