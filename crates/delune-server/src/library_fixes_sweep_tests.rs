@@ -290,7 +290,10 @@ async fn case(scenario: Scenario, mode: Mode) -> Result<(), String> {
     let after = world.fresh().await;
     let gone = !findings(&after).iter().any(|f| what(f) == what(&finding));
     let said_fixed = job["state"] == "done" && job["fixed"] == 1;
-    if said_fixed != gone {
+    // A change made since the check may settle it by itself (the extra copy deleted); then only the job's own word
+    // counts, and it mustn't say fixed.
+    let stale = matches!(mode, Mode::Modified | Mode::Deleted | Mode::DuringImport);
+    if said_fixed != gone && !(stale && !said_fixed) {
         return Err(format!(
             "the job said {job} but a fresh check {} it",
             if gone { "doesn't find" } else { "still finds" }
