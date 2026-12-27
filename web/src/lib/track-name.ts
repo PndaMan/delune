@@ -20,10 +20,13 @@ function remember<R>(cache: Map<string, R>, key: string, make: () => R): R {
   const hit = cache.get(key)
   if (hit !== undefined) return hit
   const made = make()
-  if (cache.size >= 200_000) cache.clear()
+  // Bounded: a long search reads many names, and a cleared cache only costs a re-read.
+  if (cache.size >= (cache === CACHES.fileForms ? 2_000 : 8_000)) cache.clear()
   cache.set(key, made)
   return made
 }
+/** How many readings are remembered, across every cache (for the memory test). */
+export const remembered = () => Object.values(CACHES).reduce((n, c) => n + c.size, 0)
 const contextKey = (artists: readonly (string | null | undefined)[]) => artists.map((a) => a ?? "").join("\u0001")
 
 const AUDIO = new Set(["flac", "alac", "wav", "aif", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "oga", "wv", "ape", "dsf", "dff"])
@@ -756,7 +759,7 @@ export function songMatch(
 /** A title read once for every song it's held to: its keys, recording marks and loose forms. */
 export type Reading = { key: string; bare: string; marks: string; raw: LooseForm; forms: LooseForm[] }
 /** A library song read once for every file held to it. */
-export type SongForms = { key: string; bare: string; marks: string; raw: LooseForm; forms: LooseForm[] }
+export type SongForms = { key: string; bare: string; marks: string; raw: LooseForm; forms: LooseForm[]; named: string[][] }
 
 /** The key now, the rest when a match first needs it: most files are settled by their key. */
 function reading(title: string, artists: readonly (string | null | undefined)[]): Reading {
@@ -789,6 +792,7 @@ export function songForms(library: string, artists: readonly (string | null | un
     marks: recordingMarks(library, artists),
     raw: looseForm(library),
     forms: looseForms(library, artists).map(looseForm),
+    named: namedArtists(artists),
   }
 }
 
@@ -810,7 +814,7 @@ function readingMatch(r: Reading, s: SongForms, named: string[][], tiers: readon
 }
 
 /** A file name read once for every song it's held to, knowing the album's artist and title. */
-export type FileForms = { titles: Reading[]; loose: Reading[]; named: string[][] }
+export type FileForms = { titles: Reading[]; loose: Reading[] }
 export function fileForms(fileName: string, context: readonly (string | null | undefined)[] = []): FileForms {
   // The same rip turns up from many peers: its files are read once.
   return remember(CACHES.fileForms, `${fileName}\u0000${contextKey(context)}`, () => fileFormsNow(fileName, context))
@@ -821,7 +825,6 @@ function fileFormsNow(fileName: string, context: readonly (string | null | undef
   return {
     titles: titles.map((t) => reading(t, artists)),
     loose: loose.map((t) => reading(t, artists)),
-    named: namedArtists(artists),
   }
 }
 
@@ -832,11 +835,40 @@ export const exactly = (file: FileForms, song: SongForms) => !!song.key && file.
 export function formsMatch(file: FileForms, song: SongForms): 0 | 1 | 2 | 3 {
   let best: 0 | 1 | 2 | 3 = 0
   for (const t of file.titles) {
-    const tier = readingMatch(t, song, file.named, [1, 2])
+    const tier = readingMatch(t, song, song.named, [1, 2])
     if (tier && (!best || tier < best)) best = tier
   }
   if (best) return best
-  return file.loose.some((t) => readingMatch(t, song, file.named, [3]) === 3) ? 3 : 0
+  return file.loose.some((t) => readingMatch(t, song, song.named, [3]) === 3) ? 3 : 0
+}
+
+/** Letters and digits only, as the keys spell them. */
+const spelled = (text: string) => lower(text).replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "")
+/** Whether `needle`'s letters come in `hay` in order (by code unit, which only errs towards yes). */
+const within = (needle: string, hay: string) => {
+  if (hay.includes(needle)) return true
+  let at = 0
+  for (let i = 0; i < needle.length; i++) {
+    at = hay.indexOf(needle[i], at)
+    if (at < 0) return false
+    at++
+  }
+  return true
+}
+
+/**
+ * Whether an artist or album can change how a file reads. A file's readings only ever compare
+ * the context with pieces of its own name, so a name that doesn't hold the context's letters in
+ * order reads as if it weren't known: one reading then serves every track of a compilation.
+ * `name`: [`spelledName`] of the file; `known`: [`spellings`] of the artist or album.
+ */
+export const bearsOn = (name: string, known: readonly string[]) => known.some((k) => within(k, name))
+/** A file name as [`bearsOn`] reads it. */
+export const spelledName = spelled
+/** An artist or album as [`bearsOn`] reads it: its key and its words, "Pt" also as written. */
+export function spellings(known: string): string[] {
+  const keys = [titleKey(known), wordsOf(lower(known).replace(/&/g, " and ")).join("")]
+  return [...keys, ...keys.map((k) => k.replace(/part/g, "pt"))]
 }
 
 /** How a file is a library song, as [`songMatch`]: the best of its readings. */

@@ -6,8 +6,8 @@ import type { Candidate, ResolvedLink } from "@/lib/api"
 import { type LibraryMatch, ownership } from "@/lib/library"
 import { MAINS_MISTAKES } from "@/lib/mains-mistakes"
 import * as main from "@/lib/track-name.main"
-import { matchLink } from "@/lib/tracklist"
-import { fileMatch } from "@/lib/track-name"
+import { matchLink, peekLink, scheduleLinks } from "@/lib/tracklist"
+import { fileMatch, remembered } from "@/lib/track-name"
 
 // A pasted link against a shared folder, by the shared fixtures (fixtures/matching): the same
 // match ownership uses, knowing the link's artist and album.
@@ -204,6 +204,25 @@ describe("speed", () => {
     }
   })
 
+  test("comparing a search's folders gives the page back between folders", async () => {
+    const wanted = various(40, 7)
+    const folders = Array.from({ length: 60 }, (_, f) => vaFolder(f % 10 === 0 ? wanted : various(40, 100 + f), 5 + f))
+    const link = vaLink(wanted)
+    scheduleLinks(folders, link)
+    expect(folders.every((f) => peekLink(f, link) === undefined)).toBe(true)
+    const turns: number[] = []
+    let last = performance.now()
+    while (folders.some((f) => peekLink(f, link) === undefined)) {
+      await new Promise((done) => setTimeout(done, 0))
+      const now = performance.now()
+      turns.push(now - last)
+      last = now
+    }
+    expect(turns.length).toBeGreaterThan(1)
+    expect(Math.max(...turns)).toBeLessThan(50)
+    expect(folders.filter((f) => peekLink(f, link)?.kind === "album" && (peekLink(f, link) as { matched: number }).matched === 40).length).toBe(6)
+  }, 120_000)
+
   test("what's remembered stays bounded", () => {
     const wanted = various(40, 9)
     const link = vaLink(wanted)
@@ -214,6 +233,7 @@ describe("speed", () => {
     for (const f of kept) matchLink(f, link)
     Bun.gc(true)
     const grown = (process.memoryUsage().heapUsed - before) / 1e6
+    expect(remembered()).toBeLessThan(100_000)
     expect(grown).toBeLessThan(60)
   }, 120_000)
 

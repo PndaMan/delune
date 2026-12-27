@@ -4,7 +4,18 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { exactly, type FileForms, fileForms, formsMatch, sceneGroup, songForms, withoutGroup } from "@/lib/track-name"
+import {
+  bearsOn,
+  exactly,
+  type FileForms,
+  fileForms,
+  formsMatch,
+  sceneGroup,
+  songForms,
+  spelledName,
+  spellings,
+  withoutGroup,
+} from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -97,9 +108,12 @@ export function claim(
 ): { held: boolean[]; used: boolean[] } {
   const group = sceneGroup(files)
   const named = files.map((name) => (group ? withoutGroup(name, group) : name))
-  // Each song and each file is read once, and a file once per context; exact keys first, so
-  // the tolerant match only runs on what's left.
+  // Each song is read once, and each file once for every context that bears on its name: an
+  // artist the name doesn't hold reads as unknown, so a compilation's per-track artists don't
+  // make a file read again for every track. Exact keys go first, so the tolerant match only runs
+  // on what's left.
   const contexts = songs.map((_, i) => contextOf(i))
+  const forms = songs.map((title, i) => songForms(title, contexts[i].slice(0, 1)))
   // Songs that share a context (all of them, but on a compilation) share each file's reading.
   const ids = new Map<string, number>()
   const contextId = contexts.map((c) => {
@@ -107,11 +121,26 @@ export function claim(
     if (!ids.has(key)) ids.set(key, ids.size)
     return ids.get(key) ?? 0
   })
-  const forms = songs.map((title, i) => songForms(title, contexts[i].slice(0, 1)))
+  const spelt = new Map<string, string[]>()
+  const spell = (c: string) => {
+    let known = spelt.get(c)
+    if (!known) spelt.set(c, (known = spellings(c)))
+    return known
+  }
+  const names = named.map(spelledName)
+  const readings = named.map(() => new Map<string, FileForms>())
   const read: (FileForms | undefined)[] = []
   const fileOf = (f: number, i: number) => {
     const at = f * ids.size + contextId[i]
-    return (read[at] ??= fileForms(named[f], contexts[i]))
+    let file = read[at]
+    if (!file) {
+      const context = contexts[i].map((c) => (c && bearsOn(names[f], spell(c)) ? c : null))
+      const key = context.map((c) => c ?? "").join("\u0001")
+      file = readings[f].get(key)
+      if (!file) readings[f].set(key, (file = fileForms(named[f], context)))
+      read[at] = file
+    }
+    return file
   }
   const tiers: (number | undefined)[] = []
   const tierOf = (f: number, i: number) => (tiers[f * songs.length + i] ??= formsMatch(fileOf(f, i), forms[i]))

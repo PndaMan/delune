@@ -11,7 +11,7 @@ import { coverStatus, holdsAlbum, libraryAlbumOf, type Ownership, ownership, use
 import { formatBytes, formatRuntime, formatSpeed, plural } from "@/lib/format"
 import { describeQuality, TIER_BG, TIER_TEXT, tierOf } from "@/lib/quality"
 import { isSceneName } from "@/lib/track-name"
-import { type LinkMatch, matchLink, useResolved } from "@/lib/tracklist"
+import { type LinkMatch, useLinkMatch } from "@/lib/tracklist"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -41,7 +41,7 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
   const library = useLibraryAlbum(c.parent, c.title)
   const owned = ownership(c, library.data)
   const status = coverStatus(exact ?? sameAlbum, owned)
-  const linkMatch = matchLink(c, useResolved())
+  const linkMatch = useLinkMatch(c)
   // A download in flight says the most; after that, what the library holds beats job history.
   const job = exact ?? sameAlbum
   const badge =
