@@ -281,17 +281,18 @@ pub fn remember(app: &AppState, artist: &str, album: &str, found: LibraryMatch) 
 /// neither, finding the album is enough.
 #[must_use]
 pub fn has_whole(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>) -> bool {
-    use delune_library::merge::{same_song, title_key};
+    use delune_core::song_match::song_key;
     if found.state != LibraryState::InLibrary {
         return false;
     }
     if !tracks.is_empty() {
-        let have: Vec<String> = found.tracks.iter().map(|t| title_key(&t.title)).collect();
+        // Each library song stands for one track: "Intro" once doesn't hold both discs' intros.
+        let mut have: Vec<Option<String>> = found.tracks.iter().map(|t| Some(song_key(&t.title))).collect();
         return tracks
             .iter()
-            .map(|t| title_key(&t.title))
+            .map(|t| song_key(&t.title))
             .filter(|key| !key.is_empty())
-            .all(|key| have.iter().any(|h| same_song(h, &key)));
+            .all(|key| have.iter_mut().find(|h| h.as_deref() == Some(key.as_str())).map(Option::take).is_some());
     }
     track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
 }
@@ -363,6 +364,60 @@ mod tests {
             .zip(titles)
             .map(|(position, t)| HuntTrack { disc: 1, position, title: (*t).into(), duration_secs: None })
             .collect()
+    }
+
+    /// The shared table (fixtures/matching/tracks.json) the web's `ownership` and iOS's
+    /// `LibraryCopy.missing` read too: a file's song against the library's.
+    #[test]
+    fn the_shared_track_table_holds() {
+        use delune_core::song_match::{file_title_in, file_titles};
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            library: String,
+            file: String,
+            owned: bool,
+            artist: Option<String>,
+            album: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Folder {
+            id: String,
+            library: Vec<String>,
+            files: Vec<String>,
+            missing: Vec<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            artist: String,
+            album: String,
+            cases: Vec<Case>,
+            folders: Vec<Folder>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/tracks.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(table.cases.len() > 1000);
+        let wrong: Vec<String> = table
+            .cases
+            .iter()
+            .filter(|c| !std::path::Path::new(&c.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg")))
+            .filter(|c| {
+                let library = library(LibraryState::InLibrary, &[&c.library]);
+                let context =
+                    [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
+                file_titles(&c.file, &context).iter().any(|t| has_whole(&library, &listed(&[t]), None)) != c.owned
+            })
+            .map(|c| format!("{}: {:?} against {:?}", c.id, c.file, c.library))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+        for folder in &table.folders {
+            let have: Vec<&str> = folder.library.iter().map(String::as_str).collect();
+            let titles: Vec<String> =
+                folder.files.iter().map(|f| file_title_in(f, &[&table.artist, &table.album])).collect();
+            let wanted: Vec<&str> = titles.iter().map(String::as_str).collect();
+            let whole = has_whole(&library(LibraryState::InLibrary, &have), &listed(&wanted), None);
+            assert_eq!(whole, folder.missing.is_empty(), "{}", folder.id);
+        }
     }
 
     #[test]

@@ -29,6 +29,8 @@ const EDITION_WORDS: &[&str] = &[
     "collectors",
     "deluxe",
     "digital",
+    "disc",
+    "disk",
     "edition",
     "ep",
     "expanded",
@@ -63,7 +65,7 @@ const EDITION_WORDS: &[&str] = &[
 const FILLER: &[&str] = &["the", "and", "with", "a"];
 
 fn edition_word(word: &str) -> bool {
-    if EDITION_WORDS.contains(&word) || FILLER.contains(&word) {
+    if EDITION_WORDS.contains(&word) || FILLER.contains(&word) || disc_number(word) {
         return true;
     }
     // Years, sample rates and bit depths ("2019", "24", "96", "44"), and ordinals
@@ -75,12 +77,26 @@ fn edition_word(word: &str) -> bool {
         && matches!(suffix, "" | "st" | "nd" | "rd" | "th" | "bit" | "khz")
 }
 
+/// "cd2", "disc1": one disc of an album split across folders.
+fn disc_number(word: &str) -> bool {
+    ["cd", "disc", "disk"].iter().any(|p| {
+        word.strip_prefix(p).is_some_and(|n| !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
 /// Whether a bracket group or dash tail only labels an edition: every word is an
 /// edition word, and at least one isn't just a number or a joining word.
 fn is_label(words: &[String]) -> bool {
+    // "(feat. Bo Rix)": who sings on it, not another album. "(with …)" can be the title's own
+    // words ("Songs (With Love)"), so it stays.
+    if words.len() > 1 && matches!(words[0].as_str(), "feat" | "ft" | "featuring") {
+        return true;
+    }
     let labelled = !words.is_empty()
         && words.iter().all(|w| edition_word(w))
-        && words.iter().any(|w| EDITION_WORDS.contains(&w.as_str()) || w.ends_with("bit") || w.ends_with("khz"));
+        && words
+            .iter()
+            .any(|w| EDITION_WORDS.contains(&w.as_str()) || w.ends_with("bit") || w.ends_with("khz") || disc_number(w));
     labelled || is_year_only(words)
 }
 
@@ -94,6 +110,13 @@ fn is_year_only(words: &[String]) -> bool {
 #[must_use]
 pub fn artist_key(name: &str) -> String {
     let mut words = fold(name).split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    // A compilation's artist, however it's spelled: "Various Artists", "Various", "VA", "V.A.".
+    if matches!(
+        words.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
+        ["various" | "va"] | ["various", "artists"] | ["v", "a"]
+    ) {
+        return "variousartists".to_owned();
+    }
     if let Some(cut) = words.iter().position(|w| matches!(w.as_str(), "feat" | "ft" | "featuring"))
         && cut > 0
     {
@@ -110,6 +133,9 @@ pub fn artist_key(name: &str) -> String {
 /// "Untrue (Live)" stays "untruelive".
 #[must_use]
 pub fn title_key(title: &str) -> String {
+    // Full-width brackets and dashes ("（Deluxe）") are brackets and dashes.
+    let title: String = title.chars().map(crate::text::narrow).collect();
+    let title = title.as_str();
     // Bracket groups: dropped when they only label an edition, else kept as words.
     let mut kept = String::with_capacity(title.len());
     let mut rest = title;
@@ -291,6 +317,60 @@ mod tests {
         assert_eq!(title_key("Single EP"), "single");
         assert!(!same(("Mount Kimbie", "EP"), ("Mount Kimbie", "EP 2")));
         assert_eq!(title_key("1989"), "1989");
+    }
+
+    /// The shared table (fixtures/matching/albums.json) the web and iOS read too.
+    #[test]
+    fn the_shared_album_table_holds() {
+        #[derive(serde::Deserialize)]
+        struct Side {
+            artist: String,
+            title: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            a: Side,
+            b: Side,
+            same: bool,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            cases: Vec<Case>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/albums.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(table.cases.len() > 400);
+        let wrong: Vec<String> = table
+            .cases
+            .iter()
+            .filter(|c| {
+                let (a, b) = (named(&c.a.artist, &c.a.title), named(&c.b.artist, &c.b.title));
+                let keyed = album_key(&c.a.artist, &c.a.title) == album_key(&c.b.artist, &c.b.title);
+                same_album(&a, &b) != c.same || same_album(&b, &a) != c.same || (c.same && !keyed)
+            })
+            .map(|c| format!("{}: {:?}/{:?} vs {:?}/{:?}", c.id, c.a.artist, c.a.title, c.b.artist, c.b.title))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn discs_and_featured_artists_are_labels() {
+        for disc in ["cd1", "cd12", "disc2", "disk3"] {
+            assert!(disc_number(disc), "{disc}");
+        }
+        for not in ["cd", "cd123", "cdx", "disco", "disc", "dvd1", "1cd"] {
+            assert!(!disc_number(not), "{not}");
+        }
+        assert_eq!(title_key("Glass Hours [Disc12]"), "glasshours");
+        assert_eq!(title_key("Glass Hours [Disc123]"), "glasshoursdisc123");
+        assert_eq!(title_key("Glass Hours (Feat)"), "glasshoursfeat", "a word, not who's on it");
+        assert_eq!(title_key("Glass Hours (feat. Bo Rix)"), "glasshours");
+        assert_eq!(title_key("Glass Hours (Featuring Bo Rix)"), "glasshours");
+        assert_eq!(title_key("Glass Hours (ft. Bo Rix)"), "glasshours");
+        assert_eq!(artist_key("V A"), "variousartists");
+        assert_eq!(artist_key("Various Artists Choir"), "variousartistschoir");
+        assert_eq!(artist_key("VA Lane"), "valane");
     }
 
     #[test]

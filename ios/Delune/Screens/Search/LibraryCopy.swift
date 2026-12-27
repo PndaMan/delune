@@ -25,10 +25,188 @@ enum LibraryCopy {
     }
 
     /// The audio files the library doesn't have yet (all of them when the album isn't there).
+    /// Each library song stands for one file: an album with "Intro" once doesn't own both discs'
+    /// intros. Same rules as the web's `ownership` (fixtures/matching/tracks.json).
     static func missing(_ audio: [CandidateFile], in holding: LibraryHolding?) -> [CandidateFile] {
         guard let holding, holding.owned else { return audio }
-        let owned = Set(holding.tracks.map { SearchModel.key($0.title) })
-        return audio.filter { !owned.contains(SearchModel.key(Format.trackTitle($0.name))) }
+        var owned: [String: Int] = [:]
+        for track in holding.tracks {
+            let key = songKey(track.title)
+            if !key.isEmpty { owned[key, default: 0] += 1 }
+        }
+        let context = [holding.artist, holding.album]
+        return audio.filter { file in
+            // Best guess first: "01 - Other Guy - Title" is "Title" when there's no "Other Guy - Title".
+            for guess in fileTitles(file.name, context: context) {
+                let key = songKey(guess)
+                if let left = owned[key], left > 0 {
+                    owned[key] = left - 1
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    /// Bracketed words that are notes, not part of the song's name: "(feat. …)", "[2011 Remaster]".
+    private static let note =
+        #"^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
+    /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- From …".
+    private static let dashLabel =
+        #"^\s*((\d{4}\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
+
+    private static func isDashLabel(_ part: String) -> Bool {
+        part.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Split on a dash that's a word of its own, as "Artist - Title" names are. En and em dashes too.
+    private static func dashParts(_ text: String) -> [String] {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        return words.split(omittingEmptySubsequences: false, whereSeparator: { ["-", "\u{2013}", "\u{2014}"].contains($0) })
+            .map { $0.joined(separator: " ") }
+    }
+
+    /// A bracketed number reads as a plain one: "(01) Title" and "[01] Title" are "01 Title".
+    private static func tidyStem(_ stem: Substring) -> String {
+        let stem = stem.trimmingCharacters(in: .whitespaces)
+        for pattern in [#"^\((\d{1,3})\)\s*"#, #"^\[(\d{1,3})\]\s*"#] {
+            if let found = stem.range(of: pattern, options: .regularExpression) {
+                let digits = stem[found].filter { $0.isASCII && $0.isNumber }
+                return "\(digits) \(stem[found.upperBound...])"
+            }
+        }
+        return stem
+    }
+
+    /// A dash segment that names a version ("Live", "Radio Edit"): another recording, never an artist.
+    private static let versionWords: Set<String> = [
+        "live", "remix", "mix", "edit", "acoustic", "instrumental", "demo", "reprise", "version", "session",
+        "unplugged", "rework", "dub", "extended", "karaoke", "cappella", "stripped", "cover",
+    ]
+
+    private static func isVersion(_ part: String) -> Bool {
+        part.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).contains { versionWords.contains($0.lowercased()) }
+    }
+
+    /// Every title a shared file name could hold, best guess (`fileTitle`) first, as the web's
+    /// `fileTitles`. After a track number, any one dash segment, first or last, may be an artist:
+    /// "01 - Other Guy - Title" on a compilation, "01 Title - Velvet Harbor". A segment that names a
+    /// version ("- Live") never is, and the album or its artist (`context`) is never the title. The
+    /// whole name is a guess too, for titles that start with a number ("99 Lanterns").
+    nonisolated static func fileTitles(_ fileName: String, context: [String?] = []) -> [String] {
+        let primary = fileTitle(fileName, context: context)
+        let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
+        guard let dot = leaf.lastIndex(of: "."), dot > leaf.startIndex,
+              audioExtensions.contains(leaf[leaf.index(after: dot)...].lowercased())
+        else { return [primary] }
+        let stem = tidyStem(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        var titles = [primary, stem]
+        let parts = dashParts(stem)
+        let isNumber = { (part: String) in (1...3).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber } }
+        var rest: [String]?
+        if let number = parts.firstIndex(where: isNumber), number < parts.count - 1 {
+            rest = Array(parts[(number + 1)...])
+        } else if let title = afterPosition(stem) {
+            rest = dashParts(title)
+        }
+        if let rest, !rest.isEmpty {
+            titles.append(rest.joined(separator: " - "))
+            if rest.count > 1 {
+                titles.append(rest.dropFirst().joined(separator: " - "))
+                // "03 - Glass Hours - Glass Hours Again": what's left is the album's name, not the
+                // title, unless what's dropped is a name the context knows ("03 Glass Hours - Velvet Harbor").
+                let known = { (part: String) in context.contains { $0.map { !$0.isEmpty && songKey($0) == songKey(part) } ?? false } }
+                let before = rest.dropLast().joined(separator: " - ")
+                let tail = rest[rest.count - 1]
+                if !isVersion(tail), !known(before) || known(tail) { titles.append(before) }
+            }
+        }
+        var seen = Set<String>()
+        return titles.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// The title after a leading "A1 ", "03. " or "2-04 ".
+    private static func afterPosition(_ stem: String) -> String? {
+        for position in [#"^[A-H]\d{1,2}[\s.\-)]+"#, #"^(\d[-.])?\d{1,3}[\s.\-)]+"#] {
+            if let found = stem.range(of: position, options: .regularExpression), found.upperBound < stem.endIndex {
+                return String(stem[found.upperBound...])
+            }
+        }
+        return nil
+    }
+
+    /// A comparison key for song titles, the web's `titleKey`: case, accents, full-width letters,
+    /// punctuation and notes don't count, "&" reads as "and"; a version ("(Remix)") stays. Only the
+    /// same key is the same song: "Night" isn't "Nightmare". Marks of other scripts stay with their
+    /// letter: "が" isn't "か".
+    nonisolated static func songKey(_ title: String) -> String {
+        let decomposed = title.decomposedStringWithCompatibilityMapping.unicodeScalars
+            .filter { !(0x300...0x36F).contains($0.value) }
+        let folded = String(String.UnicodeScalarView(decomposed)).precomposedStringWithCanonicalMapping.lowercased()
+        // Bracket groups: dropped when they're a note, else kept as words.
+        var kept = ""
+        var rest = Substring(folded)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" }) {
+            kept += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : "]"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                kept.append(rest[open])
+                rest = inside
+                continue
+            }
+            let inner = String(inside[..<end])
+            if inner.range(of: note, options: [.regularExpression, .caseInsensitive]) == nil { kept += " \(inner) " }
+            rest = inside[inside.index(after: end)...]
+        }
+        kept += rest
+        var parts = dashParts(kept)
+        if parts.count > 1 { parts = [parts[0]] + parts.dropFirst().filter { !isDashLabel($0) } }
+        var text = parts.joined(separator: " ")
+        if let feat = text.range(of: #"\s(feat\.?|ft\.|featuring)\s.*$"#, options: .regularExpression) {
+            text.removeSubrange(feat)
+        }
+        text = text.replacingOccurrences(of: "&", with: "and").replacingOccurrences(of: "colour", with: "color")
+        return String(text.filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static let audioExtensions: Set<String> =
+        ["flac", "alac", "wav", "aif", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "oga", "wv", "ape", "dsf", "dff"]
+
+    /// The song title in a shared file name, read as the web's `parseTrackName` reads it:
+    /// "Artist - Album - 03 - Time.flac", "03. Time.flac", "2-04 Time.flac", "A1 Time.flac" and
+    /// "01-artist-time.flac" are all "Time". `context` names the album and its artist: "03 - Artist -
+    /// Time.flac" is then "Time" too. A file that isn't audio keeps its whole name.
+    nonisolated static func fileTitle(_ fileName: String, context: [String?] = []) -> String {
+        let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
+        guard let dot = leaf.lastIndex(of: "."), dot > leaf.startIndex,
+              audioExtensions.contains(leaf[leaf.index(after: dot)...].lowercased())
+        else { return leaf }
+        let raw = tidyStem(leaf[..<dot])
+
+        // Scene releases: "01-artist-title_words.flac".
+        if !raw.contains(" "), raw.range(of: #"^\d{1,3}-[^-]"#, options: .regularExpression) != nil,
+           let dash = raw.firstIndex(of: "-")
+        {
+            let parts = raw[raw.index(after: dash)...].split(separator: "-")
+                .map { $0.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let title = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : (parts.first ?? "")
+            if !title.isEmpty { return title }
+        }
+
+        let stem = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        var parts = dashParts(stem)
+        let isNumber = { (part: String) in (1...3).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber } }
+        if let number = parts.firstIndex(where: isNumber), number < parts.count - 1 {
+            let known = Set(context.compactMap { $0 }.map(songKey).filter { !$0.isEmpty })
+            var rest = Array(parts[(number + 1)...])
+            while rest.count > 1, known.contains(songKey(rest[0])), !isDashLabel(rest[1]) { rest.removeFirst() }
+            return rest.joined(separator: " - ")
+        }
+        if let title = afterPosition(stem) { return title }
+        while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
+        return parts.last ?? stem
     }
 
     /// A folder's cover state from what the library holds: every track, some, or the album with

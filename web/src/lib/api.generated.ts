@@ -768,6 +768,11 @@ export type FinishUpload = {
    * The library album these tracks fill in (see [`TargetAlbum`]).
    */
   target_album: TargetAlbum | null
+  /**
+   * Each file's size, by index, as the sender has it. When given, an upload missing any of
+   * it isn't finished: the answer is a 409 with what has arrived ([`UploadIncomplete`]).
+   */
+  sizes?: Array<number> | null
 }
 
 export type FixAllRequest = {
@@ -3145,6 +3150,8 @@ export type UploadAlbum = {
    */
   last_at: number
 }
+
+export type UploadIncomplete = { code: string; received: Array<number> }
 
 export type UploadPerson = {
   username: string

@@ -4,7 +4,7 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
+import { fileTitles, sameTitle, titleKey } from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -61,15 +61,24 @@ export type Ownership = {
  */
 export function ownership(candidate: Candidate, library: LibraryMatch | undefined): Ownership | null {
   if (!library || library.state !== "in-library") return null
-  const titles = library.tracks.map((t) => titleKey(t.title)).filter(Boolean)
+  // Each library song stands for one file: an album with "Intro" once doesn't own both discs' intros.
+  const titles: (string | null)[] = library.tracks.map((t) => titleKey(t.title)).filter(Boolean)
 
   const missing = new Set<string>()
   let owned = 0
   for (const file of candidate.files) {
     if (!file.audio) continue
-    const title = titleKey(parseTrackName(file.name).title)
-    if (titles.some((t) => sameTitle(title, t))) owned++
-    else missing.add(file.name)
+    // Best guess first: "01 - Other Guy - Title" is "Title" when the library has no "Other Guy - Title".
+    let at = -1
+    for (const guess of fileTitles(file.name, [library.artist, library.album])) {
+      const key = titleKey(guess)
+      at = titles.findIndex((t) => t !== null && sameTitle(key, t))
+      if (at >= 0) break
+    }
+    if (at >= 0) {
+      titles[at] = null
+      owned++
+    } else missing.add(file.name)
   }
   return { complete: missing.size === 0, missing, owned }
 }

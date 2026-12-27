@@ -28,7 +28,6 @@ use axum::{
 };
 use delune_core::Provider;
 use delune_core::api::{ApiError, AuthMode, NavidromePlaylist, NavidromePlaylistRequest, ResolvedLink, ResolvedTrack};
-use delune_library::merge::{same_song, title_key};
 use delune_navidrome::Song;
 use serde::{Deserialize, Serialize};
 
@@ -425,15 +424,28 @@ fn place(songs: &mut [MirrorSong], albums: Vec<(MirrorAlbum, Vec<String>, bool)>
 /// Whether a library song is the original's song: the same title (however
 /// remastered or bracketed) by the same lead artist.
 fn fits(song: &Song, wanted: &MirrorSong) -> bool {
-    let title_ok = names_match(&normalize(&song.title), &normalize(&wanted.title))
-        || same_song(&title_key(&song.title), &title_key(&wanted.title));
+    use delune_core::album_match::artist_key;
+    // The same song key the web and iPhone use (fixtures/matching/tracks.json): "Night" isn't
+    // "Nightmare", "(2011 Remaster)" doesn't count.
+    let title_ok = delune_core::song_match::same_song(&song.title, &wanted.title);
+    // Featured artists, "&" and a leading "The" don't make another lead artist.
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
-        let lead = normalize(lead);
+        let lead = artist_key(lead);
         let theirs = song.artist.as_deref().unwrap_or_default();
-        lead_artist(Some(theirs)).is_some_and(|a| names_match(&normalize(a), &lead))
-            || (lead.len() >= 3 && normalize(theirs).contains(&lead))
+        lead_artist(Some(theirs)).is_some_and(|a| artist_key(a) == lead) || credited(theirs, &lead)
     });
     title_ok && artist_ok
+}
+
+/// Whether `lead` (an [`artist_key`](delune_core::album_match::artist_key)) is one of the artists
+/// credited in `theirs`: "Ann Vale & Bo Rix" credits "Ann Vale", but "Velvet Harbor" doesn't
+/// credit "Velvet".
+fn credited(theirs: &str, lead: &str) -> bool {
+    use delune_core::album_match::artist_key;
+    const JOINS: &[&str] = &["and", "feat", "ft", "featuring", "with", "x", "vs"];
+    let words = delune_core::text::words(theirs);
+    // Each run of words between joins is one artist.
+    words.split(|w| JOINS.contains(&w.as_str())).any(|run| !run.is_empty() && artist_key(&run.join(" ")) == lead)
 }
 
 /// The library's copy of a song, from what a search found: preferring the album's
@@ -701,6 +713,56 @@ mod tests {
             on: None,
             have: false,
         }
+    }
+
+    /// A playlist's song against a library song, by the shared table (fixtures/matching/tracks.json)
+    /// and a lead artist however it's credited.
+    #[test]
+    fn a_playlist_song_is_had_by_the_shared_table() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            library: String,
+            file: String,
+            owned: bool,
+            artist: Option<String>,
+            album: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            artist: String,
+            album: String,
+            cases: Vec<Case>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/tracks.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let credits = [
+            ("Velvet Harbor", true),
+            ("Velvet Harbor feat. Bo Rix", true),
+            ("Velvet Harbor ft. Bo Rix", true),
+            ("Velvet Harbor, Bo Rix", true),
+            ("The Velvet Harbor", true),
+            ("VELVET HARBOR", true),
+            ("Velvét Harbor", true),
+            ("Quiet Orbit", false),
+            ("Velvet", false),
+        ];
+        let mut wrong = Vec::new();
+        for c in table.cases.iter().filter(|c| c.id.contains("-plain-") || !c.id.starts_with(char::is_numeric)) {
+            let context =
+                [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
+            let titles = delune_core::song_match::file_titles(&c.file, &context);
+            for (credit, same_artist) in credits {
+                let had = titles.iter().any(|title| {
+                    fits(&song("1", &c.library, "Velvet Harbor", "Glass Hours"), &wanted(title, credit, None))
+                });
+                let title = &titles[0];
+                if had != (c.owned && same_artist) {
+                    wrong.push(format!("{}: {title:?} by {credit:?} against {:?}", c.id, c.library));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]

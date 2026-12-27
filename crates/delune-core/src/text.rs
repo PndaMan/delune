@@ -11,7 +11,7 @@
 #[must_use]
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
+    for c in compose_kana(s).chars().map(narrow) {
         match c {
             '&' | '+' => out.push_str(" and "),
             '\'' | '’' | '‘' | '`' | '´' => {}
@@ -30,12 +30,63 @@ pub fn fold(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Kana with their voiced marks written apart ("か" and U+3099, as macOS names files) as the one
+/// letter they are ("が"), so the mark isn't lost: "が" and "か" are other letters.
+#[must_use]
+pub fn compose_kana(s: &str) -> std::borrow::Cow<'_, str> {
+    const VOICED: [(&str, &str); 2] = [
+        ("かきくけこさしすせそたちつてとはひふへほうゝ", "がぎぐげござじずぜぞだぢづでどばびぶべぼゔゞ"),
+        (
+            "カキクケコサシスセソタチツテトハヒフヘホウワヰヱヲヽ",
+            "ガギグゲゴザジズゼゾダヂヅデドバビブベボヴヷヸヹヺヾ",
+        ),
+    ];
+    const SEMI: [(&str, &str); 2] = [("はひふへほ", "ぱぴぷぺぽ"), ("ハヒフヘホ", "パピプペポ")];
+    if !s.contains(['\u{3099}', '\u{309A}']) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let table: &[(&str, &str)] = match c {
+            '\u{3099}' => &VOICED,
+            '\u{309A}' => &SEMI,
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        let composed = out.chars().last().and_then(|base| {
+            table
+                .iter()
+                .find_map(|(bases, marked)| bases.chars().position(|b| b == base).and_then(|i| marked.chars().nth(i)))
+        });
+        match composed {
+            Some(letter) => {
+                out.pop();
+                out.push(letter);
+            }
+            None => out.push(c),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// Full-width forms ("ＡＢＣ", "１９９９", "＆"), as Japanese and Chinese tags often have
+/// them, as their plain ASCII letters; the ideographic space as a space.
+pub(crate) fn narrow(c: char) -> char {
+    match c {
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        '\u{3000}' => ' ',
+        _ => c,
+    }
+}
+
 /// A combining diacritical mark: the accent of a decomposed letter like "o\u{308}".
-const fn is_combining_mark(c: char) -> bool {
+pub(crate) const fn is_combining_mark(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
-fn push_folded(out: &mut String, c: char) {
+pub(crate) fn push_folded(out: &mut String, c: char) {
     let plain = match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
         'æ' => "ae",

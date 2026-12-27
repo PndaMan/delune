@@ -268,7 +268,6 @@ pub async fn artist(State(app): State<AppState>, _user: CurrentUser, Query(param
 
     let id = artist.get("id").and_then(Value::as_u64).unwrap_or(0).to_string();
     let releases = deezer(&app, &format!("/artist/{id}/albums"), &[("limit", &DISCOGRAPHY.to_string())]).await;
-    let owned: Vec<String> = library.iter().map(|a| normalize(&a.title)).collect();
     let albums = releases
         .as_ref()
         .and_then(|v| v.get("data")?.as_array())
@@ -277,13 +276,14 @@ pub async fn artist(State(app): State<AppState>, _user: CurrentUser, Query(param
                 .iter()
                 .filter_map(|album| {
                     let title = str_at(album, "/title")?.to_owned();
-                    let known = normalize(&title);
+                    let kind = str_at(album, "/record_type").unwrap_or("album").to_owned();
+                    let in_library = owns_release(&library, &title, &kind);
                     Some(ArtistAlbum {
                         title,
                         year: year_of(str_at(album, "/release_date")),
                         cover: str_at(album, "/cover_medium").map(str::to_owned),
-                        kind: str_at(album, "/record_type").unwrap_or("album").to_owned(),
-                        in_library: owned.iter().any(|o| names_match(o, &known)),
+                        kind,
+                        in_library,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -300,15 +300,34 @@ pub async fn artist(State(app): State<AppState>, _user: CurrentUser, Query(param
     .into_response()
 }
 
+/// Whether one of the artist's library albums is this release of theirs: the same title as
+/// [`delune_core::album_match`] compares them ("(Deluxe)", "[Explicit]", accents and case don't
+/// count; "(Live)" does). A one-song copy named like an album is its single, not the album.
+fn owns_release(library: &[LibraryAlbum], title: &str, kind: &str) -> bool {
+    use delune_core::album_match::title_key;
+    let wanted = title_key(title);
+    !wanted.is_empty()
+        && library.iter().any(|held| {
+            title_key(&held.title) == wanted && (held.track_count != 1 || !kind.eq_ignore_ascii_case("album"))
+        })
+}
+
+/// Whether a library album's artist is the artist asked about, as
+/// [`delune_core::album_match::artist_key`] compares them.
+fn same_artist(album_artist: Option<&str>, artist: &str) -> bool {
+    use delune_core::album_match::artist_key;
+    let wanted = artist_key(artist);
+    !wanted.is_empty() && album_artist.is_some_and(|a| artist_key(a) == wanted)
+}
+
 /// Albums by `artist` that Navidrome has.
 async fn library_albums(app: &AppState, artist: &str) -> Vec<LibraryAlbum> {
     let Some(navidrome) = &app.navidrome else { return Vec::new() };
     let Ok(found) = navidrome.search(artist, 60, 0).await else { return Vec::new() };
-    let wanted = normalize(artist);
     found
         .album
         .into_iter()
-        .filter(|album| album.artist.as_deref().is_some_and(|a| names_match(&normalize(a), &wanted)))
+        .filter(|album| same_artist(album.artist.as_deref(), artist))
         .map(|album| LibraryAlbum {
             id: album.id,
             title: album.name,
@@ -718,6 +737,55 @@ pub struct Words {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn held(title: &str, track_count: u32) -> LibraryAlbum {
+        LibraryAlbum { id: "al-1".into(), title: title.into(), year: None, track_count }
+    }
+
+    /// The artist page marks releases "In your library" by the shared table
+    /// (fixtures/matching/albums.json), like every other album match.
+    #[test]
+    fn the_artist_page_follows_the_shared_album_table() {
+        #[derive(serde::Deserialize)]
+        struct Side {
+            artist: String,
+            title: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            a: Side,
+            b: Side,
+            same: bool,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            cases: Vec<Case>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/albums.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let wrong: Vec<String> = table
+            .cases
+            .iter()
+            .filter(|c| {
+                let marked = same_artist(Some(&c.b.artist), &c.a.artist)
+                    && owns_release(&[held(&c.b.title, 10)], &c.a.title, "album");
+                marked != c.same
+            })
+            .map(|c| format!("{}: {:?}/{:?} vs {:?}/{:?}", c.id, c.a.artist, c.a.title, c.b.artist, c.b.title))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_single_in_the_library_is_not_the_album_named_after_it() {
+        assert!(!owns_release(&[held("Glass Hours", 1)], "Glass Hours", "album"));
+        assert!(owns_release(&[held("Glass Hours", 1)], "Glass Hours - Single", "single"));
+        assert!(owns_release(&[held("Glass Hours", 12)], "Glass Hours", "album"));
+        assert!(owns_release(&[held("Glass Hours", 0)], "Glass Hours", "album"), "a count nobody knows");
+        assert!(!owns_release(&[held("The End", 9)], "End", "album"), "a leading \"The\" is the title's");
+        assert!(!owns_release(&[held("?!", 9)], "...", "album"));
+    }
 
     #[test]
     fn deezer_quota_and_busy_answers_are_asked_again() {

@@ -151,7 +151,8 @@ albums.push(...extra)
 
 // --- Tracks: a library song against a shared file -----------------------------------------
 
-type TrackCase = { id: string; library: string; file: string; owned: boolean }
+/** `artist` and `album` name the library album when it isn't the table's (a compilation). */
+type TrackCase = { id: string; library: string; file: string; owned: boolean; artist?: string; album?: string }
 
 const SONGS = [
   "Glass Hours",
@@ -188,6 +189,17 @@ const FILES: [string, (title: string) => string][] = [
   ["underscores", (t) => `03_${t.replace(/ /g, "_")}.flac`],
   ["scene", (t) => `03-velvet_harbor-${t.toLowerCase().replace(/ /g, "_")}.flac`],
   ["mp3", (t) => `03 - ${t}.MP3`],
+  ["en-dash", (t) => `03 – ${t}.flac`],
+  ["em-dash", (t) => `03 — ${t}.flac`],
+  ["en-dash-artist", (t) => `03 – Velvet Harbor – ${t}.flac`],
+  ["number-the-artist", (t) => `03 - The Velvet Harbor - ${t}.flac`],
+  ["paren-number", (t) => `(03) ${t}.flac`],
+  ["square-number", (t) => `[03] ${t}.flac`],
+  ["square-number-dash", (t) => `[03] - ${t}.flac`],
+  ["title-artist", (t) => `03 ${t} - Velvet Harbor.flac`],
+  ["number-title-artist", (t) => `03 - ${t} - Velvet Harbor.flac`],
+  ["number-guest", (t) => `03 - Mira Okonkwo - ${t}.flac`],
+  ["number-va", (t) => `03 - VA - ${t}.flac`],
 ]
 
 const SAME_SONG: [string, (t: string) => string][] = [
@@ -269,6 +281,61 @@ const extraTracks: TrackCase[] = [
   { id: "not-audio", library: "Glass Hours", file: "Glass Hours.jpg", owned: false },
 ]
 tracks.push(...extraTracks)
+
+/** A Various Artists album: each file names its own artist, on either side of the title. */
+const COMPILATION = { artist: "Various Artists", album: "Night Market Mix" }
+const GUESTS = ["Other Guy", "Mira Okonkwo", "Zoë Kraal", "The Lantern Choir", "Salt & Ember", "VA", "Various Artists"]
+const COMPILATION_FILES: [string, (artist: string, title: string) => string][] = [
+  ["number-artist", (a, t) => `01 - ${a} - ${t}.flac`],
+  ["number-artist-en", (a, t) => `01 – ${a} – ${t}.flac`],
+  ["number-artist-em", (a, t) => `01 — ${a} — ${t}.flac`],
+  ["artist-number", (a, t) => `${a} - 01 - ${t}.flac`],
+  ["number-title-artist", (a, t) => `01 - ${t} - ${a}.flac`],
+  ["spaced-title-artist", (a, t) => `01 ${t} - ${a}.flac`],
+  ["paren-artist", (a, t) => `(01) ${a} - ${t}.flac`],
+  ["square-artist", (a, t) => `[01] ${a} - ${t}.flac`],
+  ["full-name", (a, t) => `Various Artists - Night Market Mix - 01 - ${a} - ${t}.flac`],
+  ["disc-artist", (a, t) => `2-01 ${a} - ${t}.flac`],
+]
+const COMPILATION_OTHER: [string, (t: string) => string, string][] = [
+  ["longer", (t) => `${t}mare`, ""],
+  ["live", (t) => `${t} - Live`, ""],
+  ["remix", (t) => `${t} (Remix)`, ""],
+  ["again", (t) => `${t} Again`, ""],
+]
+SONGS.forEach((song, i) => {
+  GUESTS.forEach((guest, g) => {
+    // A song named after the artist who sings it can't be told apart in "01 - Name - Name Again".
+    if (song === guest) return
+    for (const [form, file] of COMPILATION_FILES) {
+      const base = { ...COMPILATION, library: song }
+      tracks.push({ ...base, id: `va-${i}-${g}-${form}`, file: file(guest, song), owned: true })
+      tracks.push({ ...base, id: `va-${i}-${g}-${form}-feat`, file: file(guest, `${song} (feat. Bo Rix)`), owned: true })
+      for (const [name, change] of COMPILATION_OTHER) {
+        tracks.push({ ...base, id: `va-${i}-${g}-${form}-${name}`, file: file(guest, change(song)), owned: false })
+      }
+    }
+  })
+})
+tracks.push(
+  // The judge's probes.
+  { ...COMPILATION, id: "va-other-guy", library: "Song Title", file: "01 - Other Guy - Song Title.flac", owned: true },
+  { ...COMPILATION, id: "va-va", library: "Song Title", file: "01 - VA - Song Title.flac", owned: true },
+  { id: "the-artist", library: "Song Title", file: "01 - The Velvet Harbor - Song Title.flac", owned: true },
+  { id: "paren-number", library: "Song Title", file: "(01) Song Title.flac", owned: true },
+  { id: "square-number", library: "Song Title", file: "[01] Song Title.flac", owned: true },
+  { id: "title-then-artist", library: "Song Title", file: "01 Song Title - Velvet Harbor.flac", owned: true },
+  { id: "en-dash", library: "Song Title", file: "01 – Velvet Harbor – Song Title.flac", owned: true },
+  { id: "em-dash", library: "Song Title", file: "01 — Velvet Harbor — Song Title.flac", owned: true },
+  // Never by a part of the name.
+  { ...COMPILATION, id: "va-night", library: "Night", file: "01 - Other Guy - Nightmare.flac", owned: false },
+  { ...COMPILATION, id: "va-night-after", library: "Night", file: "01 Nightmare - Other Guy.flac", owned: false },
+  { ...COMPILATION, id: "va-flares", library: "Flares", file: "01 - Other Guy - Northern Flares.flac", owned: false },
+  { ...COMPILATION, id: "va-live-middle", library: "Song Title", file: "01 Song Title - Live - Other Guy.flac", owned: false },
+  // A title with a number of its own.
+  { id: "number-title", library: "99 Lanterns", file: "99 Lanterns.flac", owned: true },
+  { id: "numbered-number-title", library: "99 Lanterns", file: "01 - 99 Lanterns.flac", owned: true },
+)
 
 /** Whole folders against a library album: duplicate titles count once each. */
 type FolderCase = { id: string; library: string[]; files: string[]; missing: string[] }

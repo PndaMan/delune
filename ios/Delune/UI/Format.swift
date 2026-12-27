@@ -58,6 +58,14 @@ enum Format {
     static func trackTitle(_ fileName: String) -> String {
         let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
         var name = (leaf as NSString).deletingPathExtension
+        // "Artist - Album - 03 - Title": what follows the part that's only a number.
+        let parts = name.components(separatedBy: " - ")
+        if let number = parts.dropLast().firstIndex(where: { part in
+            let digits = part.trimmingCharacters(in: .whitespaces)
+            return (1...3).contains(digits.count) && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
+        }) {
+            return parts[(number + 1)...].joined(separator: " - ").trimmingCharacters(in: .whitespaces)
+        }
         // Leading "01 ", "01. ", "1-03 - ", "A1 "...
         if let range = name.range(of: #"^\s*([A-Da-d]?\d{1,3}([-.]\d{1,3})?)\s*[-._)]?\s*"#, options: .regularExpression),
            range.upperBound < name.endIndex
