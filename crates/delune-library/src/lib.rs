@@ -26,6 +26,7 @@ pub mod tagcheck;
 pub mod testing;
 pub mod tidy;
 pub mod trash;
+pub mod typo;
 pub mod verify;
 
 #[cfg(test)]

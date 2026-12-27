@@ -554,10 +554,13 @@ pub fn reference(reads: &[Read]) -> Values {
     for key in &keys {
         *counts.entry(key.as_str()).or_default() += 1;
     }
+    // Within one Navidrome album, the spelling most tracks have exactly: names compare in
+    // any case there, so "glass orchard" on the first track mustn't respell the rest.
+    let exact = |i: usize| reads.iter().filter(|r| r.values == reads[i].values).count();
     let best = keys
         .iter()
         .enumerate()
-        .max_by_key(|(i, k)| (counts[k.as_str()], reads[*i].values.len(), std::cmp::Reverse(*i)))
+        .max_by_key(|(i, k)| (counts[k.as_str()], reads[*i].values.len(), exact(*i), std::cmp::Reverse(*i)))
         .map(|(i, _)| i);
     best.map(|i| normalise(reads[i].values.clone())).unwrap_or_default()
 }

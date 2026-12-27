@@ -185,14 +185,24 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
         .max_by_key(|(k, n)| (**n, **k == folder_key, std::cmp::Reverse((*k).clone())))
         .map_or_else(|| folder_key.clone(), |(k, _)| k.clone());
 
-    let (members, others): (Vec<_>, Vec<_>) =
+    let (mut members, others): (Vec<_>, Vec<_>) =
         tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == main_key));
     // The album's tags come whole from one of its tracks: the one whose Navidrome album
     // most of them are in. Every track that says anything else gets that set.
-    let reads: Vec<(PathBuf, crate::album_tags::Read)> =
+    let mut reads: Vec<(PathBuf, crate::album_tags::Read)> =
         members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
     let only_reads: Vec<crate::album_tags::Read> = reads.iter().map(|(_, r)| r.clone()).collect();
     let mut tags = crate::album_tags::reference(&only_reads);
+    // A track whose album is a misspelling of this one is this album's, retagged in place.
+    let misspelled = crate::typo::misspellings(&reads, &others);
+    let (taken, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|(p, _)| misspelled.contains(p));
+    for track in taken {
+        if let Ok(read) = crate::album_tags::read(&track.0) {
+            reads.push((track.0.clone(), read));
+        }
+        members.push(track);
+    }
+    reads.sort_by(|a, b| a.0.cmp(&b.0));
     let album = most_common(members.iter().filter_map(|(_, id)| id.album.as_deref()))
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
         .unwrap_or_default();
