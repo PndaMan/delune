@@ -2021,7 +2021,7 @@ mod tests {
         assert!(!Path::new("/tmp/delune-should-not-exist").exists());
 
         let failing = run(
-            &command("sh", &["-c", "echo nope >&2; exit 3", "delune", "{url}", "{output}"]),
+            &command("sh", &["-c", "echo 'error: nope' >&2; exit 3", "delune", "{url}", "{output}"]),
             "https://x/y",
             &dir,
             &none,
@@ -2109,7 +2109,11 @@ mod tests {
         // Lots of output on both streams, and a line that never ends, don't stall it.
         let noisy = command(
             "sh",
-            &["-c", "printf 'error '; head -c 2000000 /dev/zero | tr '\\0' a; echo; seq 1 50000 >&2; echo done"],
+            &[
+                "-c",
+                "head -c 2000000 /dev/zero | tr '\\0' b; echo; seq 1 50000 >&2; \
+                 { printf 'error '; head -c 2000000 /dev/zero | tr '\\0' a; echo; } >&2; echo done",
+            ],
         );
         let ending = run(&noisy, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
         assert!(ending.said.is_some_and(|l| l.starts_with("error a") && l.chars().count() <= LINE_LIMIT));
@@ -2372,7 +2376,7 @@ mod tests {
         assert_eq!(telling_line(tail.iter()).as_deref(), Some("Error: no stream for this track"));
         let dir = scratch("telling");
         let said = ExternalSource {
-            name: "SpotiFLAC".into(),
+            name: "Getter".into(),
             ..command(
                 "sh",
                 &["-c", "echo 'Error: no stream for this track' >&2; echo 'Elapsed time for this download loop: 5s'"],
@@ -2380,10 +2384,10 @@ mod tests {
         };
         let ending = run(&said, "https://www.deezer.com/track/1", &dir, &Metadata::default()).await.unwrap().unwrap();
         assert_eq!(ending.said.as_deref(), Some("Error: no stream for this track"));
-        let error = left_nothing("SpotiFLAC", &ending);
+        let error = left_nothing("Getter", &ending);
         assert_eq!(
-            missed_line("SpotiFLAC", Some(&error), ending.said.as_deref()),
-            "SpotiFLAC: Error: no stream for this track"
+            missed_line("Getter", Some(&error), ending.said.as_deref()),
+            "Getter: Error: no stream for this track"
         );
 
         // Nothing secret reaches the apps.
