@@ -266,6 +266,12 @@ const extraTracks: TrackCase[] = [
   // A plain extra word is another song: "Northern Flares" isn't "Flares".
   { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: false },
   { id: "prefix-word", library: "Harbor Rain", file: "01 Rain.flac", owned: false },
+  { id: "dash-word", library: "Love", file: "01 Love - Song.flac", owned: false },
+  { id: "dash-part", library: "Glass Hours", file: "07 Glass Hours - Part 2.flac", owned: false },
+  { id: "underscore-part", library: "Glass Hours", file: "06 Glass Hours_ Part 2.flac", owned: false },
+  { id: "scene-tail", library: "Glass Hours", file: "01-velvet_harbor-glass_hours-pt2.flac", owned: false },
+  { id: "scene-word", library: "Love", file: "01-velvet_harbor-love-song.flac", owned: false },
+  { id: "skit", library: "Intro", file: "01 Intro (Skit).flac", owned: false },
   { id: "part-numbers", library: "Tide, Pt. 1", file: "01 Tide, Pt. 2.flac", owned: false },
   { id: "track-numbers", library: "Track 1", file: "02 Track 2.flac", owned: false },
   { id: "intro-outro", library: "Intro", file: "01 Outro.flac", owned: false },
@@ -313,8 +319,11 @@ SONGS.forEach((song, i) => {
     if (song === guest) return
     for (const [form, file] of COMPILATION_FILES) {
       const base = { ...COMPILATION, library: song }
-      tracks.push({ ...base, id: `va-${i}-${g}-${form}`, file: file(guest, song), owned: true })
-      tracks.push({ ...base, id: `va-${i}-${g}-${form}-feat`, file: file(guest, `${song} (feat. Bo Rix)`), owned: true })
+      // After the title, only a name the context knows is an artist: "01 Title - Other Guy" could
+      // be the song "Title - Other Guy". A missed mark over a wrong one.
+      const owned = !form.endsWith("title-artist") || guest === "Various Artists"
+      tracks.push({ ...base, id: `va-${i}-${g}-${form}`, file: file(guest, song), owned })
+      tracks.push({ ...base, id: `va-${i}-${g}-${form}-feat`, file: file(guest, `${song} (feat. Bo Rix)`), owned })
       for (const [name, change] of COMPILATION_OTHER) {
         tracks.push({ ...base, id: `va-${i}-${g}-${form}-${name}`, file: file(guest, change(song)), owned: false })
       }
@@ -375,7 +384,6 @@ tracks.push(
     "D1-01 Glass Hours.flac",
     "[ABC-123] 01 Glass Hours.flac",
     "01 - Glass Hours (Velvet Harbor).flac",
-    "01-velvet_harbor-glass_hours-grp.flac",
   ].map((file, i): TrackCase => ({ id: `judge4-${i}`, library: "Glass Hours", file, owned: true })),
   { id: "judge4-library-e", library: "Glass Hours [E]", file: "01 - Glass Hours.flac", owned: true },
   { id: "judge4-library-single", library: "Glass Hours (Single)", file: "01 - Glass Hours.flac", owned: true },
@@ -442,6 +450,38 @@ const folders: FolderCase[] = [
     library: ["Glass Hours", "Northern Static", "Sundial", "Velvet Noon"],
     files: ["01 Sundial.flac", "02 Velvet Noon.flac"],
     missing: [],
+  },
+  // "06 Glass Hours" is the song; "07 Glass Hours - Pt. 2" isn't, whichever comes first.
+  {
+    id: "part-two-after-the-song",
+    library: ["Glass Hours"],
+    files: ["06 Glass Hours.flac", "07 Glass Hours - Pt. 2.flac"],
+    missing: ["07 Glass Hours - Pt. 2.flac"],
+  },
+  {
+    id: "part-two-before-the-song",
+    library: ["Glass Hours"],
+    files: ["07 Glass Hours - Pt. 2.flac", "06 Glass Hours.flac"],
+    missing: ["07 Glass Hours - Pt. 2.flac"],
+  },
+  // A scene group is the field every file in the folder ends in; one file's last field is its title's.
+  {
+    id: "scene-group-folder",
+    library: ["Glass Hours", "Sundial"],
+    files: ["01-velvet_harbor-glass_hours-grp.flac", "02-velvet_harbor-sundial-grp.flac"],
+    missing: [],
+  },
+  {
+    id: "scene-group-one-file",
+    library: ["Glass Hours"],
+    files: ["01-velvet_harbor-glass_hours-grp.flac"],
+    missing: ["01-velvet_harbor-glass_hours-grp.flac"],
+  },
+  {
+    id: "scene-tails-differ",
+    library: ["Glass Hours", "Sundial"],
+    files: ["01-velvet_harbor-glass_hours-pt2.flac", "02-velvet_harbor-sundial-grp.flac"],
+    missing: ["01-velvet_harbor-glass_hours-pt2.flac", "02-velvet_harbor-sundial-grp.flac"],
   },
   // An exact match before a tolerant one, whichever file comes first.
   {
@@ -604,6 +644,12 @@ const OTHER_DECOR: [string, string][] = [
   [" Pt. 2", "part-number"],
   [", Part 2", "part-number"],
   [" (Part II)", "part-number"],
+  // Takes, rehearsals and skits are other recordings.
+  [" (Alternate Take)", "take-or-skit"],
+  [" (Early Take)", "take-or-skit"],
+  [" (Rehearsal)", "take-or-skit"],
+  [" (Skit)", "take-or-skit"],
+  [" (Outtake)", "take-or-skit"],
   // A note word beside a version word hides nothing.
   [" (Clean Harbor Remix)", "note-hides-version"],
   [" (Live - Remastered 2011)", "note-hides-version"],
@@ -642,7 +688,6 @@ const FORMS: [string, (t: string) => string, { dashes?: boolean; loose?: boolean
   ["disc-letter", (t) => `D1-01 ${t}`, { loose: true }],
   ["catalogue", (t) => `[ABC-123] 01 ${t}`, { loose: true }],
   ["artist-after", (t) => `01 - ${t} (Velvet Harbor)`, { loose: true }],
-  ["scene-group", (t) => `01-velvet_harbor-${t.toLowerCase().replace(/ /g, "_")}-grp`, { dashes: true, loose: true }],
 ]
 const EXTENSIONS = ["flac", "mp3", "MP3", "m4a", "opus", "FLAC"]
 
@@ -672,7 +717,6 @@ let n = 0
 type Form = (typeof FORMS)[number]
 function pair(forms: Form[], form: number, title: string, library: string, owned: boolean, reason: string) {
   const [, shape, rules] = forms[form % forms.length]
-  if (rules?.dashes && title.includes("-")) return
   const file = `${shape(title)}.${EXTENSIONS[n++ % EXTENSIONS.length]}`
   if (seen.has(file + "\u0000" + library)) return
   seen.add(file + "\u0000" + library)
@@ -759,6 +803,31 @@ for (const a of BASES) {
     if (a === b) continue
     for (const tag of TAGS) pair(FORMS.filter(([, , rules]) => latin(a) || !rules?.loose), r++, a + tag, b, false, "other-song")
   }
+}
+
+// A tail after a dash, an underscore or a scene field is the title's own: "07 Glass Hours - Part 2",
+// "06 Glass Hours_ Part 2", "01-velvet_harbor-glass_hours-pt2" and "01 Love - Song" are other songs.
+const TAILS = ["Part 2", "Pt. 2", "Intro", "Outro", "Again", "II", "2", "8D", "Skit", "Song", "Waltz"]
+for (const base of BASES.filter(latin)) {
+  for (const tail of TAILS) {
+    const scene = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "")
+    for (const file of [
+      `07 ${base} - ${tail}`,
+      `07 - ${base} - ${tail}`,
+      `06 ${base}_ ${tail}`,
+      `01-velvet_harbor-${scene(base)}-${scene(tail)}`,
+    ]) {
+      const name = `${file}.${EXTENSIONS[n++ % EXTENSIONS.length]}`
+      if (seen.has(name + "\u0000" + base)) continue
+      seen.add(name + "\u0000" + base)
+      pairs.push([name, base, 0, mainOwns(name, base) ? 1 : 0, "title-tail"])
+    }
+  }
+}
+// What may follow the title after a dash: the artist, a featured artist, tags.
+for (const tail of ["Velvet Harbor", "feat. Bo Rix", "ft Bo Rix", "Official Audio", "2011 Remaster", "FLAC"]) {
+  const name = `07 Sundial - ${tail}.flac`
+  pairs.push([name, "Sundial", 1, mainOwns(name, "Sundial") ? 1 : 0, ""])
 }
 
 // The fourth judge's probes, every one against every shape.

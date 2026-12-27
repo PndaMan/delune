@@ -52294,6 +52294,42 @@
    "owned": false
   },
   {
+   "id": "dash-word",
+   "library": "Love",
+   "file": "01 Love - Song.flac",
+   "owned": false
+  },
+  {
+   "id": "dash-part",
+   "library": "Glass Hours",
+   "file": "07 Glass Hours - Part 2.flac",
+   "owned": false
+  },
+  {
+   "id": "underscore-part",
+   "library": "Glass Hours",
+   "file": "06 Glass Hours_ Part 2.flac",
+   "owned": false
+  },
+  {
+   "id": "scene-tail",
+   "library": "Glass Hours",
+   "file": "01-velvet_harbor-glass_hours-pt2.flac",
+   "owned": false
+  },
+  {
+   "id": "scene-word",
+   "library": "Love",
+   "file": "01-velvet_harbor-love-song.flac",
+   "owned": false
+  },
+  {
+   "id": "skit",
+   "library": "Intro",
+   "file": "01 Intro (Skit).flac",
+   "owned": false
+  },
+  {
    "id": "part-numbers",
    "library": "Tide, Pt. 1",
    "file": "01 Tide, Pt. 2.flac",
@@ -52581,7 +52617,7 @@
    "library": "Glass Hours",
    "id": "va-0-0-number-title-artist",
    "file": "01 - Glass Hours - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -52589,7 +52625,7 @@
    "library": "Glass Hours",
    "id": "va-0-0-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -52629,7 +52665,7 @@
    "library": "Glass Hours",
    "id": "va-0-0-spaced-title-artist",
    "file": "01 Glass Hours - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -52637,7 +52673,7 @@
    "library": "Glass Hours",
    "id": "va-0-0-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53061,7 +53097,7 @@
    "library": "Glass Hours",
    "id": "va-0-1-number-title-artist",
    "file": "01 - Glass Hours - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53069,7 +53105,7 @@
    "library": "Glass Hours",
    "id": "va-0-1-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53109,7 +53145,7 @@
    "library": "Glass Hours",
    "id": "va-0-1-spaced-title-artist",
    "file": "01 Glass Hours - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53117,7 +53153,7 @@
    "library": "Glass Hours",
    "id": "va-0-1-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53541,7 +53577,7 @@
    "library": "Glass Hours",
    "id": "va-0-2-number-title-artist",
    "file": "01 - Glass Hours - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53549,7 +53585,7 @@
    "library": "Glass Hours",
    "id": "va-0-2-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53589,7 +53625,7 @@
    "library": "Glass Hours",
    "id": "va-0-2-spaced-title-artist",
    "file": "01 Glass Hours - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -53597,7 +53633,7 @@
    "library": "Glass Hours",
    "id": "va-0-2-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54021,7 +54057,7 @@
    "library": "Glass Hours",
    "id": "va-0-3-number-title-artist",
    "file": "01 - Glass Hours - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54029,7 +54065,7 @@
    "library": "Glass Hours",
    "id": "va-0-3-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54069,7 +54105,7 @@
    "library": "Glass Hours",
    "id": "va-0-3-spaced-title-artist",
    "file": "01 Glass Hours - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54077,7 +54113,7 @@
    "library": "Glass Hours",
    "id": "va-0-3-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54501,7 +54537,7 @@
    "library": "Glass Hours",
    "id": "va-0-4-number-title-artist",
    "file": "01 - Glass Hours - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54509,7 +54545,7 @@
    "library": "Glass Hours",
    "id": "va-0-4-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54549,7 +54585,7 @@
    "library": "Glass Hours",
    "id": "va-0-4-spaced-title-artist",
    "file": "01 Glass Hours - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54557,7 +54593,7 @@
    "library": "Glass Hours",
    "id": "va-0-4-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54981,7 +55017,7 @@
    "library": "Glass Hours",
    "id": "va-0-5-number-title-artist",
    "file": "01 - Glass Hours - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -54989,7 +55025,7 @@
    "library": "Glass Hours",
    "id": "va-0-5-number-title-artist-feat",
    "file": "01 - Glass Hours (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55029,7 +55065,7 @@
    "library": "Glass Hours",
    "id": "va-0-5-spaced-title-artist",
    "file": "01 Glass Hours - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55037,7 +55073,7 @@
    "library": "Glass Hours",
    "id": "va-0-5-spaced-title-artist-feat",
    "file": "01 Glass Hours (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55941,7 +55977,7 @@
    "library": "Northern Static",
    "id": "va-1-0-number-title-artist",
    "file": "01 - Northern Static - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55949,7 +55985,7 @@
    "library": "Northern Static",
    "id": "va-1-0-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55989,7 +56025,7 @@
    "library": "Northern Static",
    "id": "va-1-0-spaced-title-artist",
    "file": "01 Northern Static - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -55997,7 +56033,7 @@
    "library": "Northern Static",
    "id": "va-1-0-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56421,7 +56457,7 @@
    "library": "Northern Static",
    "id": "va-1-1-number-title-artist",
    "file": "01 - Northern Static - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56429,7 +56465,7 @@
    "library": "Northern Static",
    "id": "va-1-1-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56469,7 +56505,7 @@
    "library": "Northern Static",
    "id": "va-1-1-spaced-title-artist",
    "file": "01 Northern Static - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56477,7 +56513,7 @@
    "library": "Northern Static",
    "id": "va-1-1-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56901,7 +56937,7 @@
    "library": "Northern Static",
    "id": "va-1-2-number-title-artist",
    "file": "01 - Northern Static - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56909,7 +56945,7 @@
    "library": "Northern Static",
    "id": "va-1-2-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56949,7 +56985,7 @@
    "library": "Northern Static",
    "id": "va-1-2-spaced-title-artist",
    "file": "01 Northern Static - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -56957,7 +56993,7 @@
    "library": "Northern Static",
    "id": "va-1-2-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57381,7 +57417,7 @@
    "library": "Northern Static",
    "id": "va-1-3-number-title-artist",
    "file": "01 - Northern Static - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57389,7 +57425,7 @@
    "library": "Northern Static",
    "id": "va-1-3-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57429,7 +57465,7 @@
    "library": "Northern Static",
    "id": "va-1-3-spaced-title-artist",
    "file": "01 Northern Static - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57437,7 +57473,7 @@
    "library": "Northern Static",
    "id": "va-1-3-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57861,7 +57897,7 @@
    "library": "Northern Static",
    "id": "va-1-4-number-title-artist",
    "file": "01 - Northern Static - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57869,7 +57905,7 @@
    "library": "Northern Static",
    "id": "va-1-4-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57909,7 +57945,7 @@
    "library": "Northern Static",
    "id": "va-1-4-spaced-title-artist",
    "file": "01 Northern Static - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -57917,7 +57953,7 @@
    "library": "Northern Static",
    "id": "va-1-4-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -58341,7 +58377,7 @@
    "library": "Northern Static",
    "id": "va-1-5-number-title-artist",
    "file": "01 - Northern Static - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -58349,7 +58385,7 @@
    "library": "Northern Static",
    "id": "va-1-5-number-title-artist-feat",
    "file": "01 - Northern Static (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -58389,7 +58425,7 @@
    "library": "Northern Static",
    "id": "va-1-5-spaced-title-artist",
    "file": "01 Northern Static - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -58397,7 +58433,7 @@
    "library": "Northern Static",
    "id": "va-1-5-spaced-title-artist-feat",
    "file": "01 Northern Static (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59301,7 +59337,7 @@
    "library": "Café Brindle",
    "id": "va-2-0-number-title-artist",
    "file": "01 - Café Brindle - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59309,7 +59345,7 @@
    "library": "Café Brindle",
    "id": "va-2-0-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59349,7 +59385,7 @@
    "library": "Café Brindle",
    "id": "va-2-0-spaced-title-artist",
    "file": "01 Café Brindle - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59357,7 +59393,7 @@
    "library": "Café Brindle",
    "id": "va-2-0-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59781,7 +59817,7 @@
    "library": "Café Brindle",
    "id": "va-2-1-number-title-artist",
    "file": "01 - Café Brindle - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59789,7 +59825,7 @@
    "library": "Café Brindle",
    "id": "va-2-1-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59829,7 +59865,7 @@
    "library": "Café Brindle",
    "id": "va-2-1-spaced-title-artist",
    "file": "01 Café Brindle - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -59837,7 +59873,7 @@
    "library": "Café Brindle",
    "id": "va-2-1-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60261,7 +60297,7 @@
    "library": "Café Brindle",
    "id": "va-2-2-number-title-artist",
    "file": "01 - Café Brindle - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60269,7 +60305,7 @@
    "library": "Café Brindle",
    "id": "va-2-2-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60309,7 +60345,7 @@
    "library": "Café Brindle",
    "id": "va-2-2-spaced-title-artist",
    "file": "01 Café Brindle - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60317,7 +60353,7 @@
    "library": "Café Brindle",
    "id": "va-2-2-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60741,7 +60777,7 @@
    "library": "Café Brindle",
    "id": "va-2-3-number-title-artist",
    "file": "01 - Café Brindle - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60749,7 +60785,7 @@
    "library": "Café Brindle",
    "id": "va-2-3-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60789,7 +60825,7 @@
    "library": "Café Brindle",
    "id": "va-2-3-spaced-title-artist",
    "file": "01 Café Brindle - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -60797,7 +60833,7 @@
    "library": "Café Brindle",
    "id": "va-2-3-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61221,7 +61257,7 @@
    "library": "Café Brindle",
    "id": "va-2-4-number-title-artist",
    "file": "01 - Café Brindle - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61229,7 +61265,7 @@
    "library": "Café Brindle",
    "id": "va-2-4-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61269,7 +61305,7 @@
    "library": "Café Brindle",
    "id": "va-2-4-spaced-title-artist",
    "file": "01 Café Brindle - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61277,7 +61313,7 @@
    "library": "Café Brindle",
    "id": "va-2-4-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61701,7 +61737,7 @@
    "library": "Café Brindle",
    "id": "va-2-5-number-title-artist",
    "file": "01 - Café Brindle - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61709,7 +61745,7 @@
    "library": "Café Brindle",
    "id": "va-2-5-number-title-artist-feat",
    "file": "01 - Café Brindle (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61749,7 +61785,7 @@
    "library": "Café Brindle",
    "id": "va-2-5-spaced-title-artist",
    "file": "01 Café Brindle - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -61757,7 +61793,7 @@
    "library": "Café Brindle",
    "id": "va-2-5-spaced-title-artist-feat",
    "file": "01 Café Brindle (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -62661,7 +62697,7 @@
    "library": "Salt & Ember",
    "id": "va-3-0-number-title-artist",
    "file": "01 - Salt & Ember - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -62669,7 +62705,7 @@
    "library": "Salt & Ember",
    "id": "va-3-0-number-title-artist-feat",
    "file": "01 - Salt & Ember (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -62709,7 +62745,7 @@
    "library": "Salt & Ember",
    "id": "va-3-0-spaced-title-artist",
    "file": "01 Salt & Ember - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -62717,7 +62753,7 @@
    "library": "Salt & Ember",
    "id": "va-3-0-spaced-title-artist-feat",
    "file": "01 Salt & Ember (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63141,7 +63177,7 @@
    "library": "Salt & Ember",
    "id": "va-3-1-number-title-artist",
    "file": "01 - Salt & Ember - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63149,7 +63185,7 @@
    "library": "Salt & Ember",
    "id": "va-3-1-number-title-artist-feat",
    "file": "01 - Salt & Ember (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63189,7 +63225,7 @@
    "library": "Salt & Ember",
    "id": "va-3-1-spaced-title-artist",
    "file": "01 Salt & Ember - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63197,7 +63233,7 @@
    "library": "Salt & Ember",
    "id": "va-3-1-spaced-title-artist-feat",
    "file": "01 Salt & Ember (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63621,7 +63657,7 @@
    "library": "Salt & Ember",
    "id": "va-3-2-number-title-artist",
    "file": "01 - Salt & Ember - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63629,7 +63665,7 @@
    "library": "Salt & Ember",
    "id": "va-3-2-number-title-artist-feat",
    "file": "01 - Salt & Ember (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63669,7 +63705,7 @@
    "library": "Salt & Ember",
    "id": "va-3-2-spaced-title-artist",
    "file": "01 Salt & Ember - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -63677,7 +63713,7 @@
    "library": "Salt & Ember",
    "id": "va-3-2-spaced-title-artist-feat",
    "file": "01 Salt & Ember (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64101,7 +64137,7 @@
    "library": "Salt & Ember",
    "id": "va-3-3-number-title-artist",
    "file": "01 - Salt & Ember - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64109,7 +64145,7 @@
    "library": "Salt & Ember",
    "id": "va-3-3-number-title-artist-feat",
    "file": "01 - Salt & Ember (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64149,7 +64185,7 @@
    "library": "Salt & Ember",
    "id": "va-3-3-spaced-title-artist",
    "file": "01 Salt & Ember - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64157,7 +64193,7 @@
    "library": "Salt & Ember",
    "id": "va-3-3-spaced-title-artist-feat",
    "file": "01 Salt & Ember (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64581,7 +64617,7 @@
    "library": "Salt & Ember",
    "id": "va-3-5-number-title-artist",
    "file": "01 - Salt & Ember - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64589,7 +64625,7 @@
    "library": "Salt & Ember",
    "id": "va-3-5-number-title-artist-feat",
    "file": "01 - Salt & Ember (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64629,7 +64665,7 @@
    "library": "Salt & Ember",
    "id": "va-3-5-spaced-title-artist",
    "file": "01 Salt & Ember - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -64637,7 +64673,7 @@
    "library": "Salt & Ember",
    "id": "va-3-5-spaced-title-artist-feat",
    "file": "01 Salt & Ember (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -65541,7 +65577,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-title-artist",
    "file": "01 - Hullo, Kestrel! - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -65549,7 +65585,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -65589,7 +65625,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -65597,7 +65633,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66021,7 +66057,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-title-artist",
    "file": "01 - Hullo, Kestrel! - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66029,7 +66065,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66069,7 +66105,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66077,7 +66113,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66501,7 +66537,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-title-artist",
    "file": "01 - Hullo, Kestrel! - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66509,7 +66545,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66549,7 +66585,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66557,7 +66593,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66981,7 +67017,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-title-artist",
    "file": "01 - Hullo, Kestrel! - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -66989,7 +67025,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67029,7 +67065,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67037,7 +67073,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67461,7 +67497,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-title-artist",
    "file": "01 - Hullo, Kestrel! - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67469,7 +67505,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67509,7 +67545,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67517,7 +67553,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67941,7 +67977,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-title-artist",
    "file": "01 - Hullo, Kestrel! - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67949,7 +67985,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-title-artist-feat",
    "file": "01 - Hullo, Kestrel! (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67989,7 +68025,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-spaced-title-artist",
    "file": "01 Hullo, Kestrel! - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -67997,7 +68033,7 @@
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-spaced-title-artist-feat",
    "file": "01 Hullo, Kestrel! (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -68901,7 +68937,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-0-number-title-artist",
    "file": "01 - Don't Fold Now - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -68909,7 +68945,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-0-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -68949,7 +68985,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-0-spaced-title-artist",
    "file": "01 Don't Fold Now - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -68957,7 +68993,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-0-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69381,7 +69417,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-1-number-title-artist",
    "file": "01 - Don't Fold Now - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69389,7 +69425,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-1-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69429,7 +69465,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-1-spaced-title-artist",
    "file": "01 Don't Fold Now - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69437,7 +69473,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-1-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69861,7 +69897,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-2-number-title-artist",
    "file": "01 - Don't Fold Now - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69869,7 +69905,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-2-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69909,7 +69945,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-2-spaced-title-artist",
    "file": "01 Don't Fold Now - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -69917,7 +69953,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-2-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70341,7 +70377,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-3-number-title-artist",
    "file": "01 - Don't Fold Now - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70349,7 +70385,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-3-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70389,7 +70425,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-3-spaced-title-artist",
    "file": "01 Don't Fold Now - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70397,7 +70433,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-3-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70821,7 +70857,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-4-number-title-artist",
    "file": "01 - Don't Fold Now - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70829,7 +70865,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-4-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70869,7 +70905,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-4-spaced-title-artist",
    "file": "01 Don't Fold Now - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -70877,7 +70913,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-4-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -71301,7 +71337,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-5-number-title-artist",
    "file": "01 - Don't Fold Now - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -71309,7 +71345,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-5-number-title-artist-feat",
    "file": "01 - Don't Fold Now (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -71349,7 +71385,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-5-spaced-title-artist",
    "file": "01 Don't Fold Now - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -71357,7 +71393,7 @@
    "library": "Don't Fold Now",
    "id": "va-5-5-spaced-title-artist-feat",
    "file": "01 Don't Fold Now (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72261,7 +72297,7 @@
    "library": "Copper Weather",
    "id": "va-6-0-number-title-artist",
    "file": "01 - Copper Weather - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72269,7 +72305,7 @@
    "library": "Copper Weather",
    "id": "va-6-0-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72309,7 +72345,7 @@
    "library": "Copper Weather",
    "id": "va-6-0-spaced-title-artist",
    "file": "01 Copper Weather - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72317,7 +72353,7 @@
    "library": "Copper Weather",
    "id": "va-6-0-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72741,7 +72777,7 @@
    "library": "Copper Weather",
    "id": "va-6-1-number-title-artist",
    "file": "01 - Copper Weather - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72749,7 +72785,7 @@
    "library": "Copper Weather",
    "id": "va-6-1-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72789,7 +72825,7 @@
    "library": "Copper Weather",
    "id": "va-6-1-spaced-title-artist",
    "file": "01 Copper Weather - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -72797,7 +72833,7 @@
    "library": "Copper Weather",
    "id": "va-6-1-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73221,7 +73257,7 @@
    "library": "Copper Weather",
    "id": "va-6-2-number-title-artist",
    "file": "01 - Copper Weather - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73229,7 +73265,7 @@
    "library": "Copper Weather",
    "id": "va-6-2-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73269,7 +73305,7 @@
    "library": "Copper Weather",
    "id": "va-6-2-spaced-title-artist",
    "file": "01 Copper Weather - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73277,7 +73313,7 @@
    "library": "Copper Weather",
    "id": "va-6-2-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73701,7 +73737,7 @@
    "library": "Copper Weather",
    "id": "va-6-3-number-title-artist",
    "file": "01 - Copper Weather - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73709,7 +73745,7 @@
    "library": "Copper Weather",
    "id": "va-6-3-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73749,7 +73785,7 @@
    "library": "Copper Weather",
    "id": "va-6-3-spaced-title-artist",
    "file": "01 Copper Weather - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -73757,7 +73793,7 @@
    "library": "Copper Weather",
    "id": "va-6-3-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74181,7 +74217,7 @@
    "library": "Copper Weather",
    "id": "va-6-4-number-title-artist",
    "file": "01 - Copper Weather - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74189,7 +74225,7 @@
    "library": "Copper Weather",
    "id": "va-6-4-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74229,7 +74265,7 @@
    "library": "Copper Weather",
    "id": "va-6-4-spaced-title-artist",
    "file": "01 Copper Weather - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74237,7 +74273,7 @@
    "library": "Copper Weather",
    "id": "va-6-4-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74661,7 +74697,7 @@
    "library": "Copper Weather",
    "id": "va-6-5-number-title-artist",
    "file": "01 - Copper Weather - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74669,7 +74705,7 @@
    "library": "Copper Weather",
    "id": "va-6-5-number-title-artist-feat",
    "file": "01 - Copper Weather (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74709,7 +74745,7 @@
    "library": "Copper Weather",
    "id": "va-6-5-spaced-title-artist",
    "file": "01 Copper Weather - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -74717,7 +74753,7 @@
    "library": "Copper Weather",
    "id": "va-6-5-spaced-title-artist-feat",
    "file": "01 Copper Weather (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -75621,7 +75657,7 @@
    "library": "Velvet Noon",
    "id": "va-7-0-number-title-artist",
    "file": "01 - Velvet Noon - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -75629,7 +75665,7 @@
    "library": "Velvet Noon",
    "id": "va-7-0-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -75669,7 +75705,7 @@
    "library": "Velvet Noon",
    "id": "va-7-0-spaced-title-artist",
    "file": "01 Velvet Noon - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -75677,7 +75713,7 @@
    "library": "Velvet Noon",
    "id": "va-7-0-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76101,7 +76137,7 @@
    "library": "Velvet Noon",
    "id": "va-7-1-number-title-artist",
    "file": "01 - Velvet Noon - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76109,7 +76145,7 @@
    "library": "Velvet Noon",
    "id": "va-7-1-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76149,7 +76185,7 @@
    "library": "Velvet Noon",
    "id": "va-7-1-spaced-title-artist",
    "file": "01 Velvet Noon - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76157,7 +76193,7 @@
    "library": "Velvet Noon",
    "id": "va-7-1-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76581,7 +76617,7 @@
    "library": "Velvet Noon",
    "id": "va-7-2-number-title-artist",
    "file": "01 - Velvet Noon - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76589,7 +76625,7 @@
    "library": "Velvet Noon",
    "id": "va-7-2-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76629,7 +76665,7 @@
    "library": "Velvet Noon",
    "id": "va-7-2-spaced-title-artist",
    "file": "01 Velvet Noon - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -76637,7 +76673,7 @@
    "library": "Velvet Noon",
    "id": "va-7-2-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77061,7 +77097,7 @@
    "library": "Velvet Noon",
    "id": "va-7-3-number-title-artist",
    "file": "01 - Velvet Noon - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77069,7 +77105,7 @@
    "library": "Velvet Noon",
    "id": "va-7-3-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77109,7 +77145,7 @@
    "library": "Velvet Noon",
    "id": "va-7-3-spaced-title-artist",
    "file": "01 Velvet Noon - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77117,7 +77153,7 @@
    "library": "Velvet Noon",
    "id": "va-7-3-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77541,7 +77577,7 @@
    "library": "Velvet Noon",
    "id": "va-7-4-number-title-artist",
    "file": "01 - Velvet Noon - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77549,7 +77585,7 @@
    "library": "Velvet Noon",
    "id": "va-7-4-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77589,7 +77625,7 @@
    "library": "Velvet Noon",
    "id": "va-7-4-spaced-title-artist",
    "file": "01 Velvet Noon - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -77597,7 +77633,7 @@
    "library": "Velvet Noon",
    "id": "va-7-4-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78021,7 +78057,7 @@
    "library": "Velvet Noon",
    "id": "va-7-5-number-title-artist",
    "file": "01 - Velvet Noon - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78029,7 +78065,7 @@
    "library": "Velvet Noon",
    "id": "va-7-5-number-title-artist-feat",
    "file": "01 - Velvet Noon (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78069,7 +78105,7 @@
    "library": "Velvet Noon",
    "id": "va-7-5-spaced-title-artist",
    "file": "01 Velvet Noon - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78077,7 +78113,7 @@
    "library": "Velvet Noon",
    "id": "va-7-5-spaced-title-artist-feat",
    "file": "01 Velvet Noon (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78981,7 +79017,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-0-number-title-artist",
    "file": "01 - Paper Moon Waltz - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -78989,7 +79025,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-0-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79029,7 +79065,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-0-spaced-title-artist",
    "file": "01 Paper Moon Waltz - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79037,7 +79073,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-0-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79461,7 +79497,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-1-number-title-artist",
    "file": "01 - Paper Moon Waltz - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79469,7 +79505,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-1-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79509,7 +79545,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-1-spaced-title-artist",
    "file": "01 Paper Moon Waltz - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79517,7 +79553,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-1-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79941,7 +79977,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-2-number-title-artist",
    "file": "01 - Paper Moon Waltz - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79949,7 +79985,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-2-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79989,7 +80025,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-2-spaced-title-artist",
    "file": "01 Paper Moon Waltz - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -79997,7 +80033,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-2-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80421,7 +80457,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-3-number-title-artist",
    "file": "01 - Paper Moon Waltz - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80429,7 +80465,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-3-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80469,7 +80505,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-3-spaced-title-artist",
    "file": "01 Paper Moon Waltz - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80477,7 +80513,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-3-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80901,7 +80937,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-4-number-title-artist",
    "file": "01 - Paper Moon Waltz - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80909,7 +80945,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-4-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80949,7 +80985,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-4-spaced-title-artist",
    "file": "01 Paper Moon Waltz - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -80957,7 +80993,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-4-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -81381,7 +81417,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-5-number-title-artist",
    "file": "01 - Paper Moon Waltz - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -81389,7 +81425,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-5-number-title-artist-feat",
    "file": "01 - Paper Moon Waltz (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -81429,7 +81465,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-5-spaced-title-artist",
    "file": "01 Paper Moon Waltz - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -81437,7 +81473,7 @@
    "library": "Paper Moon Waltz",
    "id": "va-8-5-spaced-title-artist-feat",
    "file": "01 Paper Moon Waltz (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82341,7 +82377,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-0-number-title-artist",
    "file": "01 - Seventeen Lanterns - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82349,7 +82385,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-0-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82389,7 +82425,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-0-spaced-title-artist",
    "file": "01 Seventeen Lanterns - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82397,7 +82433,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-0-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - Other Guy.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82821,7 +82857,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-1-number-title-artist",
    "file": "01 - Seventeen Lanterns - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82829,7 +82865,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-1-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82869,7 +82905,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-1-spaced-title-artist",
    "file": "01 Seventeen Lanterns - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -82877,7 +82913,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-1-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - Mira Okonkwo.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83301,7 +83337,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-2-number-title-artist",
    "file": "01 - Seventeen Lanterns - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83309,7 +83345,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-2-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83349,7 +83385,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-2-spaced-title-artist",
    "file": "01 Seventeen Lanterns - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83357,7 +83393,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-2-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - Zoë Kraal.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83781,7 +83817,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-3-number-title-artist",
    "file": "01 - Seventeen Lanterns - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83789,7 +83825,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-3-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83829,7 +83865,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-3-spaced-title-artist",
    "file": "01 Seventeen Lanterns - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -83837,7 +83873,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-3-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - The Lantern Choir.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84261,7 +84297,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-4-number-title-artist",
    "file": "01 - Seventeen Lanterns - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84269,7 +84305,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-4-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84309,7 +84345,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-4-spaced-title-artist",
    "file": "01 Seventeen Lanterns - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84317,7 +84353,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-4-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - Salt & Ember.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84741,7 +84777,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-5-number-title-artist",
    "file": "01 - Seventeen Lanterns - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84749,7 +84785,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-5-number-title-artist-feat",
    "file": "01 - Seventeen Lanterns (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84789,7 +84825,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-5-spaced-title-artist",
    "file": "01 Seventeen Lanterns - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -84797,7 +84833,7 @@
    "library": "Seventeen Lanterns",
    "id": "va-9-5-spaced-title-artist-feat",
    "file": "01 Seventeen Lanterns (feat. Bo Rix) - VA.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -85804,12 +85840,6 @@
    "owned": true
   },
   {
-   "id": "judge4-18",
-   "library": "Glass Hours",
-   "file": "01-velvet_harbor-glass_hours-grp.flac",
-   "owned": true
-  },
-  {
    "id": "judge4-library-e",
    "library": "Glass Hours [E]",
    "file": "01 - Glass Hours.flac",
@@ -86045,6 +86075,71 @@
     "02 Velvet Noon.flac"
    ],
    "missing": []
+  },
+  {
+   "id": "part-two-after-the-song",
+   "library": [
+    "Glass Hours"
+   ],
+   "files": [
+    "06 Glass Hours.flac",
+    "07 Glass Hours - Pt. 2.flac"
+   ],
+   "missing": [
+    "07 Glass Hours - Pt. 2.flac"
+   ]
+  },
+  {
+   "id": "part-two-before-the-song",
+   "library": [
+    "Glass Hours"
+   ],
+   "files": [
+    "07 Glass Hours - Pt. 2.flac",
+    "06 Glass Hours.flac"
+   ],
+   "missing": [
+    "07 Glass Hours - Pt. 2.flac"
+   ]
+  },
+  {
+   "id": "scene-group-folder",
+   "library": [
+    "Glass Hours",
+    "Sundial"
+   ],
+   "files": [
+    "01-velvet_harbor-glass_hours-grp.flac",
+    "02-velvet_harbor-sundial-grp.flac"
+   ],
+   "missing": []
+  },
+  {
+   "id": "scene-group-one-file",
+   "library": [
+    "Glass Hours"
+   ],
+   "files": [
+    "01-velvet_harbor-glass_hours-grp.flac"
+   ],
+   "missing": [
+    "01-velvet_harbor-glass_hours-grp.flac"
+   ]
+  },
+  {
+   "id": "scene-tails-differ",
+   "library": [
+    "Glass Hours",
+    "Sundial"
+   ],
+   "files": [
+    "01-velvet_harbor-glass_hours-pt2.flac",
+    "02-velvet_harbor-sundial-grp.flac"
+   ],
+   "missing": [
+    "01-velvet_harbor-glass_hours-pt2.flac",
+    "02-velvet_harbor-sundial-grp.flac"
+   ]
   },
   {
    "id": "short-title-inside-long",

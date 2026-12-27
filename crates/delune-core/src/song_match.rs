@@ -1217,6 +1217,23 @@ mod tests {
     }
 
     #[test]
+    fn a_tail_after_the_title_is_its_own() {
+        let ctx = ["Velvet Harbor", "Glass Hours"];
+        for file in ["07 Glass Hours - Part 2.flac", "06 Glass Hours_ Part 2.flac", "07 Glass Hours - II.flac"] {
+            assert!(!file_titles(file, &ctx).contains(&"Glass Hours".to_owned()), "{file:?}");
+        }
+        assert!(!file_titles("01 Love - Song.flac", &ctx).contains(&"Love".to_owned()));
+        for tail in ["pt2", "intro", "ii", "2", "again", "8d"] {
+            let file = format!("01-velvet_harbor-glass_hours-{tail}.flac");
+            assert_eq!(file_match(&file, "Glass Hours", &["Velvet Harbor", "Sundial"]), 0, "{file:?}");
+        }
+        assert_eq!(song_match("Intro (Skit)", "Intro", &[], ALL_TIERS), 0);
+        for tag in [" (Alternate Take)", " (Early Take)", " (Rehearsal)", " (Skit)", " (Demo)"] {
+            assert_eq!(song_match(&format!("Glass Hours{tag}"), "Glass Hours", &[], ALL_TIERS), 0, "{tag:?}");
+        }
+    }
+
+    #[test]
     fn a_note_word_hides_no_version() {
         for tag in [
             " (Clean Harbor Remix)",
