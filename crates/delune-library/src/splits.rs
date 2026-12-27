@@ -81,6 +81,11 @@ pub struct Finding {
     /// someone picks it, never by Fix all or by itself.
     #[serde(default)]
     pub asks: bool,
+    /// Not yet: the tests ahead of the fix need it to build.
+    #[serde(default)]
+    pub spellings: Vec<String>,
+    #[serde(default)]
+    pub keep: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +353,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         into,
         extra,
         asks,
+        spellings: Vec::new(),
+        keep: None,
     })
 }
 

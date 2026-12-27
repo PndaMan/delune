@@ -516,6 +516,8 @@ fn one_album_in(root: &Path, folder: &str) -> bool {
         into: None,
         extra: Vec::new(),
         asks: false,
+        spellings: Vec::new(),
+        keep: None,
     };
     splits::recheck(root, &finding).is_none()
 }

@@ -168,6 +168,18 @@ impl Diaries {
         }
     }
 
+    /// Not yet: the tests ahead of the fix need it to build. Keeps no time.
+    #[allow(dead_code)]
+    pub(crate) fn imported_into_at(&self, folders: impl IntoIterator<Item = String>, _at: u64) {
+        self.imported_into(folders);
+    }
+
+    /// Not yet: nothing is recorded.
+    #[allow(clippy::unused_self)]
+    pub fn import_times(&self) -> BTreeMap<String, u64> {
+        BTreeMap::new()
+    }
+
     fn imported_folders(&self) -> BTreeSet<String> {
         self.files.lock().unwrap_or_else(PoisonError::into_inner).imported.clone()
     }

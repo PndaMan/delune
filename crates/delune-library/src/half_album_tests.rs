@@ -229,6 +229,8 @@ fn import(root: &Path, tracks: &[StagedTrack], context: &ReleaseContext) -> Resu
 }
 
 thread_local! {
+    /// The name picked when Split albums asks which of two spellings to keep.
+    static KEEP: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// What delune's record says it imported when, as the server tells Split albums.
     static IMPORTS: std::cell::RefCell<splits::Imports> = const { std::cell::RefCell::new(splits::Imports::new()) };
 }
@@ -283,6 +285,17 @@ fn press(root: &Path) -> Result<usize, String> {
         if let Some(why) = finding.blocked {
             return Err(format!("listed as maybe one album, but no Fix: {why:?}"));
         }
+        let mut finding = finding.clone();
+        if !finding.spellings.is_empty() {
+            // Its Fix asks which name to keep: the one this case picks.
+            let keep =
+                KEEP.with(|k| k.borrow().clone()).ok_or_else(|| format!("asks which name: {:?}", finding.spellings))?;
+            if !finding.spellings.contains(&keep) {
+                return Err(format!("offers {:?}, not {keep:?}", finding.spellings));
+            }
+            finding.keep = Some(keep);
+        }
+        let finding = &finding;
         splits::apply(root, finding).map_err(|e| format!("its Fix failed: {e}"))?;
     }
     Ok(asking.len())
@@ -1437,16 +1450,19 @@ fn bump(dir: &Path) {
 }
 
 /// A file's modified time says nothing: with delune's record of which came first, the
-/// first half wins whatever its files' times; with no record, Split albums asks, and
-/// the press takes the spelling most tracks have.
+/// first half wins whatever its files' times; with no record, nothing guesses: the Fix
+/// offers both names and keeps the one picked.
 #[test]
 fn modified_times_never_pick_the_spelling() {
     let mut failures = Vec::new();
     let mut cases = 0;
-    let splits_of: [(Vec<usize>, Vec<usize>); 2] =
-        [((0..6).collect(), (6..12).collect()), ((0..3).collect(), (3..12).collect())];
+    let splits_of: Vec<(Vec<usize>, Vec<usize>)> = [(6, 12), (3, 12), (5, 11), (3, 11), (5, 12)]
+        .into_iter()
+        .map(|(cut, end)| ((0..cut).collect(), (cut..end).collect()))
+        .collect();
     for (first, later) in &splits_of {
-        for recorded in [true, false] {
+        // With a record the first import's name stands; without one the owner picks.
+        for (recorded, keep) in [(true, None), (false, Some(ALBUM)), (false, Some("Glass Orchrd"))] {
             cases += 1;
             let half = Copy::first();
             let rest = Copy { album: "Glass Orchrd".into(), ..Copy::first() };
@@ -1454,6 +1470,7 @@ fn modified_times_never_pick_the_spelling() {
             let staging = tempfile::tempdir().unwrap();
             let root = root.path();
             IMPORTS.with(|i| i.borrow_mut().clear());
+            KEEP.with(|k| *k.borrow_mut() = keep.map(str::to_owned));
             let result = (|| -> Result<(), String> {
                 first_half(root, staging.path(), &half, first);
                 if recorded {
@@ -1476,6 +1493,12 @@ fn modified_times_never_pick_the_spelling() {
                     .and_then(|p| p.parent().map(Path::to_path_buf))
                     .ok_or("no half")?;
                 bump(&half_dir);
+                let offered: Vec<Vec<String>> = split_scan(root).findings.into_iter().map(|f| f.spellings).collect();
+                let want_offered: Vec<String> =
+                    if recorded { Vec::new() } else { vec![ALBUM.into(), "Glass Orchrd".into()] };
+                if offered.len() != 1 || offered[0] != want_offered {
+                    return Err(format!("offers names {offered:?}"));
+                }
                 fix_all(root)?;
                 let joined_by_itself = outcome(root).albums.len() == 1;
                 if !recorded && joined_by_itself {
@@ -1485,15 +1508,16 @@ fn modified_times_never_pick_the_spelling() {
                     return Err("nothing to press".into());
                 }
                 one_album(root, first, later)?;
-                let want = if recorded || first.len() >= later.len() { ALBUM } else { "Glass Orchrd" };
+                let want = keep.unwrap_or(ALBUM);
                 let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
                 if names != BTreeSet::from([Some(want.to_owned())]) {
                     return Err(format!("ends as {names:?}"));
                 }
                 Ok(())
             })();
+            KEEP.with(|k| *k.borrow_mut() = None);
             if let Err(e) = result {
-                failures.push(format!("{}+{}, recorded {recorded}: {e}", first.len(), later.len()));
+                failures.push(format!("{}+{}, recorded {recorded}, keep {keep:?}: {e}", first.len(), later.len()));
             }
         }
     }

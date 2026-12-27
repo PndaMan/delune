@@ -599,3 +599,69 @@ async fn watching_failures_picks_up_plain_downloads_as_they_fail() {
     assert_eq!(count.load(Ordering::SeqCst), 1);
     assert_requeued(app, "j");
 }
+
+/// Glass Orchard as two imports: the first `first` tracks spelt right in one folder,
+/// the rest one letter off in another. The rest's files, library-relative.
+fn spelt_apart(root: &Path, first: u32) -> Vec<String> {
+    let mut rest = Vec::new();
+    for n in 1..=12 {
+        let (album, folder) = if n <= first {
+            ("Glass Orchard", "2003 - Glass Orchard")
+        } else {
+            ("Glass Orchrd", "2003 - Glass Orchrd")
+        };
+        let file = format!("Kite Union/{folder}/{n:02}.flac");
+        let (number, title) = (n.to_string(), format!("Song {n}"));
+        flac(
+            &root.join(&file),
+            &[
+                ("ALBUM", album),
+                ("ALBUMARTIST", "Kite Union"),
+                ("ARTIST", "Kite Union"),
+                ("TRACKNUMBER", &number),
+                ("TRACKTOTAL", "12"),
+                ("TITLE", &title),
+                ("YEAR", "2003"),
+            ],
+        );
+        if n > first {
+            rest.push(file);
+        }
+    }
+    rest
+}
+
+fn albums_named(root: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_dir(root.join("Kite Union"))
+        .unwrap()
+        .flatten()
+        .flat_map(|d| album_tags::audio_in(&d.path()))
+        .filter_map(|f| album_tags::read(&f).ok())
+        .filter_map(|r| r.values.get(&album_tags::Field::Album)?.first().cloned())
+        .collect()
+}
+
+/// Fix on its own goes by delune's record of which folder it imported first, as Split
+/// albums does: with it, the rest joins the first import's name, however few tracks
+/// that has; without it, nothing guesses and the album waits for an admin.
+#[tokio::test]
+async fn fixing_on_its_own_joins_a_misspelt_import_only_by_the_record() {
+    for (first, recorded) in [(3, true), (5, true), (6, true), (5, false), (6, false)] {
+        let world = world(None);
+        world.auto_fix(true).await;
+        let root = world.library.clone();
+        let rest = spelt_apart(&root, first);
+        if recorded {
+            world.app.diaries.imported_into_at(["Kite Union/2003 - Glass Orchard".to_owned()], 1_000);
+            world.app.diaries.imported_into_at(["Kite Union/2003 - Glass Orchrd".to_owned()], 2_000);
+        }
+        world.imported(&rest.iter().map(String::as_str).collect::<Vec<_>>());
+        let joined = batches(&self_heal::join_new_splits(&world.app).await);
+        let names = albums_named(&root);
+        if recorded {
+            assert_eq!((joined.len(), names), (1, ["Glass Orchard".to_owned()].into()), "{first}");
+        } else {
+            assert_eq!((joined.len(), names.len()), (0, 2), "{first}: joined with nothing to go by");
+        }
+    }
+}
