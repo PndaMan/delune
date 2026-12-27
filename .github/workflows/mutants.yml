@@ -46,6 +46,9 @@ jobs:
           mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
           git diff HEAD^1 HEAD -- 'crates/*.rs' > "$RUNNER_TEMP/pr.diff"
           code=0
+          # A planted bug can loop and eat memory until the runner dies. Capped, that test
+          # fails instead and the bug counts as caught.
+          ulimit -v 12000000
           timeout --signal=INT --kill-after=30s 35m \
             cargo mutants --in-place --in-diff "$RUNNER_TEMP/pr.diff" -o "$RUNNER_TEMP" || code=$?
           echo "MUTANTS_EXIT=$code" >> "$GITHUB_ENV"
