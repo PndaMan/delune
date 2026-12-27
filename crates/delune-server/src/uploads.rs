@@ -983,6 +983,19 @@ mod tests {
         (url, scans)
     }
 
+    /// `job` once the import that follows its check is done: on a busy machine that
+    /// takes longer than a moment. Still waiting in Review after ten seconds, as it is.
+    async fn after_import(app: &AppState, mut job: delune_core::api::DownloadJob) -> delune_core::api::DownloadJob {
+        for _ in 0..400 {
+            if job.status != delune_core::api::JobStatus::Ready {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            job = app.downloads.get(&job.id).unwrap();
+        }
+        job
+    }
+
     /// Who an upload goes straight into the library for, and that Navidrome is asked to
     /// pick it up when it does.
     #[tokio::test]
@@ -1084,15 +1097,7 @@ mod tests {
         assert!(blocked.faults.iter().any(|f| f.starts_with("Missing")), "{:?}", blocked.faults);
 
         // The whole album goes straight in, and Navidrome is asked to find it.
-        let (_, mut job) = upload(kim, WHOLE).await;
-        // The import follows its check; on a busy machine that takes longer than a moment.
-        for _ in 0..400 {
-            if job.status != JobStatus::Ready {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-            job = app.downloads.list().into_iter().find(|j| j.id == job.id).unwrap();
-        }
+        let job = after_import(&app, upload(kim, WHOLE).await.1).await;
         assert_eq!(job.status, JobStatus::Imported, "{:?}", app.downloads.review(&job.id).and_then(|r| r.2));
         assert!(library.join("Test Artist").exists());
         let mut asked = false;
