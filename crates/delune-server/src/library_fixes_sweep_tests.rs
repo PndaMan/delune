@@ -646,110 +646,148 @@ async fn undoing_an_admin_only_fix_is_for_admins() {
 
 // MARK: A split album with a track that can't move
 
-/// A 6-track album over two folders, and a track of another album that names no artist: there's no folder it could go
-/// to. In the fuller folder, which is kept, or the other, which moves. Gives the folder that's kept.
-fn split_with_stray(root: &Path, in_moving: bool) -> String {
+/// Where the track of another album sits, and what it says.
+#[derive(Debug, Clone, Copy)]
+struct Stray {
+    /// In the folder that moves, not the fuller one, which is kept.
+    in_moving: bool,
+    /// Its date, when not the album's.
+    dated: bool,
+    /// It names the album's artist as its album artist: it has a folder to go to.
+    home: bool,
+}
+
+const STRAYS: [Stray; 6] = [
+    Stray { in_moving: false, dated: false, home: false },
+    Stray { in_moving: true, dated: false, home: false },
+    Stray { in_moving: false, dated: true, home: false },
+    Stray { in_moving: true, dated: true, home: false },
+    Stray { in_moving: false, dated: false, home: true },
+    Stray { in_moving: true, dated: false, home: true },
+];
+
+/// A 6-track album over two folders, and a track of another album: with no album artist, there's no folder it could
+/// go to. Gives the folder that's kept.
+fn split_with_stray(root: &Path, stray: Stray) -> String {
     let (artist, album) = ("Pale Orchard", "Ünder the Ωak");
     let (kept, moving) = (format!("{artist}./{album} (2020)"), format!("{artist}/{album}"));
     for n in 1..=6 {
         let to = if n <= 4 { &kept } else { &moving };
         track(&root.join(to), &format!("0{n} - Song {n}.flac"), n, album, artist, "2020", 24, 96_000);
     }
-    let lost = root.join(if in_moving { &moving } else { &kept }).join("50 - Lost.flac");
-    let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
+    let lost = root.join(if stray.in_moving { &moving } else { &kept }).join("50 - Lost.flac");
+    let mut tags =
+        vec![("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", if stray.dated { "1999" } else { "2020" })];
+    if stray.home {
+        tags.push(("ALBUMARTIST", artist));
+    }
     delune_library::testing::flac_at(&lost, &tags, 24, 96_000);
     kept
 }
 
-/// After a fix of [`split_with_stray`]: one album, all six tracks in the folder kept, and the stuck track still in the
-/// library, found on its own.
-fn merged_around_the_stray(after: &Value, root: &Path, kept: &str) {
-    let found: Vec<(String, Vec<String>)> = findings(after).iter().map(what).collect();
+/// After a fix of [`split_with_stray`]: one album, all six tracks in the folder kept, on Library and on Split albums
+/// alike, and the track of another album still in the library: moved to its own folder, or found on its own, with why.
+async fn merged_around_the_stray(world: &World, kept: &str, stray: Stray) {
+    let (after, root) = (world.fresh().await, &world.library);
+    let found: Vec<(String, Vec<String>)> = findings(&after).iter().map(what).collect();
     assert!(!found.iter().any(|(kind, _)| kind == "split-album"), "still split: {after}");
     for n in 1..=6 {
         assert!(root.join(kept).join(format!("0{n} - Song {n}.flac")).exists(), "track {n} isn't with the rest");
     }
     let lost: Vec<String> = state(root).into_iter().filter(|f| f.contains("50 - Lost.flac")).collect();
-    assert_eq!(lost.len(), 1, "the stuck track went somewhere: {lost:?}");
-    assert!(
-        found
-            .iter()
-            .any(|(kind, folders)| kind == "mixed-album"
-                && folders.iter().any(|f| lost[0].starts_with(&format!("{f}/")))),
-        "the stuck track isn't its own finding: {after}"
-    );
-}
+    assert_eq!(lost.len(), 1, "the track of another album went somewhere: {lost:?}");
+    let its_folder = |folders: &[String]| folders.iter().any(|f| lost[0].starts_with(&format!("{f}/")));
+    let mixed = found.iter().any(|(kind, folders)| kind == "mixed-album" && its_folder(folders));
+    assert_eq!(mixed, !stray.home, "{stray:?}: found on its own exactly when it's stuck: {after}");
 
-#[tokio::test]
-async fn tidy_all_merges_a_split_album_around_a_track_that_cant_move() {
-    for in_moving in [false, true] {
-        tidy_all_merges_around_a_stray(in_moving).await;
+    let splits = world.splits().await;
+    let listed: Vec<&Value> = splits["findings"].as_array().unwrap().iter().collect();
+    let as_split: Vec<&&Value> = listed
+        .iter()
+        .filter(|f| f["kind"] != "mixed" && f["folders"].as_array().unwrap().iter().any(|d| d == kept))
+        .collect();
+    assert!(as_split.is_empty(), "{stray:?}: Split albums still lists it as several: {as_split:?}");
+    if !stray.home {
+        let shown = listed.iter().find(|f| f["kind"] == "mixed" && f["folders"] == json!([kept]));
+        let shown = shown.unwrap_or_else(|| panic!("{stray:?}: the stuck track isn't on Split albums: {splits}"));
+        assert_eq!(shown["blocked"], "other-album", "shown with why, not a fix that would refuse: {shown}");
     }
 }
 
-async fn tidy_all_merges_around_a_stray(in_moving: bool) {
-    let world = world();
-    let kept = split_with_stray(&world.library, in_moving);
-    let shown = findings(&world.fresh().await);
-    assert!(shown.iter().any(|f| f["kind"] == "split-album"), "{shown:?}");
-    let (status, started) =
-        world.call("POST", "/api/v1/library/tidy", &world.manager, Some(json!({ "confirm": true }))).await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
-    let job = world.ended(&world.manager, &started).await;
-    let after = world.fresh().await;
-    merged_around_the_stray(&after, &world.library, &kept);
-    assert_eq!(job["state"], "done", "{job}");
-    assert_eq!(job["fixed"], 1, "the split is fixed: {job}");
-    assert_eq!(job["skipped"].as_u64().unwrap_or(0), u64::try_from(shown.len() - 1).unwrap(), "{job}");
-    // One undo puts the split back.
-    let batch = job["batch"].as_str().unwrap().to_owned();
-    let (_, undo) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.manager, None).await;
-    assert_eq!(world.ended(&world.manager, &undo).await["left"], json!([]));
-    assert!(findings(&world.fresh().await).iter().any(|f| f["kind"] == "split-album"));
-}
-
-#[tokio::test]
-async fn a_split_album_fix_merges_around_a_track_that_cant_move() {
-    for in_moving in [false, true] {
-        a_split_album_fix_merges_around_a_stray(in_moving).await;
+impl World {
+    /// Split albums, checked now, once it's done.
+    async fn splits(&self) -> Value {
+        let (status, _) = self.call("POST", "/api/v1/library/splits/check", &self.admin, None).await;
+        assert!(status.is_success(), "{status}");
+        let mut events = self.app.changes.subscribe();
+        loop {
+            let (_, body) = self.call("GET", "/api/v1/library/splits", &self.admin, None).await;
+            if body["checking"] != true {
+                return body;
+            }
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(200), events.recv()).await;
+        }
     }
 }
 
-async fn a_split_album_fix_merges_around_a_stray(in_moving: bool) {
-    let world = world();
-    let kept = split_with_stray(&world.library, in_moving);
-    let health = world.fresh().await;
-    let split = findings(&health).into_iter().find(|f| f["kind"] == "split-album").expect("split");
-    let (status, started) =
-        world.call("POST", "/api/v1/library/health/fix", &world.manager, Some(json!({ "id": split["id"] }))).await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
-    let job = world.ended(&world.manager, &started).await;
-    assert_eq!((&job["state"], &job["fixed"]), (&json!("done"), &json!(1)), "{job}");
-    merged_around_the_stray(&world.fresh().await, &world.library, &kept);
-}
-
 #[tokio::test]
-async fn fix_all_merges_a_split_album_around_a_track_that_cant_move() {
-    for in_moving in [false, true] {
-        fix_all_merges_around_a_stray(in_moving).await;
+async fn tidy_all_merges_a_split_album_around_a_track_of_another_album() {
+    for stray in STRAYS {
+        let world = world();
+        let kept = split_with_stray(&world.library, stray);
+        let shown = findings(&world.fresh().await);
+        assert!(shown.iter().any(|f| f["kind"] == "split-album"), "{shown:?}");
+        let (status, started) =
+            world.call("POST", "/api/v1/library/tidy", &world.manager, Some(json!({ "confirm": true }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        let job = world.ended(&world.manager, &started).await;
+        merged_around_the_stray(&world, &kept, stray).await;
+        assert_eq!(job["state"], "done", "{job}");
+        assert_eq!(job["fixed"], 1, "{stray:?}: the split is fixed: {job}");
+        // One undo puts the split back.
+        let batch = job["batch"].as_str().unwrap().to_owned();
+        let (_, undo) =
+            world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.manager, None).await;
+        assert_eq!(world.ended(&world.manager, &undo).await["left"], json!([]));
+        assert!(findings(&world.fresh().await).iter().any(|f| f["kind"] == "split-album"));
     }
 }
 
-async fn fix_all_merges_around_a_stray(in_moving: bool) {
-    let world = world();
-    let kept = split_with_stray(&world.library, in_moving);
-    let scan = delune_library::health::scan(&world.library);
-    let split = scan.findings.into_iter().find(|f| f.kind == delune_library::health::Kind::SplitAlbum).unwrap();
-    let year = crate::tag_fixer::Proposal::year_for(&world.library, &kept, "2021");
-    let (_, ended) = begin(&world.app, move |progress| async move {
-        let root = progress.app_state().library.library_dir.clone().unwrap();
-        let tags = year.into_iter().collect();
-        crate::library_checks::fix_all_of(&progress, &root, Some(crate::library_jobs::Item::Health(split)), tags).await
-    });
-    let done = ended.await.unwrap().expect("done");
-    assert_eq!((done.fixed, done.skipped), (1, 0), "{done:?}");
-    assert!(done.batch.is_some());
-    merged_around_the_stray(&world.fresh().await, &world.library, &kept);
+#[tokio::test]
+async fn a_split_album_fix_merges_around_a_track_of_another_album() {
+    for stray in STRAYS {
+        let world = world();
+        let kept = split_with_stray(&world.library, stray);
+        let health = world.fresh().await;
+        let split = findings(&health).into_iter().find(|f| f["kind"] == "split-album").expect("split");
+        let (status, started) =
+            world.call("POST", "/api/v1/library/health/fix", &world.manager, Some(json!({ "id": split["id"] }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        let job = world.ended(&world.manager, &started).await;
+        assert_eq!((&job["state"], &job["fixed"]), (&json!("done"), &json!(1)), "{stray:?}: {job}");
+        merged_around_the_stray(&world, &kept, stray).await;
+    }
+}
+
+#[tokio::test]
+async fn fix_all_merges_a_split_album_around_a_track_of_another_album() {
+    for stray in STRAYS {
+        let world = world();
+        let kept = split_with_stray(&world.library, stray);
+        let scan = delune_library::health::scan(&world.library);
+        let split = scan.findings.into_iter().find(|f| f.kind == delune_library::health::Kind::SplitAlbum).unwrap();
+        let year = crate::tag_fixer::Proposal::year_for(&world.library, &kept, "2021");
+        let (_, ended) = begin(&world.app, move |progress| async move {
+            let root = progress.app_state().library.library_dir.clone().unwrap();
+            let tags = year.into_iter().collect();
+            let item = Some(crate::library_jobs::Item::Health(split));
+            crate::library_checks::fix_all_of(&progress, &root, item, tags).await
+        });
+        let done = ended.await.unwrap().expect("done");
+        assert_eq!((done.fixed, done.skipped), (1, 0), "{stray:?}: {done:?}");
+        assert!(done.batch.is_some());
+        merged_around_the_stray(&world, &kept, stray).await;
+    }
 }
 
 // MARK: A write that outlives the job's limit

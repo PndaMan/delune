@@ -513,6 +513,9 @@ fn one_album_in(root: &Path, folder: &str) -> bool {
         differs: Vec::new(),
         blocked: None,
         changes: Vec::new(),
+        into: None,
+        extra: Vec::new(),
+        asks: false,
     };
     splits::recheck(root, &finding).is_none()
 }
@@ -522,7 +525,8 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError>
         Item::Health(f) => health::fix_in(root, f, batch, false)
             .map(|fixed| {
                 // Fixed only when both checks agree: the library check, and Split albums for a split.
-                let shown_as_one = f.kind != health::Kind::SplitAlbum || f.folders.first().is_none_or(|kept| one_album_in(root, kept));
+                let shown_as_one =
+                    f.kind != health::Kind::SplitAlbum || f.folders.first().is_none_or(|kept| one_album_in(root, kept));
                 ItemDone { settled: fixed.settles(f.kind) && shown_as_one, stuck: fixed.stuck }
             })
             .map_err(|e| match e {

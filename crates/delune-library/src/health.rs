@@ -837,10 +837,18 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
         }),
     };
     let fixed = fixed.map_err(FixError::from)?;
-    // A merge that left it as several albums didn't work: said so, not shown as done.
+    // A merge that left it as several albums didn't work: said so, not shown as done. A track of another album with
+    // nowhere to go is its own album, and stays found as a stray.
     if finding.kind == Kind::SplitAlbum {
-        crate::album_tags::check_one_album(root, &folders[0])
-            .map_err(|still| FixError::Io(io::Error::other(format!("{still} after the fix"))))?;
+        let stuck: Vec<PathBuf> = fixed.stuck.iter().map(|s| root.join(s)).collect();
+        let albums = crate::album_tags::albums_in(&folders[0])
+            .into_values()
+            .filter(|files| !files.iter().all(|f| stuck.contains(f)))
+            .count();
+        if albums > 1 {
+            let still = format!("{} would show as {albums} albums in Navidrome", relative(root, &folders[0]));
+            return Err(FixError::Io(io::Error::other(format!("{still} after the fix"))));
+        }
     }
     Ok(fixed)
 }

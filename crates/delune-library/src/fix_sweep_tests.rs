@@ -162,6 +162,10 @@ enum Scenario {
     SplitStray,
     /// The same, the track with nowhere to go in the folder merged away.
     SplitStrayMoved,
+    /// The same, the track with nowhere to go dated differently.
+    SplitStrayDated,
+    /// The same, the track naming the album's artist as its album artist: it has a folder to go to.
+    SplitStrayHome,
     /// One folder, a track with another date and one of another album with nowhere to go.
     RetagStuck,
 }
@@ -272,7 +276,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
             }
             Made { kind: Kind::MixedAlbum, folders: vec![main.clone()], victim: format!("{main}/{stray}"), stuck: None }
         }
-        Scenario::SplitStray | Scenario::SplitStrayMoved => {
+        Scenario::SplitStray | Scenario::SplitStrayMoved | Scenario::SplitStrayDated | Scenario::SplitStrayHome => {
             let other = format!("{artist_dir}./{album_dir} (2020)");
             // The fuller folder is kept: `other`, either way.
             let into_main = 2;
@@ -282,14 +286,18 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 track(&root.join(to), &numbered(n), n, album, artist, "2020", HI);
             }
             let lost = "50 - Lost.flac";
-            let from = if scenario == Scenario::SplitStray { &other } else { &main };
-            let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
+            let from = if matches!(scenario, Scenario::SplitStray | Scenario::SplitStrayHome) { &other } else { &main };
+            let date = if scenario == Scenario::SplitStrayDated { "1999" } else { "2020" };
+            let mut tags = vec![("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", date)];
+            if scenario == Scenario::SplitStrayHome {
+                tags.push(("ALBUMARTIST", artist));
+            }
             flac_at(&root.join(from).join(lost), &tags, 24, 96_000);
             Made {
                 kind: Kind::SplitAlbum,
                 folders: vec![other.clone(), main.clone()],
                 victim: format!("{other}/{}", numbered(0)),
-                stuck: Some(format!("{other}/{lost}")),
+                stuck: (scenario != Scenario::SplitStrayHome).then(|| format!("{other}/{lost}")),
             }
         }
         Scenario::RetagStuck => {
@@ -462,6 +470,16 @@ fn case(scenario: Scenario, artist_album: (&str, &str), size: usize, mode: Mode)
     if fixable(&after) != leftover {
         return Err(format!("fixed, but a fresh scan finds {:?}, not {leftover:?}", fixable(&after)));
     }
+    // Split albums agrees: it's one album there too.
+    let still: Vec<_> = crate::splits::scan(root)
+        .findings
+        .into_iter()
+        .filter(|f| f.folders.iter().any(|d| made.folders.contains(d)))
+        .map(|f| (f.folders, f.pieces, f.blocked))
+        .collect();
+    if !still.is_empty() {
+        return Err(format!("fixed, but Split albums still lists {still:?}"));
+    }
     if fixed.stuck != made.stuck.iter().cloned().collect::<Vec<_>>() {
         return Err(format!("stuck: {:?}, not {:?}", fixed.stuck, made.stuck));
     }
@@ -613,7 +631,17 @@ fn a_track_of_another_album_with_nowhere_to_go_is_never_called_fixed() {
 /// stays found as a mixed album of its own.
 #[test]
 fn a_split_album_with_a_track_that_cant_move_is_merged_around_it() {
-    sweep(&[Scenario::SplitStray, Scenario::SplitStrayMoved, Scenario::RetagStuck], &[6, 7], MODES);
+    sweep(
+        &[
+            Scenario::SplitStray,
+            Scenario::SplitStrayMoved,
+            Scenario::SplitStrayDated,
+            Scenario::SplitStrayHome,
+            Scenario::RetagStuck,
+        ],
+        &[6, 7],
+        MODES,
+    );
 }
 
 #[test]
@@ -649,7 +677,13 @@ fn tidy_all_over_mixed_findings_clears_them_and_one_undo_puts_them_back() {
             let tmp = tempfile::tempdir().unwrap();
             let root = tmp.path();
             let mut leftover = Vec::new();
-            let all = SCENARIOS.iter().chain(&[Scenario::SplitStray, Scenario::SplitStrayMoved, Scenario::RetagStuck]);
+            let all = SCENARIOS.iter().chain(&[
+                Scenario::SplitStray,
+                Scenario::SplitStrayMoved,
+                Scenario::SplitStrayDated,
+                Scenario::SplitStrayHome,
+                Scenario::RetagStuck,
+            ]);
             for (n, &scenario) in all.enumerate() {
                 let (artist, album) = NAMES[(shift + n) % NAMES.len()];
                 // Each scenario its own artist, so their folders never meet.
@@ -1045,4 +1079,3 @@ fn tags_and_covers_fixes() {
 fn a_large_album_gets_its_tags_fixed_whole() {
     tag_case(TagCase::Everything, NAMES[3], 120, TagMode::Undo).unwrap();
 }
-

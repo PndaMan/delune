@@ -136,11 +136,8 @@ fn health_splits(app: &AppState, tags: &[splits::Finding]) -> Vec<health::Findin
 /// the one listed can't be fixed because another album's tracks are mixed in: it's the one that says which, and why.
 pub(crate) fn unlisted(found: Vec<health::Finding>, tags: &[splits::Finding]) -> Vec<health::Finding> {
     let listed: std::collections::HashSet<&String> = tags.iter().flat_map(|f| &f.folders).collect();
-    let mixed_in: std::collections::HashSet<&String> = tags
-        .iter()
-        .filter(|f| f.blocked == Some(splits::Blocked::OtherAlbum))
-        .flat_map(|f| &f.folders)
-        .collect();
+    let mixed_in: std::collections::HashSet<&String> =
+        tags.iter().filter(|f| f.blocked == Some(splits::Blocked::OtherAlbum)).flat_map(|f| &f.folders).collect();
     found
         .into_iter()
         .filter(|f| matches!(f.kind, health::Kind::SplitAlbum | health::Kind::MixedAlbum))
@@ -189,7 +186,10 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let scanned = background::answer(app, pick, force, move |app| job(app, root.clone())).await;
+    let scanned = {
+        let root = root.clone();
+        background::answer(app, pick, force, move |app| job(app, root.clone())).await
+    };
     let scan = scanned.value.unwrap_or_default();
     let folders = health_splits(app, &scan.findings);
     Json(LibrarySplits {
