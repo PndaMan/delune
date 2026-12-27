@@ -6,7 +6,8 @@ import type { Candidate, ResolvedLink } from "@/lib/api"
 import { type LibraryMatch, ownership } from "@/lib/library"
 import { MAINS_MISTAKES } from "@/lib/mains-mistakes"
 import * as main from "@/lib/track-name.main"
-import { matchLink, peekLink, rankByLink, scheduleLinks, subscribeRanks } from "@/lib/tracklist"
+import { fullRelease, SORTS } from "@/lib/quality"
+import { matchLink, peekLink, pendingRelevance, rankByLink, scheduleLinks, subscribeRanks } from "@/lib/tracklist"
 import { fileMatch, remembered } from "@/lib/track-name"
 
 // A pasted link against a shared folder, by the shared fixtures (fixtures/matching): the same
@@ -279,6 +280,83 @@ describe("speed", () => {
       elapsed: Math.round(elapsed),
       within: true,
     })
+  }, 120_000)
+
+  test("a pasted link's top rows move no more than main's while a big search streams in", async () => {
+    const wanted = various(40, 31)
+    const link = vaLink(wanted)
+    // 600 folders in 60 batches: mostly the release, at all sorts of quality, some with half of
+    // it, some something else.
+    const folders = Array.from({ length: 600 }, (_, f) => {
+      const tracks = f % 5 === 1 ? [...wanted.slice(0, 20), ...various(20, 800 + f)] : f % 5 === 3 ? various(40, 2000 + f) : wanted
+      return Object.assign(vaFolder(tracks, f), {
+        id: `copy-${String(f).padStart(3, "0")}`,
+        audio_files: 40,
+        quality_rank: (f * 37) % 11,
+        mixed_quality: false,
+        free_slot: f % 3 !== 0,
+        queue_length: 0,
+        avg_speed: (f * 53) % 97,
+      })
+    })
+    const compare = SORTS.quality.compare(fullRelease([], link))
+    // A reorder: a row in the top ten ends up below a row that was under it on screen. The list
+    // draws the top 16 (ten in view, six more); a row from further down is new there, as is a
+    // folder just arrived.
+    const movedTop = (before: Candidate[], after: Candidate[]) => {
+      const at = new Map(after.map((f, i) => [f, i]))
+      return before.slice(0, 10).some((row, i) => {
+        const now = at.get(row) ?? -1
+        return before.slice(i + 1, 16).some((under) => (at.get(under) ?? Infinity) < now)
+      })
+    }
+    // Ours, re-sorted when the list is told to; main's, re-sorted every turn (each tick here) by
+    // all it knew, with folders still to compare last.
+    const lists = {
+      ours: { shown: [] as Candidate[], times: [] as number[] },
+      main: { shown: [] as Candidate[], times: [] as number[] },
+    }
+    let pool: Candidate[] = []
+    const start = performance.now()
+    let arrived = 0
+    let waiting = 0
+    const draw = (which: keyof typeof lists) => {
+      const list = lists[which]
+      const next =
+        which === "ours"
+          ? rankByLink([...pool], link, compare)
+          : [...pool].sort((x, y) => pendingRelevance(peekLink(x, link)) - pendingRelevance(peekLink(y, link)) || compare(x, y))
+      if (movedTop(list.shown, next)) list.times.push(performance.now() - start)
+      list.shown = next
+      // Every folder still to compare sits below every compared one.
+      if (which === "ours") {
+        const first = next.findIndex((f) => peekLink(f, link) === undefined)
+        if (first >= 0) waiting = Math.max(waiting, next.slice(first).filter((f) => peekLink(f, link) !== undefined && !pool.slice(-10).includes(f)).length)
+      }
+    }
+    const stop = subscribeRanks(() => draw("ours"))
+    for (let b = 0; b < 60; b++) {
+      pool = folders.slice(0, (b + 1) * 10)
+      arrived = performance.now() - start
+      draw("ours")
+      draw("main")
+      scheduleLinks(pool, link)
+      // The next batch lands once this one is compared, as a search's do when comparing keeps up.
+      while (pool.some((f) => peekLink(f, link) === undefined)) {
+        await new Promise((done) => setTimeout(done, 0))
+        draw("main")
+      }
+      await new Promise((done) => setTimeout(done, 0))
+      // Nothing of ours moves more than half a second after a batch lands.
+      expect(lists.ours.times.filter((t) => t - arrived > 500)).toEqual([])
+    }
+    stop()
+    // Nothing still to compare ever sat above a compared folder, and the release ends on top.
+    expect(waiting).toBe(0)
+    expect(lists.ours.shown.slice(0, 10).every((f) => (peekLink(f, link) as { matched: number }).matched === 40)).toBe(true)
+    const ours = lists.ours.times.length
+    const mains = lists.main.times.length
+    expect({ ours, mains, within: ours <= Math.max(1, mains / 2) }).toEqual({ ours, mains, within: true })
   }, 120_000)
 
   test("what's remembered stays bounded", () => {
