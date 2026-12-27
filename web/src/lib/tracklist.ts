@@ -141,11 +141,8 @@ export function useLinkMatch(candidate: Candidate): LinkMatch | null | undefined
   return match
 }
 
-/**
- * [`relevance`], with a folder still to compare where the sort puts it, as if it matched, so
- * comparing it moves it only when it turns out to be something else.
- */
-export const pendingRelevance = (match: LinkMatch | null | undefined) => (match === undefined ? 0 : relevance(match))
+/** [`relevance`], with a folder still to compare after every compared one. */
+export const pendingRelevance = (match: LinkMatch | null | undefined) => (match === undefined ? 3 : relevance(match))
 
 /** The match as the list last sorted by it: one worked out since waits for the next sort. */
 function rankedLink(candidate: Candidate, link: ResolvedLink | null): LinkMatch | null | undefined {
@@ -156,11 +153,19 @@ function rankedLink(candidate: Candidate, link: ResolvedLink | null): LinkMatch 
 }
 
 /**
- * The list as shown: folders that match the pasted link first, whatever the sort. A search's
- * new folders landing re-sort it too, by what the last sort knew, so folders already on screen
- * move only when [`useRankVersion`] bumps.
+ * The list as shown: folders that match the pasted link first, whatever the sort, and those still
+ * to compare after them all, as they arrived, so none reaches the top rows before it's compared.
+ * A search's new folders landing re-sort it by what the last sort knew, so folders already on
+ * screen move only when [`useRankVersion`] bumps.
  */
 export function rankByLink(folders: Candidate[], link: ResolvedLink | null, compare: (a: Candidate, b: Candidate) => number) {
-  const rank = new Map(folders.map((c) => [c, pendingRelevance(rankedLink(c, link))]))
-  return folders.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || compare(a, b))
+  const PENDING = pendingRelevance(undefined)
+  const rank = new Map(folders.map((c, i) => [c, { rank: pendingRelevance(rankedLink(c, link)), arrived: i }]))
+  return folders.sort((a, b) => {
+    const x = rank.get(a)
+    const y = rank.get(b)
+    if (!x || !y) return 0
+    if (x.rank === PENDING && y.rank === PENDING) return x.arrived - y.arrived
+    return x.rank - y.rank || compare(a, b)
+  })
 }

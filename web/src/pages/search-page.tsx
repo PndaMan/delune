@@ -283,7 +283,7 @@ function Results({
     const filtered = pool.filter((c) => (tier === "all" || tierOf(c.quality) === tier) && (!readyOnly || c.free_slot))
     const compare = SORTS[sort].compare(fullRelease(search.candidates, search.resolved))
     // Folders that match the pasted link come first, whatever the sort; those still to compare
-    // where the sort puts them, re-ranked once comparing settles (linkVersion).
+    // after them as they arrived, re-ranked once comparing settles (linkVersion).
     const link = linkVersion >= 0 ? search.resolved : null
     return rankByLink(filtered, link, compare)
   }, [pool, search.candidates, search.resolved, tier, readyOnly, sort, linkVersion])
