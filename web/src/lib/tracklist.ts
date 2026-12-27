@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react"
 
 import type { Candidate, CandidateFile, ResolvedLink } from "@/lib/api"
-import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
+import { claim } from "@/lib/library"
 
 /** The link the current search came from, if it did. */
 export const ResolvedContext = createContext<ResolvedLink | null>(null)
@@ -24,17 +24,21 @@ export function matchLink(candidate: Candidate, link: ResolvedLink | null): Link
   const hit = cache.get(candidate)
   if (hit?.link === link) return hit.match
 
-  const files = candidate.files.filter((f) => f.audio).map((file) => ({ file, key: titleKey(parseTrackName(file.name).title) }))
+  // The same match ownership uses, knowing the link's artist and album: "01 - Velvet Harbor -
+  // Glass Hours.flac" is "Glass Hours".
+  const files = candidate.files.filter((f) => f.audio)
+  const names = files.map((f) => f.name)
   let match: LinkMatch | null = null
   if (link.kind === "track") {
-    const wanted = titleKey(link.title)
-    match = { kind: "track", file: files.find((f) => sameTitle(f.key, wanted))?.file }
+    const { held } = claim(names, [link.title], () => [link.artist, link.album])
+    match = { kind: "track", file: files.find((_, f) => held[f]) }
   } else if (link.kind === "album" && link.tracks.length > 0) {
-    const matched = link.tracks.filter((t) => {
-      const wanted = titleKey(t.title)
-      return files.some((f) => sameTitle(f.key, wanted))
-    }).length
-    match = { kind: "album", matched, total: link.tracks.length }
+    const { used } = claim(
+      names,
+      link.tracks.map((t) => t.title),
+      (i) => [link.tracks[i].artist ?? link.artist, link.album ?? link.title],
+    )
+    match = { kind: "album", matched: used.filter(Boolean).length, total: link.tracks.length }
   }
   cache.set(candidate, { link, match })
   return match

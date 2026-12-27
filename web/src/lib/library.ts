@@ -62,26 +62,42 @@ export type Ownership = {
 export function ownership(candidate: Candidate, library: LibraryMatch | undefined): Ownership | null {
   if (!library || library.state !== "in-library") return null
   const context = [library.artist, library.album]
-  // Each library song stands for one file: an album with "Intro" once doesn't own both discs' intros.
-  // The closest match wins, whichever file comes first: every exact match is made before any
-  // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
   const audio = candidate.files.filter((f) => f.audio)
-  // A scene group is the field every file ends in: "01-velvet_harbor-glass_hours-grp".
-  const group = sceneGroup(audio.map((f) => f.name))
-  const named = audio.map((f) => (group ? withoutGroup(f.name, group) : f.name))
-  const tiers = named.map((name) => library.tracks.map((t) => fileMatch(name, t.title, context)))
-  const used = library.tracks.map(() => false)
-  const held = audio.map(() => false)
+  const { held } = claim(
+    audio.map((f) => f.name),
+    library.tracks.map((t) => t.title),
+    () => context,
+  )
+  const missing = new Set(audio.filter((_, f) => !held[f]).map((f) => f.name))
+  const owned = held.filter(Boolean).length
+  return { complete: missing.size === 0, missing, owned }
+}
+
+/**
+ * Which files are which songs, one to one: each song stands for one file, so an album with
+ * "Intro" once doesn't own both discs' intros. The closest match wins, whichever file comes
+ * first: every exact match is made before any tolerant one, so "01 Rain" can't take the "Harbor
+ * Rain" that "05 Harbor Rain" is. A scene group is the field every file ends in
+ * ("01-velvet_harbor-glass_hours-grp"). `contextOf`: the artist, then the album, of song `i`.
+ */
+export function claim(
+  files: readonly string[],
+  songs: readonly string[],
+  contextOf: (song: number) => readonly (string | null | undefined)[],
+): { held: boolean[]; used: boolean[] } {
+  const group = sceneGroup(files)
+  const named = files.map((name) => (group ? withoutGroup(name, group) : name))
+  const tiers = named.map((name) => songs.map((title, i) => fileMatch(name, title, contextOf(i))))
+  const used = songs.map(() => false)
+  const held = files.map(() => false)
   for (const tier of [1, 2, 3]) {
-    audio.forEach((_, f) => {
+    files.forEach((_, f) => {
       if (held[f]) return
       const at = tiers[f].findIndex((t, i) => t === tier && !used[i])
       if (at >= 0) [used[at], held[f]] = [true, true]
     })
   }
-  const missing = new Set(audio.filter((_, f) => !held[f]).map((f) => f.name))
-  const owned = held.filter(Boolean).length
-  return { complete: missing.size === 0, missing, owned }
+  return { held, used }
 }
 
 /**
