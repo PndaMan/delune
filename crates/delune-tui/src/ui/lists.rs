@@ -1,4 +1,4 @@
-//! Wishlist, Requests and History: one list each, newest first.
+//! Wishlist, Requests and History: one list each, newest first. Integrations, in the order hunts try them.
 
 use ratatui::{
     Frame,
@@ -7,7 +7,7 @@ use ratatui::{
     widgets::{Cell, Row, Table, TableState},
 };
 
-use delune_core::api::RequestStatus;
+use delune_core::api::{IntegrationState, RequestStatus};
 
 use super::theme::{ERR, FAINT, MUTED, OK, TEXT, WARN, ago, fg};
 use super::{Keys, empty, selected_style};
@@ -123,4 +123,54 @@ pub fn draw_history(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         .collect();
     table(frame, area, rows, app.list_selected);
     vec![("enter", "open")]
+}
+
+pub fn draw_integrations(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
+    let area = area.inner(Margin::new(1, 0));
+    let Some(items) = app.integrations.as_ref().filter(|items| !items.is_empty()) else {
+        empty(frame, area, "Integrations are for people who manage settings", &[]);
+        return vec![("1", "search")];
+    };
+    let soulseek = Row::new([
+        Cell::from(vec![
+            Line::from(Span::styled("1  Soulseek", fg(TEXT))),
+            Line::from(Span::styled("Always searched first", fg(MUTED))),
+        ]),
+        Cell::from(Span::styled("Always on", fg(FAINT))),
+    ])
+    .height(2);
+    let rows = std::iter::once(soulseek)
+        .chain(items.iter().map(|i| {
+            let color = match i.state {
+                IntegrationState::Connected => OK,
+                IntegrationState::NeedsReconnect => ERR,
+                IntegrationState::NotConnected => MUTED,
+            };
+            let switch = if i.enabled { "On" } else { "Off" };
+            let mut lines = vec![
+                Line::from(Span::styled(format!("{}  {}", i.position + 1, i.name), fg(TEXT))),
+                Line::from(Span::styled(crate::app::integration_line(i), fg(color))),
+            ];
+            // The last check's or fetch's error, in every state, as on the web and iPhone.
+            if let Some(error) = i.last_error.as_deref().filter(|e| !e.is_empty()) {
+                lines.push(Line::from(Span::styled(error.to_owned(), fg(ERR))));
+            }
+            let height = u16::try_from(lines.len()).unwrap_or(2);
+            Row::new([
+                Cell::from(lines),
+                // Greyed when it can't be used: no login, or it needs reconnecting.
+                Cell::from(Span::styled(
+                    switch,
+                    fg(if i.enabled && i.credential_set && i.state != IntegrationState::NeedsReconnect {
+                        TEXT
+                    } else {
+                        FAINT
+                    }),
+                )),
+            ])
+            .height(height)
+        }))
+        .collect();
+    table(frame, area, rows, app.list_selected);
+    vec![("c", "check"), ("space", "on/off")]
 }

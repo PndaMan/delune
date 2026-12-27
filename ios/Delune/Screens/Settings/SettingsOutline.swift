@@ -62,6 +62,7 @@ enum SettingsOutline {
         (.you, .anyone, Row(route: .appearance, title: "Appearance", systemImage: "paintpalette")),
         (.you, .navidrome, Row(route: .devices, title: "Devices", systemImage: "iphone")),
         (.you, .notLibrary, Row(route: .unplayed, title: "Never played", systemImage: "moon.zzz")),
+        (.music, .settings, Row(route: .integrations, title: "Integrations", systemImage: "waveform")),
         (.music, .settings, Row(route: .sources, title: "Other sources", systemImage: "globe")),
         (.music, .settings, Row(route: .automation, title: "Automation", systemImage: "gearshape.2")),
         (.library, .library, Row(route: .libraryHub, title: "Library", systemImage: "books.vertical.fill")),

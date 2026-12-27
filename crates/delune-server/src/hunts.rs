@@ -544,6 +544,28 @@ async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
         .unwrap_or_else(|| hunt.clone())
 }
 
+/// `hunt` matched to its album on Deezer, looking it up when it isn't yet (filling the
+/// tracklist too when it has none), so the integrations get the links and codes they
+/// fetch by. Unchanged when Deezer doesn't know it.
+async fn identified(app: &AppState, hunt: &Hunt) -> Hunt {
+    if hunt.deezer_id.is_some() {
+        return hunt.clone();
+    }
+    let filled = fill_tracklist(app, hunt).await;
+    if filled.deezer_id.is_some() {
+        return filled;
+    }
+    // It had a tracklist already, so fill_tracklist didn't ask.
+    let Some((id, year, cover)) = deezer_album(app, &hunt.artist, &hunt.album).await else { return filled };
+    app.hunts
+        .update(&hunt.id, |h| {
+            h.deezer_id = Some(id);
+            h.year = h.year.or(year);
+            h.cover = h.cover.clone().or_else(|| crate::artwork::safe_cover(cover.as_deref()));
+        })
+        .unwrap_or(filled)
+}
+
 /// The searches a hunt makes, best first ([`album_queries`]). A search holding a
 /// phrase Soulseek won't search for is made without it, when enough is left.
 fn hunt_queries(hunt: &Hunt, excluded: impl Fn(&str) -> Option<String>) -> Vec<String> {
@@ -824,8 +846,13 @@ pub(crate) fn fallback_track_count(app: &AppState, job_id: &str) -> Option<usize
 pub(crate) async fn fall_back(app: &AppState, id: &str) {
     let Some(hunt) = app.hunts.get(id) else { return };
     let pickable = someone_may_pick(app, &hunt.requested_by);
-    let settings = app.external.settings();
     let open_mode = app.accounts.mode() == delune_core::api::AuthMode::Open;
+    // The integrations go first, in the admin's order; the outside downloader after them.
+    if to_integrations(app, id, pickable, open_mode).await {
+        return;
+    }
+    let Some(hunt) = app.hunts.get(id) else { return };
+    let settings = app.external.settings();
     let mut claimed = false;
     app.hunts.update(id, |h| {
         if crate::external::fallback_wanted(&settings, open_mode, h, pickable) {
@@ -849,6 +876,105 @@ pub(crate) async fn fall_back(app: &AppState, id: &str) {
         });
         changed(app);
     }
+}
+
+/// Hand hunt `id`, by itself, to the integrations switched on and connected that
+/// haven't had it: true when one took it. Each takes one of today's fetches now, as it's
+/// handed over; one over today's limit is left out, and the hunt goes to it on a later
+/// day (it keeps waiting, with nothing said). When none has room the hunt isn't handed
+/// over at all, and the outside downloader may go instead.
+async fn to_integrations(app: &AppState, id: &str, pickable: bool, open_mode: bool) -> bool {
+    let Some(hunt) = app.hunts.get(id) else { return false };
+    if !crate::integrations::wanted(&hunt, open_mode, pickable)
+        || crate::integrations::for_hunt(app, &hunt).is_empty()
+        || crate::quotas::refuse(app, &hunt.requested_by, false).is_some()
+    {
+        return false;
+    }
+    // Someone handing it over by hand right now goes instead.
+    let Some(_claim) = app.external.claim(id) else { return false };
+    let Some(hunt) = app.hunts.get(id).filter(|h| crate::integrations::wanted(h, open_mode, pickable)) else {
+        return false;
+    };
+    let candidates = crate::integrations::for_hunt(app, &hunt);
+    let slots = crate::integrations::Reserved::take(&app.integrations, &candidates);
+    if slots.providers().is_empty() {
+        return false;
+    }
+    // As by hand: an album delune can identify still reaches them.
+    let hunt = identified(app, &hunt).await;
+    let meta = fetch_metadata(app, &hunt).await;
+    // Unless it moved on meanwhile; then the slots go back, and it isn't marked as
+    // tried, so the services get it once it's waiting again. Every candidate waits until
+    // it has really run (the fetch takes each off as it does).
+    start_integrations(app, id, slots, meta, Handover::ByItself(candidates)).is_some()
+}
+
+/// How a hunt is handed to the integrations, for marking it in the same change that
+/// starts its job.
+enum Handover {
+    /// By itself, to these candidates.
+    ByItself(Vec<delune_core::Provider>),
+    /// By hand, to this one service.
+    ByHand(delune_core::Provider),
+}
+
+/// What a downloader is told about hunt `hunt`'s album.
+async fn fetch_metadata(app: &AppState, hunt: &Hunt) -> crate::external::Metadata {
+    let (upc, isrcs) = match hunt.deezer_id {
+        Some(deezer) => crate::explore::sources::deezer_codes(app, deezer).await,
+        None => (None, Vec::new()),
+    };
+    crate::external::Metadata {
+        artist: Some(hunt.artist.clone()),
+        album: Some(hunt.album.clone()),
+        deezer_id: hunt.deezer_id,
+        upc,
+        isrcs,
+        track_count: Some(hunt.tracks.len()).filter(|n| *n > 0 && !hunt.tracks_guessed),
+        ..crate::external::Metadata::default()
+    }
+}
+
+/// Start the integrations' fetch for hunt `id`, already claimed, unless someone
+/// picked a copy or stopped it meanwhile. Copies on offer are kept aside. It's marked as
+/// tried in the same change, with the services that haven't really had it waiting; by
+/// hand, the integrations don't go by themselves afterwards, but that service still
+/// gets it if its run never happens.
+fn start_integrations(
+    app: &AppState,
+    id: &str,
+    slots: crate::integrations::Reserved,
+    meta: crate::external::Metadata,
+    handover: Handover,
+) -> Option<Hunt> {
+    let hunt = app.hunts.get(id).filter(|h| h.download_id.is_none() && active(h.status))?;
+    let job = crate::integrations::start(app, &hunt, slots, meta);
+    let name = job.username.clone();
+    let hunt = app.hunts.update(id, |h| {
+        h.attempts.push(external_attempt(&name, job.id.clone(), AttemptOutcome::Running, None));
+        h.status = HuntStatus::Downloading;
+        h.download_id = Some(job.id.clone());
+        if !h.options.is_empty() {
+            h.kept_options = std::mem::take(&mut h.options);
+        }
+        h.free_offer = None;
+        h.message = None;
+        h.integrations_tried = true;
+        // Added to what's waiting, never in its place: a service passed over this time
+        // (it needs reconnecting, say) still waits for the hunt.
+        let handed = match handover {
+            Handover::ByItself(candidates) => candidates,
+            Handover::ByHand(provider) => vec![provider],
+        };
+        for provider in handed {
+            if !h.integrations_waiting.contains(&provider) {
+                h.integrations_waiting.push(provider);
+            }
+        }
+    });
+    changed(app);
+    hunt
 }
 
 /// Why the outside downloader wasn't handed a hunt's album.
@@ -920,19 +1046,7 @@ async fn hand_over(app: &AppState, id: &str, manual: bool) -> Result<Hunt, NoFet
             format!("Over today's limit of {}", settings.fallback_per_day),
         ));
     }
-    let (upc, isrcs) = match hunt.deezer_id {
-        Some(deezer) => crate::explore::sources::deezer_codes(app, deezer).await,
-        None => (None, Vec::new()),
-    };
-    let meta = crate::external::Metadata {
-        artist: Some(hunt.artist.clone()),
-        album: Some(hunt.album.clone()),
-        deezer_id: hunt.deezer_id,
-        upc,
-        isrcs,
-        track_count: Some(hunt.tracks.len()).filter(|n| *n > 0 && !hunt.tracks_guessed),
-        ..crate::external::Metadata::default()
-    };
+    let meta = fetch_metadata(app, &hunt).await;
     // Someone may have picked a copy or stopped it meanwhile.
     if !app.hunts.get(id).is_some_and(|h| h.download_id.is_none() && active(h.status)) {
         return Err(NoFetch::Off);
@@ -1400,7 +1514,8 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         && hunt.status == HuntStatus::Downloading
         && matches!(job.status, JobStatus::Failed | JobStatus::Cancelled)
     {
-        fetch_failed(app, &hunt, &job.id, job.error.as_deref(), job.last_line.as_deref());
+        let stopped = job.status == JobStatus::Cancelled;
+        fetch_failed(app, &hunt, &job.id, job.error.as_deref(), job.last_line.as_deref(), stopped);
         return;
     }
     let status = match (hunt.status, job.status) {
@@ -1432,12 +1547,25 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
 
 /// Hunt `hunt`'s free or fallback fetch, job `job_id`, ended without the album
 /// (`error`, and the downloader's `last_line`): back to waiting for Soulseek, with any
-/// copies kept aside on offer again.
-fn fetch_failed(app: &AppState, hunt: &Hunt, job_id: &str, error: Option<&str>, last_line: Option<&str>) {
+/// copies kept aside on offer again. `stopped` when a person stopped it: then the
+/// integrations don't take it up again by themselves. Otherwise, after the integrations
+/// or the outside downloader missed, whoever is left is asked: the outside downloader
+/// (once), or a service that hasn't really had it yet (cut off by a restart, say).
+fn fetch_failed(
+    app: &AppState,
+    hunt: &Hunt,
+    job_id: &str,
+    error: Option<&str>,
+    last_line: Option<&str>,
+    stopped: bool,
+) {
     let reason = error.map_or_else(|| "Stopped.".to_owned(), str::to_owned);
     let external = hunt.attempts.iter().rev().find(|a| a.job_id == job_id).and_then(|a| a.external.clone());
-    app.hunts.update(&hunt.id, |h| {
+    let updated = app.hunts.update(&hunt.id, |h| {
         finish_attempt(h, job_id, AttemptOutcome::Failed, Some(reason));
+        if stopped {
+            h.integrations_waiting.clear();
+        }
         if let Some(name) = &external {
             fetch_missed(h, name, error, last_line);
         } else {
@@ -1446,6 +1574,18 @@ fn fetch_failed(app: &AppState, hunt: &Hunt, job_id: &str, error: Option<&str>, 
         }
     });
     changed(app);
+    // Each is asked only once, and a service that can't be used now isn't in the
+    // source order, so this never hands it over again and again.
+    if let Some(hunt) = updated
+        && !stopped
+        && external.is_some()
+        && hunt.integrations_tried
+        && (!hunt.fallback_tried || !hunt.integrations_waiting.is_empty())
+        && let Ok(runtime) = tokio::runtime::Handle::try_current()
+    {
+        let (app, id) = (app.clone(), hunt.id.clone());
+        runtime.spawn(async move { fall_back(&app, &id).await });
+    }
 }
 
 /// Bring every hunt that's still going in line with its download as that is now. A
@@ -1458,7 +1598,7 @@ pub fn reconcile(app: &AppState) {
         match app.downloads.get(&job_id) {
             Some(job) => job_changed(app, &job),
             None if hunt.status == HuntStatus::Downloading && (fetching_free(&hunt) || fetching_external(&hunt)) => {
-                fetch_failed(app, &hunt, &job_id, Some("It was removed from Downloads."), None);
+                fetch_failed(app, &hunt, &job_id, Some("It was removed from Downloads."), None, false);
             }
             // A Soulseek copy's watcher notices by itself.
             None => {}
@@ -1733,6 +1873,8 @@ fn add_hunt(
         free_declined: Vec::new(),
         looking_up: false,
         fallback_tried: false,
+        integrations_tried: false,
+        integrations_waiting: Vec::new(),
         kept_options: Vec::new(),
         target_album: request.target_album,
         only_missing: only_missing.is_some(),
@@ -1995,6 +2137,78 @@ pub async fn external(State(app): State<AppState>, user: CurrentUser, UrlPath(id
     }
 }
 
+/// `POST /api/v1/hunts/{id}/integrations/{provider}`: fetch the album with one
+/// integration now, by hand ("Fetch with Deezer"). Its copy waits in Review.
+#[utoipa::path(
+    post,
+    operation_id = "hunts_fetch_integration",
+    path = "/api/v1/hunts/{id}/integrations/{provider}",
+    tag = "hunts",
+    params(("id" = String, Path), ("provider" = delune_core::Provider, Path, description = "deezer, qobuz, tidal or youtube-music")),
+    responses(
+        (status = 200, description = "Fetching it", body = delune_core::api::Hunt),
+        (status = 403, description = "Not allowed, or over quota", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Not connected, or busy", body = delune_core::api::ApiError),
+        (status = 429, description = "Over today's limit", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn integration(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    UrlPath((id, provider)): UrlPath<(String, String)>,
+) -> Response {
+    if let Some(denied) = user.refuse_unless(|p| p.settings, "fetch with an integration") {
+        return denied;
+    }
+    if app.accounts.mode() == delune_core::api::AuthMode::Open {
+        return error(StatusCode::FORBIDDEN, "needs-sign-in", "Integrations need sign-in: connect Navidrome first.");
+    }
+    let Some(provider) = crate::integrations::provider_from_slug(&provider) else {
+        return error(StatusCode::NOT_FOUND, "not-an-integration", "delune has no integration for that service.");
+    };
+    let hunt = match owned(&app, &user, &id) {
+        Ok(hunt) => hunt,
+        Err(response) => return *response,
+    };
+    if !app.integrations.in_order().contains(&provider) {
+        return error(
+            StatusCode::CONFLICT,
+            "not-connected",
+            &format!("{} isn't connected. Connect it in Settings → Integrations.", provider.name()),
+        );
+    }
+    // Today's fetch is taken now; refused below, or stopped before it runs, it's given back.
+    let slots = crate::integrations::Reserved::take(&app.integrations, &[provider]);
+    if slots.providers().is_empty() {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-limit",
+            &format!("Over today's limit for {}.", provider.name()),
+        );
+    }
+    let waiting = matches!(hunt.status, HuntStatus::Watching | HuntStatus::NeedsPick);
+    if hunt.download_id.is_some() || !waiting || hunt.only_missing {
+        return error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy.");
+    }
+    if let Some(refused) = crate::quotas::refuse(&app, &hunt.requested_by, false) {
+        return refused;
+    }
+    let Some(_claim) = app.external.claim(&id) else {
+        return error(StatusCode::CONFLICT, "busy", "It's already being handed over.");
+    };
+    // By hand it may go again; the integrations won't go by themselves afterwards
+    // (marked once its job starts).
+    let hunt = identified(&app, &hunt).await;
+    let meta = fetch_metadata(&app, &hunt).await;
+    tracing::info!(%id, by = %user.username, provider = crate::integrations::slug(provider), "fetching with an integration by hand");
+    match start_integrations(&app, &id, slots, meta, Handover::ByHand(provider)) {
+        Some(hunt) => Json(hunt).into_response(),
+        None => error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy."),
+    }
+}
+
 /// `POST /api/v1/hunts/{id}/retry`: search again now.
 #[utoipa::path(
     post,
@@ -2252,6 +2466,8 @@ mod tests {
             free_declined: Vec::new(),
             looking_up: false,
             fallback_tried: false,
+            integrations_tried: false,
+            integrations_waiting: Vec::new(),
             kept_options: Vec::new(),
             target_album: None,
             only_missing: false,

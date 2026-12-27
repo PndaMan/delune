@@ -88,6 +88,8 @@ fn a_hunt(id: &str, status: HuntStatus) -> Hunt {
         free_declined: Vec::new(),
         looking_up: false,
         fallback_tried: false,
+        integrations_tried: false,
+        integrations_waiting: Vec::new(),
         kept_options: Vec::new(),
         target_album: None,
         only_missing: false,

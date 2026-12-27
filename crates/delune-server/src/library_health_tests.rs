@@ -444,13 +444,13 @@ async fn split_albums_are_found_and_only_an_admin_who_confirms_can_fix_one() {
 }
 
 /// Where the iPhone app's tests read what the server sends.
-fn fixtures() -> std::path::PathBuf {
+pub(crate) fn fixtures() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ios/DeluneTests/Fixtures")
 }
 
 /// Where `live` and `saved` differ in shape: a key added or gone, or a value of
 /// another kind. Nulls and empty lists stand for anything.
-fn shape_differences(live: &Value, saved: &Value, at: &str, out: &mut Vec<String>) {
+pub(crate) fn shape_differences(live: &Value, saved: &Value, at: &str, out: &mut Vec<String>) {
     match (live, saved) {
         (Value::Null, _)
         | (_, Value::Null)

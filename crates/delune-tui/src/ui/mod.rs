@@ -30,6 +30,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Screen::Wishlist => lists::draw_wishlist(frame, body, app),
         Screen::Requests => lists::draw_requests(frame, body, app),
         Screen::History => lists::draw_history(frame, body, app),
+        Screen::Integrations => lists::draw_integrations(frame, body, app),
     };
     draw_footer(frame, footer, app, &keys);
     if let Some(hunt) = app.picking_hunt()
@@ -55,13 +56,14 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let mut spans = vec![Span::styled(" ☾ delune ", bold(ACCENT)), Span::raw("  ")];
     let active = app.active_downloads();
     let waiting = app.waiting_for_review();
-    let tabs: [(&str, &str, Screen, usize); 6] = [
+    let tabs: [(&str, &str, Screen, usize); 7] = [
         ("1", "Search", Screen::Search, 0),
         ("2", "Downloads", Screen::Downloads, active),
         ("3", "Review", Screen::Review, waiting),
         ("4", "Wishlist", Screen::Wishlist, 0),
         ("5", "Requests", Screen::Requests, app.requests_to_decide()),
         ("6", "History", Screen::History, 0),
+        ("7", "Integrations", Screen::Integrations, 0),
     ];
     for (key, label, screen, count) in tabs {
         let current = app.screen == screen;
@@ -207,8 +209,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Everywhere",
         &[
-            ("F1 … F6", "Search, Downloads, Review, Wishlist, Requests, History"),
-            ("1 … 6", "the same, outside the box"),
+            ("F1 … F7", "Search, Downloads, Review, Wishlist, Requests, History, Integrations"),
+            ("1 … 7", "the same, outside the box"),
             ("/", "search"),
             ("j k  ↑ ↓", "move"),
             ("g G", "first, last"),
@@ -246,6 +248,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ("Wishlist", &[("enter", "search Soulseek for it now"), ("x", "remove")]),
     ("Requests", &[("a d", "approve, decline"), ("x", "withdraw")]),
     ("History", &[("enter", "open the download")]),
+    ("Integrations", &[("c  enter", "check the login"), ("space", "switch on or off")]),
 ];
 
 fn draw_help(frame: &mut Frame<'_>) {

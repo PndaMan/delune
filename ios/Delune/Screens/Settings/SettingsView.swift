@@ -239,6 +239,7 @@ struct SettingsView: View {
         case .library: LibrarySettings()
         case .connections: ConnectionSettings()
         case .sources: SourcesSettings()
+        case .integrations: IntegrationsSettings()
         case .libraryHub: LibraryHubSettings()
         case .duplicates: DuplicatesSettings()
         case .mixedQuality: MixedQualitySettings()

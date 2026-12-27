@@ -50,6 +50,8 @@ pub enum Screen {
     Wishlist,
     Requests,
     History,
+    /// Deezer, Qobuz, Tidal and YouTube Music: their state, and Check.
+    Integrations,
 }
 
 /// One line of History: something that happened to a download or a request.
@@ -261,6 +263,7 @@ pub enum Message {
     Hunts(Vec<Hunt>),
     Wishlist(Vec<WishlistItem>),
     Requests(Vec<MusicRequest>),
+    Integrations(Vec<delune_core::api::Integration>),
     Playlist(String, Result<PlaylistAlbums, String>),
     Report(String, Result<ReviewReport, String>),
     Picture(String, Option<image::DynamicImage>),
@@ -330,6 +333,10 @@ pub enum Action {
     },
     /// Withdraw a request.
     RemoveRequest(String),
+    /// Ask the downloader whether an integration's login works.
+    CheckIntegration(delune_core::Provider),
+    /// Switch an integration on or off for hunts.
+    SwitchIntegration(delune_core::Provider, bool),
 }
 
 /// All state the UI renders from.
@@ -371,6 +378,8 @@ pub struct App {
     pub report_scroll: u16,
     pub wishlist: Option<Vec<WishlistItem>>,
     pub requests: Option<Vec<MusicRequest>>,
+    /// Only for people who manage settings; none until the server answers.
+    pub integrations: Option<Vec<delune_core::api::Integration>>,
     /// The selected row on Wishlist, Requests or History.
     pub list_selected: usize,
     pub reports: HashMap<String, Loadable<Box<ReviewReport>>>,
@@ -446,6 +455,7 @@ impl App {
             report_scroll: 0,
             wishlist: None,
             requests: None,
+            integrations: None,
             list_selected: 0,
             reports: HashMap::new(),
             notice: None,
@@ -745,8 +755,8 @@ impl App {
         // F1–F6 and alt-1–6 switch screens even while typing.
         let alt = modifiers.contains(KeyModifiers::ALT);
         let jump = match code {
-            KeyCode::F(n @ 1..=6) => Some(n),
-            KeyCode::Char(c @ '1'..='6') if alt => c.to_digit(10).and_then(|d| u8::try_from(d).ok()),
+            KeyCode::F(n @ 1..=7) => Some(n),
+            KeyCode::Char(c @ '1'..='7') if alt => c.to_digit(10).and_then(|d| u8::try_from(d).ok()),
             _ => None,
         };
         if let Some(n) = jump {
@@ -755,7 +765,7 @@ impl App {
         let typing = self.screen == Screen::Search && self.focus == Focus::Input;
         if !typing {
             match code {
-                KeyCode::Char(c @ '1'..='6') => {
+                KeyCode::Char(c @ '1'..='7') => {
                     return self.go_to(c.to_digit(10).and_then(|d| u8::try_from(d).ok()).unwrap_or(1));
                 }
                 KeyCode::Char('q') => {
@@ -781,6 +791,7 @@ impl App {
             Screen::Wishlist => self.on_wishlist_key(code),
             Screen::Requests => self.on_requests_key(code),
             Screen::History => self.on_history_key(code),
+            Screen::Integrations => self.on_integrations_key(code),
         }
     }
 
@@ -870,11 +881,44 @@ impl App {
         Action::None
     }
 
+    fn on_integrations_key(&mut self, code: KeyCode) -> Action {
+        let items: Vec<delune_core::api::Integration> = self.integrations.clone().unwrap_or_default();
+        // Soulseek sits on top of the list, before every integration.
+        if self.move_in_list(code, items.len() + 1) {
+            return Action::None;
+        }
+        let Some(item) = self.list_selected.checked_sub(1).and_then(|i| items.get(i)) else {
+            if matches!(code, KeyCode::Enter | KeyCode::Char('c' | ' ')) {
+                self.say("Soulseek is always searched first.", false);
+            }
+            return Action::None;
+        };
+        match code {
+            KeyCode::Enter | KeyCode::Char('c') if item.credential_set => Action::CheckIntegration(item.provider),
+            KeyCode::Enter | KeyCode::Char('c') => {
+                self.say(format!("Connect {} in Settings → Integrations on the web or the iPhone.", item.name), true);
+                Action::None
+            }
+            // The switch works with a login that doesn't need reconnecting, as on the web.
+            KeyCode::Char(' ') if !item.credential_set => {
+                self.say(format!("Connect {} first: it switches on once its login checks out.", item.name), true);
+                Action::None
+            }
+            KeyCode::Char(' ') if item.state == delune_core::api::IntegrationState::NeedsReconnect => {
+                self.say(format!("Reconnect {} in Settings → Integrations first.", item.name), true);
+                Action::None
+            }
+            KeyCode::Char(' ') => Action::SwitchIntegration(item.provider, !item.enabled),
+            _ => Action::None,
+        }
+    }
+
     fn go_to(&mut self, screen: u8) -> Action {
         let next = match screen {
             4 => Some(Screen::Wishlist),
             5 => Some(Screen::Requests),
             6 => Some(Screen::History),
+            7 => Some(Screen::Integrations),
             _ => None,
         };
         if let Some(next) = next {
@@ -1689,6 +1733,10 @@ impl App {
                 self.requests = Some(items);
                 self.clamp_list();
             }
+            Message::Integrations(items) => {
+                self.integrations = Some(items);
+                self.clamp_list();
+            }
             Message::Playlist(url, result) => {
                 for page in &mut self.pages {
                     if let Page::Playlist { url: u, info, .. } = page
@@ -1720,6 +1768,7 @@ impl App {
             Screen::Wishlist => self.wishlist_list().len(),
             Screen::Requests => self.request_list().len(),
             Screen::History => self.history().len(),
+            Screen::Integrations => self.integrations.as_ref().map_or(0, Vec::len) + 1,
             _ => return,
         };
         self.list_selected = self.list_selected.min(len.saturating_sub(1));
@@ -1871,4 +1920,36 @@ const fn row_id(row: DownloadRow<'_>) -> &str {
 #[must_use]
 pub fn is_link(query: &str) -> bool {
     query.contains("://") || query.starts_with("www.")
+}
+
+/// An integration's state in a line, as the web and iPhone say it.
+#[must_use]
+pub fn integration_line(i: &delune_core::api::Integration) -> String {
+    use delune_core::api::IntegrationState;
+    match (&i.state, &i.account) {
+        // The admin's switch is kept, but hunts skip it until it's reconnected.
+        (IntegrationState::NeedsReconnect, _) if i.enabled => {
+            "Needs reconnecting · On, but hunts skip it until it's reconnected".to_owned()
+        }
+        (IntegrationState::NeedsReconnect, _) => "Needs reconnecting".to_owned(),
+        (IntegrationState::Connected, Some(account)) => {
+            let mut parts = vec![format!("Connected as {}", account.account)];
+            parts.extend(account.plan.clone());
+            match account.lossless {
+                Some(true) => parts.push("lossless".to_owned()),
+                Some(false) => parts.push("lossless not on this plan".to_owned()),
+                None => {}
+            }
+            parts.join(" · ")
+        }
+        (IntegrationState::Connected, None) => "Connected".to_owned(),
+        // Saved but not connected: a check has run and gone wrong, or none has run yet.
+        _ if i.credential_set => {
+            let line =
+                if i.checked_at.is_some() || i.last_error.is_some() { "Check failed" } else { "Not checked yet" };
+            // Switched on, but hunts wait for its login to check out.
+            if i.enabled { format!("{line} · On, but hunts skip it until its check passes") } else { line.to_owned() }
+        }
+        _ => "Not connected".to_owned(),
+    }
 }

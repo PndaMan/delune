@@ -31,6 +31,8 @@ const MAP: Record<string, readonly KeyPrefix[]> = {
   automation: [["automation"]],
   "import-options": [["import-options"]],
   external: [["external"]],
+  // An integration connected, checked or moved: the list, and Get best copy's "Fetch with".
+  integrations: [["integrations"], ["sources"], ["session"]],
   // A hunt moving on changes what a saved playlist says about the album.
   hunts: [["hunts"], ["playlists"]],
   playlists: [["playlists"]],

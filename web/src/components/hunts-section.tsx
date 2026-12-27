@@ -42,6 +42,7 @@ import {
 } from "@/lib/hunts"
 import { useDeclineFree, useGetFree, usePickCopy, useRetryHunt } from "@/lib/hunt-starts"
 import { useShownHunts } from "@/lib/hunt-view"
+import { useFetchWithIntegration } from "@/lib/integrations"
 import { isStarting, startKey, useStartOf } from "@/lib/optimistic"
 import { TIER_TEXT, tierOf } from "@/lib/quality"
 import { canRemove } from "@/lib/roles"
@@ -82,7 +83,7 @@ function HuntRow({ hunt }: { hunt: Hunt }) {
   // row's one reason line.
   const failure = useStartOf(["hunts"], startKey(hunt.id))
   const starting = isStarting(hunt)
-  const plan = huntPlan(hunt, me, fetchWithName(me), failure.reason)
+  const plan = huntPlan(hunt, me, fetchWithName(me), failure.reason, me.permissions.settings ? (me.integrations ?? []) : [])
   const menu = plan.menu.filter((item) => item.kind !== "stop" || canRemove(me, hunt.requested_by))
 
   return (
@@ -227,6 +228,7 @@ function PrimaryButton({ hunt, primary, onLossy }: { hunt: Hunt; primary: Primar
 function HuntMenu({ hunt, items, onLossy }: { hunt: Hunt; items: MenuItem[]; onLossy: () => void }) {
   const retry = useRetryHunt()
   const fetch = useFetchWith()
+  const fetchWith = useFetchWithIntegration()
   const declineFree = useDeclineFree()
   const stop = useStopHunt()
   const navigate = useNavigate()
@@ -252,6 +254,15 @@ function HuntMenu({ hunt, items, onLossy }: { hunt: Hunt; items: MenuItem[]; onL
               return (
                 <DropdownMenuItem key={item.kind} onClick={() => fetch.mutate({ hunt, album: albumOf(hunt) })}>
                   <PackageOpen /> {item.kind === "fetch" ? `Fetch with ${item.name}` : `Try ${item.name} again`}
+                </DropdownMenuItem>
+              )
+            case "fetch-with":
+              return (
+                <DropdownMenuItem
+                  key={`${item.kind}-${item.provider}`}
+                  onClick={() => fetchWith.mutate({ hunt, provider: item.provider })}
+                >
+                  <PackageOpen /> Fetch with {item.name}
                 </DropdownMenuItem>
               )
             case "find-on-soulseek":

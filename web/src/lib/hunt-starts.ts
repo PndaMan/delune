@@ -55,6 +55,8 @@ export function placeholderHunt(request: HuntRequest, requestedBy: string): Hunt
     free_declined: [],
     looking_up: true,
     fallback_tried: false,
+    integrations_tried: false,
+    integrations_waiting: [],
     kept_options: [],
     target_album: request.target_album,
     only_missing: false,

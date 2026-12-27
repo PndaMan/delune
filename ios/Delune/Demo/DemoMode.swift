@@ -180,6 +180,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case song, hiddenPeople = "hidden-people", linkBandcamp = "link-bandcamp", linkSoundcloud = "link-soundcloud"
     // Settings › Server › Services (DemoFixtures+Services.swift).
     case services
+    // Settings › Integrations: Deezer connected, the rest not yet (DemoFixtures+Parity.swift).
+    case integrations
     // Settings flow fixes: linked accounts, your own downloader, a settings page offline, a message
     // that didn't send.
     case accountLinked = "account-linked", otherSources = "other-sources", healthOffline = "health-offline",

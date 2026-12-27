@@ -72,8 +72,12 @@ Navidrome, from both the web UI and the TUI.
       download, skip approval and manage; an "imports need approval" switch
 - [x] Revoke sessions: your devices, sign out elsewhere; admins sign someone out everywhere
 - [x] Other sources: a downloader of your own that delune runs for a link (opt-in, admins only).
-      delune has no built-in streaming downloads: those need getting around copy protection
-      and terms, so they're out (decided with Aidan, 2026-09-16).
+      delune contains no decryption, no stream unlocking, no private app keys and no request
+      signing for any streaming service, and never will (decided with Aidan, 2026-09-16).
+      Integrations (Deezer, Qobuz, Tidal, YouTube Music, 2026-12-27) keep to that: all
+      service-specific downloading lives in an outside downloader program the admin installs;
+      delune only keeps each login sealed, checks it, orders sources, routes hunts, reviews and
+      imports. See `crates/delune-server/src/integrations.rs` for the protocol.
 - [x] Requests: people ask for an album; admins or permitted users approve; request status
       visible to the requester (pending, approved, downloading, in library, declined)
 - [x] Profile menu at the bottom of the rail (avatar, role, connection status, sign out)

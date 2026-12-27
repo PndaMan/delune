@@ -89,7 +89,8 @@ extension DemoFixtures {
         default:
             Me(username: "aidan", admin: true, permissions: .all, role: .admin, quota: .none, albumsToday: 0, active: 0,
                canImport: true, mode: .navidrome, preferences: demoPreferences, avatar: nil, token: nil,
-               external: ExternalDownloader(name: "yt-dlp", ready: true))
+               external: ExternalDownloader(name: "yt-dlp", ready: true),
+               integrations: [IntegrationDownloader(provider: "deezer", name: "Deezer")])
         }
     }
 
