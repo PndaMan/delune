@@ -976,9 +976,15 @@ export type Hunt = {
    */
   fallback_tried: boolean
   /**
-   * The integrations were tried (or refused) for this hunt by themselves: only once.
+   * The integrations were handed this hunt by themselves (or by hand): each service
+   * only once.
    */
   integrations_tried: boolean
+  /**
+   * Services left out of that hand-over because they were over today's limit. The
+   * hunt keeps waiting and goes to them on a later day.
+   */
+  integrations_waiting: Array<Provider>
   /**
    * The copies that were on offer when the outside downloader took over. They go
    * back to `options` (and the hunt back to `needs-pick`) if its fetch fails.

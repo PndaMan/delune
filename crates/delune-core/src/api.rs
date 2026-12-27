@@ -2925,9 +2925,14 @@ pub struct Hunt {
     /// tried once.
     #[serde(default)]
     pub fallback_tried: bool,
-    /// The integrations were tried (or refused) for this hunt by themselves: only once.
+    /// The integrations were handed this hunt by themselves (or by hand): each service
+    /// only once.
     #[serde(default)]
     pub integrations_tried: bool,
+    /// Services left out of that hand-over because they were over today's limit. The
+    /// hunt keeps waiting and goes to them on a later day.
+    #[serde(default)]
+    pub integrations_waiting: Vec<Provider>,
     /// The copies that were on offer when the outside downloader took over. They go
     /// back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
     #[serde(default)]

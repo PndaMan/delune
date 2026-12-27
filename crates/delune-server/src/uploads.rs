@@ -1084,7 +1084,15 @@ mod tests {
         assert!(blocked.faults.iter().any(|f| f.starts_with("Missing")), "{:?}", blocked.faults);
 
         // The whole album goes straight in, and Navidrome is asked to find it.
-        let (_, job) = upload(kim, WHOLE).await;
+        let (_, mut job) = upload(kim, WHOLE).await;
+        // The import follows its check; on a busy machine that takes longer than a moment.
+        for _ in 0..400 {
+            if job.status != JobStatus::Ready {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            job = app.downloads.list().into_iter().find(|j| j.id == job.id).unwrap();
+        }
         assert_eq!(job.status, JobStatus::Imported, "{:?}", app.downloads.review(&job.id).and_then(|r| r.2));
         assert!(library.join("Test Artist").exists());
         let mut asked = false;

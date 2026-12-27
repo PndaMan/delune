@@ -869,36 +869,39 @@ pub(crate) async fn fall_back(app: &AppState, id: &str) {
     }
 }
 
-/// Hand hunt `id` to the integrations switched on and connected, by itself, once:
-/// true when they took it. Nothing is said when none are ready or it's over today's
-/// limits; the outside downloader may go instead.
+/// Hand hunt `id`, by itself, to the integrations switched on and connected that
+/// haven't had it: true when one took it. Each takes one of today's fetches now, as it's
+/// handed over; one over today's limit is left out, and the hunt goes to it on a later
+/// day (it keeps waiting, with nothing said). When none has room the hunt isn't handed
+/// over at all, and the outside downloader may go instead.
 async fn to_integrations(app: &AppState, id: &str, pickable: bool, open_mode: bool) -> bool {
-    let providers = crate::integrations::ready_for_hunts(app);
-    if providers.is_empty() {
-        return false;
-    }
     let Some(hunt) = app.hunts.get(id) else { return false };
     if !crate::integrations::wanted(&hunt, open_mode, pickable)
+        || crate::integrations::for_hunt(app, &hunt).is_empty()
         || crate::quotas::refuse(app, &hunt.requested_by, false).is_some()
     {
         return false;
     }
     // Someone handing it over by hand right now goes instead.
     let Some(_claim) = app.external.claim(id) else { return false };
-    let mut claimed = false;
-    app.hunts.update(id, |h| {
-        if crate::integrations::wanted(h, open_mode, pickable) {
-            h.integrations_tried = true;
-            claimed = true;
-        }
-    });
-    if !claimed {
+    let Some(hunt) = app.hunts.get(id).filter(|h| crate::integrations::wanted(h, open_mode, pickable)) else {
+        return false;
+    };
+    let candidates = crate::integrations::for_hunt(app, &hunt);
+    let slots = crate::integrations::Reserved::take(&app.integrations, &candidates);
+    if slots.providers().is_empty() {
         return false;
     }
+    let waiting: Vec<_> = candidates.into_iter().filter(|p| !slots.providers().contains(p)).collect();
+    app.hunts.update(id, |h| {
+        h.integrations_tried = true;
+        h.integrations_waiting = waiting;
+    });
     // As by hand: an album delune can identify still reaches them.
     let hunt = identified(app, &hunt).await;
     let meta = fetch_metadata(app, &hunt).await;
-    start_integrations(app, id, providers, meta).is_some()
+    // Unless it moved on meanwhile; then the slots go back.
+    start_integrations(app, id, slots, meta).is_some()
 }
 
 /// What a downloader is told about hunt `hunt`'s album.
@@ -923,11 +926,11 @@ async fn fetch_metadata(app: &AppState, hunt: &Hunt) -> crate::external::Metadat
 fn start_integrations(
     app: &AppState,
     id: &str,
-    providers: Vec<delune_core::Provider>,
+    slots: crate::integrations::Reserved,
     meta: crate::external::Metadata,
 ) -> Option<Hunt> {
     let hunt = app.hunts.get(id).filter(|h| h.download_id.is_none() && active(h.status))?;
-    let job = crate::integrations::start(app, &hunt, providers, meta);
+    let job = crate::integrations::start(app, &hunt, slots, meta);
     let name = job.username.clone();
     let hunt = app.hunts.update(id, |h| {
         h.attempts.push(external_attempt(&name, job.id.clone(), AttemptOutcome::Running, None));
@@ -1793,6 +1796,7 @@ fn add_hunt(
         looking_up: false,
         fallback_tried: false,
         integrations_tried: false,
+        integrations_waiting: Vec::new(),
         kept_options: Vec::new(),
         target_album: request.target_album,
         only_missing: only_missing.is_some(),
@@ -2097,7 +2101,9 @@ pub async fn integration(
             &format!("{} isn't connected. Connect it in Settings → Integrations.", provider.name()),
         );
     }
-    if !crate::integrations::ready_for_hunts(&app).contains(&provider) {
+    // Today's fetch is taken now; refused below, or stopped before it runs, it's given back.
+    let slots = crate::integrations::Reserved::take(&app.integrations, &[provider]);
+    if slots.providers().is_empty() {
         return error(
             StatusCode::TOO_MANY_REQUESTS,
             "over-limit",
@@ -2115,11 +2121,14 @@ pub async fn integration(
         return error(StatusCode::CONFLICT, "busy", "It's already being handed over.");
     };
     // By hand it may go again; the integrations won't go by themselves afterwards.
-    app.hunts.update(&id, |h| h.integrations_tried = true);
+    app.hunts.update(&id, |h| {
+        h.integrations_tried = true;
+        h.integrations_waiting.retain(|p| *p != provider);
+    });
     let hunt = identified(&app, &hunt).await;
     let meta = fetch_metadata(&app, &hunt).await;
     tracing::info!(%id, by = %user.username, provider = crate::integrations::slug(provider), "fetching with an integration by hand");
-    match start_integrations(&app, &id, vec![provider], meta) {
+    match start_integrations(&app, &id, slots, meta) {
         Some(hunt) => Json(hunt).into_response(),
         None => error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy."),
     }
@@ -2380,6 +2389,7 @@ mod tests {
             looking_up: false,
             fallback_tried: false,
             integrations_tried: false,
+            integrations_waiting: Vec::new(),
             kept_options: Vec::new(),
             target_album: None,
             only_missing: false,

@@ -244,6 +244,8 @@ pub struct Integrations {
     logins: Mutex<HashMap<Provider, IntegrationLogin>>,
     /// One fetch at a time, server-wide; the rest wait their turn.
     turn: tokio::sync::Semaphore,
+    /// Days added to the clock, so tests can reach tomorrow.
+    days_ahead: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for Integrations {
@@ -294,7 +296,25 @@ impl Integrations {
             used: Mutex::new(used),
             logins: Mutex::default(),
             turn: tokio::sync::Semaphore::new(1),
+            days_ahead: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// Today, for the daily limits: days since 1970, UTC.
+    fn day(&self) -> u64 {
+        today() + self.days_ahead.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Move the clock `days` on, as if that many days had passed.
+    #[cfg(test)]
+    pub(crate) fn pass_days(&self, days: u64) {
+        self.days_ahead.fetch_add(days, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Hold the one fetch turn, so whatever is handed over waits.
+    #[cfg(test)]
+    pub(crate) async fn hold_turn(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.turn.acquire().await.expect("the turn is never closed")
     }
 
     fn aad(provider: Provider) -> Vec<u8> {
@@ -390,9 +410,15 @@ impl Integrations {
         lock(&self.used).get(&provider).filter(|u| u.day == day).map_or(0, |u| u.count)
     }
 
-    /// Whether `provider` may start a fetch today, without counting one.
-    fn has_room(&self, provider: Provider) -> bool {
-        self.used_today(provider, today()) < lock(&self.saved).service(provider).per_day
+    /// A fetch taken for `day` that never ran: it doesn't count.
+    fn give_back(&self, provider: Provider, day: u64) {
+        let mut used = lock(&self.used);
+        if let Some(entry) = used.get_mut(&provider).filter(|u| u.day == day && u.count > 0) {
+            entry.count -= 1;
+            if let Some(db) = &self.store {
+                db.save(USED_KEY, &*used);
+            }
+        }
     }
 
     /// Count one fetch against `provider`'s limit for `day`: false when it's used up.
@@ -437,7 +463,7 @@ impl Integrations {
             program: service.program,
             args: service.args,
             per_day: service.per_day,
-            used_today: self.used_today(provider, today()),
+            used_today: self.used_today(provider, self.day()),
             position: saved.order.iter().position(|p| *p == provider).map_or(0, |i| i + 1),
             in_use,
         }
@@ -469,6 +495,53 @@ impl Integrations {
         let whole = std::mem::take(&mut *saved).complete();
         *saved = whole;
         self.persist(&saved);
+    }
+}
+
+/// Today's fetches taken for one hand-over, one per service, when it was handed over.
+/// A service whose turn never comes (the job was stopped, another got it first, it
+/// had nothing to look the album up by, or the program isn't installed) gets its
+/// slot back.
+pub(crate) struct Reserved {
+    integrations: Arc<Integrations>,
+    day: u64,
+    /// In the order they're tried.
+    providers: Vec<Provider>,
+    /// Those not run yet.
+    left: Vec<Provider>,
+}
+
+impl Reserved {
+    /// Take one of today's fetches from each of `providers` that has room, in one go per
+    /// service, so two hand-overs can't both take the last.
+    pub(crate) fn take(integrations: &Arc<Integrations>, providers: &[Provider]) -> Self {
+        let day = integrations.day();
+        let taken: Vec<Provider> = providers.iter().copied().filter(|p| integrations.take_on(*p, day)).collect();
+        Self { integrations: integrations.clone(), day, providers: taken.clone(), left: taken }
+    }
+
+    /// The services that got a slot, in order.
+    pub(crate) fn providers(&self) -> &[Provider] {
+        &self.providers
+    }
+
+    /// `provider`'s run is starting: its slot is used.
+    fn spend(&mut self, provider: Provider) {
+        self.left.retain(|p| *p != provider);
+    }
+
+    /// `provider` didn't run after all: give its slot back.
+    fn give_back(&mut self, provider: Provider) {
+        self.left.retain(|p| *p != provider);
+        self.integrations.give_back(provider, self.day);
+    }
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        for provider in std::mem::take(&mut self.left) {
+            self.integrations.give_back(provider, self.day);
+        }
     }
 }
 
@@ -829,8 +902,6 @@ enum Fetched {
     Got(Ending),
     /// Not on this service, or nothing to look it up by: the next is tried quietly.
     NotHere,
-    /// Over today's limit for this service.
-    OverLimit,
     /// The login was refused.
     Refused,
     Failed(String),
@@ -856,23 +927,48 @@ async fn clear(folder: &Path) -> Result<(), String> {
     tokio::fs::create_dir_all(folder).await.map_err(|e| format!("Couldn't make a folder to download into: {e}"))
 }
 
-/// Fetch with one service, waiting for its turn.
-async fn fetch_one(app: &AppState, provider: Provider, meta: &Metadata, staging: &Path) -> Fetched {
+/// Fetch with one service, waiting for its turn, and keep on the integration what went
+/// wrong (a miss or a refused login aside) or that it worked.
+async fn fetch_one(
+    app: &AppState,
+    provider: Provider,
+    meta: &Metadata,
+    staging: &Path,
+    slots: &mut Reserved,
+) -> Fetched {
+    let fetched = fetch_with(app, provider, meta, staging, slots).await;
+    match &fetched {
+        Fetched::Got(_) => app.integrations.change(provider, |s| s.last_error = None),
+        Fetched::Failed(reason) => app.integrations.change(provider, |s| s.last_error = Some(reason.clone())),
+        Fetched::NotHere | Fetched::Refused => return fetched,
+    }
+    crate::events::changed(app, crate::events::Topic::Integrations);
+    fetched
+}
+
+async fn fetch_with(
+    app: &AppState,
+    provider: Provider,
+    meta: &Metadata,
+    staging: &Path,
+    slots: &mut Reserved,
+) -> Fetched {
     let integrations = &app.integrations;
     let service = lock(&integrations.saved).service(provider);
     let Some(credential) = integrations.credential(provider).filter(|_| usable(&service)) else {
+        slots.give_back(provider);
         return Fetched::NotHere;
     };
     if needs_missing_link(&service.args.fetch, meta) {
+        slots.give_back(provider);
         return Fetched::NotHere;
     }
     let _turn = integrations.turn.acquire().await;
-    if !integrations.take_on(provider, today()) {
-        return Fetched::OverLimit;
-    }
     if let Err(reason) = clear(staging).await {
+        slots.give_back(provider);
         return Fetched::Failed(reason);
     }
+    slots.spend(provider);
     let output = staging.display().to_string();
     let args = arguments(&service.args.fetch, provider, meta, &output);
     let ran = run(&service.program, &args, provider, Some(&credential), Some(staging), FETCH_TIMEOUT, &|_| {}).await;
@@ -889,6 +985,8 @@ async fn fetch_one(app: &AppState, provider: Provider, meta: &Metadata, staging:
         integrations.refresh_credential(provider, fresh);
     }
     if let Some(reason) = ran.not_started {
+        // It never ran (not installed, say): today's slot isn't used.
+        integrations.give_back(provider, slots.day);
         return Fetched::Failed(reason);
     }
     match ran.code {
@@ -925,17 +1023,18 @@ fn either(names: &[&str]) -> String {
 /// What happened with each, in a line, when none did.
 async fn fetch_in_order(
     app: &AppState,
-    providers: &[Provider],
+    mut slots: Reserved,
     meta: &Metadata,
     staging: &Path,
 ) -> Result<Option<Ending>, String> {
     let mut missed = Vec::new();
     let mut notes = Vec::new();
-    for &provider in providers {
-        match fetch_one(app, provider, meta, staging).await {
+    let providers = slots.providers().to_vec();
+    for provider in providers {
+        match fetch_one(app, provider, meta, staging, &mut slots).await {
+            // The rest never run: dropping `slots` gives theirs back.
             Fetched::Got(ending) => return Ok(Some(ending)),
             Fetched::NotHere => missed.push(provider.name()),
-            Fetched::OverLimit => notes.push(format!("Over today's limit for {}.", provider.name())),
             Fetched::Refused => notes.push(format!("{} login expired.", provider.name())),
             Fetched::Failed(reason) => notes.push(reason),
         }
@@ -948,17 +1047,22 @@ async fn fetch_in_order(
     Err(notes.join(" "))
 }
 
-/// The integrations a hunt would be handed to now: switched on, connected, and with
-/// room today, in order.
+/// The integrations hunt `hunt` may go to now, in order, room today aside: switched on
+/// and connected, and not had it yet (a hunt first handed over goes to them all; after
+/// that only to those left out for being over their limit).
 #[must_use]
-pub fn ready_for_hunts(app: &AppState) -> Vec<Provider> {
-    app.integrations.in_order().into_iter().filter(|p| app.integrations.has_room(*p)).collect()
+pub fn for_hunt(app: &AppState, hunt: &Hunt) -> Vec<Provider> {
+    app.integrations
+        .in_order()
+        .into_iter()
+        .filter(|p| !hunt.integrations_tried || hunt.integrations_waiting.contains(p))
+        .collect()
 }
 
-/// Start a job that fetches `hunt`'s album with `providers`, in order, then waits in
-/// review. The caller has claimed the hunt.
-pub(crate) fn start(app: &AppState, hunt: &Hunt, providers: Vec<Provider>, meta: Metadata) -> DownloadJob {
-    let names: Vec<&str> = providers.iter().map(|p| p.name()).collect();
+/// Start a job that fetches `hunt`'s album with the services `slots` holds, in order,
+/// then waits in review. The caller has claimed the hunt.
+pub(crate) fn start(app: &AppState, hunt: &Hunt, slots: Reserved, meta: Metadata) -> DownloadJob {
+    let names: Vec<&str> = slots.providers().iter().map(|p| p.name()).collect();
     let name = either(&names);
     let (job, cancelled) = crate::downloads::begin_fetch(
         app,
@@ -972,18 +1076,20 @@ pub(crate) fn start(app: &AppState, hunt: &Hunt, providers: Vec<Provider>, meta:
     let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
     let (app, id) = (app.clone(), job.id.clone());
     tokio::spawn(async move {
-        let work = async { fetch_in_order(&app, &providers, &meta, &staging).await };
+        // Stopped before a service's turn came, it gives that slot back.
+        let work = async { fetch_in_order(&app, slots, &meta, &staging).await };
         crate::downloads::run_fetch(&app, &id, cancelled, work).await;
     });
     job
 }
 
 /// Whether hunt `hunt` should go to the integrations by itself now: it found nothing
-/// usable, hasn't been handed to them yet, and nobody is left to pick a copy.
+/// usable, hasn't been handed to them yet (or some were left out for being over their
+/// limit), and nobody is left to pick a copy.
 #[must_use]
 pub fn wanted(hunt: &Hunt, open_mode: bool, pickable: bool) -> bool {
     !open_mode
-        && !hunt.integrations_tried
+        && (!hunt.integrations_tried || !hunt.integrations_waiting.is_empty())
         && !hunt.only_missing
         && hunt.download_id.is_none()
         && match hunt.status {
