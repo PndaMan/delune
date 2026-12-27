@@ -246,34 +246,52 @@ fn check(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-/// Misspellings a person or tagger makes, each of `album`.
-fn typos(album: &str) -> Vec<(String, String)> {
+/// The word of `chars` holding index `i`.
+fn word_at(chars: &[char], i: usize) -> String {
+    let start = (0..=i).rev().take_while(|&j| chars[j].is_alphanumeric()).last().unwrap_or(i);
+    chars[start..].iter().take_while(|c| c.is_alphanumeric()).collect()
+}
+
+/// Misspellings a person or tagger makes, each of `album`, and whether it's one the fix
+/// believes: an edit inside a word of five letters or more, either way, that doesn't just make it a
+/// plural ("Rumour" for "Rumours"), or no edit to the letters at all.
+fn typos(album: &str) -> Vec<(String, String, bool)> {
     let chars: Vec<char> = album.chars().collect();
     let letters: Vec<usize> = (0..chars.len()).filter(|&i| chars[i].is_alphabetic()).collect();
     let mut out = Vec::new();
+    let believed = |i: usize, edited: &[char]| {
+        let word = word_at(&chars, i);
+        let after = word_at(edited, i.min(edited.len() - 1));
+        word.chars().count().min(after.chars().count()) >= 5
+            && after != format!("{word}s")
+            && word != format!("{after}s")
+    };
     // Swapped neighbours, missing and doubled letters, at the start, middle and end.
     let spots = [letters[1], letters[letters.len() / 2], letters[letters.len() - 2]];
     for &i in &spots {
         if i + 1 < chars.len() && chars[i + 1].is_alphabetic() && chars[i] != chars[i + 1] {
             let mut c = chars.clone();
             c.swap(i, i + 1);
-            out.push((format!("swap@{i}"), c.into_iter().collect()));
+            let b = believed(i, &c);
+            out.push((format!("swap@{i}"), c.into_iter().collect(), b));
         }
         let mut c = chars.clone();
         c.remove(i);
-        out.push((format!("missing@{i}"), c.into_iter().collect()));
+        let b = believed(i, &c);
+        out.push((format!("missing@{i}"), c.into_iter().collect(), b));
         let mut c = chars.clone();
         c.insert(i, chars[i]);
-        out.push((format!("doubled@{i}"), c.into_iter().collect()));
+        let b = believed(i, &c);
+        out.push((format!("doubled@{i}"), c.into_iter().collect(), b));
     }
-    out.push(("lower".into(), album.to_lowercase()));
-    out.push(("upper".into(), album.to_uppercase()));
-    out.push(("hyphens".into(), album.replace(' ', "-")));
-    out.push(("full stop".into(), format!("{album}.")));
-    out.push(("curly".into(), album.replace('\'', "\u{2019}")));
-    out.push(("no apostrophe".into(), album.replace('\'', "")));
-    let accented: String = album.replacen('e', "é", 1).replacen('a', "á", 1);
-    out.push(("accents".into(), accented));
+    let whole = |how: &str, t: String| (how.to_owned(), t, true);
+    out.push(whole("lower", album.to_lowercase()));
+    out.push(whole("upper", album.to_uppercase()));
+    out.push(whole("hyphens", album.replace(' ', "-")));
+    out.push(whole("full stop", format!("{album}.")));
+    out.push(whole("curly", album.replace('\'', "\u{2019}")));
+    out.push(whole("no apostrophe", album.replace('\'', "")));
+    out.push(whole("accents", album.replacen('e', "é", 1).replacen('a', "á", 1)));
     let plain: String = album
         .chars()
         .map(|c| match c {
@@ -283,14 +301,16 @@ fn typos(album: &str) -> Vec<(String, String)> {
             other => other,
         })
         .collect();
-    out.push(("no accents".into(), plain));
-    out.push(("and".into(), album.replace('&', "and")));
-    out.push(("ampersand".into(), album.replace(" and ", " & ")));
+    out.push(whole("no accents", plain));
+    out.push(whole("and", album.replace('&', "and")));
+    out.push(whole("ampersand", album.replace(" and ", " & ")));
     // A missing letter and a case slip together.
+    let i = letters[letters.len() / 2];
     let mut c: Vec<char> = album.to_lowercase().chars().collect();
-    c.remove(letters[letters.len() / 2]);
-    out.push(("missing+lower".into(), c.into_iter().collect()));
-    out.retain(|(_, t)| t != album);
+    c.remove(i);
+    let b = believed(i, &c);
+    out.push(("missing+lower".into(), c.into_iter().collect(), b));
+    out.retain(|(_, t, _)| t != album);
     out.sort_by(|a, b| a.1.cmp(&b.1));
     out.dedup_by(|a, b| a.1 == b.1);
     out
@@ -302,7 +322,7 @@ const ALBUMS: [&str; 6] =
 fn typo_cases() -> Vec<Case> {
     let mut out = Vec::new();
     for album in ALBUMS {
-        for (how, typo) in typos(album).into_iter().filter(|(_, t)| !crate::typo::only_plural(album, t)) {
+        for (how, typo, _) in typos(album).into_iter().filter(|(_, _, believed)| *believed) {
             for slot in [1, 5, TRACKS] {
                 out.push(case(format!("{album} as {typo:?} ({how}) at {slot}"), album, slot, odd(&typo, slot), true));
             }
@@ -323,9 +343,9 @@ fn typo_cases() -> Vec<Case> {
     out
 }
 
-fn other_cases() -> Vec<Case> {
-    let mut out = Vec::new();
-    let editions = [
+/// Album names beside another album's, close but not the same album.
+fn pairs() -> Vec<(&'static str, &'static str)> {
+    vec![
         ("Glass Orchard Vol. 1", "Glass Orchard Vol. 2"),
         ("Glass Orchard", "Glass Orchard Vol. 2"),
         ("Glass Orchard Volume 1", "Glass Orchard Volume 2"),
@@ -371,7 +391,25 @@ fn other_cases() -> Vec<Case> {
         ("Glass Orchard ２", "Glass Orchard ３"),
         ("Glass Orchard Vol. ２", "Glass Orchard Vol. ３"),
         ("Glass Orchard Part １", "Glass Orchard Part 2"),
-    ];
+        // Roman numerals past twelve, and single-letter sides.
+        ("Glass Orchard XIV", "Glass Orchard XV"),
+        ("Glass Orchard XX", "Glass Orchard XXX"),
+        ("Glass Orchard XIX", "Glass Orchard XX"),
+        ("Glass Orchard MCM", "Glass Orchard MCMX"),
+        ("Glass Orchard Side A", "Glass Orchard Side C"),
+        ("Glass Orchard Tape C", "Glass Orchard Tape D"),
+        // A slip in a short word is another word.
+        ("Night Life", "Night Lite"),
+        ("Night Life Stories", "Night Lite Stories"),
+        ("Copper Moon Hotel", "Copper Mood Hotel"),
+        ("Crisis Garden", "Crises Garden"),
+        ("Paper Thesis", "Paper Theses"),
+    ]
+}
+
+fn other_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    let editions = pairs();
     for (album, other) in editions {
         for slot in [1, 5] {
             let mut c = case(format!("{album} beside {other} at {slot}"), album, slot, odd(other, slot), false);
@@ -379,10 +417,18 @@ fn other_cases() -> Vec<Case> {
             out.push(c);
         }
     }
-    // Misspellings the generator makes that are only a plural.
+    // Slips the generator makes in words of four letters or fewer, or that only make a plural.
     for album in ALBUMS {
-        for (how, other) in typos(album).into_iter().filter(|(_, t)| crate::typo::only_plural(album, t)) {
-            out.push(case(format!("{album} beside plural {other:?} ({how})"), album, 5, odd(&other, 5), false));
+        for (how, other, _) in typos(album).into_iter().filter(|(_, _, believed)| !*believed) {
+            for slot in [1, 5] {
+                out.push(case(
+                    format!("{album} beside {other:?} ({how}) at {slot}"),
+                    album,
+                    slot,
+                    odd(&other, slot),
+                    false,
+                ));
+            }
         }
     }
     for slot in [1, 5] {
@@ -565,9 +611,11 @@ fn the_spelling_most_tracks_have_wins_a_case_slip() {
 fn the_folder_name_settles_which_spelling_is_the_slip() {
     let mut failures = Vec::new();
     let mut cases = 0;
-    for (right, slip) in
-        [("Rumours of Tin", "Rumors of Tin"), ("Glass Orchard", "Glass Orhcard"), ("Salt & Ember", "Slat and Ember")]
-    {
+    for (right, slip) in [
+        ("Rumours of Tin", "Rumors of Tin"),
+        ("Glass Orchard", "Glass Orhcard"),
+        ("Harbor's Söngbook", "Harbor's Söngbok"),
+    ] {
         for (rights, slips) in [(3u32, 5u32), (2, 6), (4, 4), (5, 3)] {
             for named in [true, false] {
                 cases += 1;
@@ -594,4 +642,76 @@ fn the_folder_name_settles_which_spelling_is_the_slip() {
         }
     }
     report(&failures, cases);
+}
+
+/// A folder named for the album, most of its tracks misspelling it, one of those from
+/// another year: the tracks that spell the folder's name keep it, the misspellings
+/// that fit are respelt to it, and the other year's track moves out as it was.
+#[test]
+fn the_folders_spelling_is_never_respelt_to_a_misspelling() {
+    let mut failures = Vec::new();
+    // How many tracks spell it right (the first ones), and which track is from another year.
+    let variants = [(2u32, 8u32), (3, 8), (2, 3)];
+    for (rights, other_year) in variants {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let dir = folder(root, "Glass Orchard");
+        for n in 1..=TRACKS {
+            let album = if n <= rights { "Glass Orchard" } else { "Glass Orchrd" };
+            let year = if n == other_year { "2011" } else { YEAR };
+            let title = SONGS[n as usize - 1];
+            let number = n.to_string();
+            let tags = [
+                ("ALBUM", album),
+                ("ALBUMARTIST", ARTIST),
+                ("ARTIST", ARTIST),
+                ("TITLE", title),
+                ("TRACKNUMBER", number.as_str()),
+                ("TRACKTOTAL", "8"),
+                ("YEAR", year),
+                ("DATE", year),
+            ];
+            crate::testing::flac(&dir.join(format!("{n:02} - {title}.flac")), &tags);
+        }
+        let before: Vec<(PathBuf, Option<String>)> =
+            audio(root).into_iter().map(|p| (p.clone(), album_of(&p))).collect();
+        let result = (|| -> Result<(), String> {
+            let batch = fix(root)?;
+            let odd_name = format!("{other_year:02} - {}.flac", SONGS[other_year as usize - 1]);
+            for (path, _) in &before {
+                let moved = path.file_name().is_some_and(|n| n.to_string_lossy() == odd_name);
+                if moved {
+                    let now = audio(root).into_iter().find(|p| p.file_name() == path.file_name()).ok_or("gone")?;
+                    if now.parent() == Some(dir.as_path()) {
+                        return Err("the other year's track stayed".into());
+                    }
+                    if album_of(&now).as_deref() != Some("Glass Orchrd") {
+                        return Err(format!("the other year's track now says {:?}", album_of(&now)));
+                    }
+                } else if album_of(path).as_deref() != Some("Glass Orchard") {
+                    return Err(format!("{} says {:?}", path.display(), album_of(path)));
+                }
+            }
+            let left: Vec<_> = health::scan(root)
+                .findings
+                .into_iter()
+                .filter(|f| f.kind != health::Kind::MixedQuality)
+                .map(|f| (f.kind, f.folders))
+                .collect();
+            if !left.is_empty() {
+                return Err(format!("the library check still lists {left:?}"));
+            }
+            crate::tidy::undo(root, &batch).map_err(|e| e.to_string())?;
+            let undone: Vec<(PathBuf, Option<String>)> =
+                audio(root).into_iter().map(|p| (p.clone(), album_of(&p))).collect();
+            if undone != before {
+                return Err("Undo didn't put it back".into());
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            failures.push(format!("{rights} right, track {other_year} from 2011: {e}"));
+        }
+    }
+    report(&failures, variants.len());
 }

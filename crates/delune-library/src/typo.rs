@@ -102,6 +102,39 @@ fn compatible(album: &str) -> String {
     out
 }
 
+#[allow(dead_code)] // Used by the fix that follows.
+/// Whether `word` (lower case) is a Roman numeral from i to mmm.
+fn roman(word: &str) -> bool {
+    fn digit(rest: &str, one: char, five: char, ten: char) -> &str {
+        for form in [
+            format!("{one}{ten}"),
+            format!("{one}{five}"),
+            format!("{five}{one}{one}{one}"),
+            format!("{five}{one}{one}"),
+            format!("{five}{one}"),
+            format!("{five}"),
+            format!("{one}{one}{one}"),
+            format!("{one}{one}"),
+            format!("{one}"),
+        ] {
+            if let Some(after) = rest.strip_prefix(form.as_str()) {
+                return after;
+            }
+        }
+        rest
+    }
+    if word.is_empty() || !word.chars().all(|c| "ivxlcdm".contains(c)) {
+        return false;
+    }
+    let thousands = word.len() - word.trim_start_matches('m').len();
+    if thousands > 3 {
+        return false;
+    }
+    let rest = digit(&word[thousands..], 'c', 'd', 'm');
+    let rest = digit(rest, 'x', 'l', 'c');
+    digit(rest, 'i', 'v', 'x').is_empty()
+}
+
 /// The edition words and numbers in an album name.
 fn markers(album: &str) -> BTreeSet<String> {
     compatible(album)
@@ -135,6 +168,7 @@ fn plural(a: &str, b: &str) -> bool {
 }
 
 /// Whether the two names differ only in one word being the other's plural.
+#[allow(dead_code)] // Replaced by the fix that follows.
 pub(crate) fn only_plural(album: &str, odd: &str) -> bool {
     let (a, b) = (words(album), words(odd));
     let differ: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
@@ -376,8 +410,26 @@ mod tests {
             ("Glass Orchard", "Glass Orchards"),
             ("Lost Boxes", "Lost Box"),
             ("Paper Goose", "Paper Geese"),
+            ("Crisis Garden", "Crises Garden"),
+            ("Glass Orchard XIV", "Glass Orchard XV"),
+            ("Glass Orchard XIX", "Glass Orchard XX"),
+            ("Glass Orchard Side A", "Glass Orchard Side C"),
+            ("Glass Orchard Tape C", "Glass Orchard Tape D"),
+            ("Night Life", "Night Lite"),
+            ("Salt & Ember", "Salt & Embr"),
+            ("Slat & Ember", "Salt & Ember"),
         ] {
             assert!(!misspelt(a, b), "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn roman_numerals_are_told_from_words() {
+        for w in ["i", "iv", "ix", "xiv", "xix", "xx", "xxx", "xl", "mcm", "mmm", "mcmxcix"] {
+            assert!(roman(w), "{w}");
+        }
+        for w in ["", "iiii", "vv", "il", "mmmm", "glass", "xm", "vx"] {
+            assert!(!roman(w), "{w}");
         }
     }
 
