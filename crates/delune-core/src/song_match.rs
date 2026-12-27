@@ -89,7 +89,7 @@ fn names_version(text: &str) -> bool {
 /// Audio", "Original Mix"). Any other word is another recording: "(Reimagined)", "(Monologue)".
 fn is_note(inner: &str) -> bool {
     let lowered = inner.to_lowercase();
-    if is_quality(&lowered) {
+    if is_quality(&lowered) || is_catalogue(&lowered) {
         return true;
     }
     let start = lowered.trim_start();
@@ -104,9 +104,44 @@ fn is_note(inner: &str) -> bool {
         || word("from")
         || word("taken from")
     {
-        return !names_version(&lowered);
+        return plain_credit(&lowered);
     }
     only_tags(&alnum_words(&lowered))
+}
+
+/// Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall".
+const ENSEMBLE: &[&str] = &[
+    "orchestra",
+    "symphony",
+    "symphonic",
+    "philharmonic",
+    "choir",
+    "band",
+    "strings",
+    "quartet",
+    "quintet",
+    "ensemble",
+    "live",
+    "unplugged",
+    "session",
+];
+
+/// A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"".
+fn plain_credit(text: &str) -> bool {
+    !names_version(text) && !alnum_words(&text.to_lowercase()).iter().any(|w| ENSEMBLE.contains(&w.as_str()))
+}
+
+/// A catalogue number: one token of letters that name no version, then digits ("ABC-1234",
+/// "SRCS1234"). "(Live 1977)" and "(Take 12)" aren't.
+fn is_catalogue(text: &str) -> bool {
+    let token = text.trim().to_lowercase();
+    let letters: String = token.chars().take_while(char::is_ascii_alphabetic).collect();
+    let digits = token[letters.len()..].trim_start_matches(['-', '_']);
+    !token.contains(char::is_whitespace)
+        && (2..=6).contains(&letters.len())
+        && !VERSION_WORDS.contains(&letters.as_str())
+        && (2..=6).contains(&digits.len())
+        && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Words that only tag a recording, on their own.
@@ -114,9 +149,8 @@ const TAG_WORDS: &[&str] = &[
     "e",
     "explicit",
     "clean",
+    "dirty",
     "uncensored",
-    "remaster",
-    "remastered",
     "mastered",
     "digital",
     "digitally",
@@ -132,7 +166,6 @@ const TAG_WORDS: &[&str] = &[
     "bonus",
     "hidden",
     "album",
-    "original",
     "vinyl",
     "sacd",
     "deluxe",
@@ -140,41 +173,55 @@ const TAG_WORDS: &[&str] = &[
     "hq",
     "hd",
 ];
-/// Words that tag a recording only after one of these: "Album Version", "Original Mix", "Bonus
-/// Track". "(Bonus Version)" and "(Mono Single Version)" are versions.
+/// Words that tag a recording only after one of these: "Album Version", "Bonus Track", "Official
+/// Music Video", "Remastered In 2011". "(Bonus Version)", "(Original Version)" and "(Mono Single
+/// Version)" are versions; a remaster in any language ("Remasterizado") counts as "remastered".
 const TAG_AFTER: &[(&str, &[&str])] = &[
-    ("version", &["album", "original", "explicit", "clean", "remaster", "remastered"]),
-    ("mix", &["original"]),
+    ("version", &["album", "explicit", "clean", "remastered"]),
     ("track", &["bonus", "hidden"]),
     ("rip", &["vinyl"]),
     ("for", &["mastered"]),
     ("itunes", &["for"]),
-    ("edition", &["deluxe"]),
+    ("edition", &["deluxe", "remastered"]),
+    ("in", &["remastered"]),
+    ("music", &["official"]),
+    ("4k", &["official"]),
 ];
+/// Two words that tag a recording only together.
+const TAG_PAIRS: &[(&str, &str)] = &[("original", "mix"), ("lp", "version")];
 
-/// Whether every word only tags a recording: a catalogue number ("CAT-0123"), [`TAG_WORDS`] and
-/// [`TAG_AFTER`], with the rest a quality tag or a year ("2011 Remaster", "Remastered 24-96").
+/// A remaster, in English or another language: "Remaster", "Remasterizado", "Remasterisé", "Rimasterizzato".
+fn is_remaster(word: &str) -> bool {
+    word.starts_with("remast") || word.starts_with("rimast")
+}
+
+/// Whether every word only tags a recording: [`TAG_WORDS`], [`TAG_AFTER`] and [`TAG_PAIRS`],
+/// with the rest a quality tag or a year ("2011 Remaster", "Remastered 24-96").
 fn only_tags(words: &[String]) -> bool {
-    let catalogue = matches!(words, [a, n] if (2..=5).contains(&a.len())
-        && a.chars().all(|c| c.is_ascii_alphabetic())
-        && (2..=6).contains(&n.len())
-        && n.chars().all(|c| c.is_ascii_digit()));
-    if catalogue {
-        return true;
-    }
     if words.is_empty() {
         return false;
     }
     let mut rest: Vec<&str> = Vec::new();
     let mut prev: Option<&str> = None;
-    for w in words {
-        let w = w.as_str();
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        if let Some(next) = words.get(i + 1)
+            && TAG_PAIRS.contains(&(w, next.as_str()))
+        {
+            prev = Some(next.as_str());
+            i += 2;
+            continue;
+        }
         let after = TAG_AFTER.iter().any(|(t, before)| *t == w && prev.is_some_and(|p| before.contains(&p)));
-        if TAG_WORDS.contains(&w) || after {
+        if is_remaster(w) {
+            prev = Some("remastered");
+        } else if TAG_WORDS.contains(&w) || after {
             prev = Some(w);
         } else {
             rest.push(w);
         }
+        i += 1;
     }
     rest.is_empty() || is_quality(&rest.join(" "))
 }
@@ -309,9 +356,9 @@ fn is_dash_label(part: &str) -> bool {
         return true;
     }
     let words: Vec<String> = bare.split_whitespace().map(str::to_lowercase).collect();
-    // Where it's from: "From \"Paper Ships\"", "Taken from the film".
+    // Where it's from: "From \"Paper Ships\"", "Taken from the film". Not "From Live at the Hall".
     match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["from", _, ..] | ["taken", "from", _, ..] => return true,
+        ["from", _, ..] | ["taken", "from", _, ..] => return plain_credit(&bare),
         _ => {}
     }
     let mut rest: &[String] = &words;
@@ -453,7 +500,7 @@ const ROMAN: &[&str] = &["ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xi
 fn tail_drops(part: &str) -> bool {
     let lowered = part.trim().to_lowercase();
     let first = lowered.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
-    matches!(first, "feat" | "ft" | "featuring")
+    (matches!(first, "feat" | "ft" | "featuring") && plain_credit(&lowered))
         || is_dash_label(part)
         || is_quality(&lowered)
         || only_tags(&alnum_words(&lowered))
@@ -541,7 +588,9 @@ pub fn song_key(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     // A featured artist without brackets: "Glass Hours feat. Bo Rix".
-    if let Some(cut) = bare_feature(&text) {
+    if let Some(cut) = bare_feature(&text)
+        && plain_credit(&text[cut..])
+    {
         text.truncate(cut);
     }
     text.replace('&', "and").replace("colour", "color").chars().filter(|c| c.is_alphanumeric()).collect()
@@ -959,7 +1008,9 @@ fn core_words(title: &str, artists: &[Vec<String>]) -> Vec<String> {
         parts.pop();
     }
     let mut words = alnum_words(&parts.join(" ").replace('&', " and ").replace("colour", "color"));
-    if let Some(cut) = words.iter().skip(1).position(|w| matches!(w.as_str(), "ft" | "feat" | "featuring")) {
+    if let Some(cut) = words.iter().skip(1).position(|w| matches!(w.as_str(), "ft" | "feat" | "featuring"))
+        && plain_credit(&words[cut + 1..].join(" "))
+    {
         words.truncate(cut + 1);
     }
     words
@@ -1425,6 +1476,10 @@ mod tests {
             assert!(file_match(&file, "Glass Hours", &["Velvet Harbor", "Sundial"]) > 0, "{file:?}");
         }
         assert!(
+            is_catalogue("ABC-1234")
+                && is_catalogue("srcs1234")
+                && !is_catalogue("live 1977")
+                && !is_catalogue("take12")
         );
     }
 

@@ -53,50 +53,82 @@ enum LibraryCopy {
     private static let dashLabel =
         #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
 
+    /// Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall".
+    private static let ensemble: Set<String> = [
+        "orchestra", "symphony", "symphonic", "philharmonic", "choir", "band", "strings", "quartet", "quintet",
+        "ensemble", "live", "unplugged", "session",
+    ]
+
+    /// A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"".
+    private static func plainCredit(_ text: String) -> Bool {
+        !namesVersion(text) && !alnumWords(text.lowercased()).contains { ensemble.contains($0) }
+    }
+
+    /// A catalogue number: one token of letters that name no version, then digits ("ABC-1234", "SRCS1234").
+    private static func isCatalogue(_ text: String) -> Bool {
+        let token = text.trimmingCharacters(in: .whitespaces).lowercased()
+        guard token.range(of: #"^[a-z]{2,6}[-_]*[0-9]{2,6}$"#, options: .regularExpression) != nil else { return false }
+        return !versionNames.contains(String(token.prefix(while: { $0.isASCII && $0.isLetter })))
+    }
+
     /// Words that only tag a recording, on their own.
     private static let tagWords: Set<String> = [
-        "e", "explicit", "clean", "uncensored", "remaster", "remastered", "mastered", "digital", "digitally", "mono",
-        "stereo", "official", "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "bonus", "hidden",
-        "album", "original", "vinyl", "sacd", "deluxe", "single", "hq", "hd",
+        "e", "explicit", "clean", "dirty", "uncensored", "mastered", "digital", "digitally", "mono", "stereo",
+        "official", "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "bonus", "hidden", "album",
+        "vinyl", "sacd", "deluxe", "single", "hq", "hd",
     ]
-    /// Words that tag a recording only after one of these: "Album Version", "Original Mix", "Bonus Track".
+    /// Words that tag a recording only after one of these: "Album Version", "Bonus Track", "Official
+    /// Music Video", "Remastered In 2011". "(Bonus Version)" and "(Original Version)" are versions.
     private static let tagAfter: [String: Set<String>] = [
-        "version": ["album", "original", "explicit", "clean", "remaster", "remastered"],
-        "mix": ["original"],
+        "version": ["album", "explicit", "clean", "remastered"],
         "track": ["bonus", "hidden"],
         "rip": ["vinyl"],
         "for": ["mastered"],
         "itunes": ["for"],
-        "edition": ["deluxe"],
+        "edition": ["deluxe", "remastered"],
+        "in": ["remastered"],
+        "music": ["official"],
+        "4k": ["official"],
     ]
+    /// Two words that tag a recording only together.
+    private static let tagPairs: Set<String> = ["original mix", "lp version"]
 
-    /// Whether every word only tags a recording: a catalogue number ("CAT-0123"), tag words, and the
-    /// rest a quality tag or a year ("2011 Remaster"). "(Bonus Version)" and "(Mono Single Version)" don't.
+    /// Whether every word only tags a recording: tag words, and the rest a quality tag or a year
+    /// ("2011 Remaster"). A remaster in any language ("Remasterizado") counts. "(Bonus Version)" doesn't.
     private static func onlyTags(_ words: [String]) -> Bool {
-        if words.count == 2, words[0].range(of: #"^[a-z]{2,5}$"#, options: .regularExpression) != nil,
-           words[1].range(of: #"^[0-9]{2,6}$"#, options: .regularExpression) != nil
-        {
-            return true
-        }
         if words.isEmpty { return false }
         var rest: [String] = []
         var prev: String?
-        for w in words {
+        var i = 0
+        while i < words.count {
+            let w = words[i]
+            if i + 1 < words.count, tagPairs.contains("\(w) \(words[i + 1])") {
+                prev = words[i + 1]
+                i += 2
+                continue
+            }
             let after = prev.map { tagAfter[w]?.contains($0) ?? false } ?? false
-            if tagWords.contains(w) || after { prev = w } else { rest.append(w) }
+            if w.hasPrefix("remast") || w.hasPrefix("rimast") {
+                prev = "remastered"
+            } else if tagWords.contains(w) || after {
+                prev = w
+            } else {
+                rest.append(w)
+            }
+            i += 1
         }
         return rest.isEmpty || isQuality(rest.joined(separator: " "))
     }
 
     /// Whether a bracket is only a note on the recording, by an allowlist: who's on it ("feat. Bo
-    /// Rix") or where it's from, unless that names a version; how the file was made; a catalogue
-    /// number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any other word
-    /// is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
+    /// Rix") or where it's from, unless that names a version or an ensemble; how the file was made; a
+    /// catalogue number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any
+    /// other word is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
     private static func isNote(_ inner: String) -> Bool {
         let lowered = inner.lowercased()
-        if isQuality(lowered) { return true }
+        if isQuality(lowered) || isCatalogue(lowered) { return true }
         if lowered.range(of: #"^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])"#, options: .regularExpression) != nil {
-            return !namesVersion(lowered)
+            return plainCredit(lowered)
         }
         return onlyTags(alnumWords(lowered))
     }
@@ -142,7 +174,10 @@ enum LibraryCopy {
         }
         bare += rest
         if bare.trimmingCharacters(in: .whitespaces).isEmpty { return dropped }
-        return bare.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(bare)
+        if isQuality(bare) { return true }
+        // Where it's from, but not "From Live at the Hall".
+        if bare.range(of: #"^\s*(taken\s+)?from\s+\S"#, options: [.regularExpression, .caseInsensitive]) != nil { return plainCredit(bare) }
+        return bare.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static let formats: Set<String> = ["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"]
@@ -276,7 +311,7 @@ enum LibraryCopy {
         let first = lowered.split(separator: " ", omittingEmptySubsequences: false).first.map {
             String($0.prefix(while: { $0.isLetter || $0.isNumber }))
         } ?? ""
-        return ["feat", "ft", "featuring"].contains(first) || isDashLabel(part) || isQuality(lowered) || onlyTags(alnumWords(lowered))
+        return (["feat", "ft", "featuring"].contains(first) && plainCredit(lowered)) || isDashLabel(part) || isQuality(lowered) || onlyTags(alnumWords(lowered))
     }
 
     /// The group every scene-named file in a folder ends in: "grp" for "01-velvet_harbor-glass_hours-grp"
@@ -549,7 +584,9 @@ enum LibraryCopy {
         var parts = dashParts(kept)
         while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
         let words = alnumWords(parts.joined(separator: " ").replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: "colour", with: "color"))
-        if let cut = words.indices.dropFirst().first(where: { ["ft", "feat", "featuring"].contains(words[$0]) }) {
+        if let cut = words.indices.dropFirst().first(where: { ["ft", "feat", "featuring"].contains(words[$0]) }),
+           plainCredit(words[cut...].joined(separator: " "))
+        {
             return Array(words[..<cut])
         }
         return words
@@ -720,7 +757,7 @@ enum LibraryCopy {
         var parts = dashParts(kept)
         if parts.count > 1 { parts = [parts[0]] + parts.dropFirst().filter { !isDashLabel($0) } }
         var text = parts.joined(separator: " ")
-        if let feat = text.range(of: #"\s(feat\.?|ft\.|featuring)\s.*$"#, options: .regularExpression) {
+        if let feat = text.range(of: #"\s(feat\.?|ft\.|featuring)\s.*$"#, options: .regularExpression), plainCredit(String(text[feat])) {
             text.removeSubrange(feat)
         }
         text = text.replacingOccurrences(of: "&", with: "and").replacingOccurrences(of: "colour", with: "color")

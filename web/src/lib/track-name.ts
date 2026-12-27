@@ -176,35 +176,65 @@ const VERSION_WORDS = new Set([
 ])
 const namesVersion = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => VERSION_WORDS.has(w))
 
+/** Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall". */
+const ENSEMBLE = new Set([
+  ...["orchestra", "symphony", "symphonic", "philharmonic", "choir", "band", "strings", "quartet", "quintet"],
+  ...["ensemble", "live", "unplugged", "session"],
+])
+
+/** A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"". */
+const plainCredit = (text: string) =>
+  !namesVersion(text) && !text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => ENSEMBLE.has(w))
+
+/** A catalogue number: one token of letters that name no version, then digits ("ABC-1234", "SRCS1234"). */
+function isCatalogue(text: string): boolean {
+  const m = text.trim().toLowerCase().match(/^([a-z]{2,6})[-_]*(\d{2,6})$/)
+  return !!m && !VERSION_WORDS.has(m[1])
+}
+
 /** Words that only tag a recording, on their own. */
 const TAG_WORDS = new Set([
-  ...["e", "explicit", "clean", "uncensored", "remaster", "remastered", "mastered", "digital", "digitally", "mono"],
-  ...["stereo", "official", "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "bonus", "hidden"],
-  ...["album", "original", "vinyl", "sacd", "deluxe", "single", "hq", "hd"],
+  ...["e", "explicit", "clean", "dirty", "uncensored", "mastered", "digital", "digitally", "mono", "stereo"],
+  ...["official", "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "bonus", "hidden", "album"],
+  ...["vinyl", "sacd", "deluxe", "single", "hq", "hd"],
 ])
-/** Words that tag a recording only after one of these: "Album Version", "Original Mix", "Bonus Track". */
+/**
+ * Words that tag a recording only after one of these: "Album Version", "Bonus Track", "Official
+ * Music Video", "Remastered In 2011". "(Bonus Version)" and "(Original Version)" are versions.
+ */
 const TAG_AFTER: Record<string, string[]> = {
-  version: ["album", "original", "explicit", "clean", "remaster", "remastered"],
-  mix: ["original"],
+  version: ["album", "explicit", "clean", "remastered"],
   track: ["bonus", "hidden"],
   rip: ["vinyl"],
   for: ["mastered"],
   itunes: ["for"],
-  edition: ["deluxe"],
+  edition: ["deluxe", "remastered"],
+  in: ["remastered"],
+  music: ["official"],
+  "4k": ["official"],
 }
+/** Two words that tag a recording only together. */
+const TAG_PAIRS = new Set(["original mix", "lp version"])
+/** A remaster in any language: "Remasterizado", "Remasterisé", "Rimasterizzato". */
+const isRemaster = (w: string) => w.startsWith("remast") || w.startsWith("rimast")
 
 /**
- * Whether every word only tags a recording: a catalogue number ("CAT-0123"), tag words, and the
- * rest a quality tag or a year ("2011 Remaster"). "(Bonus Version)" and "(Mono Single Version)" don't.
+ * Whether every word only tags a recording: tag words, and the rest a quality tag or a year
+ * ("2011 Remaster"). "(Bonus Version)" and "(Mono Single Version)" don't.
  */
 function onlyTags(words: string[]): boolean {
-  if (words.length === 2 && /^[a-z]{2,5}$/.test(words[0]) && /^\d{2,6}$/.test(words[1])) return true
   if (words.length === 0) return false
   const rest: string[] = []
   let prev: string | null = null
-  for (const w of words) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    if (i + 1 < words.length && TAG_PAIRS.has(`${w} ${words[i + 1]}`)) {
+      prev = words[++i]
+      continue
+    }
     const after = Object.hasOwn(TAG_AFTER, w) && prev !== null && TAG_AFTER[w].includes(prev)
-    if (TAG_WORDS.has(w) || after) prev = w
+    if (isRemaster(w)) prev = "remastered"
+    else if (TAG_WORDS.has(w) || after) prev = w
     else rest.push(w)
   }
   return rest.length === 0 || isQuality(rest.join(" "))
@@ -212,14 +242,14 @@ function onlyTags(words: string[]): boolean {
 
 /**
  * Whether a bracket is only a note on the recording, by an allowlist: who's on it ("feat. Bo
- * Rix") or where it's from, unless that names a version; how the file was made; a catalogue
- * number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any other word is
- * another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
+ * Rix") or where it's from, unless that names a version or an ensemble; how the file was made; a
+ * catalogue number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any
+ * other word is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
  */
 function drops(inner: string): boolean {
   const lowered = inner.toLowerCase()
-  if (isQuality(lowered)) return true
-  if (/^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])/.test(lowered)) return !namesVersion(lowered)
+  if (isQuality(lowered) || isCatalogue(lowered)) return true
+  if (/^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])/.test(lowered)) return plainCredit(lowered)
   return onlyTags(lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean))
 }
 
@@ -234,7 +264,10 @@ function isDashLabel(part: string): boolean {
     return drops(inner) ? " " : group
   })
   if (!bare.trim()) return bare !== part
-  return DASH_LABEL.test(bare) || isQuality(bare)
+  if (isQuality(bare)) return true
+  // Where it's from, but not "From Live at the Hall".
+  if (/^\s*(taken\s+)?from\s+\S/i.test(bare)) return plainCredit(bare)
+  return DASH_LABEL.test(bare)
 }
 
 const FORMATS = new Set(["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"])
@@ -292,7 +325,7 @@ export function titleKey(title: string): string {
     .split(/\s+[-–—]\s+/)
     .filter((part, i) => i === 0 || !isDashLabel(part))
     .join(" ")
-    .replace(/\s(feat\.?|ft\.|featuring)\s.*$/, "")
+    .replace(/\s(feat\.?|ft\.|featuring)\s.*$/, (credit) => (plainCredit(credit) ? "" : credit))
     .replace(/&/g, "and")
     .replace(/colour/g, "color")
     .replace(/[^\p{L}\p{N}]+/gu, "")
@@ -424,7 +457,7 @@ function decoration(inner: string, artists: string[][]): boolean {
 function tailDrops(part: string): boolean {
   const lowered = part.trim().toLowerCase()
   const first = lowered.split(/[^\p{L}\p{N}]/u)[0]
-  return ["feat", "ft", "featuring"].includes(first) || isDashLabel(part) || isQuality(lowered) || onlyTags(wordsOf(lowered))
+  return (["feat", "ft", "featuring"].includes(first) && plainCredit(lowered)) || isDashLabel(part) || isQuality(lowered) || onlyTags(wordsOf(lowered))
 }
 
 /** A title's words once its decorations are out: brackets that only decorate, dash labels, a featured artist ("ft Bo Rix"). */
@@ -439,7 +472,7 @@ function coreWords(title: string, artists: string[][]): string[] {
   while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
   const words = wordsOf(parts.join(" ").replace(/&/g, " and ").replace(/colour/g, "color"))
   const cut = words.findIndex((w, i) => i > 0 && (w === "ft" || w === "feat" || w === "featuring"))
-  return cut > 0 ? words.slice(0, cut) : words
+  return cut > 0 && plainCredit(words.slice(cut).join(" ")) ? words.slice(0, cut) : words
 }
 
 /** Split on a dash that's a word of its own, as the server's `dash_parts`. */
