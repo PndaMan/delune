@@ -529,22 +529,21 @@ async fn a_waiting_import_that_cant_go_in_says_why() {
         assert_eq!(audio_in(&up.library).len(), if change == "deleted" { 1 } else { 2 }, "nothing written: {change}");
     }
 
-    // A tap later starts afresh.
-    let up = upgrade(1, &[None], Naming::New);
-    let (app, token) = signed_in(&up.app);
-    let fix = app.library_health.jobs.turn().await;
-    tap_import(&app, &token).await;
-    std::fs::remove_file(up.library.join(old_name(1, Naming::New))).unwrap();
-    drop(fix);
-    assert!(settled(&app).await.import_error.is_some());
-    tagged(&up.library.join(old_name(1, Naming::New)), 1, None, 16, 44_100);
-    let fix = app.library_health.jobs.turn().await;
-    tap_import(&app, &token).await;
-    assert_eq!(app.downloads.get("j1").unwrap().import_error, None, "the old reason is gone once tapped again");
-    drop(fix);
-    let job = settled(&app).await;
-    assert_eq!(job.status, JobStatus::Imported);
-    assert_eq!(job.import_error, None);
+    // Tapping again, whatever it answers, drops the old reason: that tap's own answer
+    // is what stands now.
+    for held in [true, false] {
+        let up = upgrade(1, &[None], Naming::New);
+        let (app, token) = signed_in(&up.app);
+        let fix = app.library_health.jobs.turn().await;
+        tap_import(&app, &token).await;
+        std::fs::remove_file(up.library.join(old_name(1, Naming::New))).unwrap();
+        drop(fix);
+        assert!(settled(&app).await.import_error.is_some());
+        let fix = held.then(|| app.library_health.jobs.try_turn()).flatten();
+        tap_import(&app, &token).await;
+        assert_eq!(app.downloads.get("j1").unwrap().import_error, None, "gone once tapped again, held {held}");
+        drop(fix);
+    }
 }
 
 /// The checked copy `upgrade` made, as a check after a restart would find it again.

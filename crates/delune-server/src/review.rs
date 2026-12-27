@@ -452,8 +452,9 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
             "An admin needs to approve this before it goes into the library.",
         );
     }
+    // This tap's answer is what stands now, not why an earlier one didn't go in.
+    app.downloads.clear_import_error(&id);
     if let Some(_turn) = app.library_health.jobs.try_turn() {
-        app.downloads.clear_import_error(&id);
         return match import_now(&app, &id, &user.username, owner.as_deref()).await {
             Ok(result) => Json(result).into_response(),
             Err(response) => *response,
