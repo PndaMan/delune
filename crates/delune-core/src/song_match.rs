@@ -748,7 +748,12 @@ pub const ALL_TIERS: &[u8] = &[1, 2, 3];
 #[must_use]
 pub fn file_readings(file_name: &str, context: &[&str]) -> (Vec<String>, Vec<String>) {
     let leaf = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
-    let stem = leaf.rfind('.').filter(|&d| d > 0).map_or(leaf, |d| &leaf[..d]).replace('_', " ").trim().to_owned();
+    // A file that isn't audio is only its name: "Glass Hours.jpg" is no song.
+    let Some(dot) = leaf.rfind('.').filter(|&d| d > 0 && AUDIO.contains(&leaf[d + 1..].to_ascii_lowercase().as_str()))
+    else {
+        return (vec![leaf.to_owned()], Vec::new());
+    };
+    let stem = leaf[..dot].replace('_', " ").trim().to_owned();
     let mut loose = vec![loose_title(file_name)];
     if !loose.contains(&stem) {
         loose.push(stem);

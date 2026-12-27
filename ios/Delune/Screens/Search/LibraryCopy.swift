@@ -433,8 +433,11 @@ enum LibraryCopy {
             .filter { $0 > 0 }.min()
         if let best { return best }
         let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
-        let stem = (leaf.lastIndex(of: ".").map { String(leaf[..<$0]) } ?? leaf)
-            .replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        // A file that isn't audio is only its name: "Glass Hours.jpg" is no song.
+        guard let dot = leaf.lastIndex(of: "."), dot > leaf.startIndex,
+              audioExtensions.contains(leaf[leaf.index(after: dot)...].lowercased())
+        else { return 0 }
+        let stem = String(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         return [looseTitle(fileName), stem].contains { songMatch($0, library: library, artists: artists, tiers: [3]) == 3 } ? 3 : 0
     }
 

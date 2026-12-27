@@ -338,7 +338,9 @@ export function fileReadings(
   context: readonly (string | null | undefined)[] = [],
 ): { titles: string[]; loose: string[] } {
   const dot = fileName.lastIndexOf(".")
-  const stem = dot > 0 ? fileName.slice(0, dot).replace(/_/g, " ").trim() : fileName
+  // A file that isn't audio is only its name: "Glass Hours.jpg" is no song.
+  if (dot <= 0 || !AUDIO.has(fileName.slice(dot + 1).toLowerCase())) return { titles: [fileName], loose: [] }
+  const stem = fileName.slice(0, dot).replace(/_/g, " ").trim()
   return { titles: fileTitles(fileName, context), loose: [...new Set([looseTitle(fileName), stem])] }
 }
 
