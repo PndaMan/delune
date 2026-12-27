@@ -506,18 +506,14 @@ pub(crate) async fn resume_import(app: &AppState, id: &str, actor: &str) {
 fn queued_import_done(app: &AppState, id: &str, actor: &str, failed: Option<String>) {
     let job = app.downloads.get(id);
     let failed = failed.filter(|_| job.as_ref().is_some_and(|j| j.status != JobStatus::Imported));
-    app.downloads.unqueue_import(id, failed.clone());
-    crate::events::changed(app, crate::events::Topic::Downloads);
-    if let (Some(why), Some(job)) = (failed, job) {
+    if let (Some(why), Some(job)) = (&failed, job) {
         tracing::warn!(%id, %why, "an import that waited for the library didn't go in; it's still in Review");
-        app.notifications.notify(
-            actor,
-            delune_core::api::NotificationKind::DownloadFailed,
-            job.title,
-            Some(why),
-            "/review",
-        );
+        let kind = delune_core::api::NotificationKind::DownloadFailed;
+        app.notifications.notify(actor, kind, job.title, Some(why.clone()), "/review");
     }
+    // Said last, so whoever sees it stop waiting also finds the reason and the notice.
+    app.downloads.unqueue_import(id, failed);
+    crate::events::changed(app, crate::events::Topic::Downloads);
 }
 
 /// What a refusal says, as the app would show it.
