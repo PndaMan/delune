@@ -376,6 +376,24 @@ mod tests {
     }
 
     #[test]
+    fn a_note_word_hides_no_version() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for tag in [
+            " (Clean Harbor Remix)",
+            " (Live - Remastered 2011)",
+            " (Mono Remix)",
+            " (Explicit Remix)",
+            " (Re-Recorded)",
+            " (Intro)",
+            " (8D Audio)",
+            " II",
+        ] {
+            let title = format!("Glass Hours{tag}");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+    }
+
+    #[test]
     fn an_album_counts_as_had_only_with_every_track() {
         let whole = library(LibraryState::InLibrary, &["Archangel", "Near Dark (Remastered)"]);
         assert!(has_whole(&whole, &listed(&["Archangel", "Near Dark"]), None), "the same songs, however titled");
