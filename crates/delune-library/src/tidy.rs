@@ -205,7 +205,10 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
     // The album's tags come whole from one of its tracks: the one whose Navidrome album
     // most of them are in. Every track that says anything else gets that set.
     let only_reads: Vec<crate::album_tags::Read> = reads.iter().map(|(_, r)| r.clone()).collect();
-    let mut tags = crate::album_tags::reference(&only_reads);
+    // The folder's own spelling, case and all, when it names this album.
+    let named =
+        dir.file_name().and_then(|n| n.to_str()).map(crate::merge::album_name).filter(|n| album_key(n) == *main_key);
+    let mut tags = crate::album_tags::reference_named(&only_reads, named);
     let album = most_common(members.iter().filter_map(|(_, id)| id.album.as_deref()))
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
         .unwrap_or_default();

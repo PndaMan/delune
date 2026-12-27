@@ -222,6 +222,13 @@ fn is_decoration(inner: &str) -> bool {
 /// or ripper adds: `2022 - USB`, `USB (2022)` and `USB [FLAC]` are all `usb`.
 #[must_use]
 pub fn album_key(name: &str) -> String {
+    title_key(album_name(name))
+}
+
+/// An album's name from a folder name, as written, without the year or format a
+/// template or ripper adds: `1998 - Glass Orchard [FLAC]` is `Glass Orchard`.
+#[must_use]
+pub fn album_name(name: &str) -> &str {
     let mut s = name.trim();
     if let Some((head, rest)) = s.split_once(" - ")
         && head.len() == 4
@@ -242,7 +249,7 @@ pub fn album_key(name: &str) -> String {
         }
         s = &t[..open];
     }
-    title_key(s)
+    s.trim()
 }
 
 /// Words that make a bracketed or trailing part of an album name a note about the
@@ -437,7 +444,7 @@ impl Songs {
 
     /// Whether the two fit one tracklist: every track numbered, no place taken twice,
     /// both name the same track total for each disc and every place is within it.
-    fn one_tracklist(&self, other: &Self) -> bool {
+    pub(crate) fn one_tracklist(&self, other: &Self) -> bool {
         let gaps = self.unnumbered + other.unnumbered + self.doubled + other.doubled;
         if gaps > 0 || self.places.is_empty() || other.places.is_empty() {
             return false;

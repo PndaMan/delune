@@ -549,23 +549,46 @@ pub fn backed_up(root: &Path, batch: &str) -> Vec<String> {
 /// single track means the set never mixes two releases' ids and dates.
 #[must_use]
 pub fn reference(reads: &[Read]) -> Values {
+    reference_named(reads, None)
+}
+
+/// Whether an album name is written in mixed or title case, not all lower or all upper.
+fn mixed_case(album: &str) -> bool {
+    album.chars().any(char::is_lowercase) && album.chars().any(char::is_uppercase)
+}
+
+/// [`reference`], where `named` is how the folder spells the album: a track spelling it
+/// exactly, case and all, gives the set, so no track that does is ever respelt.
+/// Otherwise, within one Navidrome album, the album name most tracks spell exactly wins
+/// (names compare in any case there, so two "glass orchard" mustn't respell three
+/// "Glass Orchard"); on a tie, mixed or title case over all lower or all upper.
+#[must_use]
+pub fn reference_named(reads: &[Read], named: Option<&str>) -> Values {
+    let album = |r: &Read| r.values.get(&Field::Album).and_then(|v| v.first()).cloned();
+    let pool: Vec<usize> = match named {
+        Some(name) if reads.iter().any(|r| album(r).as_deref() == Some(name)) => {
+            (0..reads.len()).filter(|&i| album(&reads[i]).as_deref() == Some(name)).collect()
+        }
+        _ => (0..reads.len()).collect(),
+    };
     let keys: Vec<String> = reads.iter().map(navidrome_key).collect();
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for key in &keys {
         *counts.entry(key.as_str()).or_default() += 1;
     }
-    // Within one Navidrome album, the album name most tracks spell exactly: names compare
-    // in any case there, so "glass orchard" on two tracks mustn't respell three that say
-    // "Glass Orchard", whatever else differs between them.
     let spelling = |i: usize| {
-        let album = reads[i].values.get(&Field::Album);
-        reads.iter().filter(|r| r.values.get(&Field::Album) == album).count()
+        let name = album(&reads[i]);
+        reads.iter().filter(|r| album(r) == name).count()
     };
-    let best = keys
-        .iter()
-        .enumerate()
-        .max_by_key(|(i, k)| (counts[k.as_str()], spelling(*i), reads[*i].values.len(), std::cmp::Reverse(*i)))
-        .map(|(i, _)| i);
+    let best = pool.into_iter().max_by_key(|&i| {
+        (
+            counts[keys[i].as_str()],
+            spelling(i),
+            album(&reads[i]).is_some_and(|a| mixed_case(&a)),
+            reads[i].values.len(),
+            std::cmp::Reverse(i),
+        )
+    });
     best.map(|i| normalise(reads[i].values.clone())).unwrap_or_default()
 }
 
