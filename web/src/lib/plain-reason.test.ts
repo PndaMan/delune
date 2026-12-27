@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { plainLine, plainSaid } from "@/lib/plain-reason"
+import { plainLine, plainSaid, saysWhy } from "@/lib/plain-reason"
 
 // The same cases as iOS PlainReasonTests.swift.
 const line = (raw: string, downloader?: string, who?: string) => plainLine(raw, { downloader, who })
@@ -67,6 +67,60 @@ describe("raw server and transfer text in plain words", () => {
     expect(line("SpotiFLAC stopped (exit 2).")).toBe("SpotiFLAC failed")
     expect(line("spotty: login expired", "spotty")).toBe("spotty failed: login expired")
     expect(line("It isn't on Deezer, so there's nothing to hand over.")).toBe("Not on Deezer")
+  })
+
+  test("a timing or progress line is never the reason", () => {
+    expect(line("SpotiFLAC: Elapsed time for this download loop: 5s", "SpotiFLAC")).toBe("SpotiFLAC didn't get anything")
+    expect(line("SpotiFLAC didn't get anything.", "SpotiFLAC")).toBe("SpotiFLAC didn't get anything")
+    expect(plainSaid("SpotiFLAC didn't get anything.", { downloader: "SpotiFLAC" })?.who).toBe("SpotiFLAC")
+    expect(line("SpotiFLAC stopped (exit 1). Last line: Elapsed time for this download loop: 5s")).toBe("SpotiFLAC failed")
+    expect(line("SpotiFLAC finished (exit 0) but left no files. Last line: Done")).toBe("SpotiFLAC didn't get anything")
+    // The server picks an earlier real error over a later timing line, and the apps show it.
+    expect(line("SpotiFLAC: Error: no stream for this track", "SpotiFLAC")).toBe("SpotiFLAC failed: Error: no stream for this track")
+    // The server hides secrets before the line reaches the apps.
+    expect(line("tool stopped (exit 3). Last line: denied: https://h.example.com/…")).toBe("tool failed: denied: https://h.example.com/…")
+  })
+
+  test("the lines that say why (the same table as external.rs says_why)", () => {
+    for (const noise of [
+      "Elapsed time for this download loop: 5s",
+      "42%",
+      " 37.5% of 9.81MiB at 1.2MiB/s ETA 00:04",
+      "Downloading 3/12",
+      "Done",
+      "Done.",
+      "Finished",
+      "Total: 0 failed",
+      "Total time: 12.3s",
+      "Errors: 0",
+      "3.4 MB/s",
+      "12",
+      "3/12",
+      "--------",
+      "=====",
+      "Searching Tidal",
+      "HTTP/1.1 200 OK",
+      "Traceback (most recent call last):",
+    ])
+      expect([noise, saysWhy(noise)]).toEqual([noise, false])
+    for (const error of [
+      "Error: track not found",
+      "Failed to download: HTTP 403",
+      "HTTP/1.1 404",
+      "Response 503 from the server",
+      "Status code: 429",
+      "Unable to log in",
+      "Access denied",
+      "Invalid URL",
+      "Unsupported link",
+      "Connection refused",
+      "403 Forbidden",
+      "requests.exceptions.HTTPError: 500 Server Error",
+      "KeyError: 'id'",
+      "Rate limited",
+      "Downloading failed: no stream",
+    ])
+      expect([error, saysWhy(error)]).toEqual([error, true])
   })
 
   test("the server's plain miss (#186) reads as it was sent", () => {

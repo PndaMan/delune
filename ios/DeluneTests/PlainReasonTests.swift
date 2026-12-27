@@ -70,6 +70,32 @@ import Testing
         #expect(line("It isn't on Deezer, so there's nothing to hand over.") == "Not on Deezer")
     }
 
+    @Test func aTimingOrProgressLineIsNeverTheReason() {
+        #expect(line("SpotiFLAC: Elapsed time for this download loop: 5s", downloader: "SpotiFLAC") == "SpotiFLAC didn't get anything")
+        #expect(line("SpotiFLAC didn't get anything.", downloader: "SpotiFLAC") == "SpotiFLAC didn't get anything")
+        #expect(PlainReason.said("SpotiFLAC didn't get anything.", downloader: "SpotiFLAC")?.who == "SpotiFLAC")
+        #expect(line("SpotiFLAC stopped (exit 1). Last line: Elapsed time for this download loop: 5s") == "SpotiFLAC failed")
+        #expect(line("SpotiFLAC finished (exit 0) but left no files. Last line: Done") == "SpotiFLAC didn't get anything")
+        #expect(line("SpotiFLAC: Error: no stream for this track", downloader: "SpotiFLAC") == "SpotiFLAC failed: Error: no stream for this track",
+                "the server picks an earlier real error over a later timing line")
+        #expect(line("tool stopped (exit 3). Last line: denied: https://h.example.com/…") == "tool failed: denied: https://h.example.com/…",
+                "the server hides secrets before the line reaches the apps")
+    }
+
+    @Test func theLinesThatSayWhy() {
+        for noise in ["Elapsed time for this download loop: 5s", "42%", " 37.5% of 9.81MiB at 1.2MiB/s ETA 00:04", "Downloading 3/12",
+                      "Done", "Done.", "Finished", "Total: 0 failed", "Total time: 12.3s", "Errors: 0", "3.4 MB/s", "12", "3/12",
+                      "--------", "=====", "Searching Tidal", "HTTP/1.1 200 OK", "Traceback (most recent call last):"] {
+            #expect(!PlainReason.saysWhy(noise), "\(noise)")
+        }
+        for error in ["Error: track not found", "Failed to download: HTTP 403", "HTTP/1.1 404", "Response 503 from the server",
+                      "Status code: 429", "Unable to log in", "Access denied", "Invalid URL", "Unsupported link", "Connection refused",
+                      "403 Forbidden", "requests.exceptions.HTTPError: 500 Server Error", "KeyError: 'id'", "Rate limited",
+                      "Downloading failed: no stream"] {
+            #expect(PlainReason.saysWhy(error), "\(error)")
+        }
+    }
+
     @Test func theAppsOwnErrorWords() {
         #expect(line("You don't have permission for that.") == "Not allowed")
         #expect(line("That isn't there any more.") == "Gone")
