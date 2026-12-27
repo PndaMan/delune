@@ -1646,6 +1646,15 @@ fn each_names_fix_is_the_one_it_showed() {
                 if finding.spellings != [ALBUM, "Glass Orchrd"] || names != [ALBUM, "Glass Orchrd"] {
                     return Err(format!("offers {:?}, plans for {names:?}", finding.spellings));
                 }
+                // Its title names both, the one more tracks have first, promoting neither.
+                let title = if later.len() > first.len() {
+                    "Glass Orchrd / Glass Orchard"
+                } else {
+                    "Glass Orchard / Glass Orchrd"
+                };
+                if finding.album != title {
+                    return Err(format!("titled {:?}", finding.album));
+                }
                 let plan = finding.plans.iter().find(|p| p.spelling == keep).unwrap();
                 let into = plan.into.clone().ok_or("a plan with no folder")?;
                 let want = as_planned(root, &plan.changes);
