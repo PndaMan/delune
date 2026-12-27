@@ -228,9 +228,32 @@ fn import(root: &Path, tracks: &[StagedTrack], context: &ReleaseContext) -> Resu
     import::execute(&plan, root).map_err(|e| e.to_string())
 }
 
+thread_local! {
+    /// What delune's record says it imported when, as the server tells Split albums.
+    static IMPORTS: std::cell::RefCell<splits::Imports> = const { std::cell::RefCell::new(splits::Imports::new()) };
+}
+
+fn split_scan(root: &Path) -> splits::Scan {
+    IMPORTS.with(|i| splits::scan_known(root, &i.borrow(), &|_, _| {}))
+}
+
+/// Record that delune imported every folder now in the library not yet recorded, at `when`.
+fn record_imports(root: &Path, when: u64) {
+    let folders: BTreeSet<String> = library(root)
+        .iter()
+        .filter_map(|p| p.parent()?.strip_prefix(root).ok().map(|f| f.to_string_lossy().into_owned()))
+        .collect();
+    IMPORTS.with(|i| {
+        let mut i = i.borrow_mut();
+        for folder in folders {
+            i.entry(folder).or_insert(when);
+        }
+    });
+}
+
 /// What the split albums page would list, and its Fix all, run once.
 fn fix_all(root: &Path) -> Result<(), String> {
-    let tags = splits::scan(root);
+    let tags = split_scan(root);
     let found = health::scan(root);
     let listed: BTreeSet<&String> = tags.findings.iter().flat_map(|f| &f.folders).collect();
     let folders: Vec<&health::Finding> = found
@@ -255,7 +278,7 @@ fn fix_all(root: &Path) -> Result<(), String> {
 /// Someone presses Fix on each album Split albums lists as maybe one album, maybe two
 /// (which Fix all leaves alone). How many there were.
 fn press(root: &Path) -> Result<usize, String> {
-    let asking: Vec<splits::Finding> = splits::scan(root).findings.into_iter().filter(|f| f.asks).collect();
+    let asking: Vec<splits::Finding> = split_scan(root).findings.into_iter().filter(|f| f.asks).collect();
     for finding in &asking {
         if let Some(why) = finding.blocked {
             return Err(format!("listed as maybe one album, but no Fix: {why:?}"));
@@ -1102,8 +1125,8 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Option<String>)> {
 /// Half an album imported as delune would, then the rest from an untargeted search
 /// (a Soulseek search, not aimed at the album) whose copy spells the album another way.
 /// The import puts it in a folder of its own; Fix all, or Fix in Split albums where it
-/// asks, makes it one album under the first half's spelling (it was there first), and
-/// Undo puts it back.
+/// asks, makes it one album under the first half's spelling (delune's record says it
+/// was imported first), and Undo puts it back.
 #[test]
 fn half_and_the_rest_spelt_another_way() {
     let mut failures = Vec::new();
@@ -1119,9 +1142,12 @@ fn half_and_the_rest_spelt_another_way() {
                 let staging = tempfile::tempdir().unwrap();
                 let result = (|| -> Result<(), String> {
                     let root = root.path();
+                    IMPORTS.with(|i| i.borrow_mut().clear());
                     first_half(root, staging.path(), &half, &first);
+                    record_imports(root, 1_000);
                     let staged = rest.stage(&staging.path().join("rest"), &later);
                     import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                    record_imports(root, 2_000);
                     let folders: BTreeSet<PathBuf> =
                         library(root).iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
                     if folders.len() != 2 {
@@ -1134,7 +1160,7 @@ fn half_and_the_rest_spelt_another_way() {
                     }
                     one_album(root, &first, &later)?;
                     let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
-                    // Neither names a release: the half that was there first, however many
+                    // Neither names a release: the half delune imported first, however many
                     // tracks the rest has.
                     let want = ALBUM;
                     if names != BTreeSet::from([Some(want.to_owned())]) {
@@ -1222,9 +1248,12 @@ fn spelt_case(half: &Copy, rest: &Copy, first: &[usize], later: &[usize], want: 
     let root = tempfile::tempdir().unwrap();
     let staging = tempfile::tempdir().unwrap();
     let root = root.path();
+    IMPORTS.with(|i| i.borrow_mut().clear());
     first_half(root, staging.path(), half, first);
+    record_imports(root, 1_000);
     let staged = rest.stage(&staging.path().join("rest"), later);
     import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+    record_imports(root, 2_000);
     let before = snapshot(root);
     let ids_before = release_ids(root);
     fix_all(root)?;
@@ -1357,4 +1386,163 @@ fn another_album_without_a_year_is_not_offered() {
         }
     }
     report(&failures, pairs.len() * 2);
+}
+
+const OTHER_RELEASE: &str = "5f0c1b2a-0000-4000-8000-00000000beef";
+
+/// Each side names its own release: two releases, never offered as one, no id touched.
+#[test]
+fn two_release_ids_are_two_albums() {
+    let mut failures = Vec::new();
+    let splits_of: [(Vec<usize>, Vec<usize>); 3] = [
+        ((0..6).collect(), (6..12).collect()),
+        ((0..6).collect(), (5..12).collect()),
+        ((0..3).collect(), (3..12).collect()),
+    ];
+    for (first, later) in &splits_of {
+        let half = Copy { release: Some(RELEASE.into()), ..Copy::first() };
+        let rest = Copy { album: "Glass Orchrd".into(), release: Some(OTHER_RELEASE.into()), ..Copy::first() };
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let result = (|| -> Result<(), String> {
+            first_half(root, staging.path(), &half, first);
+            let staged = rest.stage(&staging.path().join("rest"), later);
+            import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+            let ids = release_ids(root);
+            let offered: Vec<_> = splits::scan(root).findings.into_iter().map(|f| (f.folders, f.asks)).collect();
+            if !offered.is_empty() {
+                return Err(format!("offered {offered:?}"));
+            }
+            fix_all(root)?;
+            press(root)?;
+            if release_ids(root) != ids || outcome(root).albums.len() != 2 {
+                return Err(format!("ids now {:?}, {} albums", release_ids(root), outcome(root).albums.len()));
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            failures.push(format!("{}+{}: {e}", first.len(), later.len()));
+        }
+    }
+    report(&failures, splits_of.len());
+}
+
+/// Set every track's modified time in `dir` an hour ahead, as a later tag write would.
+fn bump(dir: &Path) {
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    for file in album_tags::audio_in(dir) {
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    }
+}
+
+/// A file's modified time says nothing: with delune's record of which came first, the
+/// first half wins whatever its files' times; with no record, Split albums asks, and
+/// the press takes the spelling most tracks have.
+#[test]
+fn modified_times_never_pick_the_spelling() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    let splits_of: [(Vec<usize>, Vec<usize>); 2] =
+        [((0..6).collect(), (6..12).collect()), ((0..3).collect(), (3..12).collect())];
+    for (first, later) in &splits_of {
+        for recorded in [true, false] {
+            cases += 1;
+            let half = Copy::first();
+            let rest = Copy { album: "Glass Orchrd".into(), ..Copy::first() };
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let root = root.path();
+            IMPORTS.with(|i| i.borrow_mut().clear());
+            let result = (|| -> Result<(), String> {
+                first_half(root, staging.path(), &half, first);
+                if recorded {
+                    record_imports(root, 1_000);
+                }
+                let staged = rest.stage(&staging.path().join("rest"), later);
+                import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                if recorded {
+                    record_imports(root, 2_000);
+                }
+                let half_dir = library(root)
+                    .iter()
+                    .find(|p| {
+                        album_tags::read(p)
+                            .ok()
+                            .and_then(|r| r.values.get(&album_tags::Field::Album)?.first().cloned())
+                            .as_deref()
+                            == Some(ALBUM)
+                    })
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+                    .ok_or("no half")?;
+                bump(&half_dir);
+                fix_all(root)?;
+                let joined_by_itself = outcome(root).albums.len() == 1;
+                if !recorded && joined_by_itself {
+                    return Err("joined by Fix all with nothing to go by".into());
+                }
+                if outcome(root).albums.len() > 1 && press(root)? == 0 {
+                    return Err("nothing to press".into());
+                }
+                one_album(root, first, later)?;
+                let want = if recorded || first.len() >= later.len() { ALBUM } else { "Glass Orchrd" };
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                if names != BTreeSet::from([Some(want.to_owned())]) {
+                    return Err(format!("ends as {names:?}"));
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                failures.push(format!("{}+{}, recorded {recorded}: {e}", first.len(), later.len()));
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// A lone track naming a release, in the half's folder or the rest's, named for the
+/// album, the rest's spelling or another album: wherever the fixes put it, its release
+/// id isn't lost.
+#[test]
+fn a_lone_track_keeps_its_release_id() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for (in_rest, numbers) in
+        [(false, Numbers::Tagged), (true, Numbers::Tagged), (false, Numbers::FromOne), (true, Numbers::FromOne)]
+    {
+        for stray_album in ["Glass Orchrd", ALBUM, "Tin Crown"] {
+            cases += 1;
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let root = root.path();
+            IMPORTS.with(|i| i.borrow_mut().clear());
+            let result = (|| -> Result<(), String> {
+                first_half(root, staging.path(), &Copy::first(), &(0..6).collect::<Vec<_>>());
+                record_imports(root, 1_000);
+                let half_dir = library(root)[0].parent().unwrap().to_path_buf();
+                let rest = Copy { album: "Glass Orchrd".into(), numbers, ..Copy::first() };
+                let staged = rest.stage(&staging.path().join("rest"), &(6..11).collect::<Vec<_>>());
+                import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                record_imports(root, 2_000);
+                let rest_dir = library(root)
+                    .iter()
+                    .find_map(|p| p.parent().filter(|d| *d != half_dir).map(Path::to_path_buf))
+                    .ok_or("no rest")?;
+                let stray = Copy { album: stray_album.into(), release: Some(RELEASE.into()), ..Copy::first() };
+                stray.stage(if in_rest { &rest_dir } else { &half_dir }, &[11]);
+                for _ in 0..3 {
+                    fix_all(root)?;
+                    press(root)?;
+                }
+                if !release_ids(root).contains(&Some(RELEASE.to_owned())) {
+                    return Err(format!("the release id is gone: {:?}", release_ids(root)));
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                failures.push(format!("stray {stray_album:?} in the rest's folder {in_rest}, {numbers:?}: {e}"));
+            }
+        }
+    }
+    report(&failures, cases);
 }

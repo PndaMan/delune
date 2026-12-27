@@ -656,6 +656,16 @@ pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan 
     result
 }
 
+/// When delune imported each folder, library-relative: unix seconds.
+pub type Imports = BTreeMap<String, u64>;
+
+/// [`scan_with`], knowing when delune imported which folders. Not used yet: the fix
+/// that follows does.
+#[must_use]
+pub fn scan_known(root: &Path, _imports: &Imports, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
+    scan_with(root, progress)
+}
+
 /// Check one album from an earlier scan again by itself: `None` when it's one album
 /// now (fixed, or its tracks are gone), else the finding as it is now.
 #[must_use]
