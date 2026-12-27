@@ -664,26 +664,26 @@ mod tests {
             (std::sync::Arc::new(AtomicBool::new(false)), std::sync::Arc::new(AtomicBool::new(false)));
         let (saw, put_back) = (stopped.clone(), undone.clone());
         let slow = begin(&app, &sam, plan(), move |progress| async move {
-            let _ = tokio::task::spawn_blocking(move || {
+            // A thread of its own, as a write in spawn_blocking is, but one paused time doesn't wait for.
+            std::thread::spawn(move || {
                 while !progress.stopped() {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 saw.store(true, SeqCst);
                 std::thread::sleep(Duration::from_millis(50));
                 put_back.store(true, SeqCst);
-            })
-            .await;
-            Ok(Done { fixed: 1, ..Done::default() })
+            });
+            std::future::pending::<Outcome>().await
         });
         let failed = ended(&app, &slow.id, &sam).await;
         assert_eq!((failed.state, failed.error.as_deref()), (LibraryJobState::Failed, Some("The fix took too long.")));
-        assert!(stopped.load(SeqCst), "its work heard it's out of time");
         let waited = undone.clone();
         let next = begin(&app, &sam, plan(), move |_| async move {
             // The one before has finished putting things back.
             Ok(Done { fixed: u32::from(waited.load(SeqCst)), ..Done::default() })
         });
         assert_eq!(ended(&app, &next.id, &sam).await.fixed, 1, "the next fix waited for the library");
+        assert!(stopped.load(SeqCst), "its work heard it's out of time");
     }
 
     fn duplicates(root: &Path, folder: &str) {
