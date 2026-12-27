@@ -110,16 +110,25 @@ struct SplitAlbumView: View {
     var body: some View {
         let finding = model.finding(id)
         let plan = finding?.plan(picked)
-        SettingsPage(finding?.album ?? "Split album") {
+        SettingsPage(finding?.title(picked: picked) ?? "Split album") {
             if let finding {
                 header(finding).titleRow()
                 if let blocked = finding.blocked {
                     Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
                 } else if finding.asks {
-                    Text(finding.spellings.isEmpty ? "Maybe two albums of one name" : "Spelt two ways")
-                        .font(.plex(.footnote))
-                        .foregroundStyle(.inkSecondary)
-                        .titleRow()
+                    HStack {
+                        Text(finding.spellings.isEmpty ? "Maybe two albums of one name" : "Spelt two ways")
+                            .font(.plex(.footnote))
+                            .foregroundStyle(.inkSecondary)
+                        Spacer(minLength: Spacing.xs)
+                        // A name picked: it can be picked again before the fix.
+                        if plan != nil {
+                            Button("Change") { choosing = true }
+                                .font(.plex(.footnote, weight: .semibold))
+                                .foregroundStyle(.brand)
+                        }
+                    }
+                    .titleRow()
                 }
                 if let reason = jobs.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()

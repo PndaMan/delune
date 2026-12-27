@@ -369,6 +369,10 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     /// What picking `spelling` does.
     func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }
 
+    /// Its title: spelt two ways, the name picked, or both names (as the server sends them,
+    /// the one more tracks have first) until one is.
+    func title(picked: String?) -> String { plan(picked)?.spelling ?? album }
+
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
     /// What's wrong, under the album: the tags that disagree, or how many folders.

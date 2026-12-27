@@ -67,6 +67,10 @@ import Testing
         #expect(spelt.changes.isEmpty)
         #expect(spelt.plans.map(\.spelling) == spelt.spellings)
         #expect(spelt.plans.allSatisfy { $0.into != nil && !$0.changes.isEmpty })
+        // Its title names both until one is picked, then the one picked.
+        #expect(spelt.title(picked: nil) == spelt.album)
+        #expect(spelt.spellings.allSatisfy { spelt.album.contains($0) })
+        for name in spelt.spellings { #expect(spelt.title(picked: name) == name) }
     }
 
     @Test func storageReads() throws {

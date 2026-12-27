@@ -179,7 +179,7 @@ extension DemoFixtures {
         }
         let keepRight = #"{"spelling":"Glass Orchard","into":"\#(orchard)","changes":[\#(retag(orchrd, 7...11, "Glass Orchrd", "Glass Orchard"))]}"#
         let keepTypo = #"{"spelling":"Glass Orchrd","into":"\#(orchrd)","changes":[\#(retag(orchard, 1...6, "Glass Orchard", "Glass Orchrd"))]}"#
-        let spelt = #"{"id":"glass-orchard","artist":"Kite Union","album":"Glass Orchard","folders":["\#(orchard)","\#(orchrd)"],"tracks":11,"pieces":2,"differs":["album"],"blocked":null,"changes":[],"into":null,"asks":true,"spellings":["Glass Orchard","Glass Orchrd"],"plans":[\#(keepRight),\#(keepTypo)]}"#
+        let spelt = #"{"id":"glass-orchard","artist":"Kite Union","album":"Glass Orchard / Glass Orchrd","folders":["\#(orchard)","\#(orchrd)"],"tracks":11,"pieces":2,"differs":["album"],"blocked":null,"changes":[],"into":null,"asks":true,"spellings":["Glass Orchard","Glass Orchrd"],"plans":[\#(keepRight),\#(keepTypo)]}"#
         // Only on their own screens: Library's light says three.
         let own: [String] = switch DemoMode.screen {
         case .librarySplitGuests: [guests]

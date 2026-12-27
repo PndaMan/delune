@@ -222,15 +222,19 @@ function SplitRow({
   onFix: (keep?: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const art = useArtwork(finding.artist, finding.album)
+  // Spelt two ways: the name its title shows, the one hovered in Fix's menu or picked.
+  const [named, setNamed] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const lookup = finding.spellings[0] ?? finding.album
+  const art = useArtwork(finding.artist, lookup)
   return (
     <li className="py-4">
       <div className="flex items-center gap-3">
-        <AlbumLink artist={finding.artist} title={finding.album} className="shrink-0 rounded-lg">
-          <Cover src={art.data?.thumb ?? null} alt={finding.album} className="cover-small" />
+        <AlbumLink artist={finding.artist} title={lookup} className="shrink-0 rounded-lg">
+          <Cover src={art.data?.thumb ?? null} alt={lookup} className="cover-small" />
         </AlbumLink>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <p className="truncate type-body font-medium">{finding.album}</p>
+          <p className="truncate type-body font-medium">{rowTitle(finding, named)}</p>
           <p className="truncate type-footnote text-muted-foreground">
             {finding.artist}, shows as {finding.pieces}
           </p>
@@ -256,14 +260,23 @@ function SplitRow({
         )}
         {admin && !finding.blocked && finding.spellings.length > 0 && (
           // Nothing tells which spelling is right: Fix asks which name to keep.
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={(isOpen) => !isOpen && setNamed(picked)}>
             <DropdownMenuTrigger disabled={fixing} render={<Button variant="outline" size="sm" />}>
               {fixing && <Spinner />}
               {fixing ? "Fixing" : "Fix"}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {finding.plans.map((plan) => (
-                <DropdownMenuItem key={plan.spelling} onClick={() => onFix(plan.spelling)}>
+                <DropdownMenuItem
+                  key={plan.spelling}
+                  onMouseEnter={() => setNamed(plan.spelling)}
+                  onFocus={() => setNamed(plan.spelling)}
+                  onClick={() => {
+                    setPicked(plan.spelling)
+                    setNamed(plan.spelling)
+                    onFix(plan.spelling)
+                  }}
+                >
                   <span className="min-w-0">
                     <span className="block truncate">{plan.spelling}</span>
                     <span className="block truncate type-footnote text-muted-foreground">{planLine(plan)}</span>
@@ -300,6 +313,10 @@ function SplitRow({
     </li>
   )
 }
+
+/** A row's title: spelt two ways, the name hovered or picked, else both names as the server sends them. */
+export const rowTitle = (finding: SplitFinding, named: string | null) =>
+  named && finding.spellings.includes(named) ? named : finding.album
 
 /** Why a finding waits for someone to press Fix. */
 export const askLine = (finding: SplitFinding) =>

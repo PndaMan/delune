@@ -8,7 +8,7 @@ import { join } from "node:path"
 import type { ReactNode } from "react"
 import { renderToString } from "react-dom/server"
 
-import { askLine, SpeltPlans } from "@/components/split-albums-panel"
+import { askLine, rowTitle, SpeltPlans } from "@/components/split-albums-panel"
 import type { LibrarySplits } from "@/lib/api.generated"
 
 const splits = JSON.parse(
@@ -38,5 +38,13 @@ describe("an album spelt two ways", () => {
       expect(html).toContain(plan.spelling)
       expect(html).toContain(plan.into!)
     }
+  })
+  test("its title names both until a name is hovered or picked, then that name", () => {
+    expect(rowTitle(spelt, null)).toBe(spelt.album)
+    for (const name of spelt.spellings) {
+      expect(spelt.album).toContain(name)
+      expect(rowTitle(spelt, name)).toBe(name)
+    }
+    expect(rowTitle(spelt, "Something else")).toBe(spelt.album)
   })
 })

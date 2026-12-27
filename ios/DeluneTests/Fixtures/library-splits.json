@@ -1,11 +1,11 @@
 {
   "albums": 6,
-  "checked_at": 1798405232,
+  "checked_at": 1798410377,
   "checking": false,
   "error": null,
   "findings": [
     {
-      "album": "Glass Orchard",
+      "album": "Glass Orchrd / Glass Orchard",
       "artist": "Kite Union",
       "asks": true,
       "blocked": null,
@@ -19,7 +19,7 @@
         "Kite Union/2003 - Glass Orchrd",
         "Kite Union/2003 - Glass Orchard"
       ],
-      "id": "11920bc9ed27a6b556877d79",
+      "id": "19d812745d2a790dc54acdae",
       "into": null,
       "kind": "tags",
       "pieces": 2,
@@ -490,7 +490,7 @@
       "folders": [
         "Pink Floyd/Wish You Were Here 50 [Explicit]"
       ],
-      "id": "d3a983886cf1d66397245b58",
+      "id": "5dd9b1610d4fd3e1f708ff5a",
       "into": null,
       "kind": "tags",
       "pieces": 3,

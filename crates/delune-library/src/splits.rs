@@ -288,6 +288,15 @@ fn decided(tracks: &[(PathBuf, Read)], known: &Known) -> bool {
         || tracks.iter().filter_map(|(p, _)| p.parent()).all(|f| known.contains_key(f))
 }
 
+/// The title of an album spelt two ways before a name is picked: both, the one more of
+/// its tracks have first (on a tie, in order), as "Rumours / Rumors".
+fn both_names(tracks: &[(PathBuf, Read)], spellings: &[String]) -> String {
+    let count = |name: &String| tracks.iter().filter(|(_, r)| first(&r.values, Field::Album) == Some(name)).count();
+    let mut names: Vec<&String> = spellings.iter().collect();
+    names.sort_by_key(|n| std::cmp::Reverse(count(n)));
+    names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(" / ")
+}
+
 /// For one album spelt two ways with nothing to show which is its name, each spelling's
 /// own fix, the spellings in order.
 fn plans(root: &Path, tracks: &[(PathBuf, Read)], known: &Known) -> Vec<Plan> {
@@ -379,10 +388,11 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
     let asks = several && releases(tracks, false, known).len() > 1;
     let spellings: Vec<String> = plans.iter().map(|p| p.spelling.clone()).collect();
-    // None shown before a name is picked.
-    let (album, changes, into) = match spellings.first() {
-        Some(name) => (name.clone(), Vec::new(), None),
-        None => (first(&target, Field::Album).unwrap_or_default().to_owned(), changes, into),
+    // None shown before a name is picked, and its title names both (see [`both_names`]).
+    let (album, changes, into) = if spellings.is_empty() {
+        (first(&target, Field::Album).unwrap_or_default().to_owned(), changes, into)
+    } else {
+        (both_names(tracks, &spellings), Vec::new(), None)
     };
     Some(Finding {
         id: fingerprint(&paths),
