@@ -1,0 +1,318 @@
+// Writes fixtures/matching/{albums,tracks}.json: the cases every matcher (server, web, iOS)
+// must agree on. Made-up names only; the repo is public.
+//
+//   bun scripts/matching-fixtures.ts
+//
+// A case's `same`/`owned` is what a person means. "Unsure" is never a match: a missed
+// mark is fine, a wrong "In library" isn't.
+
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+type Album = { artist: string; title: string }
+type AlbumCase = { id: string; a: Album; b: Album; same: boolean }
+
+const ARTISTS = [
+  "Velvet Harbor",
+  "Mira Okonkwo",
+  "Zoë Kraal",
+  "The Lantern Choir",
+  "Salt & Ember",
+  "Jonás Pell",
+  "Quiet Orbit",
+  "Ilse Brandvold",
+  "The Tin Lantern Club",
+  "Nadia Fern",
+]
+const TITLES = [
+  "Glass Hours",
+  "Northern Static",
+  "Café Brindle",
+  "Brass Wicks",
+  "Kettles & Kites",
+  "Hullo, Kestrel!",
+  "Don't Fold Now",
+  "Copper Weather",
+  "Sundial",
+  "Velvet Noon",
+]
+
+const strip = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "")
+const wide = (s: string) =>
+  [...s].map((c) => (c >= "!" && c <= "~" ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c === " " ? "　" : c)).join("")
+
+/** Spellings of the same album: [name, artist change, title change]. */
+const SAME: [string, (a: string) => string, (t: string) => string][] = [
+  ["exact", (a) => a, (t) => t],
+  ["upper", (a) => a.toUpperCase(), (t) => t.toUpperCase()],
+  ["lower", (a) => a.toLowerCase(), (t) => t.toLowerCase()],
+  ["no-accents", strip, strip],
+  ["decomposed", (a) => a.normalize("NFD"), (t) => t.normalize("NFD")],
+  ["full-width", wide, wide],
+  ["no-punctuation", (a) => a.replace(/[^\p{L}\p{N}& ]/gu, ""), (t) => t.replace(/[^\p{L}\p{N}& ]/gu, "")],
+  ["and", (a) => a.replace(/&/g, "and"), (t) => t.replace(/&/g, "and")],
+  ["the", (a) => a.replace(/^The /, ""), (t) => t],
+  ["feat", (a) => `${a} feat. Bo Rix`, (t) => t],
+  ["ft", (a) => `${a} ft. Bo Rix`, (t) => t],
+  ["featuring", (a) => `${a} featuring Bo Rix`, (t) => t],
+  ["feat-brackets", (a) => `${a} (feat. Bo Rix)`, (t) => t],
+  ["title-feat", (a) => a, (t) => `${t} (feat. Bo Rix)`],
+  ["deluxe", (a) => a, (t) => `${t} (Deluxe)`],
+  ["deluxe-edition", (a) => a, (t) => `${t} (Deluxe Edition)`],
+  ["super-deluxe", (a) => a, (t) => `${t} [Super Deluxe Edition]`],
+  ["remastered", (a) => a, (t) => `${t} (Remastered)`],
+  ["year-remaster", (a) => a, (t) => `${t} (2019 Remaster)`],
+  ["dash-remaster", (a) => a, (t) => `${t} - Remastered 2009`],
+  ["explicit", (a) => a, (t) => `${t} [Explicit]`],
+  ["clean", (a) => a, (t) => `${t} (Clean)`],
+  ["year", (a) => a, (t) => `${t} (2004)`],
+  ["year-square", (a) => a, (t) => `${t} [1998]`],
+  ["dash-year", (a) => a, (t) => `${t} - 2011`],
+  ["anniversary", (a) => a, (t) => `${t} (10th Anniversary Edition)`],
+  ["expanded", (a) => a, (t) => `${t} (Expanded Edition)`],
+  ["hires", (a) => a, (t) => `${t} [24bit 96kHz]`],
+  ["flac", (a) => a, (t) => `${t} [FLAC]`],
+  ["ep", (a) => a, (t) => `${t} - EP`],
+  ["disc-1", (a) => a, (t) => `${t} (Disc 1)`],
+  ["disc-2", (a) => a, (t) => `${t} [Disc 2]`],
+  ["cd-2", (a) => a, (t) => `${t} (CD2)`],
+  ["dash-disc", (a) => a, (t) => `${t} - Disc 2`],
+  ["full-width-deluxe", (a) => a, (t) => `${t}（Deluxe）`],
+]
+
+/** Other releases, or another artist's: never the same album. */
+const OTHER: [string, (a: string) => string, (t: string) => string][] = [
+  ["live", (a) => a, (t) => `${t} (Live)`],
+  ["remixes", (a) => a, (t) => `${t} (Remixes)`],
+  ["instrumentals", (a) => a, (t) => `${t} (Instrumentals)`],
+  ["acoustic", (a) => a, (t) => `${t} (Acoustic)`],
+  ["demos", (a) => a, (t) => `${t} (Demos)`],
+  ["vol-2", (a) => a, (t) => `${t} Vol. 2`],
+  ["part-2", (a) => a, (t) => `${t} (Part 2)`],
+  ["sequel", (a) => a, (t) => `${t} II`],
+  ["longer-title", (a) => a, (t) => `${t} Revisited`],
+  ["other-artist", (a) => `${a.replace(/^The /, "")} Tribute Band`, (t) => t],
+  ["other-artist-prefix", (a) => `Neo ${a}`, (t) => t],
+  ["shorter-artist", (a) => a.split(" ").slice(0, -1).join(" ") || "Someone", (t) => t],
+  ["no-artist", () => "", (t) => t],
+  ["other-title", (a) => a, (t) => `${t.split(" ")[0]} Parade`],
+]
+
+const albums: AlbumCase[] = []
+ARTISTS.forEach((artist, i) => {
+  const title = TITLES[i]
+  const a = { artist, title }
+  for (const [name, fa, ft] of SAME) {
+    const b = { artist: fa(artist), title: ft(title) }
+    if (name === "the" && b.artist === artist) continue
+    if (name === "and" && b.artist === artist && b.title === title) continue
+    albums.push({ id: `${i}-${name}`, a, b, same: true })
+  }
+  for (const [name, fa, ft] of OTHER) albums.push({ id: `${i}-${name}`, a, b: { artist: fa(artist), title: ft(title) }, same: false })
+  // Both sides labelled: still the same album.
+  albums.push({ id: `${i}-both-labelled`, a: { artist, title: `${title} (Deluxe)` }, b: { artist, title: `${title} [2019 Remaster]` }, same: true })
+  // The two halves of an album split across two folders.
+  albums.push({ id: `${i}-split-folders`, a: { artist, title: `${title} (Disc 1)` }, b: { artist, title: `${title} (Disc 2)` }, same: true })
+})
+
+const extra: AlbumCase[] = [
+  // Compilations.
+  { id: "va-aliases", a: { artist: "Various Artists", title: "Summer Static" }, b: { artist: "VA", title: "Summer Static" }, same: true },
+  { id: "va-various", a: { artist: "Various", title: "Summer Static" }, b: { artist: "Various Artists", title: "Summer Static" }, same: true },
+  { id: "va-dots", a: { artist: "V.A.", title: "Summer Static" }, b: { artist: "Various Artists", title: "Summer Static (Deluxe)" }, same: true },
+  { id: "va-other-title", a: { artist: "Various Artists", title: "Summer Static" }, b: { artist: "Various Artists", title: "Summer Static 2" }, same: false },
+  { id: "va-not-an-artist", a: { artist: "Various Artists", title: "Glass Hours" }, b: { artist: "Velvet Harbor", title: "Glass Hours" }, same: false },
+  // Same title, different artists.
+  { id: "same-title-1", a: { artist: "Quiet Orbit", title: "Greatest Hits" }, b: { artist: "Nadia Fern", title: "Greatest Hits" }, same: false },
+  { id: "same-title-2", a: { artist: "Mira Okonkwo", title: "Untitled" }, b: { artist: "Mira Okonkwa", title: "Untitled" }, same: false },
+  { id: "same-title-3", a: { artist: "Ilse Brandvold", title: "Home" }, b: { artist: "Ilse", title: "Home" }, same: false },
+  { id: "same-title-the", a: { artist: "The Band", title: "Home" }, b: { artist: "Band Of Ilse", title: "Home" }, same: false },
+  // Leading "The" in a title is part of it.
+  { id: "title-the", a: { artist: "Quiet Orbit", title: "The End" }, b: { artist: "Quiet Orbit", title: "End" }, same: false },
+  // Featured artists in brackets, "with", commas.
+  { id: "with-band", a: { artist: "Nadia Fern with the Owls", title: "Sundial" }, b: { artist: "Nadia Fern", title: "Sundial" }, same: false },
+  { id: "comma-duo", a: { artist: "Nadia Fern, Bo Rix", title: "Sundial" }, b: { artist: "Nadia Fern", title: "Sundial" }, same: false },
+  { id: "title-with", a: { artist: "Nadia Fern", title: "Songs (With Love)" }, b: { artist: "Nadia Fern", title: "Songs" }, same: false },
+  // A single and the album named after it.
+  { id: "single-label", a: { artist: "Velvet Harbor", title: "Glass Hours - Single" }, b: { artist: "Velvet Harbor", title: "Glass Hours" }, same: true },
+  { id: "single-vs-longer-album", a: { artist: "Velvet Harbor", title: "Glass Hours - Single" }, b: { artist: "Velvet Harbor", title: "Glass Hours and Other Songs" }, same: false },
+  // Titles that are only digits, or another script.
+  { id: "digits", a: { artist: "Quiet Orbit", title: "2041" }, b: { artist: "Quiet Orbit", title: "２０４１" }, same: true },
+  { id: "digits-other", a: { artist: "Quiet Orbit", title: "2041" }, b: { artist: "Quiet Orbit", title: "2042" }, same: false },
+  { id: "kana", a: { artist: "みなと", title: "ひかり" }, b: { artist: "みなと", title: "ひかり (Deluxe)" }, same: true },
+  { id: "kana-other", a: { artist: "みなと", title: "ひかり" }, b: { artist: "みなと", title: "かぜ" }, same: false },
+  { id: "kana-voiced", a: { artist: "みなと", title: "ひかり" }, b: { artist: "みなと", title: "ひがり" }, same: false },
+  { id: "kana-voiced-decomposed", a: { artist: "みなと", title: "ひがり" }, b: { artist: "みなと", title: "ひか\u3099り" }, same: true },
+  { id: "kana-artist-voiced", a: { artist: "みなと", title: "ひかり" }, b: { artist: "みなど", title: "ひかり" }, same: false },
+  { id: "empty", a: { artist: "", title: "" }, b: { artist: "", title: "" }, same: false },
+  { id: "punctuation-only", a: { artist: "Quiet Orbit", title: "?!" }, b: { artist: "Quiet Orbit", title: "..." }, same: false },
+]
+albums.push(...extra)
+
+// --- Tracks: a library song against a shared file -----------------------------------------
+
+type TrackCase = { id: string; library: string; file: string; owned: boolean }
+
+const SONGS = [
+  "Glass Hours",
+  "Northern Static",
+  "Café Brindle",
+  "Salt & Ember",
+  "Hullo, Kestrel!",
+  "Don't Fold Now",
+  "Copper Weather",
+  "Velvet Noon",
+  "Paper Moon Waltz",
+  "Seventeen Lanterns",
+]
+
+/** The library album every song case is checked against: its artist and title can be in a file's name. */
+const CONTEXT = { artist: "Velvet Harbor", album: "Glass Hours" }
+
+/** Every common way a shared file is named. */
+const FILES: [string, (title: string) => string][] = [
+  ["plain", (t) => `${t}.flac`],
+  ["numbered", (t) => `03 - ${t}.flac`],
+  ["dotted", (t) => `03. ${t}.flac`],
+  ["spaced", (t) => `03 ${t}.flac`],
+  ["one-digit", (t) => `3 - ${t}.flac`],
+  ["disc", (t) => `2-03 ${t}.flac`],
+  ["disc-dot", (t) => `2.03 ${t}.flac`],
+  ["vinyl", (t) => `A3 ${t}.flac`],
+  ["full-name", (t) => `Velvet Harbor - Glass Hours - 03 - ${t}.flac`],
+  ["artist-number", (t) => `Velvet Harbor - 03 - ${t}.flac`],
+  ["number-artist", (t) => `03 - Velvet Harbor - ${t}.flac`],
+  ["number-album", (t) => `03 - Glass Hours - ${t}.flac`],
+  ["number-artist-album", (t) => `03 - Velvet Harbor - Glass Hours - ${t}.flac`],
+  ["artist-title", (t) => `Velvet Harbor - ${t}.flac`],
+  ["underscores", (t) => `03_${t.replace(/ /g, "_")}.flac`],
+  ["scene", (t) => `03-velvet_harbor-${t.toLowerCase().replace(/ /g, "_")}.flac`],
+  ["mp3", (t) => `03 - ${t}.MP3`],
+]
+
+const SAME_SONG: [string, (t: string) => string][] = [
+  ["exact", (t) => t],
+  ["upper", (t) => t.toUpperCase()],
+  ["no-accents", strip],
+  ["and", (t) => t.replace(/&/g, "and")],
+  ["no-punctuation", (t) => t.replace(/[^\p{L}\p{N}& ]/gu, "")],
+  ["feat", (t) => `${t} (feat. Bo Rix)`],
+  ["ft-square", (t) => `${t} [ft. Bo Rix]`],
+  ["feat-bare", (t) => `${t} feat. Bo Rix`],
+  ["with", (t) => `${t} (with Bo Rix)`],
+  ["remastered", (t) => `${t} (Remastered)`],
+  ["remaster-year", (t) => `${t} (2011 Remaster)`],
+  ["dash-remaster", (t) => `${t} - 2011 Remaster`],
+  ["explicit", (t) => `${t} [Explicit]`],
+  ["bonus", (t) => `${t} (Bonus Track)`],
+  ["album-version", (t) => `${t} (Album Version)`],
+  ["mono", (t) => `${t} (Mono)`],
+  ["from-film", (t) => `${t} (From "Paper Ships")`],
+  ["from-square", (t) => `${t} [From the Film "Paper Ships"]`],
+  ["from-dash", (t) => `${t} - From "Paper Ships"`],
+  ["taken-from", (t) => `${t} (Taken from "Paper Ships")`],
+]
+
+const OTHER_SONG: [string, (t: string) => string][] = [
+  ["remix", (t) => `${t} (Remix)`],
+  ["named-remix", (t) => `${t} (Bo Rix Remix)`],
+  ["live", (t) => `${t} (Live)`],
+  ["dash-live", (t) => `${t} - Live`],
+  ["acoustic", (t) => `${t} (Acoustic)`],
+  ["instrumental", (t) => `${t} (Instrumental)`],
+  ["demo", (t) => `${t} (Demo)`],
+  ["extended", (t) => `${t} (Extended Mix)`],
+  ["radio-edit", (t) => `${t} (Radio Edit)`],
+  ["longer", (t) => `${t} Again`],
+  ["reprise", (t) => `${t} (Reprise)`],
+]
+
+const tracks: TrackCase[] = []
+SONGS.forEach((song, i) => {
+  for (const [form, file] of FILES) {
+    for (const [name, change] of SAME_SONG) {
+      tracks.push({ id: `${i}-${form}-${name}`, library: song, file: file(change(song)), owned: true })
+    }
+    for (const [name, change] of OTHER_SONG) {
+      tracks.push({ id: `${i}-${form}-${name}`, library: song, file: file(change(song)), owned: false })
+    }
+  }
+  // The library's copy has the label, the file doesn't.
+  tracks.push({ id: `${i}-library-labelled`, library: `${song} (Remastered)`, file: `01 ${song}.flac`, owned: true })
+  // The library's copy says where it's from (a film), the file doesn't.
+  tracks.push({ id: `${i}-library-from`, library: `${song} (From "Paper Ships")`, file: `01 ${song}.flac`, owned: true })
+  // The library has the remix; the file is the original.
+  tracks.push({ id: `${i}-library-remix`, library: `${song} (Remix)`, file: `01 ${song}.flac`, owned: false })
+})
+
+const extraTracks: TrackCase[] = [
+  { id: "prefix-word-1", library: "Night", file: "01 Nightmare.flac", owned: false },
+  { id: "prefix-word-2", library: "Glow", file: "01 Glowing.flac", owned: false },
+  { id: "prefix-word-3", library: "Homeward", file: "01 Home.flac", owned: false },
+  { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: false },
+  { id: "part-numbers", library: "Tide, Pt. 1", file: "01 Tide, Pt. 2.flac", owned: false },
+  { id: "track-numbers", library: "Track 1", file: "02 Track 2.flac", owned: false },
+  { id: "intro-outro", library: "Intro", file: "01 Outro.flac", owned: false },
+  { id: "full-width", library: "Neon Larch", file: "01 ＮＥＯＮ ＬＡＲＣＨ.flac", owned: true },
+  { id: "kana", library: "ひかり", file: "01 ひかり.flac", owned: true },
+  { id: "kana-other", library: "ひかり", file: "01 かぜ.flac", owned: false },
+  { id: "underscores", library: "Glass Hours", file: "03_Glass_Hours.flac", owned: true },
+  // The judge's probe: the album's artist between the number and the title.
+  { id: "judge-number-artist", library: "Song Title", file: "01 - Velvet Harbor - Song Title.flac", owned: true },
+  { id: "number-artist-lower", library: "Song Title", file: "01 - velvet harbor - Song Title.flac", owned: true },
+  { id: "number-artist-label-only", library: "Velvet Harbor", file: "01 - Velvet Harbor - 2011 Remaster.flac", owned: true },
+  // Voiced kana are other letters: が isn't か.
+  { id: "kana-voiced", library: "かぜ", file: "01 がぜ.flac", owned: false },
+  { id: "kana-voiced-decomposed", library: "がぜ", file: "01 か\u3099ぜ.flac", owned: true },
+  { id: "kana-semi-voiced", library: "ハト", file: "01 パト.flac", owned: false },
+  { id: "kana-semi-voiced-decomposed", library: "パト", file: "01 ハ\u309aト.flac", owned: true },
+  { id: "not-audio", library: "Glass Hours", file: "Glass Hours.jpg", owned: false },
+]
+tracks.push(...extraTracks)
+
+/** Whole folders against a library album: duplicate titles count once each. */
+type FolderCase = { id: string; library: string[]; files: string[]; missing: string[] }
+const folders: FolderCase[] = [
+  {
+    id: "two-intros-one-owned",
+    library: ["Intro", "Glass Hours"],
+    files: ["1-01 Intro.flac", "1-02 Glass Hours.flac", "2-01 Intro.flac"],
+    missing: ["2-01 Intro.flac"],
+  },
+  {
+    id: "two-intros-both-owned",
+    library: ["Intro", "Glass Hours", "Intro"],
+    files: ["1-01 Intro.flac", "1-02 Glass Hours.flac", "2-01 Intro.flac"],
+    missing: [],
+  },
+  {
+    id: "one-file-two-library",
+    library: ["Intro", "Intro"],
+    files: ["01 Intro.flac"],
+    missing: [],
+  },
+  {
+    id: "remix-beside-original",
+    library: ["Glass Hours"],
+    files: ["01 Glass Hours.flac", "02 Glass Hours (Remix).flac"],
+    missing: ["02 Glass Hours (Remix).flac"],
+  },
+  {
+    id: "disc-two-folder",
+    library: ["Glass Hours", "Northern Static", "Sundial", "Velvet Noon"],
+    files: ["01 Sundial.flac", "02 Velvet Noon.flac"],
+    missing: [],
+  },
+  {
+    id: "nothing-owned",
+    library: ["Glass Hours"],
+    files: ["01 Copper Weather.flac", "02 Sundial.flac"],
+    missing: ["01 Copper Weather.flac", "02 Sundial.flac"],
+  },
+]
+
+const root = join(import.meta.dir, "..", "fixtures", "matching")
+const note = "Generated by scripts/matching-fixtures.ts. Made-up names only."
+writeFileSync(join(root, "albums.json"), JSON.stringify({ note, cases: albums }, null, 1) + "\n")
+writeFileSync(join(root, "tracks.json"), JSON.stringify({ note, ...CONTEXT, cases: tracks, folders }, null, 1) + "\n")
+console.log(`albums: ${albums.length}, tracks: ${tracks.length}, folders: ${folders.length}`)
