@@ -143,12 +143,20 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
         answer.tags = Some(LibraryCheck { checked_at, error: tags.error.clone().or(unreachable), ..tags });
         answer.fixable = fixable(app, user, &found).iter().map(|fix| fix.id().to_owned()).collect();
         answer.ignored = found.health.value.as_ref().map_or(0, |_| count(found.ignored));
-        answer.changes = tokio::task::spawn_blocking(move || trash::newest(&root, CHANGES))
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|b| RecentChange { id: b.id, created_at: b.created_at, label: b.label })
-            .collect();
+        let asking = user.clone();
+        answer.changes = tokio::task::spawn_blocking(move || {
+            trash::newest(&root, CHANGES)
+                .into_iter()
+                .map(|b| RecentChange {
+                    may_undo: library_health::may_undo(&root, &b.id, &asking),
+                    id: b.id,
+                    created_at: b.created_at,
+                    label: b.label,
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
         // The first check knows how many there are before it's done.
         let reading = found.health.progress.and_then(|(_, total)| u32::try_from(total).ok());
         answer.albums = found.health.value.map(|scan| count(scan.albums)).or(reading);
@@ -222,21 +230,34 @@ impl Fix {
 
     /// Fix it, each step in a trash batch of its own (named after `batch`), so one that fails is put back and the others
     /// stay fixed. Gives back the batches that hold something, the folders changed, and why it isn't all done, if so.
-    async fn make(&self, app: &AppState, root: &Path, batch: &str) -> (Vec<String>, Vec<String>, Option<Failed>) {
-        let (mut batches, mut folders) = (Vec::new(), Vec::new());
+    async fn make(&self, progress: &Progress, root: &Path, batch: &str) -> (Vec<String>, Vec<String>, Option<Failed>) {
+        let app = &progress.app_state();
+        let (mut batches, mut folders, mut last) = (Vec::new(), Vec::new(), None);
         if let Some(item) = &self.tidy {
-            if let Err(why) = library_jobs::fix_alone(root, item, batch).await {
-                app.library_health.leave(item.id());
-                return (batches, folders, Some(why));
+            match library_jobs::fix_alone(progress, root, item, batch).await {
+                Err(why) => {
+                    app.library_health.leave(item.id());
+                    // What couldn't go back is undone as the fix needed.
+                    if let Some(kept) = &why.batch {
+                        let need = if matches!(item, Item::Split(_)) { "admin" } else { "delete" };
+                        let _ = trash::record_need(root, kept, need);
+                    }
+                    return (batches, folders, Some(why));
+                }
+                Ok(partly) => {
+                    batches.push(batch.to_owned());
+                    folders.extend(item.folders());
+                    // Done only in part, it's still found, and never called fixed.
+                    match partly {
+                        Some(why) => last = Some(why),
+                        None => library_jobs::settle(app, &[item.id().to_owned()], &folders),
+                    }
+                }
             }
-            batches.push(batch.to_owned());
-            folders.extend(item.folders());
-            library_jobs::settle(app, &[item.id().to_owned()], &folders);
         }
-        let mut last = None;
         for (n, shown) in self.tags.iter().enumerate() {
             let own = format!("{batch}-{n}");
-            match self.put_right(app, root, shown, &own).await {
+            match self.put_right(progress, root, shown, &own).await {
                 Ok(true) => {
                     batches.push(own);
                     folders.push(shown.finding().folder.clone());
@@ -246,6 +267,9 @@ impl Fix {
                     // A cover that's no use isn't offered again; what else the album needs still is.
                     if why.code != "no-cover" {
                         app.library_health.leave(&shown.finding().id);
+                    }
+                    if let Some(kept) = &why.batch {
+                        let _ = trash::record_need(root, kept, "delete");
                     }
                     last = Some(why);
                     continue;
@@ -258,15 +282,16 @@ impl Fix {
 
     /// Fix the tags and cover `shown` lists. After a tidy its files aren't the ones that were checked, so it's looked at
     /// again; its folder may be gone, or need nothing now: `false`.
-    async fn put_right(&self, app: &AppState, root: &Path, shown: &Proposal, batch: &str) -> Result<bool, Failed> {
+    async fn put_right(&self, progress: &Progress, root: &Path, shown: &Proposal, batch: &str) -> Result<bool, Failed> {
+        let app = &progress.app_state();
         if self.tidy.is_none() {
-            return tag_fixer::apply_in(app, root, shown, batch).await.map(|_| true);
+            return tag_fixer::apply_in(progress, app, root, shown, batch).await.map(|_| true);
         }
         let (at, folder) = (root.to_path_buf(), root.join(&shown.finding().folder));
         let now = tokio::task::spawn_blocking(move || tagcheck::look(&at, &folder)).await.ok().flatten();
         let Some(album) = now.filter(tagcheck::Album::needs_anything) else { return Ok(false) };
         match tag_fixer::propose(app, album).await {
-            Ok(Some(fresh)) => tag_fixer::apply_in(app, root, &fresh, batch).await.map(|_| true),
+            Ok(Some(fresh)) => tag_fixer::apply_in(progress, app, root, &fresh, batch).await.map(|_| true),
             Ok(None) => Ok(false),
             Err(Unreachable) => Err(Failed::new("unreachable", "Couldn't reach Deezer.")),
         }
@@ -358,6 +383,12 @@ pub async fn fix_all(State(app): State<AppState>, user: CurrentUser, Json(reques
     library_jobs::start(&app, &user, plan, move |progress| async move { make_all(&progress, &root, fixes, &by).await })
 }
 
+/// Fix all over one album: `tidy`, then `tags`.
+#[cfg(test)]
+pub(crate) async fn fix_all_of(progress: &Progress, root: &Path, tidy: Option<Item>, tags: Vec<Proposal>) -> Outcome {
+    make_all(progress, root, vec![Fix { tidy, tags }], "test").await
+}
+
 async fn make_all(progress: &Progress, root: &Path, fixes: Vec<Fix>, by: &str) -> Outcome {
     let app = progress.app_state();
     let (batch, started) = (trash::batch_name(), Instant::now());
@@ -368,7 +399,7 @@ async fn make_all(progress: &Progress, root: &Path, fixes: Vec<Fix>, by: &str) -
             done.skipped += count(fixes.len() - n);
             break;
         }
-        let (own, folders, why) = fix.make(&app, root, &format!("{batch}-{n}")).await;
+        let (own, folders, why) = fix.make(progress, root, &format!("{batch}-{n}")).await;
         if !own.is_empty() {
             changed += 1;
             let label = if changed == 1 { fix.label() } else { format!("Fixed {changed} albums") };

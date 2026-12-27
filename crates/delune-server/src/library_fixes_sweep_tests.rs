@@ -643,3 +643,282 @@ async fn undoing_an_admin_only_fix_is_for_admins() {
     let (status, _) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.manager, None).await;
     assert_eq!(status, StatusCode::ACCEPTED);
 }
+
+// MARK: A split album with a track that can't move
+
+/// A 6-track album over two folders, and in the fuller one a track of another album that names no artist: there's no
+/// folder it could go to. Gives the folder that's kept and the stuck track.
+fn split_with_stray(root: &Path) -> (String, PathBuf) {
+    let (artist, album) = ("Pale Orchard", "Ünder the Ωak");
+    let kept = format!("{artist}./{album} (2020)");
+    for n in 1..=6 {
+        let to = if n <= 4 { root.join(&kept) } else { root.join(artist).join(album) };
+        track(&to, &format!("0{n} - Song {n}.flac"), n, album, artist, "2020", 24, 96_000);
+    }
+    let lost = root.join(&kept).join("50 - Lost.flac");
+    let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
+    delune_library::testing::flac_at(&lost, &tags, 24, 96_000);
+    (kept, lost)
+}
+
+/// After a fix of [`split_with_stray`]: one album, all six tracks in it, and the stuck track still there, found on its
+/// own.
+fn merged_around_the_stray(after: &Value, kept: &str, lost: &Path) {
+    let found: Vec<(String, Vec<String>)> = findings(after).iter().map(what).collect();
+    assert!(!found.iter().any(|(kind, _)| kind == "split-album"), "still split: {after}");
+    assert!(
+        found.iter().any(|(kind, folders)| kind == "mixed-album" && folders == &[kept.to_owned()]),
+        "the stuck track isn't its own finding: {after}"
+    );
+    assert!(lost.exists(), "the stuck track went somewhere");
+    let tracks = std::fs::read_dir(lost.parent().unwrap()).unwrap().count();
+    assert_eq!(tracks, 7, "six tracks and the stray, together");
+}
+
+#[tokio::test]
+async fn tidy_all_merges_a_split_album_around_a_track_that_cant_move() {
+    let world = world();
+    let (kept, lost) = split_with_stray(&world.library);
+    let shown = findings(&world.fresh().await);
+    assert!(shown.iter().any(|f| f["kind"] == "split-album"), "{shown:?}");
+    let (status, started) =
+        world.call("POST", "/api/v1/library/tidy", &world.manager, Some(json!({ "confirm": true }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let job = world.ended(&world.manager, &started).await;
+    let after = world.fresh().await;
+    merged_around_the_stray(&after, &kept, &lost);
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(job["fixed"], 1, "the split is fixed: {job}");
+    assert_eq!(job["skipped"].as_u64().unwrap_or(0), u64::try_from(shown.len() - 1).unwrap(), "{job}");
+    // One undo puts the split back.
+    let batch = job["batch"].as_str().unwrap().to_owned();
+    let (_, undo) = world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.manager, None).await;
+    assert_eq!(world.ended(&world.manager, &undo).await["left"], json!([]));
+    assert!(findings(&world.fresh().await).iter().any(|f| f["kind"] == "split-album"));
+}
+
+#[tokio::test]
+async fn a_split_album_fix_merges_around_a_track_that_cant_move() {
+    let world = world();
+    let (kept, lost) = split_with_stray(&world.library);
+    let health = world.fresh().await;
+    let split = findings(&health).into_iter().find(|f| f["kind"] == "split-album").expect("split");
+    let (status, started) =
+        world.call("POST", "/api/v1/library/health/fix", &world.manager, Some(json!({ "id": split["id"] }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let job = world.ended(&world.manager, &started).await;
+    assert_eq!((&job["state"], &job["fixed"]), (&json!("done"), &json!(1)), "{job}");
+    merged_around_the_stray(&world.fresh().await, &kept, &lost);
+}
+
+#[tokio::test]
+async fn fix_all_merges_a_split_album_around_a_track_that_cant_move() {
+    let world = world();
+    let (kept, lost) = split_with_stray(&world.library);
+    let scan = delune_library::health::scan(&world.library);
+    let split = scan.findings.into_iter().find(|f| f.kind == delune_library::health::Kind::SplitAlbum).unwrap();
+    let year = crate::tag_fixer::Proposal::year_for(&world.library, &kept, "2021");
+    let (_, ended) = begin(&world, move |progress| async move {
+        let root = progress.app_state().library.library_dir.clone().unwrap();
+        let tags = year.into_iter().collect();
+        crate::library_checks::fix_all_of(&progress, &root, Some(crate::library_jobs::Item::Health(split)), tags).await
+    });
+    let done = ended.await.unwrap().expect("done");
+    assert_eq!((done.fixed, done.skipped), (1, 0), "{done:?}");
+    assert!(done.batch.is_some());
+    merged_around_the_stray(&world.fresh().await, &kept, &lost);
+}
+
+// MARK: A write that outlives the job's limit
+
+fn admin() -> crate::accounts::CurrentUser {
+    crate::accounts::CurrentUser {
+        username: "alex".to_owned(),
+        admin: true,
+        permissions: delune_core::api::Permissions::ALL,
+        can_import: true,
+        session: None,
+    }
+}
+
+fn begin<F, Fut>(
+    world: &World,
+    work: F,
+) -> (delune_core::api::LibraryJob, tokio::sync::oneshot::Receiver<crate::library_jobs::Outcome>)
+where
+    F: FnOnce(crate::library_jobs::Progress) -> Fut + Send + 'static,
+    Fut: Future<Output = crate::library_jobs::Outcome> + Send + 'static,
+{
+    let plan = crate::library_jobs::Plan {
+        kind: delune_core::api::LibraryJobKind::HealthFix,
+        need: crate::library_jobs::Need::Admin,
+        label: "A test".to_owned(),
+        items: Vec::new(),
+    };
+    crate::library_jobs::begin_watched(&world.app, &admin(), plan, work)
+}
+
+/// Run `slow` with its first write stuck past the job's limit: it fails, out of time, and the next job's write waits
+/// until the stuck one is done.
+async fn held_past_the_limit(world: &World, slow: impl Future<Output = String>) {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let log = Arc::new(Mutex::new(Vec::<&str>::new()));
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (released, calls) = (Arc::new(Mutex::new(released)), Arc::new(AtomicUsize::new(0)));
+    let writes = log.clone();
+    crate::library_jobs::test_hooks::on_write(
+        &world.library,
+        Arc::new(move || {
+            if calls.fetch_add(1, SeqCst) == 0 {
+                writes.lock().unwrap().push("slow starts");
+                let _ = released.lock().unwrap().recv();
+                writes.lock().unwrap().push("slow ends");
+            } else {
+                writes.lock().unwrap().push("next");
+            }
+        }),
+    );
+    world.app.library_health.jobs.set_limit(std::time::Duration::from_millis(300));
+    assert_eq!(slow.await, "The fix took too long.");
+    world.app.library_health.jobs.set_limit(std::time::Duration::ZERO);
+    let root = world.library.clone();
+    let (_, mut next) = begin(world, move |_| async move {
+        let _ = tokio::task::spawn_blocking(move || crate::library_jobs::writing(&root)).await;
+        Ok(crate::library_jobs::Done::default())
+    });
+    // It mustn't write while the slow one still is; a moment is long enough for one that would.
+    let early = tokio::time::timeout(std::time::Duration::from_millis(300), &mut next).await.is_ok();
+    release.send(()).unwrap();
+    if !early {
+        next.await.unwrap().unwrap();
+    }
+    assert_eq!(*log.lock().unwrap(), ["slow starts", "slow ends", "next"], "the next job wrote while one still was");
+}
+
+async fn error_of(world: &World, token: &str, started: &Value) -> String {
+    let job = world.ended(token, started).await;
+    job["error"].as_str().unwrap_or_else(|| panic!("didn't fail: {job}")).to_owned()
+}
+
+#[tokio::test]
+async fn a_library_fix_past_its_limit_holds_the_library_until_its_write_is_done() {
+    let world = world();
+    make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
+    let id = findings(&world.fresh().await)[0]["id"].clone();
+    held_past_the_limit(&world, async {
+        let (_, started) =
+            world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
+        error_of(&world, &world.admin, &started).await
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_undo_past_its_limit_holds_the_library_until_its_write_is_done() {
+    let world = world();
+    make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
+    let id = findings(&world.fresh().await)[0]["id"].clone();
+    let (_, started) = world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
+    let batch = world.ended(&world.admin, &started).await["batch"].as_str().unwrap().to_owned();
+    held_past_the_limit(&world, async {
+        let (_, started) =
+            world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
+        error_of(&world, &world.admin, &started).await
+    })
+    .await;
+}
+
+/// An album without a year, for a fix of its tags.
+fn yearless(root: &Path) -> String {
+    let folder = "Pale Orchard/Ünder the Ωak";
+    for n in 1..=3 {
+        let (number, title) = (n.to_string(), format!("Song {n}"));
+        let tags = [
+            ("ALBUM", "Ünder the Ωak"),
+            ("ALBUMARTIST", "Pale Orchard"),
+            ("ARTIST", "Pale Orchard"),
+            ("TITLE", title.as_str()),
+            ("TRACKNUMBER", number.as_str()),
+        ];
+        delune_library::testing::flac_at(&root.join(folder).join(format!("0{n} - Song {n}.flac")), &tags, 24, 96_000);
+    }
+    folder.to_owned()
+}
+
+#[tokio::test]
+async fn a_tags_fix_past_its_limit_holds_the_library_until_its_write_is_done() {
+    let world = world();
+    let folder = yearless(&world.library);
+    let proposal = crate::tag_fixer::Proposal::year_for(&world.library, &folder, "2021").expect("a year to fill in");
+    held_past_the_limit(&world, async {
+        let (_, ended) = begin(&world, move |progress| async move {
+            let (app, root) = (progress.app_state(), progress.app_state().library.library_dir.clone().unwrap());
+            crate::tag_fixer::apply(&progress, &app, root, proposal, "A year".to_owned(), "test").await
+        });
+        ended.await.unwrap().unwrap_err().message
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn fix_all_past_its_limit_holds_the_library_until_its_tidy_is_done() {
+    let world = world();
+    make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
+    let finding = delune_library::health::scan(&world.library).findings.remove(0);
+    held_past_the_limit(&world, async {
+        let (_, ended) = begin(&world, move |progress| async move {
+            let root = progress.app_state().library.library_dir.clone().unwrap();
+            let item = Some(crate::library_jobs::Item::Health(finding));
+            crate::library_checks::fix_all_of(&progress, &root, item, Vec::new()).await
+        });
+        ended.await.unwrap().unwrap_err().message
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn fix_all_past_its_limit_holds_the_library_until_its_tags_are_done() {
+    let world = world();
+    let folder = yearless(&world.library);
+    let proposal = crate::tag_fixer::Proposal::year_for(&world.library, &folder, "2021").expect("a year to fill in");
+    held_past_the_limit(&world, async {
+        let (_, ended) = begin(&world, move |progress| async move {
+            let root = progress.app_state().library.library_dir.clone().unwrap();
+            crate::library_checks::fix_all_of(&progress, &root, None, vec![proposal]).await
+        });
+        ended.await.unwrap().unwrap_err().message
+    })
+    .await;
+}
+
+// MARK: Who sees an Undo
+
+#[tokio::test]
+async fn only_who_may_undo_a_change_is_offered_its_undo() {
+    let world = world();
+    make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
+    let id = findings(&world.fresh().await)[0]["id"].clone();
+    let (_, started) =
+        world.call("POST", "/api/v1/library/health/fix", &world.manager, Some(json!({ "id": id }))).await;
+    let mine = world.ended(&world.manager, &started).await["batch"].as_str().unwrap().to_owned();
+    // An older batch, which says nothing of what it needs: an admin's.
+    let old = delune_library::trash::batch_name();
+    let (_, track) = make(&world.library, Scenario::MixedQuality, "Kaito Mirelle");
+    let relative = track.strip_prefix(&world.library).unwrap().to_string_lossy().into_owned();
+    delune_library::trash::put(&world.library, &relative, &old).unwrap();
+    delune_library::trash::describe(&world.library, &old, "An older fix");
+
+    for (token, want_mine, want_old) in [(&world.manager, true, false), (&world.admin, true, true)] {
+        let (status, health) = world.call("GET", "/api/v1/library/health", token, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let may =
+            |id: &str| health["trash"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap()["may_undo"].clone();
+        assert_eq!((may(&mine), may(&old)), (json!(want_mine), json!(want_old)), "{health}");
+        let (_, checks) = world.call("GET", "/api/v1/library/checks", token, None).await;
+        let may = |id: &str| {
+            checks["changes"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap()["may_undo"].clone()
+        };
+        assert_eq!((may(&mine), may(&old)), (json!(want_mine), json!(want_old)), "{checks}");
+    }
+}
