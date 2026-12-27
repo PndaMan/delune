@@ -192,6 +192,7 @@ pub(crate) mod tests {
             error: None,
             hunt_id: hunt.map(str::to_owned),
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,

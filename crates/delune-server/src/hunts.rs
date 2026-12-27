@@ -2669,6 +2669,7 @@ mod tests {
             error: None,
             hunt_id: Some("h1".into()),
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,

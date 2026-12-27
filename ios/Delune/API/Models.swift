@@ -543,6 +543,8 @@ struct ReviewReport: Codable, Sendable, Equatable {
     var conflicts: [String]
     var libraryDir: String?
     var blockedReason: String?
+    /// The library folder of part of an album by this name these may be the rest of.
+    var maybeRestOf: String? = nil
 }
 
 struct ImportResult: Codable, Sendable, Equatable {

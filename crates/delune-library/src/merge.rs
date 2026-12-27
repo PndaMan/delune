@@ -420,13 +420,19 @@ impl Songs {
         self
     }
 
-    /// Whether the two name the same release, as far as they say: the same year and
-    /// release id, or one of them doesn't say.
+    /// Whether the two name the same release: the same year, or neither names one, and
+    /// the same release id, or neither names one. One naming a year or release id the
+    /// other doesn't proves nothing. A release id only one names is let off when both
+    /// name one year.
     fn same_release(&self, other: &Self) -> bool {
         let agree = |a: &std::collections::BTreeSet<String>, b: &std::collections::BTreeSet<String>| {
-            a.is_empty() || b.is_empty() || !a.is_disjoint(b)
+            (a.is_empty() && b.is_empty()) || !a.is_disjoint(b)
         };
-        agree(&self.years, &other.years) && agree(&self.releases, &other.releases)
+        let years = agree(&self.years, &other.years);
+        let one_year = !self.years.is_empty() && years;
+        let releases = agree(&self.releases, &other.releases)
+            || (one_year && (self.releases.is_empty() || other.releases.is_empty()));
+        years && releases
     }
 
     /// Whether the two fit one tracklist: every track numbered, no place taken twice,
@@ -459,14 +465,15 @@ impl Songs {
 
     /// Whether `other` fills in the album this holds, so they're pieces of one album:
     ///
-    /// - no song in common, and the same release as far as both say, or both fit one
-    ///   tracklist: the rest of it;
+    /// - no song in common, and both name one release (see `same_release`) or fit one
+    ///   tracklist: the rest of it; neither, and no place numbered in both: maybe the
+    ///   rest, maybe another album ([`Fill::Unsure`]);
     /// - a few songs in common, each with songs of its own: halves that overlap;
     /// - one holds all of the other's songs and at least twice as many, under the same
     ///   name: half a copy and a whole one.
     ///
-    /// Two whole editions share most of their songs, and two albums of one name from
-    /// different years share none and don't fit one tracklist, so those stay two.
+    /// Two whole editions share most of their songs, and two albums of one name number
+    /// the same places with other songs, so those stay two.
     #[must_use]
     pub fn fills_in(&self, other: &Self) -> Fill {
         let (have, arriving) = (&self.titles, &other.titles);
@@ -477,6 +484,11 @@ impl Songs {
         let (small, big) =
             if have.len() <= arriving.len() { (have.len(), arriving.len()) } else { (arriving.len(), have.len()) };
         if shared == 0 {
+            // Both number the same places with other songs: two albums, unless they're
+            // one release whose songs are named differently.
+            if !self.places.is_disjoint(&other.places) {
+                return if self.same_release(other) { Fill::Unsure } else { Fill::No };
+            }
             return if self.same_release(other) || self.one_tracklist(other) { Fill::Yes } else { Fill::Unsure };
         }
         let yes = if shared == small {
@@ -493,8 +505,9 @@ impl Songs {
 pub enum Fill {
     Yes,
     No,
-    /// No song in common but another year or release, and nothing to show they're one
-    /// tracklist: the rest of it, or another album of the same name. Left apart.
+    /// No song in common, nothing to show they're one release or one tracklist, and
+    /// nothing to show they aren't: the rest of it, or another album of the same name.
+    /// Left apart until someone says.
     Unsure,
 }
 
@@ -784,7 +797,9 @@ pub fn target_album(
 /// Find what tracks staged without a target join: the very same edition when the
 /// library has it (under any of `names`, each an album artist and album; see
 /// [`join_names`]), otherwise a copy of the album, of whatever edition, that they fill
-/// in (see [`Songs::fills_in`]): half an album and the rest of it are one album.
+/// in (see [`Songs::fills_in`]): half an album and the rest of it are one album. A copy
+/// they may or may not be the rest of is only joined when someone said so: `confirmed`,
+/// its folder.
 #[must_use]
 pub fn joining(
     root: &Path,
@@ -793,6 +808,7 @@ pub fn joining(
     names: &[(String, String)],
     year: Option<u16>,
     staged: &[(PathBuf, crate::album_tags::Read)],
+    confirmed: Option<&str>,
 ) -> Joining {
     use crate::album_tags::{self, Field};
     let reads: Vec<album_tags::Read> = staged.iter().map(|(_, r)| r.clone()).collect();
@@ -800,14 +816,43 @@ pub fn joining(
     let artist = reads.iter().find_map(|r| r.artist.clone());
     let wanted = Edition::of(&reference, artist.as_deref())
         .or_else(|| names.first().map(|(a, b)| Edition::new(a, b, year.map(|y| y.to_string()).as_deref(), None)));
+    let arriving = Songs::of(staged);
+    let songs_in = |dir: &Path| -> Vec<(PathBuf, album_tags::Read)> {
+        album_tags::audio_in(dir).into_iter().filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r))).collect()
+    };
+    let folder_of = |dir: &Path| dir.strip_prefix(root).unwrap_or(dir).to_string_lossy().replace('\\', "/");
+    let mut found = Joining::default();
     for (artist, album) in names {
-        if let Some(existing) = find_existing(root, template, options, artist, album, year, wanted.as_ref()) {
+        let Some(existing) = find_existing(root, template, options, artist, album, year, wanted.as_ref()) else {
+            continue;
+        };
+        // The same edition only as far as one side doesn't say its year or release, and
+        // no song in common: maybe the rest, maybe another album of the name.
+        let dir = root.join(&existing.folder);
+        let theirs = Edition::of_folder(&dir);
+        let assumed = match (&wanted, &theirs) {
+            (Some(w), Some(t)) => {
+                w.year.is_some() != t.year.is_some() || w.release_id.is_some() != t.release_id.is_some()
+            }
+            _ => true,
+        };
+        let have = Songs::of(&songs_in(&dir));
+        if !assumed || !have.titles.is_disjoint(&arriving.titles) {
             return Joining { existing: Some(existing), ..Joining::default() };
         }
+        match have.fills_in(&arriving) {
+            Fill::Yes => return Joining { existing: Some(existing), ..Joining::default() },
+            Fill::Unsure if confirmed == Some(folder_of(&dir).as_str()) => {
+                return Joining { existing: Some(existing), ..Joining::default() };
+            }
+            Fill::Unsure => {
+                found.unsure.get_or_insert(folder_of(&dir));
+            }
+            Fill::No => {}
+        }
+        found.other_edition = true;
     }
-    let arriving = Songs::of(staged);
     let mut seen = Vec::new();
-    let mut found = Joining::default();
     for (artist, album) in names {
         for dir in piece_folders(root, artist, album) {
             if seen.contains(&dir) {
@@ -815,16 +860,15 @@ pub fn joining(
             }
             seen.push(dir.clone());
             found.other_edition = true;
-            let have: Vec<(PathBuf, album_tags::Read)> = album_tags::audio_in(&dir)
-                .into_iter()
-                .filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r)))
-                .collect();
+            let have = songs_in(&dir);
             match Songs::of(&have).fills_in(&arriving) {
                 Fill::Yes => {}
                 Fill::Unsure => {
-                    let folder = dir.strip_prefix(root).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
-                    found.unsure.get_or_insert(folder);
-                    continue;
+                    let folder = folder_of(&dir);
+                    if confirmed != Some(folder.as_str()) {
+                        found.unsure.get_or_insert(folder);
+                        continue;
+                    }
                 }
                 Fill::No => continue,
             }
@@ -962,13 +1006,32 @@ mod tests {
         let y98 = Some("1998");
         let y08 = Some("2008");
         assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, y98)), Fill::Yes, "the rest");
-        assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, None)), Fill::Yes, "the rest, no year");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, None)), Fill::Unsure, "the rest, no year");
+        assert_eq!(half(1..7, None, None).fills_in(&half(7..13, None, None)), Fill::Yes, "neither names a year");
+        assert_eq!(
+            half(1..7, Some(12), y98).fills_in(&half(7..13, Some(12), None)),
+            Fill::Yes,
+            "no year, one tracklist"
+        );
+        let mut tagged = half(1..7, None, y98);
+        tagged.releases.insert("a1".into());
+        assert_eq!(tagged.fills_in(&half(7..13, None, y98)), Fill::Yes, "a release id, the same year");
+        assert_eq!(tagged.fills_in(&half(7..13, None, None)), Fill::Unsure, "a release id, no year");
+        let mut retagged = half(7..13, None, y98);
+        retagged.releases.insert("b2".into());
+        assert_eq!(tagged.fills_in(&retagged), Fill::Unsure, "another release id");
         assert_eq!(half(1..7, Some(12), y98).fills_in(&half(7..13, Some(12), y08)), Fill::Yes, "one tracklist");
         assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, y08)), Fill::Unsure, "another year, no proof");
         assert_eq!(half(1..7, Some(12), y98).fills_in(&half(7..13, Some(14), y08)), Fill::Unsure, "totals differ");
         let mut other = half(1..11, Some(10), y08);
         other.titles = (1..11).map(|n| format!("other{n}")).collect();
-        assert_eq!(half(1..11, Some(10), y98).fills_in(&other), Fill::Unsure, "an album of that name");
+        assert_eq!(half(1..11, Some(10), y98).fills_in(&other), Fill::No, "an album of that name");
+        let mut undated = half(1..11, None, None);
+        undated.titles = (1..11).map(|n| format!("other{n}")).collect();
+        assert_eq!(half(1..11, None, Some("1994")).fills_in(&undated), Fill::No, "no year, numbered alike");
+        let mut same_year = half(1..11, None, y98);
+        same_year.titles = (1..11).map(|n| format!("other{n}")).collect();
+        assert_eq!(half(1..11, None, y98).fills_in(&same_year), Fill::Unsure, "numbered alike, one year");
         assert_eq!(half(1..7, None, y98).fills_in(&half(6..13, None, y08)), Fill::Yes, "one song again");
         assert_eq!(half(1..7, None, y98).fills_in(&half(5..13, None, y98)), Fill::Yes, "two songs again");
         assert_eq!(half(1..7, None, y98).fills_in(&half(1..13, None, y08)), Fill::Yes, "half a copy and a whole one");

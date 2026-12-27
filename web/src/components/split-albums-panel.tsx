@@ -167,7 +167,7 @@ export function SplitAlbumsPanel() {
         <p className="min-w-0 flex-1 type-body">
           {findings.length ? plural(findings.length, "split album") : "No split albums"}
         </p>
-        {me.admin && findings.filter((f) => !f.blocked).length > 1 && (
+        {me.admin && findings.filter((f) => !f.blocked && !f.asks).length > 1 && (
           <Button
             variant={confirmAll ? "default" : "outline"}
             size="sm"
@@ -253,6 +253,9 @@ function SplitRow({
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
+      {finding.asks && !finding.blocked && (
+        <p className="mt-2 type-footnote text-muted-foreground">Maybe two albums of one name</p>
+      )}
       {open && finding.kind !== "tags" && (
         <ul className="mt-3 space-y-0.5 type-footnote">
           {finding.folders.map((folder, i) => (

@@ -82,6 +82,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
         kind: SplitKind::Tags,
         into: f.into.clone(),
         extra: f.extra.clone(),
+        asks: f.asks,
     }
 }
 
@@ -105,6 +106,7 @@ fn from_health(f: &health::Finding) -> SplitFinding {
         kind,
         into: None,
         extra: Vec::new(),
+        asks: false,
     }
 }
 
@@ -129,7 +131,11 @@ fn items(app: &AppState, ids: &[String]) -> Vec<Item> {
     let tags = pick(app).snapshot().value.map(|s| s.findings).unwrap_or_default();
     let wanted = |id: &String| ids.is_empty() || ids.contains(id);
     let folders = health_splits(app, &tags).into_iter().filter(|f| wanted(&f.id)).map(Item::Health);
-    tags.into_iter().filter(|f| f.blocked.is_none() && wanted(&f.id)).map(Item::Split).chain(folders).collect()
+    tags.into_iter()
+        .filter(|f| f.blocked.is_none() && !f.asks && wanted(&f.id))
+        .map(Item::Split)
+        .chain(folders)
+        .collect()
 }
 
 /// Albums whose tags disagree, named (none named: all), for Tidy all.

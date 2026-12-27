@@ -181,9 +181,14 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   // What's wrong with the album as a whole blocks the import until someone accepts it.
   const faulty = !!report.data?.faults.length && !job.faults_accepted && !!report.data.blocked_reason
   // A failed import is an error toast (the mutation cache's), said once.
+  // Maybe the rest of an album the library has part of: joining it is someone's call.
+  const restOf = faulty ? report.data?.maybe_rest_of : null
   const importRelease = useMutation({
-    mutationFn: async () => {
-      if (faulty) {
+    mutationFn: async (join: boolean = false) => {
+      if (join) {
+        const joined = await api.joinRest(job.id)
+        if (joined.blocked_reason) throw new Error(joined.blocked_reason)
+      } else if (faulty) {
         const accepted = await api.acceptFaults(job.id)
         if (accepted.blocked_reason) throw new Error(accepted.blocked_reason)
       }
@@ -213,10 +218,33 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
-      onClick={() => importRelease.mutate()}
+      onClick={() => importRelease.mutate(false)}
     >
-      {importRelease.isPending ? <Spinner /> : canImport && (requester ? <Check /> : <FolderInput />)}
-      {!canImport ? "Waiting for approval" : faulty ? "Import anyway" : requester ? "Approve" : "Import"}
+      {importRelease.isPending && !importRelease.variables
+        ? <Spinner />
+        : canImport && (requester ? <Check /> : <FolderInput />)}
+      {!canImport
+        ? "Waiting for approval"
+        : restOf
+          ? "Import as its own album"
+          : faulty
+            ? "Import anyway"
+            : requester
+              ? "Approve"
+              : "Import"}
+    </Button>
+  )
+  const join = restOf && canImport && (
+    <Button
+      size="action"
+      className="flex-1 sm:flex-none"
+      variant={lead ? "default" : "outline"}
+      disabled={importRelease.isPending}
+      onClick={() => importRelease.mutate(true)}
+      title={restOf}
+    >
+      {importRelease.isPending && importRelease.variables ? <Spinner /> : <FolderInput />}
+      Join it to {restOf.split("/").pop()}
     </Button>
   )
   const more = (
@@ -250,6 +278,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     <>
       {more}
       {primary}
+      {join}
     </>
   )
 

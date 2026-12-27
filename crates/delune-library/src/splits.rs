@@ -77,6 +77,10 @@ pub struct Finding {
     /// Songs held in two folders: the worse copy of each, which goes to the trash.
     #[serde(default)]
     pub extra: Vec<String>,
+    /// Maybe one album, maybe two of one name: nothing shows which. Fixed only when
+    /// someone picks it, never by Fix all or by itself.
+    #[serde(default)]
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,6 +237,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let into = (folders.len() > 1).then(|| folders[0].clone());
     let pieces = keys.len();
     let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
+    let asks = several && releases(tracks, false).len() > 1;
     Some(Finding {
         id: fingerprint(&paths),
         key: format!("split:{}", sorted.join("\u{1f}")),
@@ -249,6 +254,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
         changes,
         into,
         extra,
+        asks,
     })
 }
 
@@ -283,8 +289,10 @@ fn extra_copies(tracks: &[(PathBuf, Read)]) -> Vec<PathBuf> {
     out
 }
 
-/// Group tracks into releases: those in one folder, and those naming one edition.
-fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
+/// Group tracks into releases: those in one folder, and those naming one edition. With
+/// `unsure`, also pieces that may be one album or two (see [`crate::merge::Fill::Unsure`]),
+/// once every sure join is made.
+fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
     let mut groups = Groups((0..tracks.len()).collect());
     let mut by_folder: BTreeMap<&Path, usize> = BTreeMap::new();
     let mut by_name: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -301,7 +309,10 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
             by_name.entry((artist_key(&artist_of(read)), title_key(album))).or_default().push(i);
         }
     }
-    // Across folders, only the same edition: two editions of one album stay two.
+    // Across folders, only the same edition: two editions of one album stay two. One
+    // that doesn't say its year or release, where the other does, is only the same as
+    // far as it says: whether it fills the other in is told below.
+    let says = |e: &Edition| (e.year.is_some(), e.release_id.is_some());
     for members in by_name.values() {
         let editions: Vec<Option<Edition>> =
             members.iter().map(|&i| Edition::of(&tracks[i].1.values, tracks[i].1.artist.as_deref())).collect();
@@ -310,6 +321,7 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
                 if a < b
                     && let (Some(ea), Some(eb)) = (ea, eb)
                     && ea.same(eb)
+                    && says(ea) == says(eb)
                 {
                     groups.join(*a, *b);
                 }
@@ -332,23 +344,26 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
             by_base.entry(piece.base.clone()).or_default().push(n);
         }
     }
-    for members in by_base.values() {
-        for (x, &a) in members.iter().enumerate() {
-            for &b in &members[x + 1..] {
-                let (ra, rb) = (groups.find(pieces[a].0), groups.find(pieces[b].0));
-                if ra == rb {
-                    continue;
-                }
-                // Compare what each side holds now, joins so far included.
-                let side = |root: usize, pieces: &[(usize, Piece)], groups: &mut Groups| {
-                    pieces
-                        .iter()
-                        .filter(|(r, _)| groups.find(*r) == root)
-                        .fold(Piece::default(), |all, (_, p)| all.with(p))
-                };
-                let (pa, pb) = (side(ra, &pieces, &mut groups), side(rb, &pieces, &mut groups));
-                if pa.same_artist(&pb) && pa.fills_in(&pb) {
-                    groups.join(ra, rb);
+    let passes: &[bool] = if unsure { &[false, true] } else { &[false] };
+    for &unsure in passes {
+        for members in by_base.values() {
+            for (x, &a) in members.iter().enumerate() {
+                for &b in &members[x + 1..] {
+                    let (ra, rb) = (groups.find(pieces[a].0), groups.find(pieces[b].0));
+                    if ra == rb {
+                        continue;
+                    }
+                    // Compare what each side holds now, joins so far included.
+                    let side = |root: usize, pieces: &[(usize, Piece)], groups: &mut Groups| {
+                        pieces
+                            .iter()
+                            .filter(|(r, _)| groups.find(*r) == root)
+                            .fold(Piece::default(), |all, (_, p)| all.with(p))
+                    };
+                    let (pa, pb) = (side(ra, &pieces, &mut groups), side(rb, &pieces, &mut groups));
+                    if pa.same_artist(&pb) && pa.fills_in(&pb, unsure) {
+                        groups.join(ra, rb);
+                    }
                 }
             }
         }
@@ -410,8 +425,12 @@ impl Piece {
         !self.artists.is_disjoint(&other.artists) || (self.compilation() && other.compilation())
     }
 
-    fn fills_in(&self, other: &Self) -> bool {
-        self.songs.fills_in(&other.songs) == crate::merge::Fill::Yes
+    fn fills_in(&self, other: &Self, unsure: bool) -> bool {
+        match self.songs.fills_in(&other.songs) {
+            crate::merge::Fill::Yes => true,
+            crate::merge::Fill::Unsure => unsure,
+            crate::merge::Fill::No => false,
+        }
     }
 
     fn with(mut self, other: &Self) -> Self {
@@ -453,7 +472,7 @@ pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan 
         tracks: tracks.len(),
         findings: Vec::new(),
     };
-    for members in releases(&tracks) {
+    for members in releases(&tracks, true) {
         let group: Vec<(PathBuf, Read)> = members.iter().map(|&i| tracks[i].clone()).collect();
         if let Some(found) = find_split(root, &group) {
             result.findings.push(found);

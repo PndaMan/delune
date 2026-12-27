@@ -474,6 +474,11 @@ impl Downloads {
         true
     }
 
+    /// Someone said a job's songs are the rest of the album in `folder`.
+    pub(crate) fn join_to(&self, id: &str, folder: &str) {
+        self.update(id, |job| job.join_to = Some(folder.to_owned()));
+    }
+
     #[must_use]
     pub fn list(&self) -> Vec<DownloadJob> {
         let mut jobs: Vec<DownloadJob> = self.lock().iter().map(|e| e.job.clone()).collect();
@@ -609,6 +614,7 @@ pub fn begin_with(
         error: None,
         hunt_id,
         faults_accepted: false,
+        join_to: None,
         finding_another: false,
         last_line: None,
         target_album: request.target_album,
@@ -674,6 +680,7 @@ pub(crate) fn begin_fetch(
         error: None,
         hunt_id,
         faults_accepted: false,
+        join_to: None,
         finding_another: false,
         last_line: None,
         target_album: None,
@@ -975,6 +982,19 @@ fn recheck(app: &AppState, job: &DownloadJob) {
             crate::review::auto_import(&app, &id).await;
         }
     });
+}
+
+/// Check a finished job again now, waiting for it.
+pub(crate) async fn check_again(app: &AppState, id: &str) {
+    let Some(job) = app.downloads.get(id) else { return };
+    let context = ReleaseContext {
+        artist: job.parent.clone(),
+        album: job.title.clone(),
+        source: "Soulseek".into(),
+        ..ReleaseContext::default()
+    };
+    let _settling = app.downloads.settle(id);
+    check_job(app, id, staging_dir(&app.data_dir, id), context).await;
 }
 
 /// Check every album waiting in review again, so planned paths follow new naming settings.
@@ -1635,9 +1655,11 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
     let target = target_of(app, id);
-    let (note, unsure) = match &target {
-        Some(target) => (joining_target(app, &mut context, &library, target).await, None),
-        None => joining_existing(app, &mut context, &library, &staging).await,
+    let (note, unsure) = if let Some(target) = &target {
+        (joining_target(app, &mut context, &library, target).await, None)
+    } else {
+        let confirmed = downloads.get(id).and_then(|job| job.join_to);
+        joining_existing(app, &mut context, &library, &staging, confirmed).await
     };
     let joining = context.existing.is_some();
     // What the library already has of the album counts towards it being whole.
@@ -1758,6 +1780,7 @@ async fn joining_existing(
     context: &mut ReleaseContext,
     library: &LibrarySettings,
     staging: &std::path::Path,
+    confirmed: Option<String>,
 ) -> (Option<String>, Option<String>) {
     let Some(root) = library.library_dir.clone() else { return (None, None) };
     // Navidrome gives the album's own spelling when it knows it; the folders on disk
@@ -1771,7 +1794,7 @@ async fn joining_existing(
     let joining = tokio::task::spawn_blocking(move || {
         let staged = staged_reads(&staging);
         let names = delune_library::merge::join_names(navidrome, called, &staged);
-        delune_library::merge::joining(&root, &template, &options, &names, year, &staged)
+        delune_library::merge::joining(&root, &template, &options, &names, year, &staged, confirmed.as_deref())
     })
     .await
     .unwrap_or_default();
@@ -2047,6 +2070,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
@@ -2093,6 +2117,7 @@ mod tests {
                 error: None,
                 hunt_id: None,
                 faults_accepted: false,
+                join_to: None,
                 finding_another: false,
                 last_line: None,
                 target_album: None,

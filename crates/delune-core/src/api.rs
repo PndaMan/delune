@@ -463,6 +463,10 @@ pub struct ReviewReport {
     /// Importing waits until someone accepts them.
     #[serde(default)]
     pub faults: Vec<String>,
+    /// The library folder holding part of an album by this name these may be the rest
+    /// of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
+    #[serde(default)]
+    pub maybe_rest_of: Option<String>,
 }
 
 /// `POST /api/v1/downloads/{id}/import`
@@ -543,6 +547,9 @@ pub struct DownloadJob {
     /// Someone looked at its album faults and wants it anyway.
     #[serde(default)]
     pub faults_accepted: bool,
+    /// Someone said these songs are the rest of the album in this library folder.
+    #[serde(default)]
+    pub join_to: Option<String>,
     /// Someone asked for another copy and delune is searching for one in the
     /// background. If none turns up, this clears and `error` says why.
     #[serde(default)]
@@ -3514,6 +3521,9 @@ pub struct SplitFinding {
     /// Songs held in two folders: the worse copies, which the fix puts in the trash.
     #[serde(default)]
     pub extra: Vec<String>,
+    /// Maybe one album, maybe two of one name: fixed only when someone picks it.
+    #[serde(default)]
+    pub asks: bool,
 }
 
 /// Why an album shows as several in Navidrome.
@@ -4879,6 +4889,7 @@ mod tests {
             error: None,
             hunt_id: None,
             faults_accepted: false,
+            join_to: None,
             finding_another: false,
             last_line: None,
             target_album: None,
