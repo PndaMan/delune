@@ -426,6 +426,8 @@ struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
     var huntId: String? = nil
     /// Import was asked for while a library fix held the library; it goes in after. Still ready.
     var importQueued: Bool? = nil
+    /// Why the last import that waited for a library fix didn't go in.
+    var importError: String? = nil
 
     var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
     var isRunning: Bool { status == .queued || status == .downloading }

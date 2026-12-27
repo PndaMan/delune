@@ -452,3 +452,170 @@ async fn an_import_with_the_library_free_goes_in_straight_away() {
     assert_eq!(job.status, JobStatus::Imported);
     assert!(!job.import_queued);
 }
+
+/// Signed in as the owner, who may import their own downloads.
+fn signed_in(app: &AppState) -> (AppState, String) {
+    let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+    let (token, _) = accounts.signed_in(OWNER, true);
+    (AppState { accounts, ..app.clone() }, token)
+}
+
+async fn tap_import(app: &AppState, token: &str) -> axum::http::StatusCode {
+    use tower::ServiceExt as _;
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/v1/downloads/j1/import")
+        .header("authorization", format!("Bearer {token}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    crate::router(app.clone()).oneshot(request).await.unwrap().status()
+}
+
+/// Waits until job `j1` stops waiting to be imported, then gives it.
+async fn settled(app: &AppState) -> DownloadJob {
+    for _ in 0..500 {
+        let job = app.downloads.get("j1").unwrap();
+        if !job.import_queued {
+            return job;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the waiting import never finished");
+}
+
+/// Import waited for a library fix, and the fix changed the library under it (moved
+/// the album, deleted a song it replaces): it doesn't go in, and the job says why,
+/// in the words a tap would have shown, and the person hears. It's back in Review,
+/// not waiting, not in. Tapping again clears the old reason.
+#[tokio::test]
+async fn a_waiting_import_that_cant_go_in_says_why() {
+    type Change = fn(&Path);
+    let changes: [(&str, Change); 2] = [
+        ("moved", |library| {
+            std::fs::rename(library.join(FOLDER), library.join("Velvet Lanterns/Paper Harbour (Reissue)")).unwrap();
+        }),
+        ("deleted", |library| std::fs::remove_file(library.join(old_name(1, Naming::New))).unwrap()),
+    ];
+    for (change, apply) in changes {
+        let up = upgrade(2, &[Some(2), None], Naming::New);
+        let (app, token) = signed_in(&up.app);
+        let mut events = app.changes.subscribe();
+        let fix = app.library_health.jobs.turn().await;
+        assert_eq!(tap_import(&app, &token).await, axum::http::StatusCode::ACCEPTED, "{change}");
+        apply(&up.library);
+        drop(fix);
+        let job = settled(&app).await;
+        assert_ne!(job.status, JobStatus::Imported, "{change}");
+        assert_eq!(job.status, JobStatus::Ready, "back in Review: {change}");
+        assert_eq!(
+            job.import_error.as_deref(),
+            Some("The library changed since this was checked. Checking it again."),
+            "{change}"
+        );
+        let inbox = app.notifications.inbox(OWNER);
+        assert!(
+            inbox.items.iter().any(|n| n.title == "Paper Harbour"
+                && n.detail.as_deref() == Some("The library changed since this was checked. Checking it again.")),
+            "the person hears why: {change}"
+        );
+        let mut told = false;
+        while let Ok(event) = events.try_recv() {
+            told |= format!("{event:?}").contains("Downloads");
+        }
+        assert!(told, "clients hear the job changed: {change}");
+        assert_eq!(audio_in(&up.library).len(), if change == "deleted" { 1 } else { 2 }, "nothing written: {change}");
+    }
+
+    // A tap later starts afresh.
+    let up = upgrade(1, &[None], Naming::New);
+    let (app, token) = signed_in(&up.app);
+    let fix = app.library_health.jobs.turn().await;
+    tap_import(&app, &token).await;
+    std::fs::remove_file(up.library.join(old_name(1, Naming::New))).unwrap();
+    drop(fix);
+    assert!(settled(&app).await.import_error.is_some());
+    tagged(&up.library.join(old_name(1, Naming::New)), 1, None, 16, 44_100);
+    let fix = app.library_health.jobs.turn().await;
+    tap_import(&app, &token).await;
+    assert_eq!(app.downloads.get("j1").unwrap().import_error, None, "the old reason is gone once tapped again");
+    drop(fix);
+    let job = settled(&app).await;
+    assert_eq!(job.status, JobStatus::Imported);
+    assert_eq!(job.import_error, None);
+}
+
+/// The checked copy `upgrade` made, as a check after a restart would find it again.
+fn checked_again(up: &Upgrade) -> Checked {
+    up.app.downloads.review("j1").unwrap().2.unwrap()
+}
+
+/// delune stops while an import waits for a library fix, and comes back: the tap isn't
+/// lost. The job still says it's waiting, and once checked again it goes in, once.
+/// If the new check doesn't allow it any more, it doesn't, and the job says why.
+#[tokio::test]
+async fn a_restart_while_an_import_waits_keeps_the_tap() {
+    use crate::store::Database;
+    for outcome in ["allowed", "blocked", "not-checked", "imported-meanwhile"] {
+        let up = upgrade(2, &[Some(4), None], Naming::New);
+        let checked = checked_again(&up);
+        let db = Arc::new(Database::in_memory());
+        let before =
+            AppState { downloads: Arc::new(crate::downloads::Downloads::open(&db)), db: db.clone(), ..up.app.clone() };
+        before.downloads.insert_checked(up.app.downloads.get("j1").unwrap(), Some(checked.clone()));
+        let (before, token) = signed_in(&before);
+        let fix = before.library_health.jobs.turn().await;
+        assert_eq!(tap_import(&before, &token).await, axum::http::StatusCode::ACCEPTED);
+        assert!(before.downloads.save_if_changed());
+        // The restart: the fix and the import waiting for it go with the process.
+        drop(fix);
+
+        let after = AppState {
+            downloads: Arc::new(crate::downloads::Downloads::open(&db)),
+            library_health: Arc::default(),
+            ..before.clone()
+        };
+        let job = after.downloads.get("j1").unwrap();
+        assert!(job.import_queued, "still says it waits: {outcome}");
+        assert_eq!(job.status, JobStatus::Ready, "{outcome}");
+        match outcome {
+            "allowed" => after.downloads.set_checked("j1", Some(checked.clone())),
+            "blocked" => {
+                let mut blocked = checked.clone();
+                blocked.report.blocked_reason = Some("Two tracks are the same song.".into());
+                after.downloads.set_checked("j1", Some(blocked));
+            }
+            "not-checked" => after.downloads.set_checked("j1", None),
+            _ => {
+                after.downloads.set_checked("j1", Some(checked.clone()));
+                assert_eq!(tap_import(&after, &token).await, axum::http::StatusCode::OK);
+            }
+        }
+        crate::downloads::after_recheck(&after, "j1").await;
+        // Checked again later (the naming changed): never a second go.
+        crate::downloads::after_recheck(&after, "j1").await;
+        let job = settled(&after).await;
+        let all = audio_in(&up.library);
+        match outcome {
+            "allowed" | "imported-meanwhile" => {
+                assert_eq!(job.status, JobStatus::Imported, "{outcome}");
+                assert_eq!(all, (1..=2).map(new_name).collect::<Vec<_>>(), "once, one copy each: {outcome}");
+                assert_eq!(trashed(&up.library), 2, "{outcome}");
+                assert_eq!(delune_library::rating::read(&up.library.join(new_name(1))).unwrap(), Some(4), "{outcome}");
+                assert_eq!(job.import_error, None, "{outcome}");
+            }
+            _ => {
+                assert_eq!(job.status, JobStatus::Ready, "{outcome}");
+                assert_eq!(all, (1..=2).map(|i| old_name(i, Naming::New)).collect::<Vec<_>>(), "{outcome}");
+                let why = job.import_error.unwrap_or_else(|| panic!("says why: {outcome}"));
+                if outcome == "blocked" {
+                    assert_eq!(why, "Two tracks are the same song.");
+                }
+                assert!(after.notifications.inbox(OWNER).items.iter().any(|n| n.detail.as_deref() == Some(&why)));
+            }
+        }
+        assert!(!job.import_queued, "{outcome}");
+        after.downloads.save_if_changed();
+        let reopened = crate::downloads::Downloads::open(&db);
+        assert!(!reopened.get("j1").unwrap().import_queued, "nothing left waiting after another restart: {outcome}");
+    }
+}

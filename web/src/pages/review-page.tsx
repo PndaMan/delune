@@ -202,7 +202,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
           j.id !== job.id
             ? j
             : result.queued
-              ? { ...j, import_queued: true }
+              ? { ...j, import_queued: true, import_error: null }
               : { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) },
         ),
       ),
@@ -326,6 +326,11 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
             {requester ? `, for ${requester}` : ""}
           </p>
           <Verdict report={report.data ?? null} />
+          {job.import_error && !importing && (
+            <p className="mt-1 flex items-center gap-2 type-detail text-destructive">
+              <CircleAlert className="size-4 shrink-0" /> {job.import_error}
+            </p>
+          )}
         </div>
         <div className="hidden items-center gap-2 sm:flex">{actions}</div>
       </header>

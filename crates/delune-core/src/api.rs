@@ -570,6 +570,10 @@ pub struct DownloadJob {
     /// soon as the fix is done. Still `ready` until then.
     #[serde(default)]
     pub import_queued: bool,
+    /// Why the last import that waited for a library fix didn't go in, until someone
+    /// taps Import again.
+    #[serde(default)]
+    pub import_error: Option<String>,
 }
 
 impl DownloadJob {
@@ -4903,6 +4907,7 @@ mod tests {
             last_line: None,
             target_album: None,
             import_queued: false,
+            import_error: None,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

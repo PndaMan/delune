@@ -272,7 +272,7 @@ struct ReadyToCheckRows: View {
 
     /// The same rule as the swipe: nothing blocked unless it's only faulty.
     private func importable(_ job: DownloadJob) -> Bool {
-        canImport(job, app: app) && reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true
+        job.importQueued != true && canImport(job, app: app) && reports.check(for: job).map({ $0.report.blockedReason == nil || $0.faulty }) == true
     }
 }
 
@@ -373,6 +373,8 @@ private struct ReviewRow: View {
                 Group {
                     if importing {
                         StatusLine(text: "Importing", color: .inkSecondary, spinning: true, role: .detail)
+                    } else if let error = job.importError {
+                        StatusLine(text: error, systemImage: "exclamationmark.circle", color: .danger, role: .detail)
                     } else if let check {
                         ReleaseQualityLine(check: check, details: false)
                     } else {
@@ -493,12 +495,14 @@ private struct ReviewDetail: View {
     private var allowed: Bool { canImport(job, app: app) }
     private var own: Bool { job.requestedBy == nil || job.requestedBy == app.me?.username }
     private var album: String { check?.report.album ?? Format.albumName(job.title) }
+    /// Tapped here, or waiting behind a library fix to go in.
+    private var waiting: Bool { importing || job.importQueued == true }
 
     var body: some View {
         List {
             header.titleRow()
 
-            if let problem {
+            if let problem = problem ?? (waiting ? nil : job.importError) {
                 Label(problem, systemImage: "exclamationmark.circle")
                     .font(.plex(.detail))
                     .foregroundStyle(.danger)
@@ -614,7 +618,7 @@ private struct ReviewDetail: View {
             Button(role: .destructive) { ReviewNavigation.discardFromDetail(job) } label: {
                 Label("Delete", systemImage: "trash")
             }
-            .disabled(importing)
+            .disabled(waiting)
         }
     }
 
@@ -632,7 +636,7 @@ private struct ReviewDetail: View {
     }
 
     private var importEnabled: Bool {
-        guard allowed, let check, !importing else { return false }
+        guard allowed, let check, !waiting else { return false }
         return check.report.blockedReason == nil || check.faulty
     }
 
@@ -663,7 +667,7 @@ private struct ReviewDetail: View {
     private var importButton: some View {
         Button { importRelease() } label: {
             HStack(spacing: Spacing.xs) {
-                if importing {
+                if waiting {
                     InlineSpinner(tint: .onBrand)
                 } else if allowed {
                     Image(systemName: own ? "tray.and.arrow.down" : "checkmark")

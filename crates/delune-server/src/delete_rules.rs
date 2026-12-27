@@ -83,6 +83,7 @@ fn job(id: &str, owner: &str) -> DownloadJob {
         last_line: None,
         target_album: None,
         import_queued: false,
+        import_error: None,
     }
 }
 

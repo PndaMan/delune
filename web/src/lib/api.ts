@@ -186,6 +186,8 @@ export type DownloadJob = {
   target_album: TargetAlbum | null
   /** Import was asked for while a library fix held the library; it goes in after. Still `ready`. */
   import_queued: boolean
+  /** Why the last import that waited for a library fix didn't go in. */
+  import_error: string | null
 }
 
 /** A library album a download fills in: its tracks join it whatever edition they name. */

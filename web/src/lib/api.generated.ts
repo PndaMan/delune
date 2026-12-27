@@ -575,6 +575,11 @@ export type DownloadJob = {
    * soon as the fix is done. Still `ready` until then.
    */
   import_queued: boolean
+  /**
+   * Why the last import that waited for a library fix didn't go in, until someone
+   * taps Import again.
+   */
+  import_error: string | null
 }
 
 export type DownloadJobRequest = {

@@ -453,6 +453,7 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
         );
     }
     if let Some(_turn) = app.library_health.jobs.try_turn() {
+        app.downloads.clear_import_error(&id);
         return match import_now(&app, &id, &user.username, owner.as_deref()).await {
             Ok(result) => Json(result).into_response(),
             Err(response) => *response,
@@ -463,20 +464,67 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
     if let Err(refused) = importable(&app, &id) {
         return *refused;
     }
-    if app.downloads.queue_import(&id) {
+    if app.downloads.queue_import(&id, &user.username) {
         let (later, actor) = (app.clone(), user.username.clone());
-        tokio::spawn(async move {
-            let result = import_job(&later, &id, &actor, owner.as_deref()).await;
-            later.downloads.unqueue_import(&id);
-            crate::events::changed(&later, crate::events::Topic::Downloads);
-            if result.is_err() {
-                tracing::warn!(%id, "an import that waited for a library fix didn't go in; it's still in Review");
-            }
-        });
+        tokio::spawn(async move { import_queued(&later, &id, &actor, owner.as_deref()).await });
         crate::events::changed(&app, crate::events::Topic::Downloads);
     }
     let waiting = ImportResult { imported: 0, folder: String::new(), scan_started: false, queued: true };
     (StatusCode::ACCEPTED, Json(waiting)).into_response()
+}
+
+/// Import download `id`, which was waiting for a library fix, once the library is
+/// free. If it can't go in, the job says why and `actor` hears.
+async fn import_queued(app: &AppState, id: &str, actor: &str, owner: Option<&str>) {
+    let failed = match import_job(app, id, actor, owner).await {
+        Ok(_) => None,
+        Err(refused) => Some(reason(*refused).await),
+    };
+    queued_import_done(app, id, actor, failed);
+}
+
+/// An import that was waiting for a library fix when delune stopped: it goes in now,
+/// if the check just redone still allows it and `actor` still may.
+pub(crate) async fn resume_import(app: &AppState, id: &str, actor: &str) {
+    let owner = app.downloads.owner(id).flatten();
+    let own = owner.as_deref() == Some(actor);
+    let allowed = app.accounts.person(actor).is_some_and(|p| p.permissions.approve || (own && p.can_import));
+    if !allowed {
+        let why = "An admin needs to approve this before it goes into the library.".to_owned();
+        return queued_import_done(app, id, actor, Some(why));
+    }
+    if let Err(refused) = importable(app, id) {
+        let why = reason(*refused).await;
+        return queued_import_done(app, id, actor, Some(why));
+    }
+    tracing::info!(%id, "carrying on with an import that was waiting when delune stopped");
+    import_queued(app, id, actor, owner.as_deref()).await;
+}
+
+/// A waiting import is over: in, or not and why. Someone else may have imported it
+/// meanwhile, which isn't a failure.
+fn queued_import_done(app: &AppState, id: &str, actor: &str, failed: Option<String>) {
+    let job = app.downloads.get(id);
+    let failed = failed.filter(|_| job.as_ref().is_some_and(|j| j.status != JobStatus::Imported));
+    app.downloads.unqueue_import(id, failed.clone());
+    crate::events::changed(app, crate::events::Topic::Downloads);
+    if let (Some(why), Some(job)) = (failed, job) {
+        tracing::warn!(%id, %why, "an import that waited for the library didn't go in; it's still in Review");
+        app.notifications.notify(
+            actor,
+            delune_core::api::NotificationKind::DownloadFailed,
+            job.title,
+            Some(why),
+            "/review",
+        );
+    }
+}
+
+/// What a refusal says, as the app would show it.
+async fn reason(refused: Response) -> String {
+    let body = axum::body::to_bytes(refused.into_body(), 64 * 1024).await.unwrap_or_default();
+    serde_json::from_slice::<delune_core::api::ApiError>(&body)
+        .map_or_else(|_| "It couldn't go into the library.".to_owned(), |e| e.message)
 }
 
 /// Why download `id` can't be imported as it stands, before waiting for the library.

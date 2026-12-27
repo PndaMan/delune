@@ -90,6 +90,7 @@ export function placeholderJob(
     last_line: null,
     target_album: request.target_album ?? null,
     import_queued: false,
+    import_error: null,
   })
 }
 

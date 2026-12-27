@@ -1190,6 +1190,7 @@ mod tests {
             last_line: None,
             target_album: None,
             import_queued: false,
+            import_error: None,
         };
         requests::job_changed(&state, &job);
         let (_, body) = call("GET", "/api/v1/requests", &sam, None).await;
