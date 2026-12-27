@@ -433,6 +433,7 @@ pub async fn join(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
     ),
     responses(
         (status = 200, description = "OK", body = delune_core::api::ImportResult),
+        (status = 202, description = "Waiting for a library fix; it goes in after", body = delune_core::api::ImportResult),
         (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
         (status = 404, description = "Not found", body = delune_core::api::ApiError),
         (status = 409, description = "Can't right now", body = delune_core::api::ApiError),
@@ -451,19 +452,64 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
             "An admin needs to approve this before it goes into the library.",
         );
     }
-    match import_job(&app, &id, &user.username, owner.as_deref()).await {
-        Ok(result) => Json(result).into_response(),
-        Err(response) => *response,
+    if let Some(_turn) = app.library_health.jobs.try_turn() {
+        return match import_now(&app, &id, &user.username, owner.as_deref()).await {
+            Ok(result) => Json(result).into_response(),
+            Err(response) => *response,
+        };
     }
+    // A library fix holds the library, maybe for a long while: answer now, and import
+    // once it's done. The job stays `ready`, marked `import_queued`, until it's in.
+    if let Err(refused) = importable(&app, &id) {
+        return *refused;
+    }
+    if app.downloads.queue_import(&id) {
+        let (later, actor) = (app.clone(), user.username.clone());
+        tokio::spawn(async move {
+            let result = import_job(&later, &id, &actor, owner.as_deref()).await;
+            later.downloads.unqueue_import(&id);
+            crate::events::changed(&later, crate::events::Topic::Downloads);
+            if result.is_err() {
+                tracing::warn!(%id, "an import that waited for a library fix didn't go in; it's still in Review");
+            }
+        });
+        crate::events::changed(&app, crate::events::Topic::Downloads);
+    }
+    let waiting = ImportResult { imported: 0, folder: String::new(), scan_started: false, queued: true };
+    (StatusCode::ACCEPTED, Json(waiting)).into_response()
+}
+
+/// Why download `id` can't be imported as it stands, before waiting for the library.
+fn importable(app: &AppState, id: &str) -> Result<(), Box<Response>> {
+    let fail = |status, code: &str, message: &str| Err(Box::new(error(status, code, message)));
+    let Some((status, _, Some(checked))) = app.downloads.review(id) else {
+        return fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet.");
+    };
+    if status != JobStatus::Ready {
+        return fail(StatusCode::CONFLICT, "not-ready", "Only finished downloads can be imported.");
+    }
+    if let Some(reason) = &checked.report.blocked_reason {
+        return fail(StatusCode::CONFLICT, "blocked", reason);
+    }
+    if app.library.library_dir.is_none() {
+        return fail(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
+    }
+    Ok(())
 }
 
 /// Import a checked download into the library as `actor`, telling its owner if that's
-/// someone else. Artwork, lyrics and the Navidrome rescan follow in the background.
+/// someone else, once the library is free. Artwork, lyrics and the Navidrome rescan
+/// follow in the background.
 async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) -> Result<ImportResult, Box<Response>> {
-    let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
     // Imports and library fixes take turns: two at once could import one album twice, or
     // move the copy an upgrade replaces from under it. What's ready is read after the wait.
     let _turn = app.library_health.jobs.turn().await;
+    import_now(app, id, actor, owner).await
+}
+
+/// [`import_job`], with the library's turn already held.
+async fn import_now(app: &AppState, id: &str, actor: &str, owner: Option<&str>) -> Result<ImportResult, Box<Response>> {
+    let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
     let Some((status, _, Some(checked))) = app.downloads.review(id) else {
         return Err(fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet."));
     };
@@ -562,7 +608,12 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     crate::finishing::finish(app, finishing, cover, album);
     let scan_started = app.navidrome.is_some();
     tracing::info!(%id, files = imported.len(), %folder, scan_started, "imported into the library");
-    Ok(ImportResult { imported: u32::try_from(imported.len()).unwrap_or(u32::MAX), folder, scan_started })
+    Ok(ImportResult {
+        imported: u32::try_from(imported.len()).unwrap_or(u32::MAX),
+        folder,
+        scan_started,
+        queued: false,
+    })
 }
 
 /// Ratings in downloaded files are whoever shared them's, not ours: a Soulseek

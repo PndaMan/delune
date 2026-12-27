@@ -79,6 +79,11 @@ impl Jobs {
         self.writes.lock().await
     }
 
+    /// The library's turn if nothing holds it now.
+    pub(crate) fn try_turn(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.writes.try_lock().ok()
+    }
+
     fn update(&self, id: &str, change: impl FnOnce(&mut LibraryJob)) {
         if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id) {
             change(&mut entry.job);

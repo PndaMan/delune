@@ -1415,7 +1415,9 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         h.status = status;
         if status == HuntStatus::Cancelled {
             h.download_id = None;
-            h.message = Some("Removed from Review.".into());
+            // Still being checked, it was in Downloads, not Review yet.
+            let from = if hunt.status == HuntStatus::Checking { "Downloads" } else { "Review" };
+            h.message = Some(format!("Removed from {from}."));
         }
     });
     changed(app);
@@ -2715,6 +2717,7 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
         }
     }
 

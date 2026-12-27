@@ -159,6 +159,7 @@ fn a_job(id: &str, hunt: &str, status: JobStatus, from: Via, files: &[FileStatus
         finding_another: false,
         last_line: None,
         target_album: None,
+        import_queued: false,
     }
 }
 
@@ -392,6 +393,11 @@ async fn every_hunt_status_meets_every_download_status() {
                     let after = app.hunts.get("h1").unwrap();
                     let case = format!("{status:?} + {job_status:?} from {from:?}, kept={kept}");
                     assert_eq!(after.status, should_be(status, job_status, from, kept), "{case}");
+                    if after.status == HuntStatus::Cancelled {
+                        // Said as where it was removed from: still being checked, it was in Downloads.
+                        let from = if status == HuntStatus::Checking { "Downloads" } else { "Review" };
+                        assert_eq!(after.message, Some(format!("Removed from {from}.")), "{case}");
+                    }
                     if after.status == HuntStatus::Done {
                         assert_eq!(job_status, JobStatus::Imported, "done only when it's in: {case}");
                     }

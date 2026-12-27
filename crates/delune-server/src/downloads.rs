@@ -155,6 +155,8 @@ impl Downloads {
                     job.review = ReviewState::Waiting;
                 }
                 job.waiting_for_slot = None;
+                // Whatever was waiting to import it went with the restart.
+                job.import_queued = false;
                 Entry::new(job, watch::channel(false).0)
             })
             .collect::<Vec<_>>();
@@ -400,6 +402,7 @@ impl Downloads {
         let changed = self.lock().iter_mut().find(|e| e.job.id == id).map(|entry| {
             let before = entry.job.status;
             entry.job.status = JobStatus::Imported;
+            entry.job.import_queued = false;
             entry.job.imported_to = Some(folder.to_owned());
             entry.job.imported_at = Some(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
             // What the import wrote, from the plan it carried out.
@@ -451,6 +454,26 @@ impl Downloads {
             .iter()
             .find(|e| e.job.id == id && matches!(e.job.status, JobStatus::Queued | JobStatus::Downloading))
             .is_some_and(|e| e.cancel.send(true).is_ok())
+    }
+
+    /// Mark job `id` as waiting to be imported once the library is free: false if it
+    /// already was, or there's no such job.
+    pub(crate) fn queue_import(&self, id: &str) -> bool {
+        let queued = self
+            .lock()
+            .iter_mut()
+            .find(|e| e.job.id == id)
+            .is_some_and(|entry| !std::mem::replace(&mut entry.job.import_queued, true));
+        self.changed();
+        queued
+    }
+
+    /// Job `id` is no longer waiting to be imported: it went in, or couldn't.
+    pub(crate) fn unqueue_import(&self, id: &str) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id) {
+            entry.job.import_queued = false;
+        }
+        self.changed();
     }
 
     /// One job, as it is now.
@@ -618,6 +641,7 @@ pub fn begin_with(
         finding_another: false,
         last_line: None,
         target_album: request.target_album,
+        import_queued: false,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -684,6 +708,7 @@ pub(crate) fn begin_fetch(
         finding_another: false,
         last_line: None,
         target_album: None,
+        import_queued: false,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -2074,6 +2099,7 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -2121,6 +2147,7 @@ mod tests {
                 finding_another: false,
                 last_line: None,
                 target_album: None,
+                import_queued: false,
             },
             cancel: watch::channel(false).0,
             checked: None,

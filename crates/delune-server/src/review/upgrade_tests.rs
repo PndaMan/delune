@@ -380,3 +380,75 @@ async fn only_a_checked_finished_copy_is_imported() {
     let review: Option<(JobStatus, ReviewState, Option<Checked>)> = up.app.downloads.review("j1");
     assert!(review.is_some_and(|(_, state, checked)| state == ReviewState::Ready && checked.is_some()));
 }
+
+/// Import tapped while a library fix holds the library (a fix may take half an hour):
+/// the answer comes at once, saying it waits, and nothing claims it's in until it is.
+/// Once the fix is done it goes in by itself. Tapping again while it waits changes nothing.
+#[tokio::test]
+async fn an_import_during_a_library_fix_answers_at_once_and_goes_in_after() {
+    use tower::ServiceExt as _;
+    for n in 1..=3 {
+        let up = upgrade(n, &vec![Some(2); n], Naming::New);
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in(OWNER, true);
+        let app = AppState { accounts, ..up.app.clone() };
+        let fix = app.library_health.jobs.turn().await;
+        let import = || {
+            let request = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/v1/downloads/j1/import")
+                .header("authorization", format!("Bearer {token}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            crate::router(app.clone()).oneshot(request)
+        };
+        for tap in 1..=3 {
+            let case = format!("{n} songs, tap {tap}");
+            let answered = tokio::time::timeout(std::time::Duration::from_secs(5), import()).await;
+            let response = answered.unwrap_or_else(|_| panic!("answered at once: {case}")).unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED, "{case}");
+            let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+            let result: delune_core::api::ImportResult = serde_json::from_slice(&body).unwrap();
+            assert!(result.queued && result.imported == 0, "{case}");
+            let job = app.downloads.get("j1").unwrap();
+            assert_eq!(job.status, JobStatus::Ready, "not in yet: {case}");
+            assert!(job.import_queued, "says it waits: {case}");
+            let old: Vec<String> = (1..=n).map(|i| old_name(i, Naming::New)).collect();
+            assert_eq!(audio_in(&up.library), old, "the library untouched while the fix runs: {case}");
+        }
+        drop(fix);
+        let mut imported = false;
+        for _ in 0..500 {
+            if app.downloads.get("j1").is_some_and(|j| j.status == JobStatus::Imported) {
+                imported = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(imported, "{n} songs: goes in once the fix is done");
+        assert!(!app.downloads.get("j1").unwrap().import_queued, "{n} songs");
+        assert_eq!(audio_in(&up.library), (1..=n).map(new_name).collect::<Vec<_>>(), "{n} songs: once, one copy each");
+        assert_eq!(trashed(&up.library), n, "{n} songs");
+    }
+}
+
+/// Nothing holds the library: Import goes in straight away, as before.
+#[tokio::test]
+async fn an_import_with_the_library_free_goes_in_straight_away() {
+    use tower::ServiceExt as _;
+    let up = upgrade(2, &[None, Some(5)], Naming::Same);
+    let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+    let (token, _) = accounts.signed_in(OWNER, true);
+    let app = AppState { accounts, ..up.app.clone() };
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/v1/downloads/j1/import")
+        .header("authorization", format!("Bearer {token}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = crate::router(app.clone()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let job = app.downloads.get("j1").unwrap();
+    assert_eq!(job.status, JobStatus::Imported);
+    assert!(!job.import_queued);
+}

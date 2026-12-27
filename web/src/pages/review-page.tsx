@@ -195,12 +195,15 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       return api.importRelease(job.id)
     },
     // Move the card to "added" as soon as the server says so; the fresh list follows.
+    // Queued behind a library fix, it isn't in yet: it waits, still ready.
     onSuccess: (result) =>
       client.setQueryData<DownloadJob[]>(["downloads"], (jobs) =>
         jobs?.map((j) =>
-          j.id === job.id
-            ? { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) }
-            : j,
+          j.id !== job.id
+            ? j
+            : result.queued
+              ? { ...j, import_queued: true }
+              : { ...j, status: "imported", imported_to: result.folder, imported_at: Math.floor(Date.now() / 1000) },
         ),
       ),
     onSettled: () => {
@@ -209,6 +212,8 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     },
   })
   // Delete goes at once with Undo in a toast; nothing to confirm (Mail, round 9).
+  // Asked for, or waiting behind a library fix to go in.
+  const importing = importRelease.isPending || job.import_queued
   const discard = useUndoableRemoveDownload()
   const navigate = useNavigate()
   const album = report.data?.album ?? artwork.data?.album ?? job.title
@@ -217,10 +222,10 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       size="action"
       className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
-      disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importRelease.isPending}
+      disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importing}
       onClick={() => importRelease.mutate(false)}
     >
-      {importRelease.isPending && !importRelease.variables
+      {(importRelease.isPending && !importRelease.variables) || job.import_queued
         ? <Spinner />
         : canImport && (requester ? <Check /> : <FolderInput />)}
       {!canImport
@@ -239,7 +244,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       size="action"
       className="flex-1 sm:flex-none"
       variant={lead ? "default" : "outline"}
-      disabled={importRelease.isPending}
+      disabled={importing}
       onClick={() => importRelease.mutate(true)}
       title={restOf}
     >
@@ -251,7 +256,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="More"
-        render={<Button variant="outline" size="icon-action" disabled={importRelease.isPending} />}
+        render={<Button variant="outline" size="icon-action" disabled={importing} />}
       >
         <Ellipsis />
       </DropdownMenuTrigger>

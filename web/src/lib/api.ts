@@ -138,7 +138,8 @@ export type ReviewReport = {
   maybe_rest_of: string | null
 }
 
-export type ImportResult = { imported: number; folder: string; scan_started: boolean }
+/** `queued`: a library fix holds the library, so nothing is in yet; it goes in after. */
+export type ImportResult = { imported: number; folder: string; scan_started: boolean; queued: boolean }
 
 export type JobFile = {
   path: string
@@ -183,6 +184,8 @@ export type DownloadJob = {
   last_line: string | null
   /** The library album its tracks join, when it was started to fill one in. */
   target_album: TargetAlbum | null
+  /** Import was asked for while a library fix held the library; it goes in after. Still `ready`. */
+  import_queued: boolean
 }
 
 /** A library album a download fills in: its tracks join it whatever edition they name. */

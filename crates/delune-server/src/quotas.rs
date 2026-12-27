@@ -196,6 +196,7 @@ pub(crate) mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
         }
     }
 

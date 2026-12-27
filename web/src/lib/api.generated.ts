@@ -570,6 +570,11 @@ export type DownloadJob = {
    * The library album its tracks join, when it was started to fill one in.
    */
   target_album: TargetAlbum | null
+  /**
+   * Someone asked to import it while a library fix held the library: it goes in as
+   * soon as the fix is done. Still `ready` until then.
+   */
+  import_queued: boolean
 }
 
 export type DownloadJobRequest = {
@@ -1079,7 +1084,16 @@ export type HuntTrack = { disc: number; position: number; title: string; duratio
 
 export type HuntVia = "soulseek" | "external"
 
-export type ImportResult = { imported: number; folder: string; scan_started: boolean }
+export type ImportResult = {
+  imported: number
+  folder: string
+  scan_started: boolean
+  /**
+   * Answered `202`: nothing is in yet. A library fix holds the library, and the
+   * download goes in once it's done (the job's `import_queued`).
+   */
+  queued: boolean
+}
 
 export type Invite = {
   username: string

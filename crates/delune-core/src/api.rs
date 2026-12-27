@@ -477,6 +477,10 @@ pub struct ImportResult {
     pub imported: u32,
     pub folder: String,
     pub scan_started: bool,
+    /// Answered `202`: nothing is in yet. A library fix holds the library, and the
+    /// download goes in once it's done (the job's `import_queued`).
+    #[serde(default)]
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -562,6 +566,10 @@ pub struct DownloadJob {
     /// The library album its tracks join, when it was started to fill one in.
     #[serde(default)]
     pub target_album: Option<TargetAlbum>,
+    /// Someone asked to import it while a library fix held the library: it goes in as
+    /// soon as the fix is done. Still `ready` until then.
+    #[serde(default)]
+    pub import_queued: bool,
 }
 
 impl DownloadJob {
@@ -4894,6 +4902,7 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

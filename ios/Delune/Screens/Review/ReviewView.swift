@@ -237,7 +237,7 @@ struct ReadyToCheckRows: View {
     var body: some View {
         ForEach(jobs) { job in
             NavigationLink(value: DownloadsRoute.review(job.id)) {
-                ReviewRow(job: job, zoom: zoom, importing: actions.importing.contains(job.id))
+                ReviewRow(job: job, zoom: zoom, importing: actions.importing.contains(job.id) || job.importQueued == true)
             }
             .flatListRow()
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
