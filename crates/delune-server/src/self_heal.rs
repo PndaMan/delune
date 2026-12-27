@@ -328,10 +328,15 @@ struct Join {
 
 /// Whether `finding` was made by tracks delune imported (in `imported`) since this
 /// started, and so joins by itself: none of it is blocked, some of its tracks are new,
-/// and the rest, from before, were one album by themselves. A split that was already
+/// and the rest, from before, were one album by themselves, and no song is held twice. A split that was already
 /// there before stays for an admin, whatever was added to it since.
 fn joins_by_itself(root: &Path, finding: &splits::Finding, imported: &HashSet<&str>) -> Option<Join> {
-    if finding.blocked.is_some() || !finding.files.iter().all(|f| trash::is_safe(f)) {
+    // One that would put a copy of a song in the trash, or may be two albums, waits for an admin.
+    if finding.blocked.is_some()
+        || finding.asks
+        || !finding.extra.is_empty()
+        || !finding.files.iter().all(|f| trash::is_safe(f))
+    {
         return None;
     }
     let (new, old): (Vec<&String>, Vec<&String>) = finding.files.iter().partition(|f| imported.contains(f.as_str()));

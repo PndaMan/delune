@@ -37,6 +37,9 @@ extension DemoFixtures {
             libraryRoute("POST", "/downloads/:id/accept-faults") { request in
                 .ok(review(for: job(request.segments[1])))
             },
+            libraryRoute("POST", "/downloads/:id/join") { request in
+                .ok(review(for: job(request.segments[1])))
+            },
             libraryRoute("GET", "/requests") { _ in
                 screen == .downloadsEmpty
                     ? .ok([MusicRequest]()) : .ok(libraryRequests.filter { !DemoDeleted.shared.contains($0.id) })

@@ -163,6 +163,7 @@ fn the_navidrome_key_follows_what_it_reads_per_format() {
         artist: None,
         disc: None,
         track: None,
+        track_total: None,
         title: None,
     };
     let mut later = vorbis.clone();

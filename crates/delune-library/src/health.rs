@@ -557,10 +557,31 @@ fn by_edition(mut folders: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
     if editions.iter().all(Option::is_none) {
         return vec![folders];
     }
+    // The same edition only as far as one says its year or release and the other doesn't,
+    // with no song in common: one album only when they fill each other in.
+    let says = |e: &crate::merge::Edition| (e.year.is_some(), e.release_id.is_some());
+    let songs = |dirs: &[PathBuf]| {
+        let reads: Vec<(PathBuf, crate::album_tags::Read)> = dirs
+            .iter()
+            .flat_map(|d| crate::album_tags::audio_in(d))
+            .filter_map(|p| crate::album_tags::read(&p).ok().map(|r| (p, r)))
+            .collect();
+        crate::merge::Songs::of(&reads)
+    };
     let mut out: Vec<(crate::merge::Edition, Vec<PathBuf>)> = Vec::new();
     for (dir, edition) in folders.into_iter().zip(editions) {
         let Some(edition) = edition else { continue };
-        match out.iter_mut().find(|(e, _)| e.same(&edition)) {
+        let fits = |(e, group): &&mut (crate::merge::Edition, Vec<PathBuf>)| {
+            if !e.same(&edition) {
+                return false;
+            }
+            if says(e) == says(&edition) {
+                return true;
+            }
+            let (have, more) = (songs(group), songs(std::slice::from_ref(&dir)));
+            !have.titles.is_disjoint(&more.titles) || have.fills_in(&more) == crate::merge::Fill::Yes
+        };
+        match out.iter_mut().find(|g| fits(g)) {
             Some((_, group)) => group.push(dir),
             None => out.push((edition, vec![dir])),
         }
@@ -663,7 +684,7 @@ fn remove_empty(dir: &Path) {
     let _ = fs::remove_dir(dir);
 }
 
-fn rank(path: &Path) -> (u32, u64) {
+pub(crate) fn rank(path: &Path) -> (u32, u64) {
     let quality = crate::inspect::inspect(path).map_or(0, |i| i.quality.rank());
     (quality, fs::metadata(path).map_or(0, |m| m.len()))
 }
@@ -770,7 +791,13 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             ..Fixed::default()
         }),
     };
-    fixed.map_err(FixError::from)
+    let fixed = fixed.map_err(FixError::from)?;
+    // A merge that left it as several albums didn't work: said so, not shown as done.
+    if finding.kind == Kind::SplitAlbum {
+        crate::album_tags::check_one_album(root, &folders[0])
+            .map_err(|still| FixError::Io(io::Error::other(format!("{still} after the fix"))))?;
+    }
+    Ok(fixed)
 }
 
 /// In `dir`, keep the best copy of each track and trash the rest.

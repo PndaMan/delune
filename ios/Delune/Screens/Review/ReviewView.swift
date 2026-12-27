@@ -46,11 +46,19 @@ final class ReviewReports {
     }
 
     /// Import (accepting faults first when that's what stands in the way). Returns an error to show.
-    /// `refreshing: false` leaves the list as it is, for a detail screen to go back first.
-    func importRelease(_ job: DownloadJob, refreshing: Bool = true) async -> String? {
+    /// `refreshing: false` leaves the list as it is, for a detail screen to go back first. `join`: into
+    /// the library's part of the album these may be the rest of.
+    func importRelease(_ job: DownloadJob, join: Bool = false, refreshing: Bool = true) async -> String? {
         let id = job.id
         do {
-            if let check = checks[id], check.faulty {
+            if join {
+                let joined = try await app.api { try await $0.joinRest(id) }
+                checks[id] = joined
+                if let blocked = joined.report.blockedReason {
+                    Haptics.error()
+                    return blocked
+                }
+            } else if let check = checks[id], check.faulty {
                 let accepted = try await app.api { try await $0.acceptFaults(id) }
                 checks[id] = accepted
                 if let blocked = accepted.report.blockedReason {
@@ -193,12 +201,12 @@ final class ReviewActions {
     @OnePerLaunch static var shared = ReviewActions()
     private(set) var importing: Set<String> = []
 
-    func importNow(_ job: DownloadJob) {
+    func importNow(_ job: DownloadJob, join: Bool = false) {
         let reports = ReviewReports.shared
         importing.insert(job.id)
         Task {
             if reports.check(for: job) == nil { await reports.load(job) }
-            let error = await reports.importRelease(job)
+            let error = await reports.importRelease(job, join: join)
             importing.remove(job.id)
             Self.say(error)
         }
@@ -610,8 +618,15 @@ private struct ReviewDetail: View {
         }
     }
 
+    /// Maybe the rest of an album the library has part of: joining it is someone's call.
+    private var restOf: String? {
+        guard allowed, let check, check.faulty else { return nil }
+        return check.report.maybeRestOf
+    }
+
     private var importTitle: String {
         if !allowed { return "Waiting for approval" }
+        if restOf != nil { return "Import as its own album" }
         if check?.faulty == true { return "Import anyway" }
         return own ? "Import" : "Approve"
     }
@@ -622,7 +637,31 @@ private struct ReviewDetail: View {
     }
 
     private var actionBar: some View {
-        Button(action: importRelease) {
+        VStack(spacing: Spacing.xs) {
+            if let restOf {
+                Button { importRelease(join: true) } label: {
+                    HStack(spacing: Spacing.xs) {
+                        Image(systemName: "rectangle.stack.badge.plus")
+                        Text("Join it to \(restOf.split(separator: "/").last.map(String.init) ?? restOf)")
+                            .lineLimit(1)
+                    }
+                    .font(.plex(.headline))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.xs)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.large)
+                .disabled(importing)
+            }
+            importButton
+        }
+        .padding(.horizontal, Spacing.page)
+        .padding(.bottom, Spacing.xs)
+    }
+
+    private var importButton: some View {
+        Button { importRelease() } label: {
             HStack(spacing: Spacing.xs) {
                 if importing {
                     InlineSpinner(tint: .onBrand)
@@ -639,16 +678,14 @@ private struct ReviewDetail: View {
         .tint(check?.faulty == true ? Color.warning : .brand)
         .controlSize(.large)
         .disabled(!importEnabled)
-        .padding(.horizontal, Spacing.page)
-        .padding(.bottom, Spacing.xs)
     }
 
     /// Back to the list at once; the import carries on there. Its row says Importing, and if it
     /// doesn't go, a toast says why.
-    private func importRelease() {
+    private func importRelease(join: Bool = false) {
         importing = true
         problem = nil
-        ReviewActions.shared.importNow(job)
+        ReviewActions.shared.importNow(job, join: join)
         dismiss()
     }
 }

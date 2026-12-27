@@ -552,6 +552,10 @@ export type DownloadJob = {
    */
   faults_accepted: boolean
   /**
+   * Someone said these songs are the rest of the album in this library folder.
+   */
+  join_to: string | null
+  /**
    * Someone asked for another copy and delune is searching for one in the
    * background. If none turns up, this clears and `error` says why.
    */
@@ -2213,6 +2217,11 @@ export type ReviewReport = {
    * Importing waits until someone accepts them.
    */
   faults: Array<string>
+  /**
+   * The library folder holding part of an album by this name these may be the rest
+   * of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
+   */
+  maybe_rest_of: string | null
 }
 
 export type ReviewState = "waiting" | "checking" | "ready" | "failed"
@@ -2853,6 +2862,18 @@ export type SplitFinding = {
    * Why it shows as several albums: tags that disagree, or folders.
    */
   kind: SplitKind
+  /**
+   * In several folders: the one the fix moves every track into.
+   */
+  into: string | null
+  /**
+   * Songs held in two folders: the worse copies, which the fix puts in the trash.
+   */
+  extra: Array<string>
+  /**
+   * Maybe one album, maybe two of one name: fixed only when someone picks it.
+   */
+  asks: boolean
 }
 
 export type SplitFixRequest = {

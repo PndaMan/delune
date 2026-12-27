@@ -141,6 +141,7 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         library_dir: settings.library_dir.as_ref().map(|p| p.display().to_string()),
         blocked_reason,
         faults: Vec::new(),
+        maybe_rest_of: None,
     };
     Ok(Checked { report, plan })
 }
@@ -206,6 +207,19 @@ pub fn apply_track_count(checked: &mut Checked, expected: usize, accepted: bool)
     } else {
         format!("Got {got} tracks, expected {expected}")
     });
+    if !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+}
+
+/// The library has part of an album by this name, in `folder`, and these share none of
+/// its songs, with nothing to show they're one release: the rest of it, or another album.
+/// A fault, so it waits for someone to look: joined to `folder` ([`join`]), or accepted,
+/// in as an album of its own.
+pub fn apply_unsure_rest(checked: &mut Checked, folder: &str, accepted: bool) {
+    let report = &mut checked.report;
+    report.faults.push(format!("Maybe the rest of {folder}, maybe another album"));
+    report.maybe_rest_of = Some(folder.to_owned());
     if !accepted && report.blocked_reason.is_none() {
         report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
     }
@@ -353,6 +367,54 @@ pub async fn accept_faults(State(app): State<AppState>, user: CurrentUser, UrlPa
         );
     }
     app.downloads.accept_faults(&id);
+    crate::events::changed(&app, crate::events::Topic::Downloads);
+    match app.downloads.review(&id) {
+        Some((_, ReviewState::Ready, Some(checked))) => Json(checked.report).into_response(),
+        _ => error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    }
+}
+
+/// `POST /api/v1/downloads/{id}/join`: these songs are the rest of the album the review
+/// says they may be the rest of. Checks them again as part of it and returns the review;
+/// importing is a separate step.
+#[utoipa::path(
+    post,
+    operation_id = "review_join",
+    path = "/api/v1/downloads/{id}/join",
+    tag = "review",
+    params(
+        ("id" = String, Path),
+    ),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::ReviewReport),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Nothing to join, or can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn join(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let Some(owner) = app.downloads.owner(&id).filter(|owner| user.can_see(owner.as_deref())) else {
+        return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    };
+    // Saying where it goes is half of importing, so it takes the same permission.
+    let own = owner.as_deref() == Some(user.username.as_str());
+    if !(user.permissions.approve || (own && user.can_import)) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "needs-approval",
+            "An admin needs to approve this before it goes into the library.",
+        );
+    }
+    let folder = match app.downloads.review(&id) {
+        Some((JobStatus::Ready, ReviewState::Ready, Some(checked))) => checked.report.maybe_rest_of,
+        _ => return error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    };
+    let Some(folder) = folder else {
+        return error(StatusCode::CONFLICT, "nothing-to-join", "These songs aren't waiting to join an album.");
+    };
+    app.downloads.join_to(&id, &folder);
+    crate::downloads::check_again(&app, &id).await;
     crate::events::changed(&app, crate::events::Topic::Downloads);
     match app.downloads.review(&id) {
         Some((_, ReviewState::Ready, Some(checked))) => Json(checked.report).into_response(),
@@ -740,6 +802,7 @@ pub(crate) mod tests {
                 library_dir: Some("/music".into()),
                 blocked_reason: None,
                 faults: Vec::new(),
+                maybe_rest_of: None,
             },
             plan: delune_library::import::Plan {
                 tracks: Vec::new(),
@@ -821,6 +884,20 @@ pub(crate) mod tests {
         assert!(right.report.faults.is_empty() && right.report.blocked_reason.is_none());
         apply_track_count(&mut right, 0, false);
         assert!(right.report.faults.is_empty(), "an unknown count isn't a fault");
+    }
+
+    /// Maybe the rest of an album the library has part of, maybe another album of its
+    /// name: it waits in Review, even for someone trusted, until accepted.
+    #[test]
+    fn a_maybe_rest_waits_in_review() {
+        let mut maybe = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut maybe, "Velvet Harbor/1994 - Velvet Harbor", false);
+        assert_eq!(maybe.report.faults, ["Maybe the rest of Velvet Harbor/1994 - Velvet Harbor, maybe another album"]);
+        assert!(maybe.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+        assert!(!imports_itself(&maybe.report));
+        let mut accepted = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut accepted, "Velvet Harbor/1994 - Velvet Harbor", true);
+        assert!(accepted.report.blocked_reason.is_none());
     }
 
     #[test]
@@ -942,6 +1019,93 @@ pub(crate) mod tests {
         assert_eq!(titles("fan"), ["Member Album: New from Test Artist"], "a follower of the artist");
         assert!(titles("ann").is_empty(), "nobody unrelated");
         assert!(titles("aidan").is_empty(), "not whoever did it");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Half an album in the library, the rest downloaded from a copy of another year, and
+    /// neither names a track total: nothing shows it's the rest rather than another
+    /// album. Even an admin's waits in Review, and "Join" plans it into the half's folder.
+    #[tokio::test]
+    async fn a_maybe_rest_joins_the_half_when_someone_says() {
+        use axum::body::Body;
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+
+        let root = std::env::temp_dir().join(format!("delune-join-rest-{}", std::process::id()));
+        let library = root.join("music");
+        let half = library.join("Velvet Harbor/1998 - Glass Orchard");
+        let song = |dir: &Path, n: u32, title: &str, year: &str| {
+            let track = n.to_string();
+            let tags = [
+                ("ALBUM", "Glass Orchard"),
+                ("ALBUMARTIST", "Velvet Harbor"),
+                ("ARTIST", "Velvet Harbor"),
+                ("TITLE", title),
+                ("TRACKNUMBER", track.as_str()),
+                ("DATE", year),
+            ];
+            delune_library::testing::flac_at(&dir.join(format!("{n:02} - {title}.flac")), &tags, 16, 44_100);
+        };
+        let titles = ["Paper Lanterns", "Salt Road", "Night Ferry", "Copper Sky", "Hollow Bells", "Quiet Engines"];
+        for (n, title) in (1..).zip(titles) {
+            song(&half, n, title, "1998");
+        }
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (aidans, _) = accounts.signed_in("aidan", true);
+        let app = AppState {
+            accounts,
+            data_dir: root.join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library.clone()), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        let (job, _cancel) =
+            crate::downloads::begin_external(&app, "test", "Glass Orchard", Some("Velvet Harbor"), "aidan");
+        let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        for (n, title) in (7..).zip(rest) {
+            song(&staging, n, title, "2008");
+        }
+        crate::downloads::finish_external(&app, &job.id, Ok(())).await;
+        let id = job.id;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let held = app.downloads.review(&id).and_then(|(_, _, c)| c).unwrap().report;
+        assert_eq!(held.maybe_rest_of.as_deref(), Some("Velvet Harbor/1998 - Glass Orchard"));
+        assert!(held.blocked_reason.is_some(), "it waits, even an admin's");
+        assert!(!status_settles(&app, &id, JobStatus::Imported).await, "and isn't imported by itself");
+
+        let router = crate::router(app.clone());
+        let post = |path: String| {
+            let request = axum::http::Request::post(path)
+                .header("authorization", format!("Bearer {aidans}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, response.into_body().collect().await.unwrap().to_bytes())
+            }
+        };
+        let (status, body) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let joined: ReviewReport = serde_json::from_slice(&body).unwrap();
+        assert_eq!(joined.maybe_rest_of, None);
+        assert!(joined.faults.iter().all(|f| !f.starts_with("Maybe the rest")), "{:?}", joined.faults);
+        let into = |report: &ReviewReport| {
+            report.tracks.iter().all(|t| t.destination.starts_with("Velvet Harbor/1998 - Glass Orchard/"))
+        };
+        assert!(!into(&held), "held, it would be an album of its own");
+        assert!(into(&joined), "joined, it goes in the half's folder: {:?}", joined.tracks);
+        assert_eq!(app.downloads.get(&id).unwrap().join_to.as_deref(), Some("Velvet Harbor/1998 - Glass Orchard"));
+        let (status, _) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_ne!(status, StatusCode::OK, "nothing left to join");
 
         std::fs::remove_dir_all(root).unwrap();
     }

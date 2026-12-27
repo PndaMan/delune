@@ -134,6 +134,8 @@ export type ReviewReport = {
   blocked_reason: string | null
   /** What's wrong with it as an album: missing tracks, wrong lengths, mixed quality. */
   faults: string[]
+  /** The library folder of part of an album by this name these may be the rest of. */
+  maybe_rest_of: string | null
 }
 
 export type ImportResult = { imported: number; folder: string; scan_started: boolean }
@@ -174,6 +176,8 @@ export type DownloadJob = {
   hunt_id: string | null
   /** Someone looked at its album faults and wants it anyway. */
   faults_accepted: boolean
+  /** Someone said these songs are the rest of the album in this library folder. */
+  join_to: string | null
   /** Looking for another copy in the background; if none turns up, `error` says why. */
   finding_another: boolean  /** The outside downloader's last line, as it printed it, when its fetch got nothing. */
   last_line: string | null
@@ -526,6 +530,8 @@ export const api = {
   },
   /** Import an album despite its faults. */
   acceptFaults: (id: string) => send<ReviewReport>("POST", `/downloads/${encodeURIComponent(id)}/accept-faults`),
+  /** These songs are the rest of the album the review says they may be the rest of. */
+  joinRest: (id: string) => send<ReviewReport>("POST", `/downloads/${encodeURIComponent(id)}/join`),
   importRelease: async (id: string): Promise<ImportResult> => {
     const res = await fetch(`/api/v1/downloads/${encodeURIComponent(id)}/import`, { method: "POST" })
     if (!res.ok) throw await toApiError(res)
