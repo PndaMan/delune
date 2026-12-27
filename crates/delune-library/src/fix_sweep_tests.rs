@@ -317,7 +317,7 @@ const MODES: &[Mode] = &[
 ];
 
 /// Run one case; `Err` says what went wrong.
-#[allow(clippy::too_many_lines, reason = "one case for each mode, side by side")]
+#[allow(clippy::too_many_lines, clippy::similar_names, reason = "one case for each mode, side by side")]
 fn case(scenario: Scenario, artist_album: (&str, &str), size: usize, mode: Mode) -> Result<(), String> {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
