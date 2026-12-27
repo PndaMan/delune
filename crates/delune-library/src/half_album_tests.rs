@@ -1102,8 +1102,8 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Option<String>)> {
 /// Half an album imported as delune would, then the rest from an untargeted search
 /// (a Soulseek search, not aimed at the album) whose copy spells the album another way.
 /// The import puts it in a folder of its own; Fix all, or Fix in Split albums where it
-/// asks, makes it one album under the spelling most of its tracks have (the first
-/// half's on a tie), and Undo puts it back.
+/// asks, makes it one album under the first half's spelling (it was there first), and
+/// Undo puts it back.
 #[test]
 fn half_and_the_rest_spelt_another_way() {
     let mut failures = Vec::new();
@@ -1134,8 +1134,9 @@ fn half_and_the_rest_spelt_another_way() {
                     }
                     one_album(root, &first, &later)?;
                     let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
-                    // The spelling most tracks have; on a tie, the half that was there first.
-                    let want = if later.len() > first.len() { spelt } else { ALBUM };
+                    // Neither names a release: the half that was there first, however many
+                    // tracks the rest has.
+                    let want = ALBUM;
                     if names != BTreeSet::from([Some(want.to_owned())]) {
                         return Err(format!("ends as {names:?}"));
                     }
@@ -1203,4 +1204,157 @@ fn half_and_another_album_a_letter_away_stay_two() {
         }
     }
     report(&failures, pairs.len());
+}
+
+const RELEASE: &str = "5f0c1b2a-0000-4000-8000-00000000c0de";
+
+fn release_ids(root: &Path) -> BTreeSet<Option<String>> {
+    library(root)
+        .iter()
+        .map(|p| album_tags::read(p).ok().and_then(|r| r.values.get(&album_tags::Field::ReleaseId)?.first().cloned()))
+        .collect()
+}
+
+/// The first half, then the rest untargeted and spelt another way, Fix all, and a press
+/// where Split albums asks. `Ok(asked)` when it ends as one album spelt `want`, every
+/// track naming `release` (when one does), every song once, and Undo puts it back.
+fn spelt_case(half: &Copy, rest: &Copy, first: &[usize], later: &[usize], want: &str) -> Result<bool, String> {
+    let root = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let root = root.path();
+    first_half(root, staging.path(), half, first);
+    let staged = rest.stage(&staging.path().join("rest"), later);
+    import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+    let before = snapshot(root);
+    let ids_before = release_ids(root);
+    fix_all(root)?;
+    let asked = outcome(root).albums.len() > 1;
+    if asked && press(root)? == 0 {
+        return Err(format!("two albums, and nothing to press: {:?}", outcome(root)));
+    }
+    one_album(root, first, later)?;
+    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+    if names != BTreeSet::from([Some(want.to_owned())]) {
+        return Err(format!("ends as {names:?}"));
+    }
+    let id = ids_before.iter().flatten().next().cloned();
+    if id.is_some() && release_ids(root) != BTreeSet::from([id.clone()]) {
+        return Err(format!("release ids now {:?}", release_ids(root)));
+    }
+    undo_everything(root);
+    if snapshot(root) != before || release_ids(root) != ids_before {
+        return Err("Undo didn't put it back".into());
+    }
+    Ok(asked)
+}
+
+/// The side a MusicBrainz release names wins, however many tracks the other has, and no
+/// track loses its release id.
+#[test]
+fn the_side_a_release_names_wins_and_keeps_its_id() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    // The judge's 3+9, 2+10 and 6+7 (one song in both), and more.
+    let splits: [(Vec<usize>, Vec<usize>); 5] = [
+        ((0..3).collect(), (3..12).collect()),
+        ((0..2).collect(), (2..12).collect()),
+        ((0..6).collect(), (5..12).collect()),
+        ((0..6).collect(), (6..12).collect()),
+        ((0..4).collect(), (3..12).collect()),
+    ];
+    for spelt in ["Glass Orchrd", "Glass Orhcard"] {
+        for (first, later) in &splits {
+            for released_half in [true, false] {
+                cases += 1;
+                let mut half = Copy::first();
+                let mut rest = Copy { album: spelt.into(), ..Copy::first() };
+                let want = if released_half {
+                    half.release = Some(RELEASE.into());
+                    ALBUM
+                } else {
+                    rest.release = Some(RELEASE.into());
+                    spelt
+                };
+                if let Err(e) = spelt_case(&half, &rest, first, later, want) {
+                    failures.push(format!(
+                        "{spelt:?}, {}+{}, release on the half {released_half}: {e}",
+                        first.len(),
+                        later.len()
+                    ));
+                }
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// The rest names no year: maybe one album, so Split albums asks, never Fix all.
+#[test]
+fn a_rest_without_a_year_is_asked_about() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for spelt in ["Glass Orchrd", "Glass Orhcard", "Glass Orchardd"] {
+        for (rest_name, first, later) in rests() {
+            for year_on_half in [true, false] {
+                cases += 1;
+                let mut half = Copy::first();
+                let mut rest = Copy { album: spelt.into(), ..Copy::first() };
+                let unsaid = if year_on_half { &mut rest } else { &mut half };
+                (unsaid.year, unsaid.date) = (None, None);
+                match spelt_case(&half, &rest, &first, &later, ALBUM) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        failures
+                            .push(format!("{spelt:?}, {rest_name}, year on half {year_on_half}: Fix all joined it"));
+                    }
+                    Err(e) => failures.push(format!("{spelt:?}, {rest_name}, year on half {year_on_half}: {e}")),
+                }
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// Another album a letter or number away, one side without a year: never offered.
+#[test]
+fn another_album_without_a_year_is_not_offered() {
+    let mut failures = Vec::new();
+    let pairs = [
+        ("Glass Orchard Vol. 1", "Glass Orchard Vol. 2"),
+        ("Glass Orchard I", "Glass Orchard II"),
+        ("Glass Orchard Part 1", "Glass Orchard Part 2"),
+        ("Glass Orchard Side A", "Glass Orchard Side B"),
+        ("Night Life", "Night Lite"),
+        ("Hollow Man", "Hollow Men"),
+    ];
+    for (album, other) in pairs {
+        for year_on_half in [true, false] {
+            let half = Copy { album: album.into(), ..Copy::first() };
+            let mut rest = Copy { album: other.into(), ..Copy::first() };
+            let mut half = half;
+            let unsaid = if year_on_half { &mut rest } else { &mut half };
+            (unsaid.year, unsaid.date) = (None, None);
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let root = root.path();
+            let (first, later): (Vec<usize>, Vec<usize>) = ((0..6).collect(), (6..12).collect());
+            first_half(root, staging.path(), &half, &first);
+            let staged = rest.stage(&staging.path().join("rest"), &later);
+            if let Err(e) =
+                import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })
+            {
+                failures.push(format!("{album:?}/{other:?}: import {e}"));
+                continue;
+            }
+            if let Err(e) = fix_all(root) {
+                failures.push(format!("{album:?}/{other:?}: fix {e}"));
+                continue;
+            }
+            let offered: Vec<_> = splits::scan(root).findings.into_iter().map(|f| f.folders).collect();
+            if outcome(root).albums.len() != 2 || !offered.is_empty() {
+                failures.push(format!("{album:?}/{other:?}, year on half {year_on_half}: offered {offered:?}"));
+            }
+        }
+    }
+    report(&failures, pairs.len() * 2);
 }
