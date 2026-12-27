@@ -293,7 +293,7 @@ async fn case(scenario: Scenario, mode: Mode) -> Result<(), String> {
     // A change made since the check may settle it by itself (the extra copy deleted); then only the job's own word
     // counts, and it mustn't say fixed.
     let stale = matches!(mode, Mode::Modified | Mode::Deleted | Mode::DuringImport);
-    if said_fixed != gone && !(stale && !said_fixed) {
+    if (said_fixed || !stale) && said_fixed != gone {
         return Err(format!(
             "the job said {job} but a fresh check {} it",
             if gone { "doesn't find" } else { "still finds" }
