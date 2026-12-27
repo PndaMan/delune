@@ -292,21 +292,35 @@ fn holds(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>, t
     }
     if !tracks.is_empty() {
         // Each library song stands for one track: "Intro" once doesn't hold both discs' intros.
-        // The closest match wins: an exact one before a tolerant one. A tag-less "Velvet
-        // Harbor - Glass Hours" is "Glass Hours".
+        // The closest match wins, whichever track comes first: every exact match is made
+        // before any tolerant one. A tag-less "Velvet Harbor - Glass Hours" is "Glass Hours".
         let artists = [found.artist.as_deref().unwrap_or_default()];
-        let mut have: Vec<Option<&str>> = found.tracks.iter().map(|t| Some(t.title.as_str())).collect();
-        return tracks.iter().filter(|t| !song_key(&t.title).is_empty() || !loose_words(&t.title).is_empty()).all(
-            |t| {
-                let best = have
+        let wanted: Vec<&str> = tracks
+            .iter()
+            .map(|t| t.title.as_str())
+            .filter(|t| !song_key(t).is_empty() || !loose_words(t).is_empty())
+            .collect();
+        let mut used = vec![false; found.tracks.len()];
+        let mut held = vec![false; wanted.len()];
+        let mut levels = tiers.to_vec();
+        levels.sort_unstable();
+        for level in levels {
+            for (w, title) in wanted.iter().enumerate() {
+                if held[w] {
+                    continue;
+                }
+                let at = found
+                    .tracks
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, h)| h.map(|h| (song_match(&t.title, h, &artists, tiers), i)))
-                    .filter(|&(tier, _)| tier > 0)
-                    .min();
-                best.is_some_and(|(_, i)| have[i].take().is_some())
-            },
-        );
+                    .position(|(i, h)| !used[i] && song_match(title, &h.title, &artists, &[level]) == level);
+                if let Some(i) = at {
+                    used[i] = true;
+                    held[w] = true;
+                }
+            }
+        }
+        return held.iter().all(|&h| h);
     }
     track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
 }
@@ -412,7 +426,7 @@ mod tests {
                     album: Some(oracle.album.clone()),
                     ..library(LibraryState::InLibrary, &[title])
                 };
-                *owned != 2 && read(&library, file, &[&oracle.artist, &oracle.album]) != (*owned == 1)
+                read(&library, file, &[&oracle.artist, &oracle.album]) != (*owned == 1)
             })
             .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
             .collect();

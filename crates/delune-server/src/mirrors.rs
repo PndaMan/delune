@@ -752,7 +752,7 @@ mod tests {
                 let (titles, loose) = delune_core::song_match::file_readings(file, &[&oracle.artist, &oracle.album]);
                 let owns = titles.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[1, 2]))
                     || loose.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[3]));
-                *owned != 2 && owns != (*owned == 1)
+                owns != (*owned == 1)
             })
             .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
             .collect();

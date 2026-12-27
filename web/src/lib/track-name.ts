@@ -94,6 +94,9 @@ export function fileTitles(fileName: string, context: readonly (string | null | 
   if (!AUDIO.has(primary.extension)) return [primary.title]
   const stem = tidyStem(fileName.slice(0, dot)).replace(/_/g, " ").trim()
   const titles = [primary.title, stem]
+  // A scene release's group comes after the title: "01-velvet_harbor-glass_hours-grp".
+  const scene = sceneParts(tidyStem(fileName.slice(0, dot)))
+  if (scene?.length === 3 && !VERSION_TAIL.test(scene[2])) titles.push(scene[1])
   const parts = stem.split(/\s+-\s+/)
   const numberIndex = parts.findIndex((p) => /^\d{1,3}$/.test(p.trim()))
   let rest: string[] | null = null
@@ -117,6 +120,12 @@ export function fileTitles(fileName: string, context: readonly (string | null | 
   return [...new Set(titles.filter(Boolean))]
 }
 
+/** A scene release's name after its number: "01-velvet_harbor-glass_hours-grp" is "velvet harbor", "glass hours", "grp". */
+function sceneParts(raw: string): string[] | null {
+  const scene = !raw.includes(" ") ? raw.match(/^(\d{1,3})-([^-].*)$/) : null
+  return scene ? scene[2].split("-").map((p) => p.replace(/_/g, " ").trim()).filter(Boolean) : null
+}
+
 /** Scene file names are all lower case; "creep (original version)" reads as "Creep (Original Version)". */
 function tidyCase(title: string): string {
   if (title !== title.toLowerCase()) return title
@@ -131,6 +140,18 @@ export function isSceneName(folder: string): boolean {
 /** Bracketed words that are notes, not part of the song's name: "(feat. …)", "[2011 Remaster]". */
 const NOTE = /^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo/i
 
+/** Words that name another recording or song, even beside a note word: "(Mono Remix)". */
+const VERSION_WORDS = new Set([
+  ...["remix", "mix", "edit", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended"],
+  ...["again", "pt", "part", "reprise", "interlude", "intro", "outro", "session", "sessions", "unplugged", "sped"],
+  ...["slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore"],
+  ...["recorded", "rerecorded", "8d"],
+])
+const namesVersion = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => VERSION_WORDS.has(w))
+
+/** A bracket that drops out of a title: a note or a tag that names no version. "(Live - Remastered 2011)" stays. */
+const drops = (inner: string) => (NOTE.test(inner) || isQuality(inner)) && !namesVersion(inner)
+
 /** A dash tail that only labels the recording: "- 2011 Remaster", "- 24 Bit Remaster", "- Mono". */
 const DASH_LABEL =
   /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
@@ -139,7 +160,7 @@ const DASH_LABEL =
 function isDashLabel(part: string): boolean {
   const bare = part.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (group: string, round?: string, square?: string) => {
     const inner = round ?? square ?? ""
-    return NOTE.test(inner) || isQuality(inner) ? " " : group
+    return drops(inner) ? " " : group
   })
   if (!bare.trim()) return bare !== part
   return DASH_LABEL.test(bare) || isQuality(bare)
@@ -195,7 +216,7 @@ export function titleKey(title: string): string {
     .normalize("NFC")
     .replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_, round: string | undefined, square: string | undefined) => {
       const inner = round ?? square ?? ""
-      return NOTE.test(inner) || isQuality(inner) ? "" : ` ${inner} `
+      return drops(inner) ? "" : ` ${inner} `
     })
     .split(/\s+[-–—]\s+/)
     .filter((part, i) => i === 0 || !isDashLabel(part))
@@ -259,7 +280,7 @@ export function looseWords(title: string): string[] {
     .replace(/['’]/g, "")
     .replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_, round: string | undefined, square: string | undefined) => {
       const inner = round ?? square ?? ""
-      return LOOSE_NOTE.test(inner) ? "" : ` ${inner} `
+      return LOOSE_NOTE.test(inner) && !namesVersion(inner) ? "" : ` ${inner} `
     })
     .replace(/&/g, "and")
     .replace(/colour/g, "color")
@@ -273,7 +294,12 @@ export function looseWords(title: string): string[] {
  * "Glass Hours" and "Glass Hours [E]" are; "Night" and "Nightmare", or "Glass Hours" and
  * "Glass Hours Again", aren't.
  */
-export function looseSame(a: string, b: string, longerA = false): boolean {
+export function looseSame(
+  a: string,
+  b: string,
+  longerA = false,
+  artists: readonly (string | null | undefined)[] = [],
+): boolean {
   const [wa, wb] = [looseWords(a), looseWords(b)]
   const [ka, kb] = [wa.join(""), wb.join("")]
   if (!ka || !kb) return false
@@ -281,6 +307,9 @@ export function looseSame(a: string, b: string, longerA = false): boolean {
   // `longerA`: only `a` may have the extra words.
   if (longerA && ka.length < kb.length) return false
   const [words, long, short] = ka.length >= kb.length ? [wa, ka, kb] : [wb, kb, ka]
+  const named = artists.filter((x): x is string => !!x).map((x) => wordsOf(lower(x).replace(/&/g, " and ")))
+  if (!onlyDecorated(ka.length >= kb.length ? a : b, ka.length >= kb.length ? b : a, named.filter((w) => w.length > 0)))
+    return false
   // main's rule.
   if ([...short].length < 4 || !long.includes(short) || LOOSE_VERSION.test(long.replace(short, ""))) return false
   // Less its mistakes: the shorter title must be whole words of the longer, and what's left
@@ -301,11 +330,102 @@ export function looseSame(a: string, b: string, longerA = false): boolean {
   return false
 }
 
+const lower = (text: string) =>
+  text.normalize("NFKD").toLowerCase().replace(LATIN_MARKS, "$1").replace(/ς/g, "σ").normalize("NFC")
+const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+
+/** Words a bracket may hold and still only decorate a title: "(Official Audio)", "[E]", "(Mastered for iTunes)". */
+const DECOR_WORDS = new Set([
+  ...["e", "explicit", "clean", "official", "audio", "video", "music", "lyric", "lyrics", "visualizer", "visualiser"],
+  ...["mastered", "remastered", "remaster", "for", "itunes", "vinyl", "rip", "sacd", "hidden", "track", "deluxe"],
+  ...["edition", "single", "bonus", "album", "mono", "stereo", "hq", "hd", "hi", "res", "hires", "lossless", "web"],
+  ...["cd", "digital", "digitally", "bit", "uncensored"],
+])
+
+/** A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part. */
+function filing(word: string): boolean {
+  if (/^0\d+$/.test(word)) return true
+  const m = word.match(/^([a-zA-Z]{1,5})(\d{1,3})$/)
+  return !!m && !VERSION_WORDS.has(m[1])
+}
+
+const sameWords = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i])
+
+/** A bracket that only decorates a title: a note, a tag, a catalogue number ("CAT-0123"), the artist, or only decoration words. */
+function decoration(inner: string, artists: string[][]): boolean {
+  const lowered = inner.toLowerCase()
+  if (drops(lowered) || (LOOSE_NOTE.test(lowered) && !namesVersion(lowered)) || isQuality(lowered)) return true
+  const words = wordsOf(lowered)
+  if (words.length === 2 && /^[a-z]{2,5}$/.test(words[0]) && /^\d{2,6}$/.test(words[1])) return true
+  return (
+    words.length > 0 &&
+    (artists.some((a) => sameWords(a, words)) || words.every((w) => DECOR_WORDS.has(w) || filing(w) || /^\d{4}$/.test(w)))
+  )
+}
+
+/** A title's words once its decorations are out: brackets that only decorate, dash labels, a featured artist ("ft Bo Rix"). */
+function coreWords(title: string, artists: string[][]): string[] {
+  const kept = lower(title)
+    .replace(/['’]/g, "")
+    .replace(/\(([^)]*)\)|\[([^\]]*)\]|\{([^}]*)\}/g, (_, ...inner: (string | undefined)[]) => {
+      const text = inner[0] ?? inner[1] ?? inner[2] ?? ""
+      return decoration(text, artists) ? " " : ` ${text} `
+    })
+  const parts = dashParts(kept)
+  while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
+  const words = wordsOf(parts.join(" ").replace(/&/g, " and ").replace(/colour/g, "color"))
+  const cut = words.findIndex((w, i) => i > 0 && (w === "ft" || w === "feat" || w === "featuring"))
+  return cut > 0 ? words.slice(0, cut) : words
+}
+
+/** Split on a dash that's a word of its own, as the server's `dash_parts`. */
+const dashParts = (text: string) =>
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .split(/(?:^| )[-–—](?= |$)/)
+    .map((p) => p.trim())
+
+/**
+ * Whether the longer title only decorates the shorter: every word beyond the shorter's is a
+ * decoration. "Love Song" isn't "Love"; "Glass Hours (Official Audio)" and "Track01 Glass
+ * Hours" are "Glass Hours". One whole dash segment, first or last, may be an artist.
+ */
+function onlyDecorated(long: string, short: string, artists: string[][]): boolean {
+  const parts = dashParts(long)
+  const longs = [long]
+  if (parts.length > 1) {
+    if (!VERSION_TAIL.test(parts[0])) longs.push(parts.slice(1).join(" - "))
+    if (!VERSION_TAIL.test(parts.at(-1) ?? "")) longs.push(parts.slice(0, -1).join(" - "))
+  }
+  return longs.some((l) => decorates(l, short, artists))
+}
+
+function decorates(long: string, short: string, artists: string[][]): boolean {
+  const [lw, sw] = [coreWords(long, artists), coreWords(short, artists)]
+  const key = sw.join("")
+  if (!key) return false
+  // What's left either side: numbers, or the artist.
+  const aside = (words: string[]) => {
+    const left = words.filter((w) => !filing(w))
+    return left.length === 0 || artists.some((a) => sameWords(a, left))
+  }
+  for (let i = 0; i < lw.length; i++) {
+    let joined = ""
+    let end = i
+    while (end < lw.length && joined.length < key.length) joined += lw[end++]
+    if (joined === key && aside(lw.slice(0, i)) && aside(lw.slice(end))) return true
+  }
+  return false
+}
+
 /** Words that make a bracket name another recording or another song: it stays in a bare key. */
 const KEEPS = new Set([
   ...DISTINCT,
   ...["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged"],
   ...["sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore"],
+  ...["intro", "outro", "recorded", "rerecorded", "8d"],
 ])
 
 /** Words that name another song, not another recording: the loose match and the keys see to them. */
@@ -323,7 +443,7 @@ export function recordingMarks(title: string, artists: readonly (string | null |
   }
   const outside = title.replace(/\(([^)]*)\)|\[([^\]]*)\]|\{([^}]*)\}/g, (_, ...inner: (string | undefined)[]) => {
     const text = inner[0] ?? inner[1] ?? inner[2] ?? ""
-    if (!NOTE.test(text) && !isQuality(text)) add(text)
+    if (!drops(text)) add(text)
     return " "
   })
   // A leading artist isn't a tail: "Velvet Harbor - Live Wire" has none.
@@ -402,9 +522,9 @@ export function songMatch(
   // main's own match on the titles as they are; on their tidier forms, only the title read
   // from the file may have extra words (an artist, a tag), never the library's: "Flares [FLAC]"
   // isn't "Northern Flares" where main didn't say so.
-  if (looseSame(title, library)) return 3
+  if (looseSame(title, library, false, artists)) return 3
   const mine = looseForms(title, artists)
-  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l, true))) ? 3 : 0
+  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l, true, artists))) ? 3 : 0
 }
 
 /** How a file is a library song, as [`songMatch`]: the best of its readings. */

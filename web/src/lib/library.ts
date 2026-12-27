@@ -63,24 +63,21 @@ export function ownership(candidate: Candidate, library: LibraryMatch | undefine
   if (!library || library.state !== "in-library") return null
   const context = [library.artist, library.album]
   // Each library song stands for one file: an album with "Intro" once doesn't own both discs' intros.
-  const left: (string | null)[] = library.tracks.map((t) => t.title)
-
-  const missing = new Set<string>()
-  let owned = 0
-  for (const file of candidate.files) {
-    if (!file.audio) continue
-    // The closest match wins: an exact one before a tolerant one, the best reading first.
-    let best = { tier: 4, at: -1 }
-    left.forEach((title, at) => {
-      if (title === null) return
-      const tier = fileMatch(file.name, title, context)
-      if (tier > 0 && tier < best.tier) best = { tier, at }
+  // The closest match wins, whichever file comes first: every exact match is made before any
+  // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
+  const audio = candidate.files.filter((f) => f.audio)
+  const tiers = audio.map((file) => library.tracks.map((t) => fileMatch(file.name, t.title, context)))
+  const used = library.tracks.map(() => false)
+  const held = audio.map(() => false)
+  for (const tier of [1, 2, 3]) {
+    audio.forEach((_, f) => {
+      if (held[f]) return
+      const at = tiers[f].findIndex((t, i) => t === tier && !used[i])
+      if (at >= 0) [used[at], held[f]] = [true, true]
     })
-    if (best.at >= 0) {
-      left[best.at] = null
-      owned++
-    } else missing.add(file.name)
   }
+  const missing = new Set(audio.filter((_, f) => !held[f]).map((f) => f.name))
+  const owned = held.filter(Boolean).length
   return { complete: missing.size === 0, missing, owned }
 }
 

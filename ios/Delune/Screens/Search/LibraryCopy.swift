@@ -29,20 +29,21 @@ enum LibraryCopy {
     /// intros. Same rules as the web's `ownership` (fixtures/matching/tracks.json).
     static func missing(_ audio: [CandidateFile], in holding: LibraryHolding?) -> [CandidateFile] {
         guard let holding, holding.owned else { return audio }
-        var left: [String?] = holding.tracks.map(\.title)
         let context = [holding.artist, holding.album]
-        return audio.filter { file in
-            // The closest match wins: an exact one before a tolerant one.
-            var best: (tier: Int, at: Int)?
-            for (at, title) in left.enumerated() {
-                guard let title else { continue }
-                let tier = fileMatch(file.name, library: title, context: context)
-                if tier > 0, tier < (best?.tier ?? 4) { best = (tier, at) }
+        // The closest match wins, whichever file comes first: every exact match is made before any
+        // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
+        let tiers = audio.map { file in holding.tracks.map { fileMatch(file.name, library: $0.title, context: context) } }
+        var used = Array(repeating: false, count: holding.tracks.count)
+        var held = Array(repeating: false, count: audio.count)
+        for tier in 1...3 {
+            for f in audio.indices where !held[f] {
+                if let at = tiers[f].indices.first(where: { tiers[f][$0] == tier && !used[$0] }) {
+                    used[at] = true
+                    held[f] = true
+                }
             }
-            guard let best else { return true }
-            left[best.at] = nil
-            return false
         }
+        return audio.indices.filter { !held[$0] }.map { audio[$0] }
     }
 
     /// Bracketed words that are notes, not part of the song's name: "(feat. …)", "[2011 Remaster]".
@@ -54,6 +55,23 @@ enum LibraryCopy {
 
     private static func isNote(_ inner: String) -> Bool {
         inner.range(of: note, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(inner)
+    }
+
+    /// Words that name another recording or song, even beside a note word: "(Mono Remix)".
+    private static let versionNames: Set<String> = [
+        "remix", "mix", "edit", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended",
+        "again", "pt", "part", "reprise", "interlude", "intro", "outro", "session", "sessions", "unplugged", "sped",
+        "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore",
+        "recorded", "rerecorded", "8d",
+    ]
+
+    private static func namesVersion(_ text: String) -> Bool {
+        alnumWords(text.lowercased()).contains { versionNames.contains($0) }
+    }
+
+    /// A bracket that drops out of a title: a note or a tag that names no version. "(Live - Remastered 2011)" stays.
+    private static func drops(_ inner: String) -> Bool {
+        isNote(inner) && !namesVersion(inner)
     }
 
     /// A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster".
@@ -70,7 +88,7 @@ enum LibraryCopy {
                 rest = inside
                 continue
             }
-            if isNote(String(inside[..<end])) {
+            if drops(String(inside[..<end])) {
                 bare += " "
                 dropped = true
             } else {
@@ -216,6 +234,8 @@ enum LibraryCopy {
         else { return [primary] }
         let stem = tidyStem(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         var titles = [primary, stem]
+        // A scene release's group comes after the title: "01-velvet_harbor-glass_hours-grp".
+        if let scene = sceneParts(tidyStem(leaf[..<dot])), scene.count == 3, !isVersion(scene[2]) { titles.append(scene[1]) }
         let parts = dashParts(stem)
         let isNumber = { (part: String) in (1...3).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber } }
         var rest: [String]?
@@ -238,6 +258,17 @@ enum LibraryCopy {
         }
         var seen = Set<String>()
         return titles.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// A scene release's name after its number: "01-velvet_harbor-glass_hours-grp" is "velvet
+    /// harbor", "glass hours", "grp".
+    private static func sceneParts(_ raw: String) -> [String]? {
+        guard !raw.contains(" "), raw.range(of: #"^\d{1,3}-[^-]"#, options: .regularExpression) != nil,
+              let dash = raw.firstIndex(of: "-")
+        else { return nil }
+        return raw[raw.index(after: dash)...].split(separator: "-")
+            .map { $0.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     /// The title after a leading "A1 ", "03. " or "2-04 ".
@@ -285,6 +316,7 @@ enum LibraryCopy {
     private static let keeps: Set<String> = [
         "mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged",
         "sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore",
+        "intro", "outro", "recorded", "rerecorded", "8d",
     ]
     /// Words that name another song, not another recording: the loose match and the keys see to them.
     private static let songWords: Set<String> = ["again", "pt", "part"]
@@ -311,7 +343,7 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if !isNote(inner) { add(inner) }
+            if !drops(inner) { add(inner) }
             outside += " "
             rest = inside[inside.index(after: end)...]
         }
@@ -346,7 +378,9 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if inner.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) == nil { kept += " \(inner) " }
+            if inner.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) == nil || namesVersion(inner) {
+                kept += " \(inner) "
+            }
             rest = inside[inside.index(after: end)...]
         }
         kept += rest
@@ -355,13 +389,16 @@ enum LibraryCopy {
 
     /// Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
     /// With `longerA`, only `a` may be the longer title.
-    nonisolated static func looseSame(_ a: String, _ b: String, longerA: Bool = false) -> Bool {
+    nonisolated static func looseSame(_ a: String, _ b: String, longerA: Bool = false, artists: [String?] = []) -> Bool {
         let (wa, wb) = (looseWords(a), looseWords(b))
         let (ka, kb) = (wa.joined(), wb.joined())
         if ka.isEmpty || kb.isEmpty { return false }
         if ka == kb { return true }
         if longerA, ka.utf8.count < kb.utf8.count { return false }
         let (words, long, short) = ka.utf8.count >= kb.utf8.count ? (wa, ka, kb) : (wb, kb, ka)
+        let named = artists.compactMap { $0 }.map { alnumWords(fold($0).replacingOccurrences(of: "&", with: " and ")) }.filter { !$0.isEmpty }
+        let longFirst = ka.utf8.count >= kb.utf8.count
+        guard onlyDecorated(longFirst ? a : b, longFirst ? b : a, artists: named) else { return false }
         // main's rule.
         guard short.count >= 4, let first = long.range(of: short) else { return false }
         var left = long
@@ -383,6 +420,103 @@ enum LibraryCopy {
             guard edges.contains(i), edges.contains(end) else { continue }
             let rest = zip(words, starts).filter { $0.1 < i || $0.1 >= end }.map(\.0)
             if !rest.contains(where: { distinct.contains($0) }) { return true }
+        }
+        return false
+    }
+
+    /// Words a bracket may hold and still only decorate a title: "(Official Audio)", "[E]".
+    private static let decorWords: Set<String> = [
+        "e", "explicit", "clean", "official", "audio", "video", "music", "lyric", "lyrics", "visualizer", "visualiser",
+        "mastered", "remastered", "remaster", "for", "itunes", "vinyl", "rip", "sacd", "hidden", "track", "deluxe",
+        "edition", "single", "bonus", "album", "mono", "stereo", "hq", "hd", "hi", "res", "hires", "lossless", "web",
+        "cd", "digital", "digitally", "bit", "uncensored",
+    ]
+
+    /// A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part.
+    private static func filing(_ word: String) -> Bool {
+        if word.range(of: #"^0[0-9]+$"#, options: .regularExpression) != nil { return true }
+        guard word.range(of: #"^[a-zA-Z]{1,5}[0-9]{1,3}$"#, options: .regularExpression) != nil else { return false }
+        return !versionNames.contains(String(word.prefix(while: { $0.isASCII && $0.isLetter })))
+    }
+
+    /// A bracket that only decorates a title: a note, a tag, a catalogue number ("CAT-0123"), the
+    /// artist, or only decoration words.
+    private static func decoration(_ inner: String, artists: [[String]]) -> Bool {
+        let lowered = inner.lowercased()
+        if drops(lowered) || (lowered.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) != nil && !namesVersion(lowered))
+            || isQuality(lowered)
+        {
+            return true
+        }
+        let words = alnumWords(lowered)
+        if words.count == 2, words[0].range(of: #"^[a-z]{2,5}$"#, options: .regularExpression) != nil,
+           words[1].range(of: #"^[0-9]{2,6}$"#, options: .regularExpression) != nil
+        {
+            return true
+        }
+        let isYear = { (w: String) in w.count == 4 && w.allSatisfy { $0.isASCII && $0.isNumber } }
+        return !words.isEmpty && (artists.contains(words) || words.allSatisfy { decorWords.contains($0) || filing($0) || isYear($0) })
+    }
+
+    /// A title's words once its decorations are out: brackets that only decorate, dash labels, a
+    /// featured artist ("ft Bo Rix").
+    private static func coreWords(_ title: String, artists: [[String]]) -> [String] {
+        let lowered = fold(title).replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "\u{2019}", with: "")
+        var kept = ""
+        var rest = Substring(lowered)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" || $0 == "{" }) {
+            kept += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : rest[open] == "[" ? "]" : "}"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                kept.append(rest[open])
+                rest = inside
+                continue
+            }
+            let inner = String(inside[..<end])
+            kept += decoration(inner, artists: artists) ? " " : " \(inner) "
+            rest = inside[inside.index(after: end)...]
+        }
+        kept += rest
+        var parts = dashParts(kept)
+        while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
+        let words = alnumWords(parts.joined(separator: " ").replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: "colour", with: "color"))
+        if let cut = words.indices.dropFirst().first(where: { ["ft", "feat", "featuring"].contains(words[$0]) }) {
+            return Array(words[..<cut])
+        }
+        return words
+    }
+
+    /// Whether the longer title only decorates the shorter: every word beyond the shorter's is a
+    /// decoration. "Love Song" isn't "Love"; "Glass Hours (Official Audio)" and "Track01 Glass Hours"
+    /// are "Glass Hours". One whole dash segment, first or last, may be an artist.
+    private static func onlyDecorated(_ long: String, _ short: String, artists: [[String]]) -> Bool {
+        let parts = dashParts(long)
+        var longs = [long]
+        if parts.count > 1 {
+            if !isVersion(parts[0]) { longs.append(parts.dropFirst().joined(separator: " - ")) }
+            if !isVersion(parts[parts.count - 1]) { longs.append(parts.dropLast().joined(separator: " - ")) }
+        }
+        return longs.contains { decorates($0, short, artists: artists) }
+    }
+
+    private static func decorates(_ long: String, _ short: String, artists: [[String]]) -> Bool {
+        let (lw, sw) = (coreWords(long, artists: artists), coreWords(short, artists: artists))
+        let key = sw.joined()
+        if key.isEmpty { return false }
+        // What's left either side: numbers, or the artist.
+        let aside = { (words: ArraySlice<String>) -> Bool in
+            let left = words.filter { !filing($0) }
+            return left.isEmpty || artists.contains(Array(left))
+        }
+        for i in lw.indices {
+            var joined = ""
+            var end = i
+            while end < lw.count, joined.utf8.count < key.utf8.count {
+                joined += lw[end]
+                end += 1
+            }
+            if joined == key, aside(lw[..<i]), aside(lw[end...]) { return true }
         }
         return false
     }
@@ -471,9 +605,9 @@ enum LibraryCopy {
         guard tiers.contains(3) else { return 0 }
         // main's own match on the titles as they are; on their tidier forms, only the title read
         // from the file may have extra words (an artist, a tag), never the library's.
-        if looseSame(title, library) { return 3 }
+        if looseSame(title, library, artists: artists) { return 3 }
         let mine = looseForms(title, artists: artists)
-        return looseForms(library, artists: artists).contains { l in mine.contains { looseSame($0, l, longerA: true) } } ? 3 : 0
+        return looseForms(library, artists: artists).contains { l in mine.contains { looseSame($0, l, longerA: true, artists: artists) } } ? 3 : 0
     }
 
     /// How a file is a library song, as `songMatch`: its guesses (`fileTitles`) by the exact and
@@ -514,7 +648,7 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if !isNote(inner) { kept += " \(inner) " }
+            if !drops(inner) { kept += " \(inner) " }
             rest = inside[inside.index(after: end)...]
         }
         kept += rest
@@ -543,12 +677,7 @@ enum LibraryCopy {
         let raw = tidyStem(leaf[..<dot])
 
         // Scene releases: "01-artist-title_words.flac".
-        if !raw.contains(" "), raw.range(of: #"^\d{1,3}-[^-]"#, options: .regularExpression) != nil,
-           let dash = raw.firstIndex(of: "-")
-        {
-            let parts = raw[raw.index(after: dash)...].split(separator: "-")
-                .map { $0.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
+        if let parts = sceneParts(raw) {
             let title = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : (parts.first ?? "")
             if !title.isEmpty { return title }
         }
