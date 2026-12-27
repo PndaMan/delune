@@ -35,12 +35,25 @@ enum LibraryCopy {
         let names = audio.map { file in group.map { withoutGroup(file.name, group: $0) } ?? file.name }
         // The closest match wins, whichever file comes first: every exact match is made before any
         // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
-        let tiers = names.map { name in holding.tracks.map { fileMatch(name, library: $0.title, context: context) } }
+        // Exact keys first, read once per file and per song; the tolerant match only runs on what's left.
+        let artists = Array(context.prefix(1))
+        let keys = names.map { Set(fileTitles($0, context: context).map(songKey).filter { !$0.isEmpty }) }
+        let songKeys = holding.tracks.map { libraryKey($0.title, artists: artists) }
+        var tiers = Array(repeating: [Int?](repeating: nil, count: holding.tracks.count), count: audio.count)
+        func tierOf(_ f: Int, _ i: Int) -> Int {
+            if let known = tiers[f][i] { return known }
+            let found = fileMatch(names[f], library: holding.tracks[i].title, context: context)
+            tiers[f][i] = found
+            return found
+        }
         var used = Array(repeating: false, count: holding.tracks.count)
         var held = Array(repeating: false, count: audio.count)
         for tier in 1...3 {
             for f in audio.indices where !held[f] {
-                if let at = tiers[f].indices.first(where: { tiers[f][$0] == tier && !used[$0] }) {
+                let at = holding.tracks.indices.first { i in
+                    !used[i] && (tier == 1 ? (!songKeys[i].isEmpty && keys[f].contains(songKeys[i])) : tierOf(f, i) == tier)
+                }
+                if let at {
                     used[at] = true
                     held[f] = true
                 }

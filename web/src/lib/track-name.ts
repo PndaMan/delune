@@ -1,3 +1,31 @@
+/**
+ * Every match reads the same titles and file names over and over (each file against each song),
+ * so the pure readings below are remembered by their text.
+ */
+const CACHES = {
+  titleKey: new Map<string, string>(),
+  libraryTitleKey: new Map<string, string>(),
+  looseWords: new Map<string, string[]>(),
+  recordingMarks: new Map<string, string>(),
+  bareTitle: new Map<string, string>(),
+  looseForms: new Map<string, string[]>(),
+  fileReadings: new Map<string, { titles: string[]; loose: string[] }>(),
+  drops: new Map<string, boolean>(),
+  isDashLabel: new Map<string, boolean>(),
+  isQuality: new Map<string, boolean>(),
+  tailDrops: new Map<string, boolean>(),
+  fileForms: new Map<string, FileForms>(),
+}
+function remember<R>(cache: Map<string, R>, key: string, make: () => R): R {
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const made = make()
+  if (cache.size >= 200_000) cache.clear()
+  cache.set(key, made)
+  return made
+}
+const contextKey = (artists: readonly (string | null | undefined)[]) => artists.map((a) => a ?? "").join("\u0001")
+
 const AUDIO = new Set(["flac", "alac", "wav", "aif", "aiff", "mp3", "m4a", "aac", "opus", "ogg", "oga", "wv", "ape", "dsf", "dff"])
 
 export type TrackName = {
@@ -273,6 +301,9 @@ function onlyTags(words: string[]): boolean {
  * other word is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
  */
 function drops(inner: string): boolean {
+  return remember(CACHES.drops, inner, () => dropsNow(inner))
+}
+function dropsNow(inner: string): boolean {
   const lowered = inner.toLowerCase()
   if (isQuality(lowered) || isCatalogue(lowered)) return true
   // "With" is a credit like "feat.": "(with Bo Rix)" drops, "(with the Bo Rix Trio)" doesn't.
@@ -287,6 +318,9 @@ const DASH_LABEL =
 
 /** A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster". */
 function isDashLabel(part: string): boolean {
+  return remember(CACHES.isDashLabel, part, () => isDashLabelNow(part))
+}
+function isDashLabelNow(part: string): boolean {
   const bare = part.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (group: string, round?: string, square?: string) => {
     const inner = round ?? square ?? ""
     return drops(inner) ? " " : group
@@ -309,6 +343,9 @@ const isNumber = (w: string | undefined) => !!w && /^\d{2,3}(\.\d)?$/.test(w)
  * "HQ", "Hi-Res", a year. The server and iOS read it word by word the same way.
  */
 export function isQuality(text: string): boolean {
+  return remember(CACHES.isQuality, text, () => isQualityNow(text))
+}
+function isQualityNow(text: string): boolean {
   const words: string[] = []
   for (const word of text.toLowerCase().replace(/hi[\s-]?res/g, "hires").split(/[\s\-/_,]+/)) {
     if (!word) continue
@@ -340,6 +377,9 @@ export function isQuality(text: string): boolean {
  * Letters of any script count, so "ひかり" has a key.
  */
 export function titleKey(title: string): string {
+  return remember(CACHES.titleKey, title, () => titleKeyNow(title))
+}
+function titleKeyNow(title: string): string {
   return title
     .normalize("NFKD")
     .toLowerCase()
@@ -370,6 +410,9 @@ export function titleKey(title: string): string {
  * Hours": the artist (`artists`) before the dash isn't part of the title.
  */
 export function libraryTitleKey(title: string, artists: readonly (string | null | undefined)[] = []): string {
+  return remember(CACHES.libraryTitleKey, `${title}\u0000${contextKey(artists)}`, () => libraryTitleKeyNow(title, artists))
+}
+function libraryTitleKeyNow(title: string, artists: readonly (string | null | undefined)[]): string {
   // "With" the album's artist is no other recording: "Glass Hours (with Velvet Harbor)".
   const withArtist = title.trimEnd().match(/^(.*)[([]([^()[\]]*)[)\]]$/)
   if (withArtist) {
@@ -415,6 +458,9 @@ const DISTINCT = new Set(["again", "pt", "part", "reprise", "interlude", "remix"
 
 /** main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count. */
 export function looseWords(title: string): string[] {
+  return remember(CACHES.looseWords, title, () => looseWordsNow(title))
+}
+function looseWordsNow(title: string): string[] {
   return title
     .normalize("NFKD")
     .toLowerCase()
@@ -446,18 +492,33 @@ export function looseSame(
   longerA = false,
   artists: readonly (string | null | undefined)[] = [],
 ): boolean {
-  const [wa, wb] = [looseWords(a), looseWords(b)]
-  const [ka, kb] = [wa.join(""), wb.join("")]
+  return looseSameForms(looseForm(a), looseForm(b), longerA, namedArtists(artists))
+}
+
+/** A title with its loose words, read once: what [`looseSame`] compares. */
+type LooseForm = { text: string; words: string[]; key: string }
+const looseForm = (text: string): LooseForm => {
+  const words = looseWords(text)
+  return { text, words, key: words.join("") }
+}
+const namedArtists = (artists: readonly (string | null | undefined)[]) =>
+  artists.filter((x): x is string => !!x).map((x) => wordsOf(lower(x).replace(/&/g, " and "))).filter((w) => w.length > 0)
+
+function looseSameForms(fa: LooseForm, fb: LooseForm, longerA: boolean, named: string[][]): boolean {
+  const ka = fa.key
+  const kb = fb.key
   if (!ka || !kb) return false
   if (ka === kb) return true
   // `longerA`: only `a` may have the extra words.
   if (longerA && ka.length < kb.length) return false
-  const [words, long, short] = ka.length >= kb.length ? [wa, ka, kb] : [wb, kb, ka]
-  const named = artists.filter((x): x is string => !!x).map((x) => wordsOf(lower(x).replace(/&/g, " and ")))
-  if (!onlyDecorated(ka.length >= kb.length ? a : b, ka.length >= kb.length ? b : a, named.filter((w) => w.length > 0)))
-    return false
-  // main's rule.
-  if ([...short].length < 4 || !long.includes(short) || LOOSE_VERSION.test(long.replace(short, ""))) return false
+  const aLong = ka.length >= kb.length
+  const long = aLong ? ka : kb
+  const short = aLong ? kb : ka
+  // main's rule, the cheap tests first.
+  if (!long.includes(short) || (short.length < 8 && [...short].length < 4)) return false
+  if (LOOSE_VERSION.test(long.replace(short, ""))) return false
+  const words = aLong ? fa.words : fb.words
+  if (!onlyDecorated(aLong ? fa.text : fb.text, aLong ? fb.text : fa.text, named)) return false
   // Less its mistakes: the shorter title must be whole words of the longer, and what's left
   // must not name another song.
   const starts: number[] = []
@@ -514,6 +575,9 @@ function decoration(inner: string, artists: string[][]): boolean {
 
 /** A trailing dash segment that isn't part of the title: a featured artist, a label ("2011 Remaster") or only tags. */
 function tailDrops(part: string): boolean {
+  return remember(CACHES.tailDrops, part, () => tailDropsNow(part))
+}
+function tailDropsNow(part: string): boolean {
   const lowered = part.trim().toLowerCase()
   const first = lowered.split(/[^\p{L}\p{N}]/u)[0]
   return (["feat", "ft", "featuring"].includes(first) && plainCredit(lowered)) || isDashLabel(part) || isQuality(lowered) || onlyTags(wordsOf(lowered))
@@ -596,6 +660,9 @@ const SONG_WORDS = new Set(["again", "pt", "part"])
  * "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
  */
 export function recordingMarks(title: string, artists: readonly (string | null | undefined)[] = []): string {
+  return remember(CACHES.recordingMarks, `${title}\u0000${contextKey(artists)}`, () => recordingMarksNow(title, artists))
+}
+function recordingMarksNow(title: string, artists: readonly (string | null | undefined)[]): string {
   const marks = new Set<string>()
   // In a bracket every word counts; in a dash tail, which may be the title's own, version words.
   const add = (text: string, every: boolean) => {
@@ -621,6 +688,9 @@ export function recordingMarks(title: string, artists: readonly (string | null |
  * and "(2)" stay.
  */
 export function bareTitle(title: string): string {
+  return remember(CACHES.bareTitle, title, () => bareTitleNow(title))
+}
+function bareTitleNow(title: string): string {
   return title.replace(/\(([^)]*)\)|\[([^\]]*)\]|\{([^}]*)\}/g, (group: string, ...inner: (string | undefined)[]) => {
     return drops(inner[0] ?? inner[1] ?? inner[2] ?? "") ? " " : group
   })
@@ -631,6 +701,9 @@ export function bareTitle(title: string): string {
  * (`artists`) or trailing labels ("- 2011 Remaster", "- Single"), and either one bare.
  */
 function looseForms(title: string, artists: readonly (string | null | undefined)[]): string[] {
+  return remember(CACHES.looseForms, `${title}\u0000${contextKey(artists)}`, () => looseFormsNow(title, artists))
+}
+function looseFormsNow(title: string, artists: readonly (string | null | undefined)[]): string[] {
   const parts = title.split(/\s+[-–—]\s+/)
   if (parts.length > 1 && artists.some((a) => !!a && titleKey(a) === titleKey(parts[0]))) parts.shift()
   while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
@@ -648,6 +721,12 @@ function looseForms(title: string, artists: readonly (string | null | undefined)
 export function fileReadings(
   fileName: string,
   context: readonly (string | null | undefined)[] = [],
+): { titles: string[]; loose: string[] } {
+  return remember(CACHES.fileReadings, `${fileName}\u0000${contextKey(context)}`, () => fileReadingsNow(fileName, context))
+}
+function fileReadingsNow(
+  fileName: string,
+  context: readonly (string | null | undefined)[],
 ): { titles: string[]; loose: string[] } {
   const dot = fileName.lastIndexOf(".")
   // A file that isn't audio is only its name: "Glass Hours.jpg" is no song.
@@ -671,20 +750,93 @@ export function songMatch(
   artists: readonly (string | null | undefined)[] = [],
   tiers: readonly number[] = [1, 2, 3],
 ): 0 | 1 | 2 | 3 {
-  const key = titleKey(title)
-  if (tiers.includes(1) && key && key === libraryTitleKey(library, artists)) return 1
+  return readingMatch(reading(title, artists), songForms(library, artists), namedArtists(artists), tiers)
+}
+
+/** A title read once for every song it's held to: its keys, recording marks and loose forms. */
+export type Reading = { key: string; bare: string; marks: string; raw: LooseForm; forms: LooseForm[] }
+/** A library song read once for every file held to it. */
+export type SongForms = { key: string; bare: string; marks: string; raw: LooseForm; forms: LooseForm[] }
+
+/** The key now, the rest when a match first needs it: most files are settled by their key. */
+function reading(title: string, artists: readonly (string | null | undefined)[]): Reading {
+  let bare: string | undefined
+  let marks: string | undefined
+  let raw: LooseForm | undefined
+  let forms: LooseForm[] | undefined
+  return {
+    key: titleKey(title),
+    get bare() {
+      return (bare ??= titleKey(bareTitle(title)))
+    },
+    get marks() {
+      return (marks ??= recordingMarks(title, artists))
+    },
+    get raw() {
+      return (raw ??= looseForm(title))
+    },
+    get forms() {
+      return (forms ??= looseForms(title, artists).map(looseForm))
+    },
+  }
+}
+
+/** A library song's forms; `artists`: the album's artist, who can lead a tag-less title. */
+export function songForms(library: string, artists: readonly (string | null | undefined)[] = []): SongForms {
+  return {
+    key: libraryTitleKey(library, artists),
+    bare: libraryTitleKey(bareTitle(library), artists),
+    marks: recordingMarks(library, artists),
+    raw: looseForm(library),
+    forms: looseForms(library, artists).map(looseForm),
+  }
+}
+
+function readingMatch(r: Reading, s: SongForms, named: string[][], tiers: readonly number[]): 0 | 1 | 2 | 3 {
+  if (tiers.includes(1) && r.key && r.key === s.key) return 1
+  const bareSame = tiers.includes(2) && !!r.bare && r.bare === s.bare
+  // Only the bare key can still match, and it doesn't: no need to read the marks.
+  if (!bareSame && !tiers.includes(3)) return 0
   // Past the exact key, two titles that name other recordings never match: "Lanterns [E]"
   // isn't "Lanterns (Sped Up)".
-  if (recordingMarks(title, artists) !== recordingMarks(library, artists)) return 0
-  const bare = titleKey(bareTitle(title))
-  if (tiers.includes(2) && bare && bare === libraryTitleKey(bareTitle(library), artists)) return 2
+  if (r.marks !== s.marks) return 0
+  if (bareSame) return 2
   if (!tiers.includes(3)) return 0
   // main's own match on the titles as they are; on their tidier forms, only the title read
   // from the file may have extra words (an artist, a tag), never the library's: "Flares [FLAC]"
   // isn't "Northern Flares" where main didn't say so.
-  if (looseSame(title, library, false, artists)) return 3
-  const mine = looseForms(title, artists)
-  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l, true, artists))) ? 3 : 0
+  if (looseSameForms(r.raw, s.raw, false, named)) return 3
+  return s.forms.some((l) => r.forms.some((f) => looseSameForms(f, l, true, named))) ? 3 : 0
+}
+
+/** A file name read once for every song it's held to, knowing the album's artist and title. */
+export type FileForms = { titles: Reading[]; loose: Reading[]; named: string[][] }
+export function fileForms(fileName: string, context: readonly (string | null | undefined)[] = []): FileForms {
+  // The same rip turns up from many peers: its files are read once.
+  return remember(CACHES.fileForms, `${fileName}\u0000${contextKey(context)}`, () => fileFormsNow(fileName, context))
+}
+function fileFormsNow(fileName: string, context: readonly (string | null | undefined)[]): FileForms {
+  const { titles, loose } = fileReadings(fileName, context)
+  const artists = context.slice(0, 1)
+  return {
+    titles: titles.map((t) => reading(t, artists)),
+    loose: loose.map((t) => reading(t, artists)),
+    named: namedArtists(artists),
+  }
+}
+
+/** Whether a file's exact key is a song's: tier 1 of [`fileMatch`], by the keys alone. */
+export const exactly = (file: FileForms, song: SongForms) => !!song.key && file.titles.some((t) => t.key === song.key)
+
+/** [`fileMatch`] on forms read once. */
+export function formsMatch(file: FileForms, song: SongForms): 0 | 1 | 2 | 3 {
+  let best: 0 | 1 | 2 | 3 = 0
+  for (const t of file.titles) {
+    const tier = readingMatch(t, song, file.named, [1, 2])
+    if (tier && (!best || tier < best)) best = tier
+  }
+  if (best) return best
+  return file.loose.some((t) => readingMatch(t, song, file.named, [3]) === 3) ? 3 : 0
 }
 
 /** How a file is a library song, as [`songMatch`]: the best of its readings. */
@@ -693,15 +845,7 @@ export function fileMatch(
   library: string,
   context: readonly (string | null | undefined)[] = [],
 ): 0 | 1 | 2 | 3 {
-  const { titles, loose } = fileReadings(fileName, context)
-  const artists = context.slice(0, 1)
-  let best: 0 | 1 | 2 | 3 = 0
-  for (const t of titles) {
-    const tier = songMatch(t, library, artists, [1, 2])
-    if (tier && (!best || tier < best)) best = tier
-  }
-  if (best) return best
-  return loose.some((t) => songMatch(t, library, artists, [3]) === 3) ? 3 : 0
+  return formsMatch(fileForms(fileName, context), songForms(library, context.slice(0, 1)))
 }
 
 /** main's reading of a file name (main's `parseTrackName`): what the loose match compares. */

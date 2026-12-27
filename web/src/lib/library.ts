@@ -4,7 +4,7 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { fileMatch, sceneGroup, withoutGroup } from "@/lib/track-name"
+import { exactly, type FileForms, fileForms, formsMatch, sceneGroup, songForms, withoutGroup } from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -61,6 +61,16 @@ export type Ownership = {
  */
 export function ownership(candidate: Candidate, library: LibraryMatch | undefined): Ownership | null {
   if (!library || library.state !== "in-library") return null
+  // A re-render (each downloads poll) asks again with the same folder and library answer.
+  const seen = owned.get(candidate)
+  if (seen?.library === library) return seen.result
+  const result = ownershipNow(candidate, library)
+  owned.set(candidate, { library, result })
+  return result
+}
+const owned = new WeakMap<Candidate, { library: LibraryMatch; result: Ownership }>()
+
+function ownershipNow(candidate: Candidate, library: LibraryMatch): Ownership {
   const context = [library.artist, library.album]
   const audio = candidate.files.filter((f) => f.audio)
   const { held } = claim(
@@ -87,13 +97,30 @@ export function claim(
 ): { held: boolean[]; used: boolean[] } {
   const group = sceneGroup(files)
   const named = files.map((name) => (group ? withoutGroup(name, group) : name))
-  const tiers = named.map((name) => songs.map((title, i) => fileMatch(name, title, contextOf(i))))
+  // Each song and each file is read once, and a file once per context; exact keys first, so
+  // the tolerant match only runs on what's left.
+  const contexts = songs.map((_, i) => contextOf(i))
+  // Songs that share a context (all of them, but on a compilation) share each file's reading.
+  const ids = new Map<string, number>()
+  const contextId = contexts.map((c) => {
+    const key = c.map((x) => x ?? "").join("\u0001")
+    if (!ids.has(key)) ids.set(key, ids.size)
+    return ids.get(key) ?? 0
+  })
+  const forms = songs.map((title, i) => songForms(title, contexts[i].slice(0, 1)))
+  const read: (FileForms | undefined)[] = []
+  const fileOf = (f: number, i: number) => {
+    const at = f * ids.size + contextId[i]
+    return (read[at] ??= fileForms(named[f], contexts[i]))
+  }
+  const tiers: (number | undefined)[] = []
+  const tierOf = (f: number, i: number) => (tiers[f * songs.length + i] ??= formsMatch(fileOf(f, i), forms[i]))
   const used = songs.map(() => false)
   const held = files.map(() => false)
   for (const tier of [1, 2, 3]) {
     files.forEach((_, f) => {
       if (held[f]) return
-      const at = tiers[f].findIndex((t, i) => t === tier && !used[i])
+      const at = songs.findIndex((_, i) => !used[i] && (tier === 1 ? exactly(fileOf(f, i), forms[i]) : tierOf(f, i) === tier))
       if (at >= 0) [used[at], held[f]] = [true, true]
     })
   }
