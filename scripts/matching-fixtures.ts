@@ -493,8 +493,8 @@ const folders: FolderCase[] = [
   {
     id: "exact-before-loose",
     library: ["Glass Hours"],
-    files: ["01 Glass Hours (Official Audio).flac", "02 Glass Hours.flac"],
-    missing: ["01 Glass Hours (Official Audio).flac"],
+    files: ["Track01 Glass Hours.flac", "02 Glass Hours.flac"],
+    missing: ["Track01 Glass Hours.flac"],
   },
   {
     id: "nothing-owned",
@@ -588,6 +588,8 @@ const SAME_DECOR = [
   " (Album Version)",
   " (Mono)",
   ' (From "Paper Ships")',
+  " (Original Mix)",
+  " (Remastered 2011 Version)",
 ]
 
 /** Library-side spellings of the same song. */
@@ -824,6 +826,32 @@ for (const base of BASES.filter(latin)) {
     }
   }
 }
+// A bracket word nobody listed is another recording: only known tags drop out (the eighth
+// review). Its own list, then made-up words, both ways, beside a tag or not.
+const UNKNOWN = [
+  "Reimagined", "Redux", "Medley", "Freestyle", "Commentary", "Interview", "Track by Track",
+  "Chopped and Screwed", "En Español", "In Concert", "Unreleased", "Duet", "Snippet", "Music Video",
+  "Monologue", "Stereophonic", "Mono Single Version", "Bonus Version", "Single Version",
+]
+let seed = 7
+const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+const SYLLABLES = ["bra", "ven", "tol", "mir", "ka", "zu", "lo", "dre", "fen", "quo", "ris", "sa", "mo", "tek", "ul", "pha"]
+const madeUp = () => {
+  const word = Array.from({ length: 2 + Math.floor(random() * 2) }, () => SYLLABLES[Math.floor(random() * SYLLABLES.length)]).join("")
+  return word[0].toUpperCase() + word.slice(1)
+}
+let u = 0
+for (const base of BASES) {
+  const words = [...UNKNOWN, ...Array.from({ length: 12 }, madeUp)]
+  for (const word of words) {
+    for (const bracket of [`(${word})`, `[${word}]`]) {
+      const tag = TAGS[u % TAGS.length]
+      pair(FORMS.filter(([, , rules]) => latin(base) || !rules?.loose), u++, `${base} ${bracket}${tag}`, base, false, "unknown-bracket")
+      pair(FORMS.filter(([, , rules]) => latin(base) || !rules?.loose), u++, base + tag, `${base} ${bracket}`, false, "unknown-bracket")
+    }
+  }
+}
+
 // What may follow the title after a dash: the artist, a featured artist, tags.
 for (const tail of ["Velvet Harbor", "feat. Bo Rix", "ft Bo Rix", "Official Audio", "2011 Remaster", "FLAC"]) {
   const name = `07 Sundial - ${tail}.flac`

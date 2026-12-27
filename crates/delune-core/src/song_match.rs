@@ -1333,6 +1333,39 @@ mod tests {
     }
 
     #[test]
+    fn only_known_tags_drop_out() {
+        for word in [
+            "Reimagined",
+            "Redux",
+            "Medley",
+            "Freestyle",
+            "Commentary",
+            "Interview",
+            "Track by Track",
+            "Chopped and Screwed",
+            "En Español",
+            "In Concert",
+            "Unreleased",
+            "Duet",
+            "Snippet",
+            "Music Video",
+            "Monologue",
+            "Stereophonic",
+            "Mono Single Version",
+            "Bonus Version",
+            "Brameltok",
+        ] {
+            for title in [format!("Glass Hours ({word})"), format!("Glass Hours [{word}] [E]")] {
+                assert_eq!(song_match(&title, "Glass Hours", &[], ALL_TIERS), 0, "{title:?}");
+                assert_eq!(song_match("Glass Hours", &title, &[], ALL_TIERS), 0, "{title:?}");
+            }
+        }
+        for tag in ["(Original Mix)", "(Remastered 2011 Version)", "[E]", "(Official Audio)", "(Album Version)"] {
+            assert!(song_match(&format!("Glass Hours {tag}"), "Glass Hours", &[], ALL_TIERS) > 0, "{tag:?}");
+        }
+    }
+
+    #[test]
     fn a_note_word_hides_no_version() {
         for tag in [
             " (Clean Harbor Remix)",

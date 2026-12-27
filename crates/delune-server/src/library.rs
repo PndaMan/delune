@@ -496,6 +496,16 @@ mod tests {
     }
 
     #[test]
+    fn only_known_tags_drop_out() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for word in ["Reimagined", "Medley", "Interview", "Music Video", "Monologue", "Bonus Version"] {
+            let title = format!("Glass Hours ({word})");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        assert!(has_whole(&have, &listed(&["Glass Hours (Original Mix)"]), None));
+    }
+
+    #[test]
     fn a_short_title_is_not_a_longer_one() {
         for (theirs, title) in
             [("Love", "Love song"), ("Harbor Rain", "Rain"), ("Rain", "Harbor Rain"), ("Moon", "Paper Moon")]
