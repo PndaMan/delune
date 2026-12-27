@@ -528,8 +528,10 @@ struct Run {
     not_started: Option<String>,
     /// Its last stdout line, a login line never.
     last_stdout: Option<String>,
-    /// Its last line on either stream, a login line never.
-    last_line: Option<String>,
+    /// The latest line on either stream that says why it didn't work
+    /// ([`crate::external::telling_line`]): never a timing, progress or summary line,
+    /// secrets hidden, a login line never.
+    said: Option<String>,
     /// A refreshed login it printed, the last one.
     credential: Option<String>,
 }
@@ -679,6 +681,12 @@ async fn run(
     };
     let waited = tokio::time::timeout(timeout, wait).await;
     let seen = seen.into_inner().unwrap_or_else(PoisonError::into_inner);
+    // Everything it printed last, for working out what happened; only one chosen line
+    // ever reaches the apps.
+    if !seen.tail.is_empty() {
+        let printed: Vec<String> = seen.tail.iter().map(|l| crate::external::redacted(l)).collect();
+        tracing::info!(provider = slug(provider), program = %program, tail = ?printed, "integration output");
+    }
     let (code, status) = match &waited {
         Ok(Ok(status)) => (status.code(), status.code().map_or_else(|| status.to_string(), |c| format!("exit {c}"))),
         Ok(Err(_)) => (None, "unknown".to_owned()),
@@ -689,7 +697,7 @@ async fn run(
         status,
         not_started: None,
         last_stdout: seen.last_stdout,
-        last_line: seen.tail.back().cloned(),
+        said: crate::external::telling_line(seen.tail.iter()),
         credential: seen.credential,
     }
 }
@@ -713,16 +721,10 @@ fn needs_missing_link(templates: &[String], meta: &Metadata) -> bool {
     meta.deezer_url().is_none() && templates.iter().any(|t| t.contains("{deezer_url}") || t.contains("{url}"))
 }
 
-fn stopped(provider: Provider, status: &str, last_line: Option<&str>) -> String {
-    let mut note = format!("{} stopped ({status}).", provider.name());
-    if let Some(line) = last_line {
-        note.push_str(" Last line: ");
-        note.push_str(line);
-    }
-    if note.chars().count() > 200 {
-        note = note.chars().take(199).collect::<String>() + "…";
-    }
-    note
+/// What to say when `provider`'s program failed (`status`, such as `exit 1`), with
+/// the line it said why in, if any.
+fn stopped(provider: Provider, status: &str, said: Option<&str>) -> String {
+    crate::external::stopped(provider.name(), status, said)
 }
 
 // ---- Checking ----------------------------------------------------------------------
@@ -770,7 +772,7 @@ pub async fn check(app: &AppState, provider: Provider) -> Integration {
             integrations.change(provider, |s| s.checked_at = checked_at);
         }
         (None, _) => {
-            let reason = stopped(provider, &ran.status, ran.last_line.as_deref());
+            let reason = stopped(provider, &ran.status, ran.said.as_deref());
             integrations.change(provider, |s| {
                 s.checked_at = checked_at;
                 s.last_error = Some(reason);
@@ -853,7 +855,7 @@ async fn fetch_one(app: &AppState, provider: Provider, meta: &Metadata, staging:
     }
     match ran.code {
         Some(0) if crate::external::has_files(staging) => {
-            Fetched::Got(Ending { exit: Some(ran.status), last_line: ran.last_line, track: meta.is_track() })
+            Fetched::Got(Ending { exit: Some(ran.status), said: ran.said, track: meta.is_track() })
         }
         Some(0 | EXIT_NOT_HERE) => Fetched::NotHere,
         Some(EXIT_REFUSED) => {
@@ -866,7 +868,7 @@ async fn fetch_one(app: &AppState, provider: Provider, meta: &Metadata, staging:
         _ if ran.status == "timed out" => {
             Fetched::Failed(format!("{} took longer than an hour; gave up.", provider.name()))
         }
-        _ => Fetched::Failed(stopped(provider, &ran.status, ran.last_line.as_deref())),
+        _ => Fetched::Failed(stopped(provider, &ran.status, ran.said.as_deref())),
     }
 }
 
@@ -1036,7 +1038,7 @@ fn start_login(app: &AppState, provider: Provider) {
             (None, _, _) if ran.status == "timed out" => {
                 failed("The sign-in wasn't finished in 10 minutes.".to_owned());
             }
-            (None, _, _) => failed(stopped(provider, &ran.status, ran.last_line.as_deref())),
+            (None, _, _) => failed(stopped(provider, &ran.status, ran.said.as_deref())),
         }
         crate::events::changed(&app, crate::events::Topic::Integrations);
     });

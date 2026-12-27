@@ -1694,7 +1694,7 @@ fn has_http_failure(lower: &str) -> bool {
 /// The latest of `lines` (oldest first) that says why the downloader didn't work, with
 /// anything secret hidden; none when no line does. Only this one line ever reaches the
 /// apps.
-fn telling_line<'a>(lines: impl DoubleEndedIterator<Item = &'a String>) -> Option<String> {
+pub(crate) fn telling_line<'a>(lines: impl DoubleEndedIterator<Item = &'a String>) -> Option<String> {
     lines.rev().find(|l| says_why(l)).map(|l| redacted(l))
 }
 
@@ -1704,7 +1704,7 @@ const SECRET_BEFORE: &[&str] = &["bearer", "basic", "authorization"];
 /// `line` with anything that looks like a credential hidden: web addresses past their
 /// host (a path or query can hold a token), values named like a secret
 /// (`token=…`, `Bearer …`) and long random-looking words.
-fn redacted(line: &str) -> String {
+pub(crate) fn redacted(line: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut hide_next = false;
     for word in line.split_whitespace() {
