@@ -185,27 +185,23 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
         .max_by_key(|(k, n)| (**n, **k == folder_key, std::cmp::Reverse((*k).clone())))
         .map_or_else(|| folder_key.clone(), |(k, _)| k.clone());
     // Most tracks misspelling the album the folder is named for: the folder's spelling
-    // wins, as long as every misspelt track fits it. Without that, the majority.
+    // wins, and of the misspelt tracks those that fit it join it. A track that spells the
+    // folder's name is never respelt.
     let spelling = |key: &str| tracks.iter().find_map(|(_, id)| id.album.as_deref().filter(|a| album_key(a) == key));
     let backed = by_key.contains_key(&folder_key)
         && matches!((spelling(&folder_key), spelling(&majority)), (Some(f), Some(m)) if f == m || crate::typo::misspelt(f, m));
-    let split = |main_key: &str, backed: bool| {
-        let (members, others): (Vec<&(PathBuf, Identity)>, Vec<_>) =
-            tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == main_key));
-        let reads: Vec<(PathBuf, crate::album_tags::Read)> =
-            members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
-        // A track whose album is a misspelling of this one is this album's, retagged in place.
-        let misspelled = crate::typo::misspellings(&reads, &others, backed);
-        (members, others, reads, misspelled)
-    };
-    let (mut members, others, mut reads, misspelled) = backed
-        .then(|| split(&folder_key, true))
-        .filter(|(_, others, _, taken)| {
-            others
-                .iter()
-                .all(|(p, id)| taken.contains(p) || id.album.as_deref().is_some_and(|a| album_key(a) != majority))
-        })
-        .unwrap_or_else(|| split(&majority, false));
+    let main_key = if backed { &folder_key } else { &majority };
+    let (mut members, others): (Vec<&(PathBuf, Identity)>, Vec<_>) =
+        tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == *main_key));
+    let mut reads: Vec<(PathBuf, crate::album_tags::Read)> =
+        members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
+    // A track whose album is a misspelling of this one is this album's, retagged in place.
+    let candidates: Vec<&(PathBuf, Identity)> = others
+        .iter()
+        .copied()
+        .filter(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) != folder_key))
+        .collect();
+    let misspelled = crate::typo::misspellings(&reads, &candidates, backed);
     // The album's tags come whole from one of its tracks: the one whose Navidrome album
     // most of them are in. Every track that says anything else gets that set.
     let only_reads: Vec<crate::album_tags::Read> = reads.iter().map(|(_, r)| r.clone()).collect();

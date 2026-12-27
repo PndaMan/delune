@@ -102,7 +102,6 @@ fn compatible(album: &str) -> String {
     out
 }
 
-#[allow(dead_code)] // Used by the fix that follows.
 /// Whether `word` (lower case) is a Roman numeral from i to mmm.
 fn roman(word: &str) -> bool {
     fn digit(rest: &str, one: char, five: char, ten: char) -> &str {
@@ -135,12 +134,20 @@ fn roman(word: &str) -> bool {
     digit(rest, 'i', 'v', 'x').is_empty()
 }
 
-/// The edition words and numbers in an album name.
+/// The edition words and numbers in an album name: words naming an edition, numbers,
+/// Roman numerals and single letters ("Side A", "Tape C").
 fn markers(album: &str) -> BTreeSet<String> {
     compatible(album)
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(char::is_numeric)))
+        .filter(|w| {
+            !w.is_empty()
+                && (MARKERS.contains(w)
+                    || NUMERALS.contains(w)
+                    || w.chars().any(char::is_numeric)
+                    || w.chars().count() == 1
+                    || roman(w))
+        })
         .map(str::to_owned)
         .collect()
 }
@@ -160,19 +167,12 @@ fn plural(a: &str, b: &str) -> bool {
         || one.strip_suffix('y').is_some_and(|stem| many == format!("{stem}ies"))
         || one.strip_suffix('f').is_some_and(|stem| many == format!("{stem}ves"))
         || one.strip_suffix("fe").is_some_and(|stem| many == format!("{stem}ves"))
+        || [(a, b), (b, a)].iter().any(|(x, y)| x.strip_suffix("is").is_some_and(|stem| **y == format!("{stem}es")))
         || swaps.iter().any(|(s, p)| {
             [(a, b), (b, a)]
                 .iter()
                 .any(|(x, y)| x.match_indices(s).any(|(i, _)| format!("{}{p}{}", &x[..i], &x[i + s.len()..]) == **y))
         })
-}
-
-/// Whether the two names differ only in one word being the other's plural.
-#[allow(dead_code)] // Replaced by the fix that follows.
-pub(crate) fn only_plural(album: &str, odd: &str) -> bool {
-    let (a, b) = (words(album), words(odd));
-    let differ: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
-    a.len() == b.len() && differ.len() == 1 && plural(differ[0].0, differ[0].1)
 }
 
 /// Edits from `a` to `b`, a swap of neighbours counting as one.
@@ -197,19 +197,38 @@ fn distance(a: &str, b: &str) -> usize {
     d[a.len()][b.len()]
 }
 
-/// Whether album name `odd` is clearly `album` misspelled: one letter off (added,
-/// missing, wrong or two swapped) once case, accents, punctuation and "&" are folded,
-/// on a name long enough for that to mean anything, with the same edition words and
-/// numbers.
+/// The shortest word a one-letter slip is believed in: "Night Life" and "Night Lite" are
+/// two names, and so are "Ember" and "Embr".
+const SHORTEST_WORD: usize = 5;
+
+/// Whether album name `odd` is clearly `album` misspelled: the same once case, accents,
+/// punctuation and "&" are folded, or one letter off (added, missing, wrong or two
+/// swapped) inside one word of at least five letters, on a name long enough for that to
+/// mean anything, with the same edition words, numbers and single letters, and not
+/// just a plural.
 #[must_use]
 pub fn misspelt(album: &str, odd: &str) -> bool {
     let (a, b) = (album_key(album), album_key(odd));
-    if a.is_empty() || b.is_empty() || markers(album) != markers(odd) {
+    if a.is_empty() || b.is_empty() {
         return false;
     }
+    if a == b {
+        return true;
+    }
+    if markers(album) != markers(odd) || a.chars().count().min(b.chars().count()) < SHORTEST {
+        return false;
+    }
+    let (x, y) = (words(album), words(odd));
+    if x == y {
+        return true;
+    }
+    let differ: Vec<(&String, &String)> = x.iter().zip(&y).filter(|(p, q)| p != q).collect();
     // A plural is another word, not a slip: "Hollow Man" and "Hollow Men" are two albums.
-    a == b
-        || (a.chars().count().min(b.chars().count()) >= SHORTEST && distance(&a, &b) <= 1 && !only_plural(album, odd))
+    x.len() == y.len()
+        && differ.len() == 1
+        && differ[0].0.chars().count().min(differ[0].1.chars().count()) >= SHORTEST_WORD
+        && distance(differ[0].0, differ[0].1) <= 1
+        && !plural(differ[0].0, differ[0].1)
 }
 
 fn first(read: &Read, field: Field) -> Option<&str> {
@@ -345,7 +364,7 @@ impl Album {
 pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)], named: bool) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
     let Some(album) = Album::of(members) else { return out };
-    if album.size < 2 {
+    if album.size < if named { 1 } else { 2 } {
         return out;
     }
     let mut groups: BTreeMap<String, Vec<&Path>> = BTreeMap::new();
@@ -359,12 +378,18 @@ pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)]
         if (paths.len() >= album.size && !named) || !misspelt(&album.name, &name) {
             continue;
         }
-        let mut trial = taken.clone();
-        let fits =
-            paths.iter().all(|p| crate::album_tags::read(p).is_ok_and(|r| album.fits(&r, paths.len(), &mut trial)));
-        if fits {
-            taken = trial;
-            out.extend(paths.iter().map(|p| p.to_path_buf()));
+        let fits = |p: &Path, trial: &mut BTreeSet<(u32, u32)>| {
+            crate::album_tags::read(p).is_ok_and(|r| album.fits(&r, paths.len(), trial))
+        };
+        if named {
+            // The folder names the album: each track that fits joins it, the rest move out.
+            out.extend(paths.iter().filter(|p| fits(p, &mut taken)).map(|p| p.to_path_buf()));
+        } else {
+            let mut trial = taken.clone();
+            if paths.iter().all(|p| fits(p, &mut trial)) {
+                taken = trial;
+                out.extend(paths.iter().map(|p| p.to_path_buf()));
+            }
         }
     }
     out
