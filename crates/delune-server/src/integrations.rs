@@ -294,10 +294,33 @@ impl Integrations {
         let saved: Saved = store.as_ref().and_then(|db| db.load(STORE_KEY)).unwrap_or_default();
         let used = store.as_ref().and_then(|db| db.load(USED_KEY)).unwrap_or_default();
         let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("32 bytes is an AES-256 key"));
+        let mut saved = saved.complete();
+        let mut lost = false;
+        for (provider, service) in &mut saved.services {
+            // Sealed with a key that's gone (its file lost or replaced): it can't be used
+            // until it's connected again, and doesn't claim to be connected.
+            let opens = |sealed: &str| open_with(&cipher, *provider, sealed).is_some();
+            if service.credential.as_deref().is_some_and(|c| !opens(c))
+                && service.state != IntegrationState::NeedsReconnect
+            {
+                service.state = IntegrationState::NeedsReconnect;
+                service.account = None;
+                service.last_error = Some(format!(
+                    "delune can't open the saved {} login any more (its key changed). Connect it again.",
+                    provider.name()
+                ));
+                lost = true;
+            }
+        }
+        if lost && let Some(db) = &store {
+            tracing::warn!("some integration logins can't be opened with this key; they need reconnecting");
+            db.save(STORE_KEY, &saved);
+            db.save(POLICY_KEY, &policy_of(&saved));
+        }
         Self {
             store,
             cipher,
-            saved: Mutex::new(saved.complete()),
+            saved: Mutex::new(saved),
             used: Mutex::new(used),
             logins: Mutex::default(),
             turn: tokio::sync::Semaphore::new(1),
@@ -338,12 +361,7 @@ impl Integrations {
     }
 
     fn unseal(&self, provider: Provider, sealed: &str) -> Option<String> {
-        let bytes = STANDARD.decode(sealed).ok()?;
-        let (nonce, data) = bytes.split_at_checked(NONCE_LEN)?;
-        let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
-        let mut data = data.to_vec();
-        let plain = self.cipher.open_in_place(nonce, Aad::from(Self::aad(provider)), &mut data).ok()?;
-        String::from_utf8(plain.to_vec()).ok()
+        open_with(&self.cipher, provider, sealed)
     }
 
     /// The saved login for `provider`, if there is one and it still opens.
@@ -574,6 +592,16 @@ impl Drop for Reserved {
             self.integrations.give_back(provider, self.day);
         }
     }
+}
+
+/// `sealed`, `provider`'s login, opened with `cipher`; none when it doesn't open.
+fn open_with(cipher: &LessSafeKey, provider: Provider, sealed: &str) -> Option<String> {
+    let bytes = STANDARD.decode(sealed).ok()?;
+    let (nonce, data) = bytes.split_at_checked(NONCE_LEN)?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+    let mut data = data.to_vec();
+    let plain = cipher.open_in_place(nonce, Aad::from(Integrations::aad(provider)), &mut data).ok()?;
+    String::from_utf8(plain.to_vec()).ok()
 }
 
 /// Switched on and connected.
@@ -1076,6 +1104,7 @@ fn either(names: &[&str]) -> String {
 /// What happened with each, in a line, when none did.
 async fn fetch_in_order(
     app: &AppState,
+    hunt: &str,
     mut slots: Reserved,
     meta: &Metadata,
     staging: &Path,
@@ -1083,14 +1112,29 @@ async fn fetch_in_order(
     let mut missed = Vec::new();
     let mut notes = Vec::new();
     let providers = slots.providers().to_vec();
+    // A service that ran (or failed to start) has had the hunt. One skipped or refused
+    // stays in its `integrations_waiting` and gets it once it's usable again; until then
+    // it isn't in the source order, so nothing hands the hunt to it over and over.
+    let had_it = |provider: Provider| {
+        app.hunts.update(hunt, |h| h.integrations_waiting.retain(|p| *p != provider));
+    };
     for provider in providers {
         match fetch_one(app, provider, meta, staging, &mut slots).await {
             // The rest never run: dropping `slots` gives theirs back.
-            Fetched::Got(ending) => return Ok(Some(ending)),
-            Fetched::NotHere => missed.push(provider.name()),
+            Fetched::Got(ending) => {
+                had_it(provider);
+                return Ok(Some(ending));
+            }
+            Fetched::NotHere => {
+                had_it(provider);
+                missed.push(provider.name());
+            }
             Fetched::Skipped => {}
             Fetched::Refused => notes.push(format!("{} login expired.", provider.name())),
-            Fetched::Failed(reason) => notes.push(reason),
+            Fetched::Failed(reason) => {
+                had_it(provider);
+                notes.push(reason);
+            }
         }
         tracing::info!(provider = slug(provider), "integration didn't get it; trying the next");
     }
@@ -1109,7 +1153,7 @@ async fn fetch_in_order(
 
 /// The integrations hunt `hunt` may go to now, in order, room today aside: switched on
 /// and connected, and not had it yet (a hunt first handed over goes to them all; after
-/// that only to those left out for being over their limit).
+/// that only to those still in its `integrations_waiting`).
 #[must_use]
 pub fn for_hunt(app: &AppState, hunt: &Hunt) -> Vec<Provider> {
     app.integrations
@@ -1134,18 +1178,18 @@ pub(crate) fn start(app: &AppState, hunt: &Hunt, slots: Reserved, meta: Metadata
     );
     tracing::info!(id = %job.id, hunt = %hunt.id, services = %name, "handing a hunt to the integrations");
     let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
-    let (app, id) = (app.clone(), job.id.clone());
+    let (app, id, hunt) = (app.clone(), job.id.clone(), hunt.id.clone());
     tokio::spawn(async move {
         // Stopped before a service's turn came, it gives that slot back.
-        let work = async { fetch_in_order(&app, slots, &meta, &staging).await };
+        let work = async { fetch_in_order(&app, &hunt, slots, &meta, &staging).await };
         crate::downloads::run_fetch(&app, &id, cancelled, work).await;
     });
     job
 }
 
 /// Whether hunt `hunt` should go to the integrations by itself now: it found nothing
-/// usable, hasn't been handed to them yet (or some were left out for being over their
-/// limit), and nobody is left to pick a copy.
+/// usable, hasn't been handed to them yet (or some haven't really had it), and nobody is
+/// left to pick a copy.
 #[must_use]
 pub fn wanted(hunt: &Hunt, open_mode: bool, pickable: bool) -> bool {
     !open_mode

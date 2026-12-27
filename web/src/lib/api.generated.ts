@@ -981,8 +981,9 @@ export type Hunt = {
    */
   integrations_tried: boolean
   /**
-   * Services left out of that hand-over because they were over today's limit. The
-   * hunt keeps waiting and goes to them on a later day.
+   * Services that haven't really had this hunt yet: over today's limit when it was
+   * handed over, skipped or refused by their turn, or cut off by a restart. The hunt
+   * keeps waiting and goes to them once they're usable again.
    */
   integrations_waiting: Array<Provider>
   /**

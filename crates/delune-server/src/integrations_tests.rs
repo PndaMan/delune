@@ -776,6 +776,9 @@ async fn a_cancelled_hand_over_gives_its_slot_back() {
     assert!(w.app.downloads.cancel(&job));
     assert_eq!(finished(&w, &job).await.status, JobStatus::Cancelled);
     w.until(|w| w.app.integrations.view(Provider::Deezer).used_today == 0).await;
+    // Stopped by a person: it isn't handed to Deezer again by itself.
+    w.until(|w| w.app.hunts.get("h1").unwrap().download_id.is_none()).await;
+    assert!(w.app.hunts.get("h1").unwrap().integrations_waiting.is_empty());
     drop(turn);
     // The slot it never used goes to the next hunt today.
     w.app.hunts.insert(waiting("h2"));
@@ -831,6 +834,10 @@ async fn a_failed_check_or_fetch_shows_on_a_connected_service() {
     let deezer = w.app.integrations.view(Provider::Deezer);
     assert_eq!(deezer.used_today, used);
     assert!(deezer.last_error.as_deref().unwrap_or_default().contains("isn't installed"), "{deezer:?}");
+    // It isn't handed to Deezer again and again meanwhile.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(w.app.integrations.view(Provider::Deezer).used_today, used);
+    assert!(w.app.hunts.get("h3").unwrap().integrations_waiting.is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -990,5 +997,95 @@ async fn a_hunt_that_moved_on_during_the_hand_over_is_not_marked_tried() {
     w.app.hunts.update("h1", |h| h.download_id = None);
     crate::hunts::fall_back(&w.app, "h1").await;
     assert!(w.app.hunts.get("h1").unwrap().download_id.is_some_and(|j| j != "someone-else"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn hunts_a_refused_login_held_up_reach_it_after_a_reconnect() {
+    let dir = temp_dir("integrations-refused-back");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    std::fs::write(dir.join("deezer.fetch"), "77").unwrap();
+    let turn = w.app.integrations.hold_turn().await;
+    let ids = ["h1", "h2", "h3"];
+    for id in ids {
+        w.app.hunts.insert(waiting(id));
+        crate::hunts::fall_back(&w.app, id).await;
+    }
+    let jobs: Vec<String> = ids.iter().map(|id| w.app.hunts.get(id).unwrap().download_id.unwrap()).collect();
+    drop(turn);
+    for job in &jobs {
+        finished(&w, job).await;
+    }
+    for id in ids {
+        w.until(|w| w.app.hunts.get(id).unwrap().download_id.is_none()).await;
+        assert_eq!(w.app.hunts.get(id).unwrap().integrations_waiting, [Provider::Deezer], "{id}");
+    }
+    // Still refused: nobody asks Deezer again.
+    for id in ids {
+        crate::hunts::fall_back(&w.app, id).await;
+        assert!(w.app.hunts.get(id).unwrap().download_id.is_none(), "{id}");
+    }
+    assert_eq!(fetches(&dir), 1);
+
+    // Reconnected: every one of them reaches Deezer.
+    std::fs::remove_file(dir.join("deezer.fetch")).unwrap();
+    connect(&w, "deezer", &program, NEW_DEEZER_LOGIN).await;
+    for id in ids {
+        crate::hunts::fall_back(&w.app, id).await;
+        let job = w.app.hunts.get(id).unwrap().download_id.expect("handed to Deezer after the reconnect");
+        assert_eq!(finished(&w, &job).await.status, JobStatus::Ready, "{id}");
+    }
+    assert_eq!(fetches(&dir), 4);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn fetching_by_hand_that_finds_it_busy_leaves_the_hunt_unmarked() {
+    let dir = temp_dir("integrations-hand-busy");
+    let program = downloader(&dir);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                drop(socket);
+            });
+        }
+    });
+    let w = world_at(&dir, &slow).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    w.app.hunts.insert(waiting("h1"));
+    let moved_on = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        w.app.hunts.update("h1", |h| h.download_id = Some("someone-else".into()));
+    };
+    let (answer, ()) =
+        tokio::join!(w.call("POST", "/api/v1/hunts/h1/integrations/deezer", Some(&w.ada), None), moved_on);
+    assert_eq!(answer.0, StatusCode::CONFLICT, "{}", answer.1);
+    let hunt = w.app.hunts.get("h1").unwrap();
+    assert!(!hunt.integrations_tried, "it was never handed over");
+    assert_eq!(w.app.integrations.view(Provider::Deezer).used_today, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_login_that_no_longer_opens_needs_reconnecting() {
+    let dir = temp_dir("integrations-lost-key");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    assert!(w.app.integrations.view(Provider::Deezer).in_use);
+    // The key file is lost: the saved login can't be opened after a restart.
+    std::fs::remove_file(dir.join("integrations.secret")).unwrap();
+    let reopened = crate::integrations::Integrations::open(&w.app.db, &dir);
+    let deezer = reopened.view(Provider::Deezer);
+    assert_eq!(deezer.state, delune_core::api::IntegrationState::NeedsReconnect, "{deezer:?}");
+    assert!(!deezer.in_use && deezer.account.is_none(), "{deezer:?}");
+    assert!(deezer.last_error.is_some());
+    assert!(reopened.in_order().is_empty(), "hunts skip it");
+    assert!(!reopened.policy().search_order().contains(&Provider::Deezer));
     let _ = std::fs::remove_dir_all(dir);
 }

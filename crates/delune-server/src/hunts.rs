@@ -892,13 +892,22 @@ async fn to_integrations(app: &AppState, id: &str, pickable: bool, open_mode: bo
     if slots.providers().is_empty() {
         return false;
     }
-    let waiting: Vec<_> = candidates.into_iter().filter(|p| !slots.providers().contains(p)).collect();
     // As by hand: an album delune can identify still reaches them.
     let hunt = identified(app, &hunt).await;
     let meta = fetch_metadata(app, &hunt).await;
     // Unless it moved on meanwhile; then the slots go back, and it isn't marked as
-    // tried, so the services get it once it's waiting again.
-    start_integrations(app, id, slots, meta, Some(waiting)).is_some()
+    // tried, so the services get it once it's waiting again. Every candidate waits until
+    // it has really run (the fetch takes each off as it does).
+    start_integrations(app, id, slots, meta, Handover::ByItself(candidates)).is_some()
+}
+
+/// How a hunt is handed to the integrations, for marking it in the same change that
+/// starts its job.
+enum Handover {
+    /// By itself, to these candidates.
+    ByItself(Vec<delune_core::Provider>),
+    /// By hand, to this one service.
+    ByHand(delune_core::Provider),
 }
 
 /// What a downloader is told about hunt `hunt`'s album.
@@ -919,15 +928,16 @@ async fn fetch_metadata(app: &AppState, hunt: &Hunt) -> crate::external::Metadat
 }
 
 /// Start the integrations' fetch for hunt `id`, already claimed, unless someone
-/// picked a copy or stopped it meanwhile. Copies on offer are kept aside. Handed over by
-/// itself, it's marked as tried in the same change, with the services `waiting` for a
-/// later day.
+/// picked a copy or stopped it meanwhile. Copies on offer are kept aside. It's marked as
+/// tried in the same change, with the services that haven't really had it waiting; by
+/// hand, the integrations don't go by themselves afterwards, but that service still
+/// gets it if its run never happens.
 fn start_integrations(
     app: &AppState,
     id: &str,
     slots: crate::integrations::Reserved,
     meta: crate::external::Metadata,
-    waiting: Option<Vec<delune_core::Provider>>,
+    handover: Handover,
 ) -> Option<Hunt> {
     let hunt = app.hunts.get(id).filter(|h| h.download_id.is_none() && active(h.status))?;
     let job = crate::integrations::start(app, &hunt, slots, meta);
@@ -941,9 +951,14 @@ fn start_integrations(
         }
         h.free_offer = None;
         h.message = None;
-        if let Some(waiting) = waiting {
-            h.integrations_tried = true;
-            h.integrations_waiting = waiting;
+        h.integrations_tried = true;
+        match handover {
+            Handover::ByItself(waiting) => h.integrations_waiting = waiting,
+            Handover::ByHand(provider) => {
+                if !h.integrations_waiting.contains(&provider) {
+                    h.integrations_waiting.push(provider);
+                }
+            }
         }
     });
     changed(app);
@@ -1487,6 +1502,10 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         let external = hunt.attempts.iter().rev().find(|a| a.job_id == job.id).and_then(|a| a.external.clone());
         app.hunts.update(&hunt.id, |h| {
             finish_attempt(h, &job.id, AttemptOutcome::Failed, Some(reason));
+            // Stopped by a person: the integrations don't take it up again by themselves.
+            if job.status == JobStatus::Cancelled {
+                h.integrations_waiting.clear();
+            }
             if let Some(name) = &external {
                 fetch_missed(h, name, job.error.as_deref(), job.last_line.as_deref());
             } else {
@@ -2124,15 +2143,12 @@ pub async fn integration(
     let Some(_claim) = app.external.claim(&id) else {
         return error(StatusCode::CONFLICT, "busy", "It's already being handed over.");
     };
-    // By hand it may go again; the integrations won't go by themselves afterwards.
-    app.hunts.update(&id, |h| {
-        h.integrations_tried = true;
-        h.integrations_waiting.retain(|p| *p != provider);
-    });
+    // By hand it may go again; the integrations won't go by themselves afterwards
+    // (marked once its job starts).
     let hunt = identified(&app, &hunt).await;
     let meta = fetch_metadata(&app, &hunt).await;
     tracing::info!(%id, by = %user.username, provider = crate::integrations::slug(provider), "fetching with an integration by hand");
-    match start_integrations(&app, &id, slots, meta, None) {
+    match start_integrations(&app, &id, slots, meta, Handover::ByHand(provider)) {
         Some(hunt) => Json(hunt).into_response(),
         None => error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy."),
     }
