@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Delune
@@ -53,6 +54,16 @@ import Testing
         log.ended(ticket, status: 200)
         log.ended(ticket, status: 200)
         #expect(log.events().count == 1, "it ends once")
+    }
+
+    @Test func aListenerHearsEachEventAsItHappens() {
+        let log = log()
+        let heard = Mutex<[ReportEvent]>([])
+        log.setListener { event in heard.withLock { $0.append(event) } }
+        log.opened(screen: "library")
+        for status in [200, 200, 500] { log.ended(log.began("GET", "/hunts"), status: status) }
+        log.ended(log.began("GET", "/library/cover/al-1"), status: 200, quiet: true)
+        #expect(heard.withLock { $0.map(\.status) } == [nil, 200, 200, 500], "each on its own, though the log counts them up")
     }
 
     @Test func picturesOnlyShowWhenTheyFail() {

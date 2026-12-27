@@ -4,6 +4,12 @@
 <dict>
 	<key>aps-environment</key>
 	<string>$(DELUNE_APS_ENVIRONMENT)</string>
+	<!-- The app's own group stays first: its Keychain items go there. The second holds only Moth's key. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(DELUNE_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)com.pndaman.moth.shared</string>
+	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.$(DELUNE_BUNDLE_ID)</string>
