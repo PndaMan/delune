@@ -77,16 +77,68 @@ const NUMERALS: &[&str] = &[
     "six", "seven", "eight", "nine", "ten",
 ];
 
+/// Compatibility forms folded as NFKC folds them, for the ones album names use for
+/// numbers: full-width letters and digits ("３"), and the Roman numeral signs ("Ⅲ", "ⅻ").
+fn compatible(album: &str) -> String {
+    const ROMAN: [&str; 12] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+    let mut out = String::new();
+    for c in album.chars() {
+        match u32::from(c) {
+            n @ 0xFF01..=0xFF5E => out.extend(char::from_u32(n - 0xFEE0)),
+            0x3000 => out.push(' '),
+            n @ 0x2160..=0x216B => {
+                out.push(' ');
+                out.push_str(ROMAN[(n - 0x2160) as usize]);
+                out.push(' ');
+            }
+            n @ 0x2170..=0x217B => {
+                out.push(' ');
+                out.push_str(ROMAN[(n - 0x2170) as usize]);
+                out.push(' ');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// The edition words and numbers in an album name.
 fn markers(album: &str) -> BTreeSet<String> {
     album
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| {
-            !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(|c| c.is_ascii_digit()))
-        })
+        .filter(|w| !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(|c| c.is_numeric())))
         .map(str::to_owned)
         .collect()
+}
+
+/// The words of an album name, folded as its key is.
+fn words(album: &str) -> Vec<String> {
+    compatible(album).split_whitespace().map(album_key).filter(|w| !w.is_empty()).collect()
+}
+
+/// Whether `a` and `b` are one word's singular and plural: "song"/"songs",
+/// "box"/"boxes", "city"/"cities", "man"/"men".
+fn plural(a: &str, b: &str) -> bool {
+    let (one, many) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let swaps = [("man", "men"), ("oo", "ee"), ("ouse", "ice")];
+    many == format!("{one}s")
+        || many == format!("{one}es")
+        || one.strip_suffix('y').is_some_and(|stem| many == format!("{stem}ies"))
+        || one.strip_suffix('f').is_some_and(|stem| many == format!("{stem}ves"))
+        || one.strip_suffix("fe").is_some_and(|stem| many == format!("{stem}ves"))
+        || swaps.iter().any(|(s, p)| {
+            [(a, b), (b, a)]
+                .iter()
+                .any(|(x, y)| x.match_indices(s).any(|(i, _)| format!("{}{p}{}", &x[..i], &x[i + s.len()..]) == **y))
+        })
+}
+
+/// Whether the two names differ only in one word being the other's plural.
+pub(crate) fn only_plural(album: &str, odd: &str) -> bool {
+    let (a, b) = (words(album), words(odd));
+    let differ: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
+    a.len() == b.len() && differ.len() == 1 && plural(differ[0].0, differ[0].1)
 }
 
 /// Edits from `a` to `b`, a swap of neighbours counting as one.
@@ -121,6 +173,7 @@ pub fn misspelt(album: &str, odd: &str) -> bool {
     if a.is_empty() || b.is_empty() || markers(album) != markers(odd) {
         return false;
     }
+    // A plural is another word, not a slip: "Hollow Man" and "Hollow Men" are two albums.
     a == b || (a.chars().count().min(b.chars().count()) >= SHORTEST && distance(&a, &b) <= 1)
 }
 
@@ -211,7 +264,8 @@ impl Album {
 
     /// Whether `read` could be one of this album's tracks, as far as its place, artist,
     /// year, release and discs say.
-    fn fits(&self, read: &Read, taken: &mut BTreeSet<(u32, u32)>) -> bool {
+    /// `joining`: how many tracks join with it, which the numbering makes room for.
+    fn fits(&self, read: &Read, joining: usize, taken: &mut BTreeSet<(u32, u32)>) -> bool {
         let same = |a: Option<&String>, b: Option<String>| match (a, b) {
             (Some(a), Some(b)) => *a == b,
             _ => true,
@@ -237,7 +291,8 @@ impl Album {
             return false;
         }
         let Some(number) = read.track.filter(|n| *n >= 1) else { return false };
-        if number > self.track_total.unwrap_or(0).max(self.last + 1) {
+        let room = u32::try_from(self.size + joining).unwrap_or(u32::MAX);
+        if number > self.track_total.unwrap_or(0).max(self.last + 1).max(room) {
             return false;
         }
         if read.title.as_deref().map(title_key).is_some_and(|t| self.titles.contains(&t)) {
@@ -249,7 +304,8 @@ impl Album {
 
 /// Of `others` (tracks in a folder naming another album than its `members`), those whose
 /// album is the members' album misspelled. A misspelling held by as many tracks as the
-/// album itself, or by a track that doesn't fit the album's numbering, isn't taken.
+/// album itself isn't taken, unless the folder is named for the album (`named`); one
+/// held by a track that doesn't fit the album's numbering never is.
 #[must_use]
 pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)]) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
@@ -269,7 +325,8 @@ pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)]
             continue;
         }
         let mut trial = taken.clone();
-        let fits = paths.iter().all(|p| crate::album_tags::read(p).is_ok_and(|r| album.fits(&r, &mut trial)));
+        let fits =
+            paths.iter().all(|p| crate::album_tags::read(p).is_ok_and(|r| album.fits(&r, paths.len(), &mut trial)));
         if fits {
             taken = trial;
             out.extend(paths.iter().map(|p| p.to_path_buf()));
@@ -290,6 +347,9 @@ mod tests {
             ("Glass Orchard", "glass orchard"),
             ("Salt & Ember", "Salt and Ember"),
             ("Café Meridian", "Cafe Meridian"),
+            ("Glass Orchard ２", "Glass Orchard 2"),
+            ("Glass Orchard Ⅱ", "Glass Orchard Ⅱ"),
+            ("Hollow Man", "Holow Man"),
         ] {
             assert!(misspelt(a, b), "{a} / {b}");
         }
@@ -301,6 +361,20 @@ mod tests {
             ("Glass Orchard", "Glass Orchard (Deluxe)"),
             ("Glass Orchard", "Brass Orchard"),
             ("Glass Orchard 2", "Glass Orchard 3"),
+            ("Glass Orchard Ⅱ", "Glass Orchard Ⅲ"),
+            ("Glass Orchard ⅱ", "Glass Orchard ⅲ"),
+            ("Glass Orchard Pt. Ⅱ", "Glass Orchard Pt. Ⅲ"),
+            ("Glass Orchard Ⅺ", "Glass Orchard Ⅻ"),
+            ("Glass Orchard ２", "Glass Orchard ３"),
+            ("Glass Orchard Vol. ２", "Glass Orchard Vol. 3"),
+            ("Hollow Man", "Hollow Men"),
+            ("Love Song", "Love Songs"),
+            ("Night Shift", "Night Shifts"),
+            ("Iron Woman", "Iron Women"),
+            ("Wild Horse", "Wild Horses"),
+            ("Glass Orchard", "Glass Orchards"),
+            ("Lost Boxes", "Lost Box"),
+            ("Paper Goose", "Paper Geese"),
         ] {
             assert!(!misspelt(a, b), "{a} / {b}");
         }

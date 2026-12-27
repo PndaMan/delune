@@ -302,7 +302,7 @@ const ALBUMS: [&str; 6] =
 fn typo_cases() -> Vec<Case> {
     let mut out = Vec::new();
     for album in ALBUMS {
-        for (how, typo) in typos(album) {
+        for (how, typo) in typos(album).into_iter().filter(|(_, t)| !crate::typo::only_plural(album, t)) {
             for slot in [1, 5, TRACKS] {
                 out.push(case(format!("{album} as {typo:?} ({how}) at {slot}"), album, slot, odd(&typo, slot), true));
             }
@@ -354,12 +354,35 @@ fn other_cases() -> Vec<Case> {
         ("Kids", "Kiss"),
         ("Gold", "Goldy"),
         ("Moth", "Mother"),
+        // A plural is another word.
+        ("Hollow Man", "Hollow Men"),
+        ("Hollow Men", "Hollow Man"),
+        ("Love Song", "Love Songs"),
+        ("Night Shift", "Night Shifts"),
+        ("Iron Woman", "Iron Women"),
+        ("Wild Horses", "Wild Horse"),
+        ("Glass Orchard", "Glass Orchards"),
+        ("Rumours of Tin", "Rumour of Tin"),
+        // Numbers written as Roman numeral signs or full-width digits.
+        ("Glass Orchard Ⅱ", "Glass Orchard Ⅲ"),
+        ("Glass Orchard ⅱ", "Glass Orchard ⅲ"),
+        ("Glass Orchard Pt. Ⅱ", "Glass Orchard Pt. Ⅲ"),
+        ("Glass Orchard Ⅺ", "Glass Orchard Ⅻ"),
+        ("Glass Orchard ２", "Glass Orchard ３"),
+        ("Glass Orchard Vol. ２", "Glass Orchard Vol. ３"),
+        ("Glass Orchard Part １", "Glass Orchard Part 2"),
     ];
     for (album, other) in editions {
         for slot in [1, 5] {
             let mut c = case(format!("{album} beside {other} at {slot}"), album, slot, odd(other, slot), false);
             c.split_merges = other.contains("(Deluxe") || album.contains("(Deluxe");
             out.push(c);
+        }
+    }
+    // Misspellings the generator makes that are only a plural.
+    for album in ALBUMS {
+        for (how, other) in typos(album).into_iter().filter(|(_, t)| crate::typo::only_plural(album, t)) {
+            out.push(case(format!("{album} beside plural {other:?} ({how})"), album, 5, odd(&other, 5), false));
         }
     }
     for slot in [1, 5] {
@@ -439,13 +462,14 @@ fn two_misspelled_tracks_are_both_retagged() {
     assert_eq!(album_of(&fifth).as_deref(), Some("Glass Orchrd"));
 }
 
-/// Half and half: nothing shows which is the misspelling, so today's fix stands.
+/// Half and half in a folder named for neither: nothing shows which is the
+/// misspelling, so today's fix stands.
 #[test]
 fn an_even_split_is_not_guessed() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
     let c = case("even", "Glass Orchard", 1, odd("Glass Orchrd", 1), false);
-    let dir = folder(root, "Glass Orchard");
+    let dir = root.join(ARTIST).join("Unsorted");
     for n in 1..=4u32 {
         let title = SONGS[n as usize - 1];
         let album = if n % 2 == 0 { "Glass Orchard" } else { "Glass Orchrd" };
@@ -455,4 +479,119 @@ fn an_even_split_is_not_guessed() {
     fix(root).unwrap();
     let albums: BTreeSet<Option<String>> = audio(root).iter().map(|p| album_of(p)).collect();
     assert_eq!(albums.len(), 2, "{albums:?}");
+}
+
+/// A track as the library holds it: album, date, and any extra comments.
+fn raw(path: &Path, n: u32, album: &str, date: &str, extra: &[(&str, &str)]) {
+    let title = SONGS[n as usize - 1];
+    let number = n.to_string();
+    let mut tags = vec![
+        ("ALBUM", album),
+        ("ALBUMARTIST", ARTIST),
+        ("ARTIST", ARTIST),
+        ("TITLE", title),
+        ("TRACKNUMBER", number.as_str()),
+        ("YEAR", YEAR),
+        ("DATE", date),
+    ];
+    tags.extend_from_slice(extra);
+    crate::testing::flac(&path.join(format!("{n:02} - {title}.flac")), &tags);
+}
+
+/// The folder ends as one album spelled `want`, nothing moved, nothing left listed, and
+/// Undo puts every track's album back.
+fn ends_as(root: &Path, want: &str) -> Result<(), String> {
+    let before: Vec<(PathBuf, Option<String>)> = audio(root).into_iter().map(|p| (p.clone(), album_of(&p))).collect();
+    let batch = fix(root)?;
+    let after = audio(root);
+    if after != before.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>() {
+        return Err("files moved".into());
+    }
+    let names: BTreeSet<Option<String>> = after.iter().map(|p| album_of(p)).collect();
+    if names != BTreeSet::from([Some(want.to_owned())]) {
+        return Err(format!("ends as {names:?}"));
+    }
+    if !splits::scan(root).findings.is_empty()
+        || health::scan(root).findings.iter().any(|f| f.kind != health::Kind::MixedQuality)
+    {
+        return Err("still listed".into());
+    }
+    crate::tidy::undo(root, &batch).map_err(|e| e.to_string())?;
+    let undone: Vec<(PathBuf, Option<String>)> = audio(root).into_iter().map(|p| (p.clone(), album_of(&p))).collect();
+    if undone != before {
+        return Err("Undo didn't put every album back".into());
+    }
+    Ok(())
+}
+
+/// Tracks that differ from the rest only in the album's case, whatever else differs:
+/// the spelling most tracks have wins, never the first track's or the fullest one's.
+#[test]
+fn the_spelling_most_tracks_have_wins_a_case_slip() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for slip in ["glass orchard", "GLASS ORCHARD", "Glass orchard"] {
+        for (right, wrong) in [(3u32, 2u32), (4, 3), (5, 2), (3, 1)] {
+            for slips_first in [true, false] {
+                for slip_fuller in [false, true] {
+                    cases += 1;
+                    let tmp = TempDir::new().unwrap();
+                    let dir = folder(tmp.path(), "Glass Orchard");
+                    for n in 1..=right + wrong {
+                        let slipped = if slips_first { n <= wrong } else { n > right };
+                        if slipped {
+                            let extra: &[(&str, &str)] = if slip_fuller { &[("LABEL", "Tin Crown")] } else { &[] };
+                            raw(&dir, n, slip, YEAR, extra);
+                        } else {
+                            // Each right track's date differs, so none matches another whole.
+                            raw(&dir, n, "Glass Orchard", &format!("{YEAR}-0{n}-1{n}"), &[]);
+                        }
+                    }
+                    if let Err(e) = ends_as(tmp.path(), "Glass Orchard") {
+                        failures.push(format!(
+                            "{right} right, {wrong} {slip:?} first {slips_first} fuller {slip_fuller}: {e}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// Most tracks misspell the album the folder is named for: the folder's spelling wins.
+/// With nothing in the folder's name to go by, the spelling most tracks have does.
+#[test]
+fn the_folder_name_settles_which_spelling_is_the_slip() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for (right, slip) in
+        [("Rumours of Tin", "Rumors of Tin"), ("Glass Orchard", "Glass Orhcard"), ("Salt & Ember", "Slat and Ember")]
+    {
+        for (rights, slips) in [(3u32, 5u32), (2, 6), (4, 4), (5, 3)] {
+            for named in [true, false] {
+                cases += 1;
+                let tmp = TempDir::new().unwrap();
+                let dir = if named { folder(tmp.path(), right) } else { tmp.path().join(ARTIST).join("Unsorted") };
+                let total = rights + slips;
+                let order: Vec<u32> =
+                    (1..=total).filter(|n| n % 2 == 1).chain((1..=total).filter(|n| n % 2 == 0)).collect();
+                for n in 1..=total {
+                    raw(&dir, n, if order[..rights as usize].contains(&n) { right } else { slip }, YEAR, &[]);
+                }
+                let result = if named {
+                    ends_as(tmp.path(), right)
+                } else if rights == slips {
+                    // Nothing to tell them by: left as two, as before.
+                    Ok(())
+                } else {
+                    ends_as(tmp.path(), if rights > slips { right } else { slip })
+                };
+                if let Err(e) = result {
+                    failures.push(format!("{rights} {right:?}, {slips} {slip:?}, named {named}: {e}"));
+                }
+            }
+        }
+    }
+    report(&failures, cases);
 }
