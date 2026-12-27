@@ -4,7 +4,18 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
+import {
+  bearsOn,
+  exactly,
+  type FileForms,
+  fileForms,
+  formsMatch,
+  sceneGroup,
+  songForms,
+  spelledName,
+  spellings,
+  withoutGroup,
+} from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -61,17 +72,88 @@ export type Ownership = {
  */
 export function ownership(candidate: Candidate, library: LibraryMatch | undefined): Ownership | null {
   if (!library || library.state !== "in-library") return null
-  const titles = library.tracks.map((t) => titleKey(t.title)).filter(Boolean)
+  // A re-render (each downloads poll) asks again with the same folder and library answer.
+  const seen = owned.get(candidate)
+  if (seen?.library === library) return seen.result
+  const result = ownershipNow(candidate, library)
+  owned.set(candidate, { library, result })
+  return result
+}
+const owned = new WeakMap<Candidate, { library: LibraryMatch; result: Ownership }>()
 
-  const missing = new Set<string>()
-  let owned = 0
-  for (const file of candidate.files) {
-    if (!file.audio) continue
-    const title = titleKey(parseTrackName(file.name).title)
-    if (titles.some((t) => sameTitle(title, t))) owned++
-    else missing.add(file.name)
-  }
+function ownershipNow(candidate: Candidate, library: LibraryMatch): Ownership {
+  const context = [library.artist, library.album]
+  const audio = candidate.files.filter((f) => f.audio)
+  const { held } = claim(
+    audio.map((f) => f.name),
+    library.tracks.map((t) => t.title),
+    () => context,
+  )
+  const missing = new Set(audio.filter((_, f) => !held[f]).map((f) => f.name))
+  const owned = held.filter(Boolean).length
   return { complete: missing.size === 0, missing, owned }
+}
+
+/**
+ * Which files are which songs, one to one: each song stands for one file, so an album with
+ * "Intro" once doesn't own both discs' intros. The closest match wins, whichever file comes
+ * first: every exact match is made before any tolerant one, so "01 Rain" can't take the "Harbor
+ * Rain" that "05 Harbor Rain" is. A scene group is the field every file ends in
+ * ("01-velvet_harbor-glass_hours-grp"). `contextOf`: the artist, then the album, of song `i`.
+ */
+export function claim(
+  files: readonly string[],
+  songs: readonly string[],
+  contextOf: (song: number) => readonly (string | null | undefined)[],
+): { held: boolean[]; used: boolean[] } {
+  const group = sceneGroup(files)
+  const named = files.map((name) => (group ? withoutGroup(name, group) : name))
+  // Each song is read once, and each file once for every context that bears on its name: an
+  // artist the name doesn't hold reads as unknown, so a compilation's per-track artists don't
+  // make a file read again for every track. Exact keys go first, so the tolerant match only runs
+  // on what's left.
+  const contexts = songs.map((_, i) => contextOf(i))
+  const forms = songs.map((title, i) => songForms(title, contexts[i].slice(0, 1)))
+  // Songs that share a context (all of them, but on a compilation) share each file's reading.
+  const ids = new Map<string, number>()
+  const contextId = contexts.map((c) => {
+    const key = c.map((x) => x ?? "").join("\u0001")
+    if (!ids.has(key)) ids.set(key, ids.size)
+    return ids.get(key) ?? 0
+  })
+  const spelt = new Map<string, string[]>()
+  const spell = (c: string) => {
+    let known = spelt.get(c)
+    if (!known) spelt.set(c, (known = spellings(c)))
+    return known
+  }
+  const names = named.map(spelledName)
+  const readings = named.map(() => new Map<string, FileForms>())
+  const read: (FileForms | undefined)[] = []
+  const fileOf = (f: number, i: number) => {
+    const at = f * ids.size + contextId[i]
+    let file = read[at]
+    if (!file) {
+      const context = contexts[i].map((c) => (c && bearsOn(names[f], spell(c)) ? c : null))
+      const key = context.map((c) => c ?? "").join("\u0001")
+      file = readings[f].get(key)
+      if (!file) readings[f].set(key, (file = fileForms(named[f], context)))
+      read[at] = file
+    }
+    return file
+  }
+  const tiers: (number | undefined)[] = []
+  const tierOf = (f: number, i: number) => (tiers[f * songs.length + i] ??= formsMatch(fileOf(f, i), forms[i]))
+  const used = songs.map(() => false)
+  const held = files.map(() => false)
+  for (const tier of [1, 2, 3]) {
+    files.forEach((_, f) => {
+      if (held[f]) return
+      const at = songs.findIndex((_, i) => !used[i] && (tier === 1 ? exactly(fileOf(f, i), forms[i]) : tierOf(f, i) === tier))
+      if (at >= 0) [used[at], held[f]] = [true, true]
+    })
+  }
+  return { held, used }
 }
 
 /**

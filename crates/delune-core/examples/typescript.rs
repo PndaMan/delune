@@ -226,6 +226,7 @@ fn main() {
         ListenBrainzAccount,
         LinkListenBrainz,
         UploadReceived,
+        UploadIncomplete,
         FinishUpload,
         WishlistUpdate,
         ResolvedLink,

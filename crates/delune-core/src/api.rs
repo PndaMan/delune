@@ -4020,6 +4020,19 @@ pub struct FinishUpload {
     /// The library album these tracks fill in (see [`TargetAlbum`]).
     #[serde(default)]
     pub target_album: Option<TargetAlbum>,
+    /// Each file's size, by index, as the sender has it. When given, an upload missing any of
+    /// it isn't finished: the answer is a 409 with what has arrived ([`UploadIncomplete`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<Vec<u64>>,
+}
+
+/// A finish refused because some file hasn't all arrived: how much of each has, by index.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UploadIncomplete {
+    pub code: String,
+    pub received: Vec<u64>,
 }
 
 /// A release from an artist someone follows, for the radar.

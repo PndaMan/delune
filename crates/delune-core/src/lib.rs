@@ -14,6 +14,7 @@ pub mod api;
 pub mod media;
 pub mod provider;
 pub mod quality;
+pub mod song_match;
 pub mod text;
 
 pub use media::{EntityKind, ExternalIds, Release, ReleaseKind, Track};

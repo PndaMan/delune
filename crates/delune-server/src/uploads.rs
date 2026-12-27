@@ -13,10 +13,10 @@ use axum::{
     Json,
     body::Body,
     extract::{Multipart, Path as UrlPath, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, FinishUpload, UploadReceived, UploadSession};
+use delune_core::api::{ApiError, FinishUpload, UploadIncomplete, UploadReceived, UploadSession};
 use futures_util::StreamExt as _;
 use tokio::io::AsyncWriteExt as _;
 
@@ -71,16 +71,34 @@ fn slot(staging: &Path, taken: &mut HashSet<String>, name: &str) -> Option<PathB
         return None;
     }
     let (stem, ext) = match base.rsplit_once('.') {
-        Some((stem, ext)) => (stem.to_owned(), format!(".{ext}")),
-        None => (base.clone(), String::new()),
+        Some((stem, ext)) if ext.len() <= 16 => (stem.to_owned(), format!(".{ext}")),
+        _ => (base.clone(), String::new()),
     };
-    let mut candidate = base;
+    // File systems take 255 bytes a name: a longer one is cut, keeping its extension and room
+    // for a " (12)".
+    let stem = cut_to(stem.trim_end(), MAX_NAME - ext.len() - 8).to_owned();
+    let mut candidate = format!("{stem}{ext}");
     let mut n = 2;
     while !taken.insert(candidate.to_lowercase()) {
         candidate = format!("{stem} ({n}){ext}");
         n += 1;
     }
     Some(staging.join(candidate))
+}
+
+/// The longest file name delune writes, in bytes.
+const MAX_NAME: usize = 240;
+
+/// `text` cut to at most `bytes` bytes, on a character boundary.
+fn cut_to(text: &str, bytes: usize) -> &str {
+    if text.len() <= bytes {
+        return text;
+    }
+    let mut end = bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// Unpack the music and pictures in `archive` into `staging`, flat. Returns what it wrote.
@@ -295,6 +313,16 @@ async fn write_field(mut field: axum::extract::multipart::Field<'_>, path: &Path
 #[derive(Debug, Default)]
 pub struct Sessions {
     inner: std::sync::Mutex<HashMap<String, Session>>,
+    /// Sessions already finished, by id: their owner and job, so a finish sent again (its answer
+    /// was lost on the way) gets the same job instead of a second upload.
+    finished: std::sync::Mutex<HashMap<String, Finished>>,
+}
+
+#[derive(Debug)]
+struct Finished {
+    owner: String,
+    job: String,
+    at: Instant,
 }
 
 #[derive(Debug)]
@@ -336,8 +364,13 @@ impl Sessions {
         self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    fn finished(&self) -> std::sync::MutexGuard<'_, HashMap<String, Finished>> {
+        self.finished.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Forget sessions left idle, and their files.
     fn sweep(&self) {
+        self.finished().retain(|_, f| f.at.elapsed() <= SESSION_IDLE);
         let stale: Vec<PathBuf> = {
             let mut sessions = self.lock();
             let old: Vec<String> = sessions
@@ -437,6 +470,7 @@ impl Drop for Busy<'_> {
         (status = 409, description = "Not where the file ends; carry on from `received`", body = UploadReceived),
         (status = 404, description = "No such upload", body = ApiError),
         (status = 413, description = "Too big", body = ApiError),
+        (status = 422, description = "Not what its `Content-Digest` says; send it again", body = ApiError),
     ),
 )]
 pub async fn piece(
@@ -444,8 +478,13 @@ pub async fn piece(
     user: CurrentUser,
     UrlPath((id, index)): UrlPath<(String, usize)>,
     Query(query): Query<ChunkQuery>,
+    headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let digest = match piece_digest(&headers) {
+        Ok(digest) => digest,
+        Err(refused) => return refused,
+    };
     let (path, received) = {
         let mut sessions = app.upload_sessions.lock();
         let Some(session) = sessions.get_mut(&id).filter(|s| s.owner == user.username) else {
@@ -488,6 +527,7 @@ pub async fn piece(
     let mut written = 0u64;
     let mut stream = body.into_data_stream();
     let mut failure = None;
+    let mut hasher = digest.map(|_| <sha2::Sha256 as sha2::Digest>::new());
     while let Some(chunk) = stream.next().await {
         let Ok(chunk) = chunk else {
             failure = Some(error(StatusCode::BAD_REQUEST, "interrupted", "The piece was cut off."));
@@ -508,16 +548,30 @@ pub async fn piece(
             ));
             break;
         }
+        if let Some(hasher) = hasher.as_mut() {
+            sha2::Digest::update(hasher, &chunk);
+        }
         if let Err(e) = file.write_all(&chunk).await {
             tracing::warn!(error = %e, "couldn't store an upload piece");
             failure = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "store-failed", "Couldn't store the upload."));
             break;
         }
     }
+    // A whole piece that isn't what was sent (its checksum says so) is let go, to be sent again.
+    if failure.is_none()
+        && let (Some(wanted), Some(hasher)) = (digest, hasher)
+        && <[u8; 32]>::from(sha2::Digest::finalize(hasher)) != wanted
+    {
+        failure =
+            Some(error(StatusCode::UNPROCESSABLE_ENTITY, "bad-checksum", "That piece arrived damaged. Send it again."));
+    }
     let _ = file.flush().await;
     let on_disk = file.metadata().await.map_or(received, |m| m.len());
-    // Past the limit nothing is kept of the piece.
-    let kept = if failure.as_ref().is_some_and(|r| r.status() == StatusCode::PAYLOAD_TOO_LARGE) {
+    // Past the limit, or damaged, nothing is kept of the piece.
+    let kept = if failure
+        .as_ref()
+        .is_some_and(|r| matches!(r.status(), StatusCode::PAYLOAD_TOO_LARGE | StatusCode::UNPROCESSABLE_ENTITY))
+    {
         let _ = file.set_len(received).await;
         received
     } else {
@@ -527,6 +581,26 @@ pub async fn piece(
         part.received = kept;
     }
     failure.unwrap_or_else(|| Json(UploadReceived { received: kept }).into_response())
+}
+
+/// The SHA-256 a piece says it has, from its `Content-Digest` header (RFC 9530:
+/// `sha-256=:<base64>:`). None without one, or with only other algorithms; a 400 for a
+/// SHA-256 that can't be read.
+fn piece_digest(headers: &HeaderMap) -> Result<Option<[u8; 32]>, Response> {
+    use base64::Engine as _;
+    let Some(value) = headers.get("content-digest") else { return Ok(None) };
+    let refused = || error(StatusCode::BAD_REQUEST, "bad-digest", "That piece's checksum can't be read.");
+    let value = value.to_str().map_err(|_| refused())?;
+    for entry in value.split(',') {
+        let Some((algorithm, encoded)) = entry.trim().split_once('=') else { continue };
+        if !algorithm.trim().eq_ignore_ascii_case("sha-256") {
+            continue;
+        }
+        let encoded = encoded.trim().strip_prefix(':').and_then(|e| e.strip_suffix(':')).ok_or_else(refused)?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| refused())?;
+        return <[u8; 32]>::try_from(bytes.as_slice()).map(Some).map_err(|_| refused());
+    }
+    Ok(None)
 }
 
 /// `DELETE /api/v1/uploads/sessions/{id}`: give up on an upload.
@@ -575,8 +649,10 @@ pub async fn abandon(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
         (status = 200, description = "Added, and being checked", body = delune_core::api::DownloadJob),
         (status = 400, description = "Nothing usable was uploaded", body = ApiError),
         (status = 404, description = "No such upload", body = ApiError),
+        (status = 409, description = "Some file hasn't all arrived; carry on from `received`", body = UploadIncomplete),
     ),
 )]
+#[allow(clippy::too_many_lines, reason = "one pass: check, take the session, start the job")]
 pub async fn finish(
     State(app): State<AppState>,
     user: CurrentUser,
@@ -590,7 +666,16 @@ pub async fn finish(
     let session = {
         let mut sessions = app.upload_sessions.lock();
         match sessions.get(&id) {
-            Some(s) if s.owner == user.username && !s.busy() => sessions.remove(&id),
+            Some(s) if s.owner == user.username && !s.busy() => {
+                // Every byte the sender has must be here: a finish never makes a partial upload.
+                if let Some(sizes) = &request.sizes
+                    && let Some(received) = incomplete(s, sizes)
+                {
+                    let body = UploadIncomplete { code: "incomplete".into(), received };
+                    return (StatusCode::CONFLICT, Json(body)).into_response();
+                }
+                sessions.remove(&id)
+            }
             Some(s) if s.owner == user.username => {
                 return error(StatusCode::CONFLICT, "busy", "A piece of this upload is still arriving.");
             }
@@ -598,6 +683,11 @@ pub async fn finish(
         }
     };
     let Some(session) = session else {
+        // Finished already, and the answer was lost: the same job again.
+        let done = app.upload_sessions.finished().get(&id).filter(|f| f.owner == user.username).map(|f| f.job.clone());
+        if let Some(job) = done.and_then(|job| app.downloads.get(&job)) {
+            return Json(job).into_response();
+        }
         return error(StatusCode::NOT_FOUND, "no-upload", "That upload has ended. Start it again.");
     };
     let usable = session.files.iter().any(|p| p.received > 0 && (wanted(&p.name) || extension(&p.name) == "zip"));
@@ -620,6 +710,9 @@ pub async fn finish(
         &user.username,
     );
     let job = crate::downloads::aim(&app, &job.id, target).unwrap_or(job);
+    app.upload_sessions
+        .finished()
+        .insert(id.clone(), Finished { owner: user.username.clone(), job: job.id.clone(), at: Instant::now() });
     let follower = request.follow.then(|| user.username.clone());
     let (app2, job_id) = (app.clone(), job.id.clone());
     tokio::spawn(async move {
@@ -641,14 +734,31 @@ pub async fn finish(
     Json(job).into_response()
 }
 
+/// What has arrived of each file, when it isn't all of `sizes` (by index), or more of some file
+/// than its size, or a file not in `sizes` at all.
+fn incomplete(session: &Session, sizes: &[u64]) -> Option<Vec<u64>> {
+    let received: Vec<u64> =
+        (0..sizes.len().max(session.files.len())).map(|i| session.files.get(i).map_or(0, |p| p.received)).collect();
+    let whole = received.iter().enumerate().all(|(i, &got)| got == sizes.get(i).copied().unwrap_or(0));
+    (!whole).then_some(received)
+}
+
 /// Move a session's files into `staging`, unpacking zips. Pictures and music only.
 fn gather(dir: &Path, files: &[(String, u64)], staging: &Path) -> Result<(), String> {
     std::fs::create_dir_all(staging).map_err(|e| format!("Couldn't store the upload: {e}"))?;
     let mut taken = HashSet::new();
     let mut total = 0u64;
+    // The same file picked twice goes in once: by name and size, then byte for byte.
+    let mut kept: HashMap<(String, u64), Vec<PathBuf>> = HashMap::new();
     for (index, (name, size)) in files.iter().enumerate() {
         let source = dir.join(index.to_string());
         if *size == 0 {
+            continue;
+        }
+        let key = (name.replace('\\', "/").rsplit('/').next().unwrap_or(name).trim().to_lowercase(), *size);
+        if extension(name) != "zip"
+            && kept.get(&key).is_some_and(|copies| copies.iter().any(|copy| same_bytes(copy, &source)))
+        {
             continue;
         }
         if extension(name) == "zip" {
@@ -656,6 +766,7 @@ fn gather(dir: &Path, files: &[(String, u64)], staging: &Path) -> Result<(), Str
         } else if wanted(name) {
             let Some(target) = slot(staging, &mut taken, name) else { continue };
             std::fs::rename(&source, &target).map_err(|e| format!("Couldn't store the upload: {e}"))?;
+            kept.entry(key).or_default().push(target);
             total += size;
         }
     }
@@ -664,6 +775,40 @@ fn gather(dir: &Path, files: &[(String, u64)], staging: &Path) -> Result<(), Str
     }
     Ok(())
 }
+
+/// Whether two files hold the same bytes.
+fn same_bytes(first: &Path, second: &Path) -> bool {
+    let (Ok(first), Ok(second)) = (std::fs::File::open(first), std::fs::File::open(second)) else { return false };
+    let (mut first, mut second) = (std::io::BufReader::new(first), std::io::BufReader::new(second));
+    let (mut ours, mut theirs) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        let (Ok(read), Ok(other)) = (read_full(&mut first, &mut ours), read_full(&mut second, &mut theirs)) else {
+            return false;
+        };
+        if read != other || ours[..read] != theirs[..other] {
+            return false;
+        }
+        if read == 0 {
+            return true;
+        }
+    }
+}
+
+/// Fill `buf` as far as the file goes.
+fn read_full(file: &mut impl std::io::Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..])? {
+            0 => break,
+            n => filled += n,
+        }
+    }
+    Ok(filled)
+}
+
+#[cfg(test)]
+#[path = "uploads_tests.rs"]
+mod sweep_tests;
 
 #[cfg(test)]
 mod tests {
@@ -842,8 +987,10 @@ mod tests {
         let job = ready.expect("the upload was checked");
         assert_eq!(job.status, delune_core::api::JobStatus::Ready);
         assert_eq!(job.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["01 - First.wav"]);
-        // A finished session is gone.
-        assert_eq!(call("POST", finish, &token, body, true).await.0, StatusCode::NOT_FOUND);
+        // A finished session is gone; finishing it again (the answer was lost) is the same job.
+        let (status, again) = call("POST", finish.clone(), &token, body.clone(), true).await;
+        assert_eq!((status, again["id"].as_str()), (StatusCode::OK, Some(id_of_job.as_str())));
+        assert_eq!(call("POST", finish, &other, body, true).await.0, StatusCode::NOT_FOUND, "only to its owner");
         assert!(!sessions_dir(&app.data_dir).join(&id).exists());
 
         // Only the owner can give up on an upload; to anyone else it doesn't exist.

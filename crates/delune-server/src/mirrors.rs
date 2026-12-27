@@ -28,7 +28,6 @@ use axum::{
 };
 use delune_core::Provider;
 use delune_core::api::{ApiError, AuthMode, NavidromePlaylist, NavidromePlaylistRequest, ResolvedLink, ResolvedTrack};
-use delune_library::merge::{same_song, title_key};
 use delune_navidrome::Song;
 use serde::{Deserialize, Serialize};
 
@@ -425,15 +424,61 @@ fn place(songs: &mut [MirrorSong], albums: Vec<(MirrorAlbum, Vec<String>, bool)>
 /// Whether a library song is the original's song: the same title (however
 /// remastered or bracketed) by the same lead artist.
 fn fits(song: &Song, wanted: &MirrorSong) -> bool {
-    let title_ok = names_match(&normalize(&song.title), &normalize(&wanted.title))
-        || same_song(&title_key(&song.title), &title_key(&wanted.title));
+    fits_by(song, wanted, delune_core::song_match::ALL_TIERS)
+}
+
+/// [`fits`], trying only these tiers of [`song_match`](delune_core::song_match::song_match).
+fn fits_by(song: &Song, wanted: &MirrorSong, tiers: &[u8]) -> bool {
+    use delune_core::album_match::artist_key;
+    // The same match the web and iPhone use (fixtures/matching): "Night" isn't "Nightmare",
+    // "(2011 Remaster)" and "[E]" don't count. A tag-less "Velvet Harbor - Glass Hours" is
+    // "Glass Hours".
+    let artists = [song.artist.as_deref().unwrap_or_default()];
+    let title_ok = delune_core::song_match::song_match(&wanted.title, &song.title, &artists, tiers) > 0;
+    // Featured artists, "&" and a leading "The" don't make another lead artist. Any artist the
+    // playlist credits will do ("STAY" by "Ann Vale, Bo Rix" is Bo Rix's duet), but only a whole
+    // credit: "Queen" isn't "Queen Latifah".
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
-        let lead = normalize(lead);
         let theirs = song.artist.as_deref().unwrap_or_default();
-        lead_artist(Some(theirs)).is_some_and(|a| names_match(&normalize(a), &lead))
-            || (lead.len() >= 3 && normalize(theirs).contains(&lead))
+        let whole = artist_key(theirs);
+        let mut keys = credits(wanted.artist.as_deref().unwrap_or_default());
+        keys.push(artist_key(lead));
+        keys.iter().any(|key| {
+            !key.is_empty()
+                && (whole == *key
+                    || lead_artist(Some(theirs)).is_some_and(|a| artist_key(a) == *key)
+                    || credited(theirs, key))
+        })
     });
     title_ok && artist_ok
+}
+
+/// Every artist a credit names, as [`artist_key`](delune_core::album_match::artist_key)s: "Ann
+/// Vale & Bo Rix feat. Mira" is three.
+fn credits(text: &str) -> Vec<String> {
+    use delune_core::album_match::artist_key;
+    text.split([',', ';', '/', '•', '&', '+', '|'])
+        .flat_map(|credit| {
+            let words = delune_core::text::words(credit);
+            words
+                .split(|w| CREDIT_JOINS.contains(&w.as_str()))
+                .filter(|run| !run.is_empty())
+                .map(|run| artist_key(&run.join(" ")))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Words that join two artists in one credit.
+const CREDIT_JOINS: &[&str] = &["and", "feat", "ft", "featuring", "with", "x", "vs"];
+
+/// Whether `lead` (an [`artist_key`](delune_core::album_match::artist_key)) is one of the artists
+/// credited in `theirs`: "Ann Vale & Bo Rix" credits "Ann Vale", but "Velvet Harbor" doesn't
+/// credit "Velvet".
+fn credited(theirs: &str, lead: &str) -> bool {
+    // Each credit between separators ("," ";" "/" "•" "&" "+"), and each run of words between
+    // joins in it, is one artist.
+    credits(theirs).iter().any(|c| c == lead)
 }
 
 /// The library's copy of a song, from what a search found: preferring the album's
@@ -701,6 +746,160 @@ mod tests {
             on: None,
             have: false,
         }
+    }
+
+    /// A playlist's song against a library song, by the shared table (fixtures/matching/tracks.json)
+    /// and a lead artist however it's credited.
+    /// The oracle (fixtures/matching/oracle.json): a playlist song read from a file name against
+    /// a library song, by the same artist.
+    #[test]
+    fn the_oracle_holds() {
+        #[derive(serde::Deserialize)]
+        struct Oracle {
+            artist: String,
+            album: String,
+            pairs: Vec<(String, String, u8, u8, String)>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/oracle.json");
+        let oracle: Oracle = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let wrong: Vec<String> = oracle
+            .pairs
+            .iter()
+            .filter(|(file, title, owned, ..)| {
+                let mine = song("1", title, &oracle.artist, &oracle.album);
+                let (titles, loose) = delune_core::song_match::file_readings(file, &[&oracle.artist, &oracle.album]);
+                let owns = titles.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[1, 2]))
+                    || loose.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[3]));
+                owns != (*owned == 1)
+            })
+            .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    }
+
+    /// A library song credited to several artists is each one's, whatever splits them.
+    #[test]
+    fn a_short_title_is_not_a_longer_one() {
+        for (title, theirs) in
+            [("Love", "Love song"), ("Harbor Rain", "Rain"), ("Rain", "Harbor Rain"), ("Moon", "Paper Moon")]
+        {
+            let mine = song("1", theirs, "Velvet Harbor", "Glass Hours");
+            assert!(!fits(&mine, &wanted(title, "Velvet Harbor", None)), "{title:?} against {theirs:?}");
+        }
+        let mine = song("1", "Glass Hours (Official Audio)", "Velvet Harbor", "Glass Hours");
+        assert!(fits(&mine, &wanted("Glass Hours", "Velvet Harbor", None)), "a decoration only");
+    }
+
+    /// A credit is a whole artist: "Queen" isn't "Queen Latifah", either way round. Any artist
+    /// the playlist credits is enough: a duet is each one's.
+    #[test]
+    fn an_artist_is_a_whole_credit() {
+        for (wanted_artist, theirs) in [("Queen", "Queen Latifah"), ("Queen Latifah", "Queen"), ("Ann", "Joanna Vale")]
+        {
+            let mine = song("1", "Glass Hours", theirs, "Glass Hours");
+            assert!(!fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{wanted_artist:?} against {theirs:?}");
+        }
+        for (wanted_artist, theirs) in [
+            ("Queen", "Queen"),
+            ("Queen", "Queen & Bo Rix"),
+            ("Ann Vale, Bo Rix", "Bo Rix"),
+            ("Ann Vale with Bo Rix", "Bo Rix"),
+            ("Ann Vale feat. Bo Rix", "Bo Rix & Mira Okonkwo"),
+            ("AC/DC", "AC/DC"),
+            ("The Velvet Harbor", "Velvet Harbor"),
+        ] {
+            let mine = song("1", "Glass Hours", theirs, "Glass Hours");
+            assert!(fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{wanted_artist:?} against {theirs:?}");
+        }
+    }
+
+    #[test]
+    fn every_credit_separator() {
+        let credits = [
+            "Velvet Harbor, Bo Rix",
+            "Bo Rix, Velvet Harbor",
+            "Bo Rix; Velvet Harbor",
+            "Bo Rix;Velvet Harbor",
+            "Bo Rix/Velvet Harbor",
+            "Bo Rix / Velvet Harbor",
+            "Bo Rix • Velvet Harbor",
+            "Bo Rix & Velvet Harbor",
+            "Bo Rix + Velvet Harbor",
+            "Bo Rix | Velvet Harbor",
+            "Bo Rix x Velvet Harbor",
+            "Bo Rix X Velvet Harbor",
+            "Bo Rix and Velvet Harbor",
+            "Bo Rix vs. Velvet Harbor",
+            "Bo Rix feat. Velvet Harbor",
+            "Bo Rix ft Velvet Harbor",
+            "Bo Rix featuring Velvet Harbor",
+            "Bo Rix with Velvet Harbor",
+            "The Velvet Harbor; Bo Rix",
+        ];
+        for credit in credits {
+            for wanted_artist in ["Velvet Harbor", "The Velvet Harbor", "velvet harbor"] {
+                let mine = song("1", "Glass Hours", credit, "Glass Hours");
+                assert!(fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{credit:?} for {wanted_artist:?}");
+                assert!(!fits(&mine, &wanted("Glass Hours Again", wanted_artist, None)), "{credit:?}");
+            }
+            assert!(credited(credit, &delune_core::album_match::artist_key("Velvet Harbor")), "{credit:?}");
+            assert!(!fits(
+                &song("1", "Glass Hours", credit, "Glass Hours"),
+                &wanted("Glass Hours", "Quiet Orbit", None)
+            ));
+        }
+        assert!(!credited("Bo Rix; Quiet Orbit", &delune_core::album_match::artist_key("Velvet Harbor")));
+    }
+
+    #[test]
+    fn a_playlist_song_is_had_by_the_shared_table() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            library: String,
+            file: String,
+            owned: bool,
+            artist: Option<String>,
+            album: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            artist: String,
+            album: String,
+            cases: Vec<Case>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/tracks.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let credits = [
+            ("Velvet Harbor", true),
+            ("Velvet Harbor feat. Bo Rix", true),
+            ("Velvet Harbor ft. Bo Rix", true),
+            ("Velvet Harbor, Bo Rix", true),
+            ("The Velvet Harbor", true),
+            ("VELVET HARBOR", true),
+            ("Velvét Harbor", true),
+            ("Quiet Orbit", false),
+            // Only a whole credit: "Velvet" isn't "Velvet Harbor" (main's floor took any name it held).
+            ("Velvet", false),
+            ("Mira Okonkwo, Velvet Harbor", true),
+            ("Mira Okonkwo with Velvet Harbor", true),
+        ];
+        let mut wrong = Vec::new();
+        for c in table.cases.iter().filter(|c| c.id.contains("-plain-") || !c.id.starts_with(char::is_numeric)) {
+            let context =
+                [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
+            let (titles, loose) = delune_core::song_match::file_readings(&c.file, &context);
+            let mine = song("1", &c.library, "Velvet Harbor", "Glass Hours");
+            for (credit, same_artist) in credits {
+                let had = titles.iter().any(|title| fits_by(&mine, &wanted(title, credit, None), &[1, 2]))
+                    || loose.iter().any(|title| fits_by(&mine, &wanted(title, credit, None), &[3]));
+                let title = &titles[0];
+                if had != (c.owned && same_artist) {
+                    wrong.push(format!("{}: {title:?} by {credit:?} against {:?}", c.id, c.library));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]

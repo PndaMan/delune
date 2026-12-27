@@ -281,17 +281,46 @@ pub fn remember(app: &AppState, artist: &str, album: &str, found: LibraryMatch) 
 /// neither, finding the album is enough.
 #[must_use]
 pub fn has_whole(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>) -> bool {
-    use delune_library::merge::{same_song, title_key};
+    holds(found, tracks, track_count, delune_core::song_match::ALL_TIERS)
+}
+
+/// [`has_whole`], trying only these tiers of [`song_match`](delune_core::song_match::song_match).
+fn holds(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>, tiers: &[u8]) -> bool {
+    use delune_core::song_match::{loose_words, song_key, song_match};
     if found.state != LibraryState::InLibrary {
         return false;
     }
     if !tracks.is_empty() {
-        let have: Vec<String> = found.tracks.iter().map(|t| title_key(&t.title)).collect();
-        return tracks
+        // Each library song stands for one track: "Intro" once doesn't hold both discs' intros.
+        // The closest match wins, whichever track comes first: every exact match is made
+        // before any tolerant one. A tag-less "Velvet Harbor - Glass Hours" is "Glass Hours".
+        let artists = [found.artist.as_deref().unwrap_or_default()];
+        let wanted: Vec<&str> = tracks
             .iter()
-            .map(|t| title_key(&t.title))
-            .filter(|key| !key.is_empty())
-            .all(|key| have.iter().any(|h| same_song(h, &key)));
+            .map(|t| t.title.as_str())
+            .filter(|t| !song_key(t).is_empty() || !loose_words(t).is_empty())
+            .collect();
+        let mut used = vec![false; found.tracks.len()];
+        let mut held = vec![false; wanted.len()];
+        let mut levels = tiers.to_vec();
+        levels.sort_unstable();
+        for level in levels {
+            for (w, title) in wanted.iter().enumerate() {
+                if held[w] {
+                    continue;
+                }
+                let at = found
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .position(|(i, h)| !used[i] && song_match(title, &h.title, &artists, &[level]) == level);
+                if let Some(i) = at {
+                    used[i] = true;
+                    held[w] = true;
+                }
+            }
+        }
+        return held.iter().all(|&h| h);
     }
     track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
 }
@@ -363,6 +392,176 @@ mod tests {
             .zip(titles)
             .map(|(position, t)| HuntTrack { disc: 1, position, title: (*t).into(), duration_secs: None })
             .collect()
+    }
+
+    /// The shared table (fixtures/matching/tracks.json) the web's `ownership` and iOS's
+    /// `LibraryCopy.missing` read too: a file's song against the library's.
+    /// Whether the library holds a file, read as the web reads it (`fileMatch`): its guesses
+    /// by the exact and bare keys, main's reading and the whole name by every tier.
+    fn read(library: &LibraryMatch, file: &str, context: &[&str]) -> bool {
+        let (titles, loose) = delune_core::song_match::file_readings(file, context);
+        titles.iter().any(|t| holds(library, &listed(&[t]), None, &[1, 2]))
+            || loose.iter().any(|t| holds(library, &listed(&[t]), None, &[3]))
+    }
+
+    /// The oracle (fixtures/matching/oracle.json): titles crossed with every decoration, a file
+    /// against one library song, as the web and iOS read it too.
+    #[test]
+    fn the_oracle_holds() {
+        #[derive(serde::Deserialize)]
+        struct Oracle {
+            artist: String,
+            album: String,
+            pairs: Vec<(String, String, u8, u8, String)>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/oracle.json");
+        let oracle: Oracle = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(oracle.pairs.len() > 10_000);
+        let wrong: Vec<String> = oracle
+            .pairs
+            .iter()
+            .filter(|(file, title, owned, ..)| {
+                let library = LibraryMatch {
+                    artist: Some(oracle.artist.clone()),
+                    album: Some(oracle.album.clone()),
+                    ..library(LibraryState::InLibrary, &[title])
+                };
+                read(&library, file, &[&oracle.artist, &oracle.album]) != (*owned == 1)
+            })
+            .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    }
+
+    #[test]
+    fn the_shared_track_table_holds() {
+        use delune_core::song_match::file_title_in;
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            library: String,
+            file: String,
+            owned: bool,
+            artist: Option<String>,
+            album: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Folder {
+            id: String,
+            library: Vec<String>,
+            files: Vec<String>,
+            missing: Vec<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Table {
+            artist: String,
+            album: String,
+            cases: Vec<Case>,
+            folders: Vec<Folder>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/tracks.json");
+        let table: Table = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(table.cases.len() > 1000);
+        let wrong: Vec<String> = table
+            .cases
+            .iter()
+            .filter(|c| !std::path::Path::new(&c.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg")))
+            .filter(|c| {
+                let library = LibraryMatch {
+                    artist: Some(c.artist.clone().unwrap_or_else(|| table.artist.clone())),
+                    album: Some(c.album.clone().unwrap_or_else(|| table.album.clone())),
+                    ..library(LibraryState::InLibrary, &[&c.library])
+                };
+                let context =
+                    [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
+                read(&library, &c.file, &context) != c.owned
+            })
+            .map(|c| format!("{}: {:?} against {:?}", c.id, c.file, c.library))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+        for folder in &table.folders {
+            let have: Vec<&str> = folder.library.iter().map(String::as_str).collect();
+            let names: Vec<&str> = folder.files.iter().map(String::as_str).collect();
+            let group = delune_core::song_match::scene_group(&names);
+            let titles: Vec<String> = folder
+                .files
+                .iter()
+                .map(|f| group.as_deref().map_or_else(|| f.clone(), |g| delune_core::song_match::without_group(f, g)))
+                .map(|f| file_title_in(&f, &[&table.artist, &table.album]))
+                .collect();
+            let wanted: Vec<&str> = titles.iter().map(String::as_str).collect();
+            let whole = has_whole(&library(LibraryState::InLibrary, &have), &listed(&wanted), None);
+            assert_eq!(whole, folder.missing.is_empty(), "{}", folder.id);
+        }
+    }
+
+    #[test]
+    fn a_version_with_a_year_or_an_ensemble_is_another_recording() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for tag in ["(Live 1977)", "(Remix 2011)", "(Take 12)", "(with Orchestra)", "(Original Version)"] {
+            let title = format!("Glass Hours {tag}");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        for tag in ["(Official Music Video)", "(LP Version)", "(Remastered In 2011)", "(Remasterizado)", "[ABC-1234]"] {
+            let title = format!("Glass Hours {tag}");
+            assert!(has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+    }
+
+    #[test]
+    fn a_credit_source_or_number_naming_a_version_is_another_recording() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for tag in [
+            "(with the Bo Rix Trio)",
+            "(feat. the Kestrel Trio)",
+            "(From the Concert)",
+            "[RMX-1234]",
+            "(Op. 27)",
+            "(V2)",
+            "Pt2",
+        ] {
+            let title = format!("Glass Hours {tag}");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        for tag in [
+            "(From the Motion Picture Soundtrack)",
+            "- Remastered Edition",
+            "2011 Remastered",
+            "(Produced by Bo Rix)",
+            "(with Bo Rix)",
+            "(with Bo Rix & Mira Okonkwo)",
+            "(Music Video)",
+            "(With Lyrics)",
+            "(From 'Paper Ships')",
+            "(Expanded Edition)",
+        ] {
+            let title = format!("Glass Hours {tag}");
+            assert!(has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+    }
+
+    #[test]
+    fn only_known_tags_drop_out() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for word in ["Reimagined", "Medley", "Interview", "Single Version", "Monologue", "Bonus Version"] {
+            let title = format!("Glass Hours ({word})");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        assert!(has_whole(&have, &listed(&["Glass Hours (Original Mix)"]), None));
+    }
+
+    #[test]
+    fn a_short_title_is_not_a_longer_one() {
+        for (theirs, title) in
+            [("Love", "Love song"), ("Harbor Rain", "Rain"), ("Rain", "Harbor Rain"), ("Moon", "Paper Moon")]
+        {
+            let have = library(LibraryState::InLibrary, &[theirs]);
+            assert!(!has_whole(&have, &listed(&[title]), None), "{title:?} against {theirs:?}");
+        }
+        // The exact match first, whichever track comes first.
+        let have = library(LibraryState::InLibrary, &["Glass Hours (Official Audio)", "Glass Hours"]);
+        assert!(has_whole(&have, &listed(&["Glass Hours (Official Audio)", "Glass Hours"]), None));
+        assert!(has_whole(&have, &listed(&["Glass Hours", "Glass Hours (Official Audio)"]), None));
     }
 
     #[test]

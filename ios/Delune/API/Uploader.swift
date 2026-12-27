@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 #if canImport(UIKit)
 import UIKit
 import UserNotifications
@@ -21,6 +24,14 @@ struct FinishUpload: Codable, Sendable, Equatable {
     var title: String? = nil
     var artist: String? = nil
     var follow: Bool = false
+    /// Each file's size: the server refuses to finish until every byte has arrived.
+    var sizes: [Int64]? = nil
+}
+
+/// A finish refused because some file hasn't all arrived: how much of each has.
+struct UploadIncomplete: Codable, Sendable, Equatable {
+    var code: String
+    var received: [Int64]
 }
 
 /// Music going up the way the web sends it: a session, each file in pieces, then finish. Proxies in
@@ -95,6 +106,9 @@ struct UploadJob: Codable, Sendable, Equatable {
     var failure: String? = nil
     /// The failure was a refused token: sign in again before trying again.
     var needsSignIn = false
+    /// The server said it has the whole upload. Only then is it done. (Optional so an upload saved
+    /// by an older build still reads.)
+    var finished: Bool? = nil
 
     var minPiece: Int64 = 1 << 20
     var retries = 8
@@ -104,10 +118,22 @@ struct UploadJob: Codable, Sendable, Equatable {
     var progress: Double { progress(arriving: 0) }
 
     /// Counting `arriving` bytes of pieces still on their way.
+    /// Never all the way until the server has said it has everything: every byte sent isn't an
+    /// upload finished.
     func progress(arriving: Int64) -> Double {
-        if session != nil, total == 0 { return files.indices.allSatisfy(done) ? 1 : 0 }
+        if finished == true { return 1 }
         guard total > 0 else { return 0 }
-        return min(1, Double(sent + max(0, arriving)) / Double(total))
+        return min(Self.almost, Double(sent + max(0, arriving)) / Double(total))
+    }
+
+    /// As far as progress goes before the server has it all.
+    static let almost = 0.99
+
+    /// What finish sends: the details, and each file's size so the server can say what's missing.
+    var finishBody: FinishUpload {
+        var body = details
+        body.sizes = files.map(\.size)
+        return body
     }
 
     private func has(_ index: Int) -> Int64 {
@@ -169,6 +195,8 @@ struct UploadJob: Codable, Sendable, Equatable {
         case .piece(let index, _, _):
             guard files.indices.contains(index) else { return .carryOn(wait: 0) }
             if status == 200 || status == 409, let got = try? APIClient.decoder.decode(UploadReceived.self, from: data) {
+                // More than the file holds: what the server has isn't this file. Start over.
+                if got.received > files[index].size { return sessionGone(step.lane) }
                 // 409: the server has a different amount than we thought; carry on from there.
                 if status == 200 {
                     failures[step.lane] = nil
@@ -182,7 +210,17 @@ struct UploadJob: Codable, Sendable, Equatable {
             return refusedOrDropped(step.lane, status, data)
 
         case .finish:
-            if status == 200 { return .finished }
+            if status == 200 {
+                finished = true
+                return .finished
+            }
+            // Not all of it arrived: send what's missing, then finish again.
+            if status == 409, let incomplete = try? APIClient.decoder.decode(UploadIncomplete.self, from: data) {
+                let had = files.indices.map { $0 < incomplete.received.count ? incomplete.received[$0] : 0 }
+                if files.indices.contains(where: { had[$0] > files[$0].size }) { return sessionGone(step.lane) }
+                received = had
+                return dropped(step.lane)
+            }
             if status == 404 { return sessionGone(step.lane) }
             return refusedOrDropped(step.lane, status, data)
         }
@@ -197,6 +235,10 @@ struct UploadJob: Codable, Sendable, Equatable {
 
     private var maxPiece: Int64 { max(minPiece, maxChunk) }
 
+    private static func code(_ data: Data) -> String? {
+        (try? APIClient.decoder.decode(ServerError.self, from: data))?.code
+    }
+
     /// The server forgot the upload (it restarted, or it sat idle for a day): start it over.
     private mutating func sessionGone(_ lane: Lane) -> Outcome {
         session = nil
@@ -204,8 +246,12 @@ struct UploadJob: Codable, Sendable, Equatable {
         return dropped(lane)
     }
 
+    /// A refusal from delune stops the upload; anything else (a proxy's error page, a request cut
+    /// off on the way) is a drop, tried again.
     private mutating func refusedOrDropped(_ lane: Lane, _ status: Int, _ data: Data) -> Outcome {
         guard [400, 403, 404, 413].contains(status) else { return dropped(lane) }
+        // A 400 is delune's only when it says why; "interrupted" means what arrived counts.
+        if status == 400, Self.code(data).map({ $0 == "interrupted" }) ?? true { return dropped(lane) }
         failure = APIClient.failure(status: status, data: data).localizedDescription
         return .failed
     }
@@ -525,17 +571,35 @@ final class UploadQueue: @unchecked Sendable {
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let source = folder.appending(path: file.name)
             guard FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileNoSuchFile) }
-            if offset == 0, length == file.size { return (request, source) }
-            let body = folder.appending(path: ".piece-\(index)")
-            try copy(source, from: offset, length: length, to: body)
+            var body = source
+            if offset != 0 || length != file.size {
+                body = folder.appending(path: ".piece-\(index)")
+                try copy(source, from: offset, length: length, to: body)
+            }
+            // The server checks the piece against this, so one damaged on the way is sent again.
+            if let digest = try contentDigest(of: body) { request.setValue(digest, forHTTPHeaderField: "Content-Digest") }
             return (request, body)
         case .finish:
             var request = api.request("POST", "/uploads/sessions/\(id)/finish")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             let body = folder.appending(path: ".finish")
-            try APIClient.encoder.encode(job.details).write(to: body)
+            try APIClient.encoder.encode(job.finishBody).write(to: body)
             return (request, body)
         }
+    }
+
+    /// `sha-256=:<base64>:` of a file (RFC 9530), read a megabyte at a time. Nil where there's no
+    /// CryptoKit (the Linux test build).
+    static func contentDigest(of file: URL) throws -> String? {
+        #if canImport(CryptoKit)
+        let reading = try FileHandle(forReadingFrom: file)
+        defer { try? reading.close() }
+        var hash = SHA256()
+        while let chunk = try reading.read(upToCount: 1 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        return "sha-256=:\(Data(hash.finalize()).base64EncodedString()):"
+        #else
+        return nil
+        #endif
     }
 
     /// `length` bytes of `source` from `offset`, a megabyte at a time.

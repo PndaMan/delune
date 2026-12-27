@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 @testable import Delune
 
@@ -11,6 +14,12 @@ private final class UploadServer {
     var pieces: [(index: Int, offset: Int64, size: Int)] = []
     var maxChunk: Int64 = 64 << 20
     var answer: (_ attempt: Int, _ index: Int, _ offset: Int64) -> UploadJob.Answer? = { _, _, _ in nil }
+    /// Script a finish's reply (nil: answer as delune does).
+    var finishAnswer: (_ attempt: Int) -> UploadJob.Answer? = { _ in nil }
+    var finishes = 0
+    /// Uploads made into downloads: a second for one session would be a duplicate.
+    var made: [String] = []
+    var session: String { "s\(sessions)" }
 
     /// Forget every session, as a restarted server does.
     func restart() { stored = [:] }
@@ -23,6 +32,17 @@ private final class UploadServer {
             return .status(200, try! APIClient.encoder.encode(UploadSession(id: "s\(sessions)", maxChunk: maxChunk)))
         case .finish:
             calls.append("finish")
+            finishes += 1
+            if let scripted = finishAnswer(finishes) { return scripted }
+            // As delune does: told the sizes, a finish with any byte missing is refused with what's here.
+            if let body = try? APIClient.decoder.decode(FinishUpload.self, from: bytes), let sizes = body.sizes {
+                let here = (0..<max(sizes.count, (stored.keys.max() ?? -1) + 1)).map { Int64(stored[$0]?.count ?? 0) }
+                let whole = here.indices.allSatisfy { here[$0] == ($0 < sizes.count ? sizes[$0] : 0) }
+                if !whole {
+                    return .status(409, try! APIClient.encoder.encode(UploadIncomplete(code: "incomplete", received: here)))
+                }
+            }
+            if !made.contains(session) { made.append(session) }
             return .status(200, try! APIClient.encoder.encode(DemoFixtures.downloads[0]))
         case .piece(let index, let offset, _):
             pieces.append((index, offset, bytes.count))
@@ -65,6 +85,7 @@ private func drive(
             if case .piece(let index, let offset, let length) = step {
                 body = files[index].subdata(in: Int(offset)..<Int(offset + length))
             }
+            if case .finish = step { body = try! APIClient.encoder.encode(job.finishBody) }
             let answer = server.reply(to: step, bytes: body)
             guard !job.isStale(step, session: sentFor) else { continue }
             let outcome = job.record(step, answer)
@@ -536,4 +557,188 @@ private final class Seen: @unchecked Sendable {
     private var values: [Double] = []
     func add(_ value: Double) { lock.withLock { values.append(value) } }
     var last: Double? { lock.withLock { values.last } }
+}
+
+/// What can go wrong with one request on its way, as the phone sees it.
+enum UploadFault: String, CaseIterable, Sendable {
+    case dropped, serverError, badGateway, unavailable, timedOut, interrupted, busy, badChecksum
+
+    var answer: UploadJob.Answer {
+        let said = { (code: String) in try! APIClient.encoder.encode(ServerError(code: code, message: code)) }
+        switch self {
+        case .dropped: return .dropped
+        case .serverError: return .status(500, Data())
+        case .badGateway: return .status(502, Data())
+        case .unavailable: return .status(503, Data())
+        case .timedOut: return .status(504, Data())
+        // The server keeps what arrived of a piece cut off, and says it was cut off.
+        case .interrupted: return .status(400, said("interrupted"))
+        case .busy: return .status(409, said("busy"))
+        case .badChecksum: return .status(422, said("bad-checksum"))
+        }
+    }
+}
+
+/// Every fault, at several points of uploads of several shapes: the upload always ends whole on
+/// the server, made into one download, and never looks done before the server says it has it all.
+@Suite struct UploadFaultTests {
+    static let shapes: [[Int]] = [[3000], [500, 2500, 0], [1000], [10, 10, 10, 10]]
+
+    private func check(_ fault: UploadFault, at attempt: Int, shape: [Int]) {
+        let server = UploadServer()
+        server.maxChunk = 1000
+        let files = shape.map { bytes($0) }
+        server.answer = { n, _, _ in n == attempt ? fault.answer : nil }
+        var upload = job(files.enumerated().map { ("\($0.offset + 1).flac", $0.element) })
+        let run = drive(&upload, files, server)
+        let label = "\(fault) at piece \(attempt), files \(shape)"
+        #expect(run.outcome == .finished, "\(label)")
+        for (index, file) in files.enumerated() where !file.isEmpty {
+            #expect(server.stored[index] == file, "\(label): file \(index) whole")
+        }
+        #expect(server.made.count == 1, "\(label): one download")
+        #expect(run.progress.dropLast().allSatisfy { $0 < 1 }, "\(label): not done before the server says so")
+        #expect(run.progress.last == 1, "\(label)")
+    }
+
+    @Test(arguments: UploadFault.allCases, [1, 2, 3])
+    func aFaultOnAPieceIsGotOver(_ fault: UploadFault, attempt: Int) {
+        for shape in Self.shapes { check(fault, at: attempt, shape: shape) }
+    }
+
+    @Test(arguments: UploadFault.allCases)
+    func aFaultOnTheFinishIsGotOver(_ fault: UploadFault) {
+        let server = UploadServer()
+        let flac = bytes(2000)
+        server.finishAnswer = { n in n == 1 ? fault.answer : nil }
+        var upload = job([("01.flac", flac)])
+        let run = drive(&upload, [flac], server)
+        #expect(run.outcome == .finished, "\(fault)")
+        #expect(server.made.count == 1)
+        #expect(server.sessions == 1, "\(fault): the same upload, not a second")
+        #expect(run.progress.dropLast().allSatisfy { $0 < 1 })
+    }
+
+    /// The finish went through, and its answer was lost: delune answers the finish sent again with
+    /// the same download.
+    @Test func aFinishWhoseAnswerWasLostIsTheSameUpload() {
+        let server = UploadServer()
+        let flac = bytes(2000)
+        server.finishAnswer = { n in
+            guard n == 1 else { return nil }
+            server.made.append(server.session)
+            return .dropped
+        }
+        var upload = job([("01.flac", flac)])
+        #expect(drive(&upload, [flac], server).outcome == .finished)
+        #expect(server.made == ["s1"])
+        #expect(server.calls == ["start", "finish", "finish"])
+    }
+
+    /// The server is missing some of a file it said it had: the finish is refused with what's
+    /// there, the rest goes up, and only then is it done.
+    @Test(arguments: [0, 1, 999, 1999])
+    func aPartialUploadIsNeverDone(_ kept: Int) {
+        let server = UploadServer()
+        server.maxChunk = 1000
+        let flac = bytes(2000), cover = bytes(300)
+        var upload = job([("01.flac", flac), ("cover.jpg", cover)])
+        server.finishAnswer = { n in
+            if n == 1 { server.stored[0] = flac.prefix(kept) }
+            return nil
+        }
+        let run = drive(&upload, [flac, cover], server)
+        #expect(run.outcome == .finished)
+        #expect(server.stored[0] == flac, "the missing part went up again")
+        #expect(server.calls.filter { $0 == "finish" }.count == 2)
+        #expect(run.progress.dropLast().allSatisfy { $0 < 1 })
+    }
+
+    @Test func finishSaysEachFilesSize() throws {
+        var upload = job([("01.flac", bytes(5)), ("empty.flac", Data()), ("cover.jpg", bytes(7))])
+        upload.details.title = "Glass Hours"
+        #expect(upload.finishBody.sizes == [5, 0, 7])
+        #expect(upload.finishBody.title == "Glass Hours")
+        let sent = try APIClient.decoder.decode(FinishUpload.self, from: APIClient.encoder.encode(upload.finishBody))
+        #expect(sent.sizes == [5, 0, 7])
+    }
+
+    /// The server has more of a file than the file holds: what it has isn't this file, so the
+    /// upload starts over.
+    @Test func aServerWithMoreThanTheFileStartsOver() {
+        let server = UploadServer()
+        let flac = bytes(100)
+        server.answer = { n, _, _ in
+            n == 1 ? .status(409, try! APIClient.encoder.encode(UploadReceived(received: 5000))) : nil
+        }
+        var upload = job([("01.flac", flac)])
+        #expect(drive(&upload, [flac], server).outcome == .finished)
+        #expect(server.sessions == 2)
+        #expect(server.stored[0] == flac)
+    }
+
+    /// Everything sent, the finish never answered: it isn't done, and in the end says so.
+    @Test func everyByteSentIsNotDone() {
+        let server = UploadServer()
+        server.finishAnswer = { _ in .dropped }
+        var upload = job([("01.flac", bytes(100))])
+        upload.retries = 3
+        let run = drive(&upload, [bytes(100)], server)
+        #expect(run.outcome == .failed)
+        #expect(upload.failure == UploadJob.keepsDropping)
+        #expect(run.progress.allSatisfy { $0 < 1 })
+        #expect(upload.progress < 1)
+    }
+
+    /// Refusals stop the upload with the server's words, and never look done.
+    @Test(arguments: [(403, "not-allowed"), (413, "too-big"), (400, "upload-failed")])
+    func aRefusalIsNotDone(_ status: Int, _ code: String) {
+        let refusal = try! APIClient.encoder.encode(ServerError(code: code, message: "No."))
+        for step in [UploadJob.Step.start, .piece(index: 0, offset: 0, length: 10), .finish] {
+            let server = UploadServer()
+            var upload = job([("01.flac", bytes(10))])
+            switch step {
+            case .start:
+                #expect(upload.record(.start, .status(status, refusal)) == .failed)
+            case .piece:
+                server.answer = { _, _, _ in .status(status, refusal) }
+                #expect(drive(&upload, [bytes(10)], server).outcome == .failed)
+            case .finish:
+                server.finishAnswer = { _ in .status(status, refusal) }
+                #expect(drive(&upload, [bytes(10)], server).outcome == .failed)
+            }
+            #expect(upload.failure == "No.", "\(status) on \(step)")
+            #expect(upload.progress < 1)
+            #expect(server.made.isEmpty)
+        }
+    }
+
+    /// A job saved by an older build, without the newer fields, still reads.
+    @Test func anUploadSavedByAnOlderBuildStillReads() throws {
+        let old = #"{"id":"a","title":"Glass Hours","files":[{"name":"01.flac","size":5}],"details":{"follow":false},"maxChunk":1000,"received":[2],"piece":1000,"failures":[],"needsSignIn":false,"minPiece":100,"retries":8,"session":"s1"}"#
+        let job = try JSONDecoder().decode(UploadJob.self, from: Data(old.utf8))
+        #expect(job.session == "s1")
+        #expect(job.progress < 1)
+        #expect(job.next() == [.piece(index: 0, offset: 2, length: 3)])
+    }
+
+    #if canImport(CryptoKit)
+    /// Every piece says its checksum, so one damaged on the way is let go and sent again.
+    @Test func everyPieceSaysItsChecksum() throws {
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        var upload = try staged([("01.flac", bytes(2500)), ("cover.jpg", bytes(10))], in: store)
+        upload.session = "s1"
+        upload.maxChunk = 1000
+        upload.piece = 1000
+        upload.received = [0, 0]
+        let api = APIClient(base: URL(string: "https://delune.test")!, token: "token")
+        for step in [UploadJob.Step.piece(index: 0, offset: 1000, length: 1000), .piece(index: 1, offset: 0, length: 10)] {
+            let (request, body) = try UploadQueue.request(for: step, of: upload, api: api, store: store)
+            let data = try Data(contentsOf: body)
+            let expected = "sha-256=:\(Data(SHA256.hash(data: data)).base64EncodedString()):"
+            #expect(request.value(forHTTPHeaderField: "Content-Digest") == expected)
+        }
+    }
+    #endif
 }

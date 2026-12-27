@@ -1,7 +1,7 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react"
 
 import type { Candidate, CandidateFile, ResolvedLink } from "@/lib/api"
-import { parseTrackName, sameTitle, titleKey } from "@/lib/track-name"
+import { claim } from "@/lib/library"
 
 /** The link the current search came from, if it did. */
 export const ResolvedContext = createContext<ResolvedLink | null>(null)
@@ -24,17 +24,21 @@ export function matchLink(candidate: Candidate, link: ResolvedLink | null): Link
   const hit = cache.get(candidate)
   if (hit?.link === link) return hit.match
 
-  const files = candidate.files.filter((f) => f.audio).map((file) => ({ file, key: titleKey(parseTrackName(file.name).title) }))
+  // The same match ownership uses, knowing the link's artist and album: "01 - Velvet Harbor -
+  // Glass Hours.flac" is "Glass Hours".
+  const files = candidate.files.filter((f) => f.audio)
+  const names = files.map((f) => f.name)
   let match: LinkMatch | null = null
   if (link.kind === "track") {
-    const wanted = titleKey(link.title)
-    match = { kind: "track", file: files.find((f) => sameTitle(f.key, wanted))?.file }
+    const { held } = claim(names, [link.title], () => [link.artist, link.album])
+    match = { kind: "track", file: files.find((_, f) => held[f]) }
   } else if (link.kind === "album" && link.tracks.length > 0) {
-    const matched = link.tracks.filter((t) => {
-      const wanted = titleKey(t.title)
-      return files.some((f) => sameTitle(f.key, wanted))
-    }).length
-    match = { kind: "album", matched, total: link.tracks.length }
+    const { used } = claim(
+      names,
+      link.tracks.map((t) => t.title),
+      (i) => [link.tracks[i].artist ?? link.artist, link.album ?? link.title],
+    )
+    match = { kind: "album", matched: used.filter(Boolean).length, total: link.tracks.length }
   }
   cache.set(candidate, { link, match })
   return match
@@ -47,3 +51,58 @@ export function relevance(match: LinkMatch | null): number {
   const ratio = match.matched / Math.max(1, match.total)
   return ratio >= 0.9 ? 0 : ratio >= 0.5 ? 1 : 2
 }
+
+/** The match already worked out for this folder and link; undefined while it's still to come. */
+export function peekLink(candidate: Candidate, link: ResolvedLink | null): LinkMatch | null | undefined {
+  if (!link) return null
+  const hit = cache.get(candidate)
+  return hit?.link === link ? hit.match : undefined
+}
+
+// Folders still to compare, worked through between frames so a search's list never waits on
+// them: one folder at a time, a few milliseconds a turn, then the page gets the turn back.
+const queue: { candidate: Candidate; link: ResolvedLink }[] = []
+const listeners = new Set<() => void>()
+let version = 0
+let timer: ReturnType<typeof setTimeout> | null = null
+const TURN_MS = 8
+
+function work() {
+  timer = null
+  const start = performance.now()
+  while (queue.length && performance.now() - start < TURN_MS) {
+    const next = queue.shift()
+    if (next) matchLink(next.candidate, next.link)
+  }
+  version++
+  for (const listener of listeners) listener()
+  if (queue.length) timer = setTimeout(work, 0)
+}
+
+/** Compare these folders with the link soon, in turns (see [`peekLink`] and [`useLinkVersion`]). */
+export function scheduleLinks(candidates: readonly Candidate[], link: ResolvedLink | null) {
+  if (!link) return
+  for (const candidate of candidates) if (peekLink(candidate, link) === undefined) queue.push({ candidate, link })
+  if (queue.length && timer === null) timer = setTimeout(work, 0)
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+/** Bumps each turn of [`scheduleLinks`], so a list can sort by what's known so far. */
+export const useLinkVersion = () => useSyncExternalStore(subscribe, () => version)
+
+/** This folder's match with the current link, once worked out; null until then. */
+export function useLinkMatch(candidate: Candidate): LinkMatch | null {
+  const link = useResolved()
+  useLinkVersion()
+  const match = peekLink(candidate, link)
+  useEffect(() => {
+    if (match === undefined) scheduleLinks([candidate], link)
+  }, [candidate, link, match])
+  return match ?? null
+}
+
+/** [`relevance`], with a folder still to compare after every known one. */
+export const pendingRelevance = (match: LinkMatch | null | undefined) => (match === undefined ? 3 : relevance(match))
