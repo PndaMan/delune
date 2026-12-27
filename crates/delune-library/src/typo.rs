@@ -79,6 +79,7 @@ const NUMERALS: &[&str] = &[
 
 /// Compatibility forms folded as NFKC folds them, for the ones album names use for
 /// numbers: full-width letters and digits ("３"), and the Roman numeral signs ("Ⅲ", "ⅻ").
+#[allow(dead_code)] // Used by the fix that follows.
 fn compatible(album: &str) -> String {
     const ROMAN: [&str; 12] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
     let mut out = String::new();
@@ -107,18 +108,20 @@ fn markers(album: &str) -> BTreeSet<String> {
     album
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(|c| c.is_numeric())))
+        .filter(|w| !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(char::is_numeric)))
         .map(str::to_owned)
         .collect()
 }
 
 /// The words of an album name, folded as its key is.
+#[allow(dead_code)] // Used by the fix that follows.
 fn words(album: &str) -> Vec<String> {
     compatible(album).split_whitespace().map(album_key).filter(|w| !w.is_empty()).collect()
 }
 
 /// Whether `a` and `b` are one word's singular and plural: "song"/"songs",
 /// "box"/"boxes", "city"/"cities", "man"/"men".
+#[allow(dead_code)] // Used by the fix that follows.
 fn plural(a: &str, b: &str) -> bool {
     let (one, many) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let swaps = [("man", "men"), ("oo", "ee"), ("ouse", "ice")];
@@ -135,6 +138,7 @@ fn plural(a: &str, b: &str) -> bool {
 }
 
 /// Whether the two names differ only in one word being the other's plural.
+#[allow(dead_code)] // Used by the fix that follows.
 pub(crate) fn only_plural(album: &str, odd: &str) -> bool {
     let (a, b) = (words(album), words(odd));
     let differ: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();

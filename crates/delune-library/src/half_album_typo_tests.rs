@@ -477,7 +477,7 @@ fn an_even_split_is_not_guessed() {
         write_track(&dir.join(format!("{n:02} - {title}.flac")), title, Some(n), album, Some(&o), &c);
     }
     fix(root).unwrap();
-    let albums: BTreeSet<Option<String>> = audio(root).iter().map(|p| album_of(p)).collect();
+    let albums: BTreeSet<Option<String>> = audio(root).iter().map(|p| album_of(p.as_path())).collect();
     assert_eq!(albums.len(), 2, "{albums:?}");
 }
 
@@ -507,7 +507,7 @@ fn ends_as(root: &Path, want: &str) -> Result<(), String> {
     if after != before.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>() {
         return Err("files moved".into());
     }
-    let names: BTreeSet<Option<String>> = after.iter().map(|p| album_of(p)).collect();
+    let names: BTreeSet<Option<String>> = after.iter().map(|p| album_of(p.as_path())).collect();
     if names != BTreeSet::from([Some(want.to_owned())]) {
         return Err(format!("ends as {names:?}"));
     }
