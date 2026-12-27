@@ -112,6 +112,7 @@ fn upgrade(n: usize, ratings: &[Option<u8>], naming: Naming) -> Upgrade {
             library_dir: Some(library.display().to_string()),
             blocked_reason: None,
             faults: Vec::new(),
+            maybe_rest_of: None,
         },
         plan: Plan {
             tracks,

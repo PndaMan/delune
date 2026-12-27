@@ -159,6 +159,7 @@ fn a_job(id: &str, hunt: &str, status: JobStatus, from: Via, files: &[FileStatus
         finding_another: false,
         last_line: None,
         target_album: None,
+        join_to: None,
         import_queued: false,
         import_error: None,
     }
