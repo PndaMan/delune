@@ -129,6 +129,69 @@ enum IntegrationText {
         return parts.joined(separator: " · ")
     }
 
+    /// Soulseek's row: it leads and doesn't move.
+    static let soulseekFirst = "Always searched first"
+
+    /// A row's buttons: one main action in view, the rest under ⋯.
+    enum Action: Hashable, Sendable {
+        case connect, reconnect, check, disconnect, moveUp, moveDown
+
+        var title: String {
+            switch self {
+            case .connect: "Connect"
+            case .reconnect: "Reconnect"
+            case .check: "Check"
+            case .disconnect: "Disconnect"
+            case .moveUp: "Move up"
+            case .moveDown: "Move down"
+            }
+        }
+
+        var moves: Bool { self == .moveUp || self == .moveDown }
+
+        var systemImage: String {
+            switch self {
+            case .connect, .reconnect: "link"
+            case .check: "checkmark.circle"
+            case .disconnect: "link.badge.minus"
+            case .moveUp: "arrow.up"
+            case .moveDown: "arrow.down"
+            }
+        }
+    }
+
+    /// The one button in view: Connect with no login, Reconnect once it has expired, else Check.
+    static func main(_ i: Integration) -> Action {
+        if !i.credentialSet { return .connect }
+        return i.state == "needs-reconnect" ? .reconnect : .check
+    }
+
+    /// What waits under ⋯, in this order: never the main button again, and no move past the ends.
+    static func more(_ i: Integration, first: Bool, last: Bool) -> [Action] {
+        let main = main(i)
+        var actions: [Action] = []
+        if i.credentialSet {
+            if main != .check { actions.append(.check) }
+            if main != .reconnect { actions.append(.reconnect) }
+            actions.append(.disconnect)
+        }
+        if !first { actions.append(.moveUp) }
+        if !last { actions.append(.moveDown) }
+        return actions
+    }
+
+    /// Why the last check failed, when the state line doesn't say it already: a login that needs
+    /// reconnecting says so once, in the state.
+    static func problem(_ i: Integration) -> String? {
+        guard i.state == "not-connected", let line = i.lastError, !line.isEmpty else { return nil }
+        return line
+    }
+
+    /// Connected but switched off: hunts go past it. Connecting switches it on, disconnecting off.
+    static func offNote(_ i: Integration) -> String? {
+        i.credentialSet && i.state == "connected" && !i.enabled ? "Off. Hunts skip it." : nil
+    }
+
     static func howTo(_ provider: String) -> String? {
         switch provider {
         case "deezer":
