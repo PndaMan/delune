@@ -452,8 +452,10 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     let plan = Plan { kind: LibraryJobKind::TrashRestore, need: Need::Delete, label, items: vec![id.clone()] };
     library_jobs::start(&app, &user, plan, move |progress| async move {
         let app = progress.app_state();
-        let batch = id.clone();
+        let (batch, holding) = (id.clone(), progress.clone());
         let restored = tokio::task::spawn_blocking(move || {
+            // The library stays this job's until the files are back, even past its limit.
+            let _holding = holding;
             let touched = touched_by(&root, &batch);
             delune_library::tidy::undo(&root, &batch).map(|left| (left, touched))
         })

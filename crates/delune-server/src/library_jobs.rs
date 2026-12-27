@@ -64,8 +64,10 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct Jobs {
     list: std::sync::Mutex<Vec<Entry>>,
-    /// Held while a job changes the library, so fixes run one at a time.
-    writes: tokio::sync::Mutex<()>,
+    /// Held while a job changes the library, so fixes run one at a time. A job's
+    /// [`Progress`] holds it, so work still going after its job ended (a write that
+    /// can't be stopped part way) keeps the next fix waiting.
+    writes: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Jobs {
@@ -148,11 +150,14 @@ impl Failed {
 
 pub type Outcome = Result<Done, Failed>;
 
-/// Tells a running job's clients how far it has got.
+/// Tells a running job's clients how far it has got, and the job whether to stop.
 #[derive(Clone)]
 pub struct Progress {
     app: AppState,
     id: String,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The library is this job's while any copy of this is kept.
+    _writing: std::sync::Arc<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl std::fmt::Debug for Progress {
@@ -165,6 +170,12 @@ impl Progress {
     #[must_use]
     pub fn app_state(&self) -> AppState {
         self.app.clone()
+    }
+
+    /// The job ran out of time: work still going should stop and put back what it did.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn set(&self, done: usize, total: usize) {
@@ -243,14 +254,17 @@ where
     tokio::spawn(async move {
         let jobs = app.library_health.jobs.clone();
         let outcome = {
-            let _one_at_a_time = jobs.writes.lock().await;
-            let running = tokio::spawn(work(Progress { app: app.clone(), id: id.clone() }));
-            let stop = running.abort_handle();
+            let writing = std::sync::Arc::new(jobs.writes.clone().lock_owned().await);
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let progress = Progress { app: app.clone(), id: id.clone(), stop: stop.clone(), _writing: writing };
+            let running = tokio::spawn(work(progress));
+            let abort = running.abort_handle();
             match tokio::time::timeout(crate::background::CHECK_LIMIT, running).await {
                 Ok(Ok(outcome)) => outcome,
                 Ok(Err(_)) => Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
                 Err(_) => {
-                    stop.abort();
+                    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                    abort.abort();
                     Err(Failed::new("fix-failed", "The fix took too long."))
                 }
             }
@@ -397,6 +411,7 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<(), ItemError> {
             e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),
             e @ health::FixError::TooBig(_) => ItemError::Skip("blocked", e.to_string()),
             e @ health::FixError::Changed => ItemError::Skip("changed", e.to_string()),
+            e @ health::FixError::Stuck(_) => ItemError::Skip("stuck", e.to_string()),
         }),
         Item::Split(f) => splits::apply_in(root, f, batch, false).map(drop).map_err(|e| match e {
             splits::ApplyError::Failed(why) => ItemError::Fail(why),
@@ -410,36 +425,60 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<(), ItemError> {
 pub(crate) async fn fix_alone(root: &Path, item: &Item, batch: &str) -> Result<(), Failed> {
     let (root, item, batch) = (root.to_path_buf(), item.clone(), batch.to_owned());
     tokio::task::spawn_blocking(move || {
-        fix_one(&root, &item, &batch).map_err(|e| {
-            // What couldn't go back stays in the trash, where it can still be undone.
-            if delune_library::tidy::undo(&root, &batch).is_ok_and(|left| left.is_empty()) {
-                let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
-            }
-            match e {
-                ItemError::Skip(code, why) => Failed::new(code, why),
-                ItemError::Fail(why) => {
-                    Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}."))
+        fix_one(&root, &item, &batch).map_err(|e| match e {
+            ItemError::Skip(code, why) => {
+                if delune_library::tidy::undo(&root, &batch).is_ok_and(|left| left.is_empty()) {
+                    let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
                 }
+                Failed::new(code, why)
             }
+            ItemError::Fail(why) => give_up(&root, &batch, &item.label(), &why),
         })
     })
     .await
     .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))
 }
 
+/// Undo `batch` after a fix that failed. What can't go back stays in the trash, named,
+/// so it can still be undone; `why` says what happened, and whether anything stayed.
+fn give_up(root: &Path, batch: &str, label: &str, why: &str) -> Failed {
+    match delune_library::tidy::undo(root, batch) {
+        Ok(left) if left.is_empty() => {
+            let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(batch));
+            Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}."))
+        }
+        _ => {
+            trash::describe(root, batch, &format!("Couldn't finish: {label}"));
+            Failed::new(
+                "fix-failed",
+                format!("That didn't work: {why}. Some files couldn't go back; undo it in Recent changes."),
+            )
+        }
+    }
+}
+
 /// Fix `items` into one trash batch, telling `progress` as each is done. A finding that
-/// changed since the check is skipped; a write that fails undoes the whole batch, so a
-/// job changes everything it says or nothing.
+/// changed since the check is skipped; a write that fails, or a job told to `stop`,
+/// undoes the whole batch, so a job changes everything it says or nothing.
 fn fix_items(
     root: &Path,
     items: &[Item],
     label: Option<&str>,
     progress: &dyn Fn(usize, usize),
+    stop: &dyn Fn() -> bool,
 ) -> Result<Fixes, Failed> {
     let batch = trash::batch_name();
     let mut fixes = Fixes::default();
     let mut last_skip = None;
+    let named = || match (label, items) {
+        (Some(label), _) => label.to_owned(),
+        (None, [one]) => one.label(),
+        (None, many) => format!("Tidying {} albums", many.len()),
+    };
     for (n, item) in items.iter().enumerate() {
+        if stop() {
+            return Err(give_up(root, &batch, &named(), "it took too long"));
+        }
         match fix_one(root, item, &batch) {
             Ok(()) => {
                 fixes.done.fixed += 1;
@@ -453,13 +492,12 @@ fn fix_items(
                 fixes.done.skipped += 1;
                 last_skip = Some((code, why));
             }
-            Err(ItemError::Fail(why)) => {
-                let _ = delune_library::tidy::undo(root, &batch);
-                let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
-                return Err(Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}.")));
-            }
+            Err(ItemError::Fail(why)) => return Err(give_up(root, &batch, &named(), &why)),
         }
         progress(n + 1, items.len());
+    }
+    if stop() {
+        return Err(give_up(root, &batch, &named(), "it took too long"));
     }
     if fixes.done.fixed == 0 {
         if trash::contents(root, &batch).is_empty() {
@@ -523,7 +561,7 @@ pub(crate) async fn fix_now(
     let fixes = {
         let (root, progress) = (root.clone(), progress.clone());
         tokio::task::spawn_blocking(move || {
-            fix_items(&root, &items, label.as_deref(), &|done, total| progress.set(done, total))
+            fix_items(&root, &items, label.as_deref(), &|done, total| progress.set(done, total), &|| progress.stopped())
         })
         .await
         .unwrap_or_else(|_| Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")))?
@@ -613,6 +651,135 @@ mod tests {
         tokio::time::sleep(crate::background::CHECK_LIMIT + Duration::from_secs(1)).await;
         let after = ended(&app, &job.id, &sam).await;
         assert_eq!((after.state, after.error.as_deref()), (LibraryJobState::Failed, Some("The fix took too long.")));
+    }
+
+    /// Work a job can't stop at once (a write in progress) keeps the library its own past the job's limit, and puts
+    /// back what it did when it sees it's out of time.
+    #[tokio::test(start_paused = true)]
+    async fn a_job_past_its_limit_keeps_the_library_until_its_work_has_stopped() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let app = AppState::default();
+        let sam = user("sam", true);
+        let (stopped, undone) =
+            (std::sync::Arc::new(AtomicBool::new(false)), std::sync::Arc::new(AtomicBool::new(false)));
+        let (saw, put_back) = (stopped.clone(), undone.clone());
+        let slow = begin(&app, &sam, plan(), move |progress| async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                while !progress.stopped() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                saw.store(true, SeqCst);
+                std::thread::sleep(Duration::from_millis(50));
+                put_back.store(true, SeqCst);
+            })
+            .await;
+            Ok(Done { fixed: 1, ..Done::default() })
+        });
+        let failed = ended(&app, &slow.id, &sam).await;
+        assert_eq!((failed.state, failed.error.as_deref()), (LibraryJobState::Failed, Some("The fix took too long.")));
+        assert!(stopped.load(SeqCst), "its work heard it's out of time");
+        let waited = undone.clone();
+        let next = begin(&app, &sam, plan(), move |_| async move {
+            // The one before has finished putting things back.
+            Ok(Done { fixed: u32::from(waited.load(SeqCst)), ..Done::default() })
+        });
+        assert_eq!(ended(&app, &next.id, &sam).await.fixed, 1, "the next fix waited for the library");
+    }
+
+    fn duplicates(root: &Path, folder: &str) {
+        let dir = root.join(folder);
+        for (name, bits, rate) in [("01 - Copper Bell.flac", 24, 96_000), ("Copper Bell.flac", 16, 44_100)] {
+            delune_library::testing::flac_at(
+                &dir.join(name),
+                &[("ALBUM", "Lantern"), ("TITLE", "Copper Bell")],
+                bits,
+                rate,
+            );
+        }
+    }
+
+    fn listing(root: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if path.is_dir() && name != trash::DIR {
+                    stack.push(path);
+                } else if !name.starts_with('.') {
+                    out.push(path.strip_prefix(root).unwrap().to_string_lossy().into_owned());
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_fix_told_to_stop_puts_back_what_it_did() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        duplicates(root, "Pale Orchard/Lantern");
+        duplicates(root, "Kaito Mirelle/Lantern");
+        let items: Vec<Item> = health::scan(root).findings.into_iter().map(Item::Health).collect();
+        assert_eq!(items.len(), 2);
+        let before = listing(root);
+        let done = std::cell::Cell::new(0);
+        for stop_after in 0..=2 {
+            done.set(0);
+            let failed = fix_items(root, &items, None, &|n, _| done.set(n), &|| done.get() >= stop_after).unwrap_err();
+            assert!(failed.message.contains("nothing changed"), "{}", failed.message);
+            assert_eq!(listing(root), before, "stopped after {stop_after}");
+            assert!(trash::batches(root).is_empty());
+        }
+    }
+
+    /// A fix that fails part way, where what it did can't all go back: what stayed is kept in the trash, named, and
+    /// the job doesn't say nothing changed.
+    #[test]
+    fn a_fix_that_fails_keeps_what_couldnt_go_back() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let probe = root.join("probe");
+        std::fs::create_dir_all(&probe).unwrap();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let as_root = std::fs::write(probe.join("x"), b"").is_ok();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&probe).unwrap();
+        if as_root {
+            return;
+        }
+        duplicates(root, "Kaito Mirelle/Lantern");
+        duplicates(root, "Pale Orchard/Lantern");
+        let items: Vec<Item> = health::scan(root).findings.into_iter().map(Item::Health).collect();
+        let lock =
+            |dir: &str, mode| std::fs::set_permissions(root.join(dir), std::fs::Permissions::from_mode(mode)).unwrap();
+        // After the first, someone makes both folders read-only: the second can't be fixed, and the first can't go
+        // back.
+        let failed = fix_items(
+            root,
+            &items,
+            None,
+            &|n, _| {
+                if n == 1 {
+                    lock("Kaito Mirelle/Lantern", 0o555);
+                    lock("Pale Orchard/Lantern", 0o555);
+                }
+            },
+            &|| false,
+        )
+        .unwrap_err();
+        lock("Kaito Mirelle/Lantern", 0o755);
+        lock("Pale Orchard/Lantern", 0o755);
+        assert!(!failed.message.contains("nothing changed"), "{}", failed.message);
+        let batches = trash::batches(root);
+        assert_eq!(batches.len(), 1, "what stayed is in Recent changes");
+        assert!(batches[0].label.as_deref().is_some_and(|l| l.starts_with("Couldn't finish")), "{batches:?}");
+        // Nothing is lost: undoing it now puts it all back.
+        assert!(delune_library::tidy::undo(root, &batches[0].id).unwrap().is_empty());
+        assert_eq!(health::scan(root).findings.len(), 2);
     }
 
     #[tokio::test]

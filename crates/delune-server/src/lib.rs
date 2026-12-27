@@ -38,6 +38,8 @@ pub mod hunts;
 pub mod lastfm;
 pub mod library;
 pub mod library_checks;
+#[cfg(test)]
+mod library_fixes_sweep_tests;
 pub mod library_health;
 #[cfg(test)]
 mod library_health_tests;

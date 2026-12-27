@@ -380,6 +380,35 @@ pub struct Tidied {
     pub left: Vec<String>,
 }
 
+/// Where stray track `path` in `dir` goes: a folder holding that very edition, or a
+/// new one named for its album. `None` when it can't say which album it's on, or a
+/// folder by that name holds another edition.
+fn home_for(root: &Path, dir: &Path, path: &Path) -> Option<PathBuf> {
+    let id = identity(path).ok()?;
+    let (album, artist) = (id.album.clone()?, album_artist(&id)?);
+    // Only to a folder holding that very edition; never to one that merely shares
+    // its name.
+    let edition = crate::album_tags::read(path)
+        .ok()
+        .and_then(|r| crate::merge::Edition::of(&r.values, r.artist.as_deref()))
+        .unwrap_or_else(|| crate::merge::Edition::new(&artist, &album, id.year.as_deref(), None));
+    let same = |d: &PathBuf| crate::merge::Edition::of_folder(d).is_some_and(|e| e.same(&edition));
+    let home = album_folders(root, &artist, &album).into_iter().find(|d| d != dir && same(d)).or_else(|| {
+        let new = dir.parent().map(|artist_dir| artist_dir.join(folder_name(&album)))?;
+        // A folder by that name holding something else stays as it is.
+        (!new.exists() || crate::album_tags::audio_in(&new).is_empty() || same(&new)).then_some(new)
+    })?;
+    (home != dir).then_some(home)
+}
+
+/// The tracks in `dir` (library-relative) tagged for another album that [`tidy`] has
+/// nowhere to put, so it would leave them where they are.
+#[must_use]
+pub fn homeless(root: &Path, dir: &Path) -> Vec<String> {
+    let Some(look) = look(root, dir) else { return Vec::new() };
+    look.strays.into_iter().filter(|stray| home_for(root, dir, &root.join(stray)).is_none()).collect()
+}
+
 /// Make `dir` one album: retag what disagrees, move strays to their own album's
 /// folder. Changes are recorded in trash batch `batch`.
 ///
@@ -394,31 +423,21 @@ pub fn tidy(root: &Path, dir: &Path, batch: &str) -> io::Result<Tidied> {
     let mut homes = std::collections::BTreeSet::new();
     for stray in &look.strays {
         let path = root.join(stray);
-        let Ok(id) = identity(&path) else { continue };
-        let (Some(album), Some(artist)) = (id.album.clone(), album_artist(&id)) else {
-            done.left.push(stray.clone());
-            continue;
-        };
-        // Only to a folder holding that very edition; never to one that merely shares
-        // its name.
-        let edition = crate::album_tags::read(&path)
-            .ok()
-            .and_then(|r| crate::merge::Edition::of(&r.values, r.artist.as_deref()))
-            .unwrap_or_else(|| crate::merge::Edition::new(&artist, &album, id.year.as_deref(), None));
-        let same = |d: &PathBuf| crate::merge::Edition::of_folder(d).is_some_and(|e| e.same(&edition));
-        let home = album_folders(root, &artist, &album).into_iter().find(|d| d != dir && same(d)).or_else(|| {
-            let new = dir.parent().map(|artist_dir| artist_dir.join(folder_name(&album)))?;
-            // A folder by that name holding something else stays as it is.
-            (!new.exists() || crate::album_tags::audio_in(&new).is_empty() || same(&new)).then_some(new)
-        });
-        match home {
-            Some(home) if home != *dir => {
+        match home_for(root, dir, &path) {
+            Some(home) => {
+                let made = !home.exists();
                 fs::create_dir_all(&home)?;
-                crate::health::move_in(root, &path, &home, batch)?;
+                if let Err(error) = crate::health::move_in(root, &path, &home, batch) {
+                    // A folder made for it and left empty goes again.
+                    if made {
+                        let _ = fs::remove_dir(&home);
+                    }
+                    return Err(error);
+                }
                 done.moved_out += 1;
                 homes.insert(home);
             }
-            _ => done.left.push(stray.clone()),
+            None => done.left.push(stray.clone()),
         }
     }
 
