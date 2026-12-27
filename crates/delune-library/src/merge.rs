@@ -222,7 +222,9 @@ fn is_decoration(inner: &str) -> bool {
 /// or ripper adds: `2022 - USB`, `USB (2022)` and `USB [FLAC]` are all `usb`.
 #[must_use]
 pub fn album_key(name: &str) -> String {
-    title_key(album_name(name))
+    // A disc or the rip's format at the end isn't another album: "USB CD2", "USB [24-96]".
+    let (name, _) = album_disc(name);
+    title_key(&album_disc(album_name(&name)).0)
 }
 
 /// An album's name from a folder name, as written, without the year or format a
@@ -297,7 +299,8 @@ fn is_edition_note(inner: &str) -> bool {
 /// `glassorchard`. Two pieces of one album may be tagged by different editions.
 #[must_use]
 pub fn base_album_key(name: &str) -> String {
-    let mut s = name.trim().to_owned();
+    let (stripped, _) = album_disc(name);
+    let mut s = stripped.trim().to_owned();
     if let Some((head, rest)) = s.split_once(" - ")
         && head.len() == 4
         && head.chars().all(|c| c.is_ascii_digit())
@@ -390,7 +393,7 @@ impl Songs {
         use crate::album_tags::Field;
         let first = |f: Field| read.values.get(&f).and_then(|v| v.first()).map(String::as_str);
         self.titles.insert(song_key(read.title.as_deref(), path));
-        let disc = read.disc.unwrap_or(1).max(1);
+        let disc = disc_of(read);
         match read.track {
             Some(n) if n > 0 => {
                 if !self.places.insert((disc, n)) {
@@ -409,7 +412,7 @@ impl Songs {
             self.releases.insert(release.trim().to_lowercase());
         }
         if let Some(album) = first(Field::Album) {
-            self.names.insert(edition_key(album));
+            self.names.insert(edition_key(&album_disc(album).0));
         }
     }
 
@@ -609,6 +612,21 @@ pub struct Edition {
     pub year: Option<String>,
 }
 
+pub use delune_core::album_match::album_disc;
+
+/// The disc a track's album names at its end ("Glass Orchard CD2"), if it names one.
+#[must_use]
+pub fn named_disc(read: &crate::album_tags::Read) -> Option<u32> {
+    read.values.get(&crate::album_tags::Field::Album).and_then(|v| v.first()).and_then(|a| album_disc(a).1)
+}
+
+/// A track's disc: the one its album's name says ("Glass Orchard CD2"), else its disc
+/// tag, else 1. Each disc of a rip is often tagged as disc 1 of its own.
+#[must_use]
+pub fn disc_of(read: &crate::album_tags::Read) -> u32 {
+    named_disc(read).or(read.disc).unwrap_or(1).max(1)
+}
+
 /// An album name with case, accents and punctuation folded, and nothing else dropped.
 #[must_use]
 pub fn edition_key(album: &str) -> String {
@@ -622,7 +640,7 @@ impl Edition {
         Self {
             release_id: release_id.map(str::trim).filter(|r| !r.is_empty()).map(str::to_lowercase),
             artist: artist_key(artist),
-            album: edition_key(album),
+            album: edition_key(&album_disc(album).0),
             year,
         }
     }

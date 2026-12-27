@@ -3665,6 +3665,8 @@ pub enum AlbumTag {
     Catalog,
     DiscTotal,
     Advisory,
+    /// A track's disc number, set from the disc its album's name says ("… CD2").
+    Disc,
 }
 
 /// One tag on one track: what it says now and what the fix makes it. Empty means no tag.

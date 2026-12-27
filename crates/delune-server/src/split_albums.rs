@@ -49,6 +49,7 @@ const fn tag(field: Field) -> AlbumTag {
         Field::Catalog => AlbumTag::Catalog,
         Field::DiscTotal => AlbumTag::DiscTotal,
         Field::Advisory => AlbumTag::Advisory,
+        Field::Disc => AlbumTag::Disc,
     }
 }
 

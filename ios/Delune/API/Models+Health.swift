@@ -236,7 +236,7 @@ enum AlbumTag: String, Decodable, Sendable {
     case album, albumArtist = "album-artist", albumArtistSort = "album-artist-sort", date
     case releaseDate = "release-date", originalDate = "original-date", year, releaseId = "release-id"
     case releaseGroupId = "release-group-id", releaseArtistId = "release-artist-id", releaseType = "release-type"
-    case version, label, catalog, discTotal = "disc-total", advisory, unknown
+    case version, label, catalog, discTotal = "disc-total", advisory, disc, unknown
     init(from decoder: any Decoder) throws {
         self = AlbumTag(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -259,6 +259,7 @@ enum AlbumTag: String, Decodable, Sendable {
         case .catalog: "Catalogue number"
         case .discTotal: "Discs"
         case .advisory: "Explicit"
+        case .disc: "Disc"
         case .unknown: "Other"
         }
     }

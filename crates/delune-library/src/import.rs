@@ -105,11 +105,19 @@ pub fn plan(
         warnings.push("Some tracks have no title tag; their titles come from the file names.".into());
     }
 
-    // Disc numbers and per-disc track counts, for multi-disc naming.
+    // Disc numbers and per-disc track counts, for multi-disc naming. A disc the album's
+    // name says ("Glass Orchard CD2") counts over the tag: each disc of a rip is often
+    // tagged disc 1 of its own.
     let discs: Vec<u32> = if tracklist.is_some() {
         vec![1; tracks.len()]
     } else {
-        tracks.iter().map(|t| t.info.tags.disc.unwrap_or(1).max(1)).collect()
+        tracks
+            .iter()
+            .map(|t| {
+                let named = t.info.tags.album.as_deref().unwrap_or(&context.album);
+                merge::album_disc(named).1.or(t.info.tags.disc).unwrap_or(1).max(1)
+            })
+            .collect()
     };
     let disc_count = discs
         .iter()
@@ -318,7 +326,9 @@ fn identity(tracks: &[StagedTrack], context: &ReleaseContext, warnings: &mut Vec
         });
     let raw_album =
         most_common(tracks.iter().filter_map(|t| t.info.tags.album.clone())).unwrap_or_else(|| context.album.clone());
-    let album = existing.map_or_else(|| clean_album(&raw_album), |e| e.album.clone());
+    // "Glass Orchard CD2" is disc 2 of Glass Orchard: the disc is the track's, not the album's name.
+    let album =
+        existing.map_or_else(|| clean_album(&merge::album_disc(&raw_album).0), |e| merge::album_disc(&e.album).0);
     if let Some(e) = existing {
         warnings.push(format!(
             "Your library already has {} of this album; these tracks join it in {}.",
@@ -513,11 +523,24 @@ fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), St
         target.entry(Field::Album).or_insert_with(|| vec![fields.album.clone()]);
         target.entry(Field::AlbumArtist).or_insert_with(|| vec![fields.album_artist.clone()]);
     }
+    // Joining an album whose tracks name their disc ("Glass Orchard CD1"): the album
+    // without it, each track on the disc its name said.
+    let discs: Vec<Option<u32>> =
+        all.iter().map(|(p, r)| merge::named_disc(r).filter(|_| !imported.contains(p))).collect();
+    if discs.iter().any(Option::is_some) {
+        if let Some(album) = target.get(&Field::Album).and_then(|v| v.first()).cloned() {
+            target.insert(Field::Album, vec![merge::album_disc(&album).0]);
+        }
+        let most = all.iter().map(|(_, r)| merge::disc_of(r)).chain(plan.tracks.iter().map(|t| t.fields.disc)).max();
+        if let Some(most) = most.filter(|d| *d > 1) {
+            target.insert(Field::DiscTotal, vec![most.to_string()]);
+        }
+    }
     let files: Vec<PathBuf> = all.iter().map(|(p, _)| p.clone()).collect();
     let batch = crate::trash::batch_name();
     let album = fields.map_or_else(|| folder_name.clone(), |f| f.album.clone());
     crate::trash::describe(root, &batch, &format!("Album tags for {album} on import"));
-    album_tags::harmonise(root, &files, &target, &batch).map_err(|e| e.to_string())?;
+    album_tags::harmonise_discs(root, &files, &target, &discs, &batch).map_err(|e| e.to_string())?;
     for dir in &folders {
         if let Err(reason) = album_tags::check_one_album(root, dir) {
             album_tags::undo(root, &batch);

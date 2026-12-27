@@ -37,6 +37,7 @@ export const TAG_NAME: Record<AlbumTag, string> = {
   catalog: "Catalogue number",
   "disc-total": "Discs",
   advisory: "Explicit",
+  disc: "Disc",
 }
 
 const BLOCKED: Record<NonNullable<SplitFinding["blocked"]>, string> = {

@@ -92,6 +92,7 @@ export type AlbumTag =
   | "catalog"
   | "disc-total"
   | "advisory"
+  | "disc"
 
 export type AlertDevice = {
   id: string
