@@ -12,6 +12,9 @@ struct GetAbilities: Equatable, Sendable {
     var ask: Bool
     /// "Fetch with <name>": the settings permission and a downloader that's ready.
     var fetchWith: String?
+    /// "Fetch with Deezer": the settings permission and each integration switched on and connected,
+    /// in the order hunts try them (web: `me.permissions.settings ? me.integrations : []`).
+    var integrations: [IntegrationDownloader]
 
     init(_ me: Me?) {
         let permissions = me?.permissions
@@ -19,6 +22,7 @@ struct GetAbilities: Equatable, Sendable {
         hunt = (permissions?.search ?? true) && (permissions?.download ?? true)
         ask = !hunt && (permissions?.request ?? false)
         fetchWith = permissions?.settings == true ? me?.external.flatMap { $0.ready ? $0.name : nil } : nil
+        integrations = permissions?.settings == true ? me?.integrations ?? [] : []
     }
 
     /// Fetch with can go for this album: no hunt yet, or one waiting on Soulseek with nothing on its

@@ -339,7 +339,7 @@ struct HuntStatusButton: View {
 
     private var job: DownloadJob? { hunt.downloadId.flatMap { app.downloads.job(id: $0) } }
     private var plan: HuntSheetPlan {
-        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, job: job)
+        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, integrations: app.getting.integrations, job: job)
     }
 
     var body: some View {
@@ -411,6 +411,10 @@ struct HuntStatusButton: View {
         case .fetch, .fetchAgain:
             Haptics.impact()
             app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+        case .fetchWithIntegration(let service):
+            Haptics.impact()
+            let provider = service.provider
+            Task { try? await app.hunts.fetchWithIntegration(hunt, provider: provider) }
         case .findOnSoulseek:
             Router.shared.push(.find("\(hunt.artist) \(hunt.album)"))
         case .getLossy, .openAlbum:

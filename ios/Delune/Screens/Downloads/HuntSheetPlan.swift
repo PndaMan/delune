@@ -26,6 +26,8 @@ struct HuntSheetPlan: Equatable {
         case fetch(String)
         /// The downloader, once it has missed.
         case fetchAgain(String)
+        /// "Fetch with Deezer": one per integration switched on and connected, in source order.
+        case fetchWithIntegration(IntegrationDownloader)
         case findOnSoulseek
         case getLossy
         case openAlbum
@@ -66,8 +68,10 @@ struct HuntSheetPlan: Equatable {
 
     /// `fetchWith` is the downloader this person may use (`GetAbilities.fetchWith`); `canOpenAlbum`
     /// is true when the sheet was opened somewhere other than the album's page.
-    /// `job` is the hunt's download, for how far it has got.
-    init(hunt: Hunt, me: Me?, fetchWith: String?, canOpenAlbum: Bool = false, job: DownloadJob? = nil) {
+    /// `job` is the hunt's download, for how far it has got. `integrations` are the services this
+    /// person may fetch with (`GetAbilities.integrations`).
+    init(hunt: Hunt, me: Me?, fetchWith: String?, integrations: [IntegrationDownloader] = [],
+         canOpenAlbum: Bool = false, job: DownloadJob? = nil) {
         let controls = hunt.controls(for: me)
         let freeOffer = hunt.mayGetFree(me) ? hunt.freeOffer : nil
         let downloader = GetAbilities.canFetch(hunt) ? fetchWith : nil
@@ -97,6 +101,9 @@ struct HuntSheetPlan: Equatable {
         if controls.retry, primary != .searchAgain, !hunt.isPlaceholder { menu.append(.searchAgain) }
         if let downloader, primary != .fetch(downloader), !hunt.isPlaceholder {
             menu.append(missed ? .fetchAgain(downloader) : .fetch(downloader))
+        }
+        if GetAbilities.canFetch(hunt), !hunt.isPlaceholder, hunt.onlyMissing != true {
+            menu += integrations.map(MenuItem.fetchWithIntegration)
         }
         if controls.findByHand { menu.append(.findOnSoulseek) }
         if controls.anyway, primary != .getLossy { menu.append(.getLossy) }
@@ -192,6 +199,7 @@ extension HuntSheetPlan.MenuItem {
         case .searchAgain: "Search again"
         case .fetch(let name): "Fetch with \(name)"
         case .fetchAgain(let name): "Try \(name) again"
+        case .fetchWithIntegration(let service): "Fetch with \(service.name)"
         case .findOnSoulseek: "Find on Soulseek"
         case .getLossy: "Get a lossy copy"
         case .openAlbum: "Open album"
@@ -203,7 +211,7 @@ extension HuntSheetPlan.MenuItem {
     var systemImage: String {
         switch self {
         case .searchAgain: "arrow.clockwise"
-        case .fetch, .fetchAgain: "square.and.arrow.down"
+        case .fetch, .fetchAgain, .fetchWithIntegration: "square.and.arrow.down"
         case .findOnSoulseek: "magnifyingglass"
         case .getLossy: "arrow.down.to.line"
         case .openAlbum: "square.stack"

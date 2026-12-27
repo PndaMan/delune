@@ -330,6 +330,16 @@ final class HuntsModel {
         begin(request)
     }
 
+    /// "Fetch with Deezer": the integration fetches it now, at once on screen; a refusal puts the
+    /// hunt back with the reason (web: integrations.ts useFetchWithIntegration).
+    func fetchWithIntegration(_ hunt: Hunt, provider: String) async throws {
+        let id = hunt.id
+        let server = server
+        change(hunt, to: { $0.status = .downloading }) {
+            try await server.api { try await $0.fetchHuntWith(id, provider: provider) }
+        }
+    }
+
     /// Look again. A placeholder that didn't start is started again.
     func retry(_ hunt: Hunt) async throws {
         if let album = upgrading[hunt.id], hunt.isPlaceholder {
