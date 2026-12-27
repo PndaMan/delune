@@ -513,10 +513,13 @@ async fn a_waiting_import_that_cant_go_in_says_why() {
             "{change}"
         );
         let inbox = app.notifications.inbox(OWNER);
+        let heard = crate::notifications::fit(
+            "The library changed since this was checked. Checking it again.",
+            crate::notifications::DETAIL_CHARS,
+        );
         assert!(
-            inbox.items.iter().any(|n| n.title == "Paper Harbour"
-                && n.detail.as_deref() == Some("The library changed since this was checked. Checking it again.")),
-            "the person hears why: {change}"
+            inbox.items.iter().any(|n| n.title == "Paper Harbour" && n.detail.as_deref() == Some(heard.as_str())),
+            "the person hears why: {change}: {inbox:?}"
         );
         let mut told = false;
         while let Ok(event) = events.try_recv() {
@@ -566,8 +569,8 @@ async fn a_restart_while_an_import_waits_keeps_the_tap() {
         let fix = before.library_health.jobs.turn().await;
         assert_eq!(tap_import(&before, &token).await, axum::http::StatusCode::ACCEPTED);
         assert!(before.downloads.save_if_changed());
-        // The restart: the fix and the import waiting for it go with the process.
-        drop(fix);
+        // The restart: the import waiting in the old process never gets its turn.
+        std::mem::forget(fix);
 
         let after = AppState {
             downloads: Arc::new(crate::downloads::Downloads::open(&db)),
@@ -610,7 +613,12 @@ async fn a_restart_while_an_import_waits_keeps_the_tap() {
                 if outcome == "blocked" {
                     assert_eq!(why, "Two tracks are the same song.");
                 }
-                assert!(after.notifications.inbox(OWNER).items.iter().any(|n| n.detail.as_deref() == Some(&why)));
+                let heard = crate::notifications::fit(why.as_str(), crate::notifications::DETAIL_CHARS);
+                let inbox = after.notifications.inbox(OWNER);
+                assert!(
+                    inbox.items.iter().any(|n| n.detail.as_deref() == Some(heard.as_str())),
+                    "{outcome}: {inbox:?}"
+                );
             }
         }
         assert!(!job.import_queued, "{outcome}");
