@@ -84,6 +84,7 @@ struct MainTabs: View {
             }
         }
         .huntSheetHost()
+        .statusOptionHost()
         // Off while a sheet is up; sheets that delete things show their own.
         .removalFailureAlert(enabled: router.sheet == nil)
         .onChange(of: app.canExplore, initial: true) { _, canExplore in

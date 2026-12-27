@@ -549,7 +549,7 @@ final class Router {
         case .searchNothing: search(DemoFixtures.demoNothingQuery)
         case .searchListener: search("radiohead ok computer")
         case .searchFetchWith: search(DemoFixtures.demoFetchQuery)
-        case .albumHuntSheet, .albumDownloading: go(.tab(.search))
+        case .albumHuntSheet, .albumDownloading, .statusOption: go(.tab(.search))
         case .searchFixed: search(DemoFixtures.demoTypoQuery)
         case .searchFailed: search("radiohead ok computer")
         case .statsForbidden, .radarEmpty, .artistFailed: go(.tab(.search))

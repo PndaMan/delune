@@ -57,7 +57,8 @@ final class StillsTests: XCTestCase {
         var saves: [Task<Void, any Error>] = []
         var times: [String] = []
         for (screen, light) in screens {
-            guard DemoScreen(rawValue: screen) != nil || DemoMode.huntSheets[screen] != nil else {
+            guard DemoScreen(rawValue: screen) != nil || DemoMode.huntSheets[screen] != nil
+                    || StatusOptions.parse(screen) != nil else {
                 XCTFail("\(screen) isn't a DemoScreen")
                 continue
             }
