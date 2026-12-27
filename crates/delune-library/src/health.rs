@@ -103,8 +103,19 @@ pub enum FixError {
     TooBig(usize),
     #[error("Nothing here changes it. Get a better copy instead.")]
     FlagOnly,
+    /// Tracks tagged for another album that have nowhere to go: a fix would leave the
+    /// folder showing as several albums, so it isn't made.
+    #[error("{} is tagged for another album and has no folder to go to.", stuck_name(.0))]
+    Stuck(Vec<String>),
     #[error("{0}")]
     Io(#[from] io::Error),
+}
+
+fn stuck_name(stuck: &[String]) -> String {
+    stuck
+        .first()
+        .and_then(|f| Path::new(f).file_name())
+        .map_or_else(|| "A track".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(crate) fn is_audio(path: &Path) -> bool {
@@ -740,6 +751,12 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
     }
     if finding.files > MAX_FIX_FILES {
         return Err(FixError::TooBig(finding.files));
+    }
+    if matches!(finding.kind, Kind::MixedAlbum | Kind::SplitAlbum) {
+        let stuck: Vec<String> = folders.iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
+        if !stuck.is_empty() {
+            return Err(FixError::Stuck(stuck));
+        }
     }
     if describe {
         trash::describe(root, batch, &label(finding));

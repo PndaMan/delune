@@ -29,6 +29,8 @@ pub mod trash;
 pub mod verify;
 
 #[cfg(test)]
+mod fix_sweep_tests;
+#[cfg(test)]
 mod hit_rate_tests;
 
 pub use naming::{MultiDisc, NamingOptions, Template, TemplateError, TrackFields, Whitespace};

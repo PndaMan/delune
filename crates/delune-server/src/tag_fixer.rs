@@ -381,8 +381,15 @@ async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Result<
         return Ok(None);
     }
     let bytes = response.bytes().await.map_err(|_| Unreachable)?;
-    let bigger = tagcheck::image_size(&bytes).is_some_and(|(w, h)| w.max(h) > current.unwrap_or(0));
-    Ok((bytes.len() <= MAX_COVER_BYTES && bigger).then(|| (bytes.to_vec(), ext)))
+    Ok(better_cover(&bytes, current).then(|| (bytes.to_vec(), ext)))
+}
+
+/// Whether `bytes` are a cover worth putting in place of one `current` pixels on its longer side: bigger, and not
+/// small itself, or the next check would offer to replace it all over again.
+pub(crate) fn better_cover(bytes: &[u8], current: Option<u32>) -> bool {
+    let side = tagcheck::image_size(bytes).map(|(w, h)| w.max(h));
+    bytes.len() <= MAX_COVER_BYTES
+        && side.is_some_and(|side| side > current.unwrap_or(0) && side >= tagcheck::SMALL_COVER)
 }
 
 /// `POST /api/v1/library/tags/fix`: apply one fix from the last check, exactly as it
@@ -443,25 +450,35 @@ pub(crate) async fn apply_in(
         None => None,
     };
     let (root, batch, album) = (root.to_path_buf(), batch.to_owned(), proposal.album.clone());
-    let changes = proposal.changes.clone();
+    let (changes, named) = (proposal.changes.clone(), label(&proposal.finding));
     let result = tokio::task::spawn_blocking(move || {
         let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
         let result = tagcheck::apply(&root, &album, &changes, cover, &batch);
+        // What couldn't go back stays in the trash, named, where it can still be undone.
+        let mut stayed = false;
         if result.is_err() {
-            let _ = delune_library::tidy::undo(&root, &batch);
-            let _ = std::fs::remove_dir_all(root.join(delune_library::trash::DIR).join(&batch));
+            stayed = !delune_library::tidy::undo(&root, &batch).is_ok_and(|left| left.is_empty());
+            if stayed {
+                delune_library::trash::describe(&root, &batch, &format!("Couldn't finish: {named}"));
+            } else {
+                let _ = std::fs::remove_dir_all(root.join(delune_library::trash::DIR).join(&batch));
+            }
         }
-        result
+        (result, stayed)
     })
     .await;
     match result {
-        Ok(Ok(applied)) => Ok(applied),
-        Ok(Err(tagcheck::ApplyError::Changed)) => {
+        Ok((Ok(applied), _)) => Ok(applied),
+        Ok((Err(tagcheck::ApplyError::Changed), _)) => {
             Err(Failed::new("changed", "The album changed since it was checked."))
         }
-        Ok(Err(tagcheck::ApplyError::Io(e))) => {
+        Ok((Err(tagcheck::ApplyError::Io(e)), false)) => {
             Err(Failed::new("fix-failed", format!("That didn't work, and nothing changed: {e}.")))
         }
+        Ok((Err(tagcheck::ApplyError::Io(e)), true)) => Err(Failed::new(
+            "fix-failed",
+            format!("That didn't work: {e}. Some files couldn't go back; undo it in Recent changes."),
+        )),
         Err(_) => Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
     }
 }
