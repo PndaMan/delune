@@ -28,10 +28,9 @@ fn lower(title: &str) -> String {
     out
 }
 
-/// Whether a bracket group is a note that drops out of a title: a note ([`is_note`]) that names
-/// no version. "(Mono Remix)" and "(Live - Remastered 2011)" are other recordings.
+/// Whether a bracket group drops out of a title ([`is_note`]).
 fn drops(inner: &str) -> bool {
-    is_note(inner) && !names_version(inner)
+    is_note(inner)
 }
 
 /// Words that name another recording or song, even beside a note word.
@@ -84,24 +83,100 @@ fn names_version(text: &str) -> bool {
     alnum_words(&text.to_lowercase()).iter().any(|w| VERSION_WORDS.contains(&w.as_str()))
 }
 
-/// Whether a bracket group is a note on the recording: who's on it, a remaster, a label.
+/// Whether a bracket group is only a note on the recording, by an allowlist: who's on it ("feat.
+/// Bo Rix", "with Bo Rix") or where it's from, unless that names a version; how the file was made
+/// ("24-96", "FLAC"); a catalogue number; or only [`TAG_WORDS`] ("2011 Remaster", "Official
+/// Audio", "Original Mix"). Any other word is another recording: "(Reimagined)", "(Monologue)".
 fn is_note(inner: &str) -> bool {
-    if is_quality(inner) {
+    let lowered = inner.to_lowercase();
+    if is_quality(&lowered) {
         return true;
     }
-    let start = inner.trim_start();
+    let start = lowered.trim_start();
     let word = |w: &str| {
         start.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
     };
-    start.starts_with("feat")
+    if word("feat")
+        || word("featuring")
         || word("ft")
         || word("with")
         || word("prod")
         || word("from")
         || word("taken from")
-        || ["remaster", "explicit", "clean", "bonus", "album version", "mono", "stereo"]
-            .iter()
-            .any(|n| inner.contains(n))
+    {
+        return !names_version(&lowered);
+    }
+    only_tags(&alnum_words(&lowered))
+}
+
+/// Words that only tag a recording, on their own.
+const TAG_WORDS: &[&str] = &[
+    "e",
+    "explicit",
+    "clean",
+    "uncensored",
+    "remaster",
+    "remastered",
+    "mastered",
+    "digital",
+    "digitally",
+    "mono",
+    "stereo",
+    "official",
+    "audio",
+    "video",
+    "lyric",
+    "lyrics",
+    "visualizer",
+    "visualiser",
+    "bonus",
+    "hidden",
+    "album",
+    "original",
+    "vinyl",
+    "sacd",
+    "deluxe",
+    "single",
+    "hq",
+    "hd",
+];
+/// Words that tag a recording only after one of these: "Album Version", "Original Mix", "Bonus
+/// Track". "(Bonus Version)" and "(Mono Single Version)" are versions.
+const TAG_AFTER: &[(&str, &[&str])] = &[
+    ("version", &["album", "original", "explicit", "clean", "remaster", "remastered"]),
+    ("mix", &["original"]),
+    ("track", &["bonus", "hidden"]),
+    ("rip", &["vinyl"]),
+    ("for", &["mastered"]),
+    ("itunes", &["for"]),
+    ("edition", &["deluxe"]),
+];
+
+/// Whether every word only tags a recording: a catalogue number ("CAT-0123"), [`TAG_WORDS`] and
+/// [`TAG_AFTER`], with the rest a quality tag or a year ("2011 Remaster", "Remastered 24-96").
+fn only_tags(words: &[String]) -> bool {
+    let catalogue = matches!(words, [a, n] if (2..=5).contains(&a.len())
+        && a.chars().all(|c| c.is_ascii_alphabetic())
+        && (2..=6).contains(&n.len())
+        && n.chars().all(|c| c.is_ascii_digit()));
+    if catalogue {
+        return true;
+    }
+    if words.is_empty() {
+        return false;
+    }
+    let mut rest: Vec<&str> = Vec::new();
+    let mut prev: Option<&str> = None;
+    for w in words {
+        let w = w.as_str();
+        let after = TAG_AFTER.iter().any(|(t, before)| *t == w && prev.is_some_and(|p| before.contains(&p)));
+        if TAG_WORDS.contains(&w) || after {
+            prev = Some(w);
+        } else {
+            rest.push(w);
+        }
+    }
+    rest.is_empty() || is_quality(&rest.join(" "))
 }
 
 fn is_year(word: &str) -> bool {
@@ -381,18 +456,7 @@ fn tail_drops(part: &str) -> bool {
     matches!(first, "feat" | "ft" | "featuring")
         || is_dash_label(part)
         || is_quality(&lowered)
-        || decor_only(&alnum_words(&lowered))
-}
-
-/// Words that only tag a recording: a catalogue number ("CAT-0123"), or only [`DECOR_WORDS`],
-/// filing numbers and years.
-fn decor_only(words: &[String]) -> bool {
-    let catalogue = matches!(words, [a, n] if (2..=5).contains(&a.len())
-        && a.chars().all(|c| c.is_ascii_alphabetic())
-        && (2..=6).contains(&n.len())
-        && n.chars().all(|c| c.is_ascii_digit()));
-    catalogue
-        || (!words.is_empty() && words.iter().all(|w| DECOR_WORDS.contains(&w.as_str()) || filing(w) || is_year(w)))
+        || only_tags(&alnum_words(&lowered))
 }
 
 /// Every title a shared file name could hold, best guess ([`file_title_in`]) first. After a
@@ -728,23 +792,25 @@ const KEEPS: &[&str] = &[
 /// Words that name another song, not another recording: the loose match and the keys see to them.
 const SONG_WORDS: &[&str] = &["again", "pt", "part"];
 
-/// The words that name another recording, in brackets or dash tails that aren't only tags:
-/// "Lanterns (MTV Unplugged)" has "unplugged", "Lanterns - Live" has "live", `Lanterns [E]` and
-/// "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
+/// The words that name another recording: every word of a bracket that isn't only a note, and
+/// version words in a dash tail that isn't only tags. "Lanterns (MTV Unplugged)" has "mtv" and
+/// "unplugged", "Lanterns - Live" has "live", `Lanterns [E]` and "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
 #[must_use]
 pub fn recording_marks(title: &str, artists: &[&str]) -> Vec<String> {
     let mut marks: Vec<String> = Vec::new();
-    let mut add = |text: &str| {
+    // In a bracket every word counts; in a dash tail, which may be the title's own, version words.
+    let mut add = |text: &str, every: bool| {
         for w in alnum_words(&text.to_lowercase()) {
             let w = w.as_str();
-            if (DISTINCT.contains(&w) || KEEPS.contains(&w))
-                && !SONG_WORDS.contains(&w)
+            if (every || ((DISTINCT.contains(&w) || KEEPS.contains(&w)) && !SONG_WORDS.contains(&w)))
                 && !marks.iter().any(|m| m == w)
             {
                 marks.push(w.to_owned());
             }
         }
     };
+    let named: Vec<Vec<String>> =
+        artists.iter().map(|a| alnum_words(&lower(a).replace('&', " and "))).filter(|w| !w.is_empty()).collect();
     let mut outside = String::with_capacity(title.len());
     let mut rest = title;
     while let Some(open) = rest.find(['(', '[', '{']) {
@@ -761,8 +827,9 @@ pub fn recording_marks(title: &str, artists: &[&str]) -> Vec<String> {
             continue;
         };
         let inner = &inside[..end];
-        if !drops(&inner.to_lowercase()) {
-            add(inner);
+        // Nor is a bracket naming the artist or a number: "Glass Hours (Velvet Harbor)", "(01)".
+        if !decoration(inner, &named) {
+            add(inner, true);
         }
         outside.push(' ');
         rest = &inside[end + 1..];
@@ -779,7 +846,7 @@ pub fn recording_marks(title: &str, artists: &[&str]) -> Vec<String> {
     }
     for part in parts.iter().skip(1) {
         if !is_dash_label(part) {
-            add(part);
+            add(part, false);
         }
     }
     marks.sort();
@@ -820,7 +887,7 @@ pub fn loose_words(title: &str) -> Vec<String> {
             rest = inside;
             continue;
         };
-        if !is_main_note(&inside[..end]) || names_version(&inside[..end]) {
+        if !(is_main_note(&inside[..end]) && is_note(&inside[..end])) {
             kept.push(' ');
             kept.push_str(&inside[..end]);
             kept.push(' ');
@@ -839,51 +906,6 @@ pub fn loose_same(a: &str, b: &str) -> bool {
     loose_same_by(a, b, false, &[])
 }
 
-/// Words a bracket may hold and still only decorate a title: "(Official Audio)", `[E]`,
-/// "(Mastered for iTunes)", "(Deluxe Edition)".
-const DECOR_WORDS: &[&str] = &[
-    "e",
-    "explicit",
-    "clean",
-    "official",
-    "audio",
-    "video",
-    "music",
-    "lyric",
-    "lyrics",
-    "visualizer",
-    "visualiser",
-    "mastered",
-    "remastered",
-    "remaster",
-    "for",
-    "itunes",
-    "vinyl",
-    "rip",
-    "sacd",
-    "hidden",
-    "track",
-    "deluxe",
-    "edition",
-    "single",
-    "bonus",
-    "album",
-    "mono",
-    "stereo",
-    "hq",
-    "hd",
-    "hi",
-    "res",
-    "hires",
-    "lossless",
-    "web",
-    "cd",
-    "digital",
-    "digitally",
-    "bit",
-    "uncensored",
-];
-
 /// A word that only numbers or files a song: "01", "Track01", "D1".
 fn filing(word: &str) -> bool {
     let digits = word.trim_start_matches(|c: char| c.is_ascii_alphabetic());
@@ -899,15 +921,10 @@ fn filing(word: &str) -> bool {
             && digits.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// A bracket group that only decorates a title: a note, a tag, a catalogue number ("CAT-0123"),
-/// the artist, or only [`DECOR_WORDS`].
+/// A bracket group that only decorates a title: a note ([`is_note`]), the artist or a number ("(01)").
 fn decoration(inner: &str, artists: &[Vec<String>]) -> bool {
-    let lowered = inner.to_lowercase();
-    if drops(&lowered) || is_main_note(&lowered) && !names_version(&lowered) || is_quality(&lowered) {
-        return true;
-    }
-    let words = alnum_words(&lowered);
-    artists.contains(&words) || decor_only(&words)
+    let words = alnum_words(&inner.to_lowercase());
+    is_note(inner) || artists.contains(&words) || (!words.is_empty() && words.iter().all(|w| filing(w)))
 }
 
 /// A title's words once its decorations are out: brackets that only decorate, dash labels
@@ -1034,9 +1051,9 @@ fn loose_same_by(a: &str, b: &str, longer_a: bool, artists: &[&str]) -> bool {
     })
 }
 
-/// A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out:
-/// `Glass Hours {Explicit}` and `Glass Hours [E]` are both "Glass Hours". "(Live)", "(Bo Rix
-/// Remix)" and "(Part II)" stay, and so does a bracket with only a number ("(2)").
+/// A title with every bracket ("()", "[]", "{}") that's only a note (`is_note`) taken out:
+/// `Glass Hours {Explicit}` and `Glass Hours [E]` are both "Glass Hours". "(Live)", "(Reimagined)",
+/// "(Part II)" and "(2)" stay.
 #[must_use]
 pub fn bare_title(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
@@ -1054,13 +1071,10 @@ pub fn bare_title(title: &str) -> String {
             rest = inside;
             continue;
         };
-        let words = alnum_words(&inside[..end].to_lowercase());
-        let numbered = matches!(words.as_slice(), [w] if (w.len() <= 2 && w.chars().all(|c| c.is_ascii_digit()))
-            || (!w.is_empty() && w.chars().all(|c| matches!(c, 'i' | 'v' | 'x'))));
-        if numbered || words.iter().any(|w| DISTINCT.contains(&w.as_str()) || KEEPS.contains(&w.as_str())) {
-            out.push_str(&rest[open..=open + 1 + end]);
-        } else {
+        if is_note(&inside[..end]) {
             out.push(' ');
+        } else {
+            out.push_str(&rest[open..=open + 1 + end]);
         }
         rest = &inside[end + 1..];
     }
@@ -1394,13 +1408,16 @@ mod tests {
             let other = format!("Lanterns {recording}");
             assert_eq!(song_match("Lanterns [E]", &other, &artists, ALL_TIERS), 0, "{other}");
             assert_eq!(song_match(&other, "Lanterns [E]", &artists, ALL_TIERS), 0, "{other}");
-            assert_eq!(song_match(&other, &format!("{other} [E]"), &artists, ALL_TIERS), 2, "{other}");
+            assert!(song_match(&other, &format!("{other} [E]"), &artists, ALL_TIERS) > 0, "{other}");
         }
         assert_eq!(song_match("Lanterns (Live)", "Live (Official Audio)", &artists, ALL_TIERS), 0);
-        assert_eq!(song_match("Live Wire [E]", "Velvet Harbor - Live Wire", &artists, ALL_TIERS), 2);
+        assert_eq!(song_match("Live Wire [E]", "Velvet Harbor - Live Wire", &artists, ALL_TIERS), 1);
         assert_eq!(recording_marks("\u{2013} Sped Up", &[]), Vec::<String>::new());
-        assert_eq!(recording_marks("Lanterns (Bo Rix Remix) - Live [E] - 2011 Remaster", &[]), ["live", "remix"]);
-        assert_eq!(recording_marks("Lanterns (Album Version) (Part II) {x", &[]), Vec::<String>::new());
+        assert_eq!(
+            recording_marks("Lanterns (Bo Rix Remix) - Live [E] - 2011 Remaster", &[]),
+            ["bo", "live", "remix", "rix"]
+        );
+        assert_eq!(recording_marks("Lanterns (Album Version) (Part II) {x", &[]), ["ii", "part"]);
         assert_eq!(recording_marks("Velvet Harbor - Live Wire", &artists), Vec::<String>::new());
         assert!(!loose_same_by("Flares", "Northern Flares", true, &[]));
         assert!(!loose_same_by("Northern Flares", "Flares", true, &[]), "a plain extra word is another song");
@@ -1467,10 +1484,10 @@ mod tests {
         assert_eq!(loose_title("cover.jpg"), "cover.jpg");
         assert_eq!(song_match("Glass Hours", "Glass Hours", &[], ALL_TIERS), 1);
         assert_eq!(song_match("Glass Hours {E}", "Glass Hours [Explicit]", &[], ALL_TIERS), 2);
-        assert_eq!(song_match("Glass Hours (Official Audio)", "Glass Hours", &[], &[1]), 0);
+        assert_eq!(song_match("Glass Hours (Official Audio)", "Glass Hours", &[], &[1]), 1, "a tag, by the allowlist");
         assert_eq!(song_match("Track01 Glass Hours", "Glass Hours", &[], ALL_TIERS), 3);
         assert_eq!(song_match("Track01 Glass Hours", "Glass Hours", &[], &[1, 2]), 0);
-        assert_eq!(file_match("01 - Glass Hours [E].flac", "Glass Hours", &["Velvet Harbor", "Glass Hours"]), 2);
+        assert_eq!(file_match("01 - Glass Hours [E].flac", "Glass Hours", &["Velvet Harbor", "Glass Hours"]), 1);
         assert_eq!(
             file_match("01 Glass Hours (Demo) - Velvet Harbor.flac", "Velvet Harbor - Glass Hours", &["Velvet Harbor"]),
             0
@@ -1587,7 +1604,15 @@ mod tests {
             assert!(is_note(note), "{note:?}");
         }
         for words in ["ftw", "with_bo", "withering", "producer", "live", "bo rix remix", "", "featherless"] {
-            assert_eq!(is_note(words), words.starts_with("feat"), "{words:?}");
+            assert!(!is_note(words), "{words:?}");
+        }
+        for words in ["monologue", "stereophonic", "mono single version", "bonus version", "reimagined", "music video"]
+        {
+            assert!(!is_note(words), "{words:?}");
+        }
+        for tag in ["original mix", "remastered 2011 version", "mastered for itunes", "official audio", "e", "cat-0123"]
+        {
+            assert!(is_note(tag), "{tag:?}");
         }
         for label in ["explicit", "clean", "bonus track", "album version", "mono", "stereo", "remastered"] {
             assert!(is_note(label), "{label:?}");

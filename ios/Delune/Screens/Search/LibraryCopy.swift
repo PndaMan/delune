@@ -49,15 +49,56 @@ enum LibraryCopy {
         return audio.indices.filter { !held[$0] }.map { audio[$0] }
     }
 
-    /// Bracketed words that are notes, not part of the song's name: "(feat. …)", "[2011 Remaster]".
-    private static let note =
-        #"^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
     /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- From …".
     private static let dashLabel =
         #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
 
+    /// Words that only tag a recording, on their own.
+    private static let tagWords: Set<String> = [
+        "e", "explicit", "clean", "uncensored", "remaster", "remastered", "mastered", "digital", "digitally", "mono",
+        "stereo", "official", "audio", "video", "lyric", "lyrics", "visualizer", "visualiser", "bonus", "hidden",
+        "album", "original", "vinyl", "sacd", "deluxe", "single", "hq", "hd",
+    ]
+    /// Words that tag a recording only after one of these: "Album Version", "Original Mix", "Bonus Track".
+    private static let tagAfter: [String: Set<String>] = [
+        "version": ["album", "original", "explicit", "clean", "remaster", "remastered"],
+        "mix": ["original"],
+        "track": ["bonus", "hidden"],
+        "rip": ["vinyl"],
+        "for": ["mastered"],
+        "itunes": ["for"],
+        "edition": ["deluxe"],
+    ]
+
+    /// Whether every word only tags a recording: a catalogue number ("CAT-0123"), tag words, and the
+    /// rest a quality tag or a year ("2011 Remaster"). "(Bonus Version)" and "(Mono Single Version)" don't.
+    private static func onlyTags(_ words: [String]) -> Bool {
+        if words.count == 2, words[0].range(of: #"^[a-z]{2,5}$"#, options: .regularExpression) != nil,
+           words[1].range(of: #"^[0-9]{2,6}$"#, options: .regularExpression) != nil
+        {
+            return true
+        }
+        if words.isEmpty { return false }
+        var rest: [String] = []
+        var prev: String?
+        for w in words {
+            let after = prev.map { tagAfter[w]?.contains($0) ?? false } ?? false
+            if tagWords.contains(w) || after { prev = w } else { rest.append(w) }
+        }
+        return rest.isEmpty || isQuality(rest.joined(separator: " "))
+    }
+
+    /// Whether a bracket is only a note on the recording, by an allowlist: who's on it ("feat. Bo
+    /// Rix") or where it's from, unless that names a version; how the file was made; a catalogue
+    /// number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any other word
+    /// is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
     private static func isNote(_ inner: String) -> Bool {
-        inner.range(of: note, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(inner)
+        let lowered = inner.lowercased()
+        if isQuality(lowered) { return true }
+        if lowered.range(of: #"^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])"#, options: .regularExpression) != nil {
+            return !namesVersion(lowered)
+        }
+        return onlyTags(alnumWords(lowered))
     }
 
     /// Words that name another recording or song, even beside a note word: "(Mono Remix)".
@@ -72,9 +113,9 @@ enum LibraryCopy {
         alnumWords(text.lowercased()).contains { versionNames.contains($0) }
     }
 
-    /// A bracket that drops out of a title: a note or a tag that names no version. "(Live - Remastered 2011)" stays.
+    /// Whether a bracket drops out of a title (`isNote`).
     private static func drops(_ inner: String) -> Bool {
-        isNote(inner) && !namesVersion(inner)
+        isNote(inner)
     }
 
     /// A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster".
@@ -235,7 +276,7 @@ enum LibraryCopy {
         let first = lowered.split(separator: " ", omittingEmptySubsequences: false).first.map {
             String($0.prefix(while: { $0.isLetter || $0.isNumber }))
         } ?? ""
-        return ["feat", "ft", "featuring"].contains(first) || isDashLabel(part) || isQuality(lowered) || decorOnly(alnumWords(lowered))
+        return ["feat", "ft", "featuring"].contains(first) || isDashLabel(part) || isQuality(lowered) || onlyTags(alnumWords(lowered))
     }
 
     /// The group every scene-named file in a folder ends in: "grp" for "01-velvet_harbor-glass_hours-grp"
@@ -371,11 +412,13 @@ enum LibraryCopy {
     /// and "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
     nonisolated static func recordingMarks(_ title: String, artists: [String?]) -> [String] {
         var marks = Set<String>()
-        let add = { (text: String) in
-            for w in alnumWords(text.lowercased()) where (distinct.contains(w) || keeps.contains(w)) && !songWords.contains(w) {
+        // In a bracket every word counts; in a dash tail, which may be the title's own, version words.
+        let add = { (text: String, every: Bool) in
+            for w in alnumWords(text.lowercased()) where every || ((distinct.contains(w) || keeps.contains(w)) && !songWords.contains(w)) {
                 marks.insert(w)
             }
         }
+        let named = artists.compactMap { $0 }.map { alnumWords(fold($0).replacingOccurrences(of: "&", with: " and ")) }.filter { !$0.isEmpty }
         var outside = ""
         var rest = Substring(title)
         while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" || $0 == "{" }) {
@@ -388,7 +431,8 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if !drops(inner) { add(inner) }
+            // Nor is a bracket naming the artist or a number: "Glass Hours (Velvet Harbor)", "(01)".
+            if !decoration(inner, artists: named) { add(inner, true) }
             outside += " "
             rest = inside[inside.index(after: end)...]
         }
@@ -400,7 +444,7 @@ enum LibraryCopy {
         if parts.count > 1, artists.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false }) {
             parts.removeFirst()
         }
-        for part in parts.dropFirst() where !isDashLabel(part) { add(part) }
+        for part in parts.dropFirst() where !isDashLabel(part) { add(part, false) }
         return marks.sorted()
     }
 
@@ -423,7 +467,7 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if inner.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) == nil || namesVersion(inner) {
+            if inner.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) == nil || !drops(inner) {
                 kept += " \(inner) "
             }
             rest = inside[inside.index(after: end)...]
@@ -469,14 +513,6 @@ enum LibraryCopy {
         return false
     }
 
-    /// Words a bracket may hold and still only decorate a title: "(Official Audio)", "[E]".
-    private static let decorWords: Set<String> = [
-        "e", "explicit", "clean", "official", "audio", "video", "music", "lyric", "lyrics", "visualizer", "visualiser",
-        "mastered", "remastered", "remaster", "for", "itunes", "vinyl", "rip", "sacd", "hidden", "track", "deluxe",
-        "edition", "single", "bonus", "album", "mono", "stereo", "hq", "hd", "hi", "res", "hires", "lossless", "web",
-        "cd", "digital", "digitally", "bit", "uncensored",
-    ]
-
     /// A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part.
     private static func filing(_ word: String) -> Bool {
         if word.range(of: #"^0[0-9]+$"#, options: .regularExpression) != nil { return true }
@@ -484,29 +520,10 @@ enum LibraryCopy {
         return !versionNames.contains(String(word.prefix(while: { $0.isASCII && $0.isLetter })))
     }
 
-    /// A bracket that only decorates a title: a note, a tag, a catalogue number ("CAT-0123"), the
-    /// artist, or only decoration words.
+    /// A bracket that only decorates a title: a note, the artist or a number ("(01)").
     private static func decoration(_ inner: String, artists: [[String]]) -> Bool {
-        let lowered = inner.lowercased()
-        if drops(lowered) || (lowered.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) != nil && !namesVersion(lowered))
-            || isQuality(lowered)
-        {
-            return true
-        }
-        let words = alnumWords(lowered)
-        return artists.contains(words) || decorOnly(words)
-    }
-
-    /// Words that only tag a recording: a catalogue number ("CAT-0123"), or only decoration words,
-    /// filing numbers and years.
-    private static func decorOnly(_ words: [String]) -> Bool {
-        if words.count == 2, words[0].range(of: #"^[a-z]{2,5}$"#, options: .regularExpression) != nil,
-           words[1].range(of: #"^[0-9]{2,6}$"#, options: .regularExpression) != nil
-        {
-            return true
-        }
-        let isYear = { (w: String) in w.count == 4 && w.allSatisfy { $0.isASCII && $0.isNumber } }
-        return !words.isEmpty && words.allSatisfy { decorWords.contains($0) || filing($0) || isYear($0) }
+        let words = alnumWords(inner.lowercased())
+        return drops(inner) || artists.contains(words) || (!words.isEmpty && words.allSatisfy { filing($0) })
     }
 
     /// A title's words once its decorations are out: brackets that only decorate, dash labels, a
@@ -586,12 +603,10 @@ enum LibraryCopy {
                 rest = inside
                 continue
             }
-            let words = alnumWords(inside[..<end].lowercased())
-            let numbered = words.count == 1 && (words[0].range(of: #"^(\d{1,2}|[ivx]+)$"#, options: .regularExpression) != nil)
-            if numbered || words.contains(where: { distinct.contains($0) || keeps.contains($0) }) {
-                out += rest[open...end]
-            } else {
+            if isNote(String(inside[..<end])) {
                 out += " "
+            } else {
+                out += rest[open...end]
             }
             rest = inside[inside.index(after: end)...]
         }
